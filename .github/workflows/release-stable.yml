@@ -66,14 +66,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp ai-hub/build/outputs/apk/debug/ai-hub-debug.apk \
-            "release-apks/ai-hub-daemon-${VERSION}-debug.apk"
-          cp samples/sample-spoke-chat/build/outputs/apk/debug/sample-spoke-chat-debug.apk \
-            "release-apks/sample-spoke-chat-${VERSION}-debug.apk"
-          cp ai-model-manager/build/outputs/apk/debug/ai-model-manager-debug.apk \
-            "release-apks/ai-model-manager-${VERSION}-debug.apk"
-          cp samples/sample-smart-notes/build/outputs/apk/debug/sample-smart-notes-debug.apk \
-            "release-apks/sample-smart-notes-${VERSION}-debug.apk"
+          cp binder-service/build/outputs/apk/debug/binder-service-debug.apk \
+            "release-apks/binder-service-daemon-${VERSION}-debug.apk"
+          cp samples/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
+            "release-apks/spoke-chat-${VERSION}-debug.apk"
+          cp binder-ui/build/outputs/apk/debug/binder-ui-debug.apk \
+            "release-apks/binder-ui-${VERSION}-debug.apk"
+          cp samples/smart-notes/build/outputs/apk/debug/smart-notes-debug.apk \
+            "release-apks/smart-notes-${VERSION}-debug.apk"
           ls -la release-apks/
 
       # softprops creates the tag from the current commit if missing (dispatch path).
@@ -92,18 +92,18 @@ jobs:
             Built from `${{ github.sha }}`.
 
             **Primary (install these first):**
-            1. **AI Hub daemon** (`com.aihub.daemon`) → `ai-hub-daemon-${{ steps.ver.outputs.version }}-debug.apk`
-            2. **Sample Spoke Chat** (`io.aihub.sample.chat`) → `sample-spoke-chat-${{ steps.ver.outputs.version }}-debug.apk`
+            1. **BindX daemon** (`org.bindx.runtime`) → `binder-service-daemon-${{ steps.ver.outputs.version }}-debug.apk`
+            2. **Sample Spoke Chat** (`org.bindx.chat`) → `spoke-chat-${{ steps.ver.outputs.version }}-debug.apk`
 
             **Also included:**
-            - **AI Model Manager** (`com.aihub.manager`) → `ai-model-manager-${{ steps.ver.outputs.version }}-debug.apk`
-            - **Sample Smart Notes** (`io.aihub.sample.notes`) → `sample-smart-notes-${{ steps.ver.outputs.version }}-debug.apk`
+            - **AI Model Manager** (`org.bindx.manager`) → `binder-ui-${{ steps.ver.outputs.version }}-debug.apk`
+            - **Sample Smart Notes** (`org.bindx.notes`) → `smart-notes-${{ steps.ver.outputs.version }}-debug.apk`
 
             Models are **not** bundled — see [docs/releases.md](../blob/master/docs/releases.md).
 
             Maven Central SDK publish is **manual** (Actions → Publish Client SDK to Maven Central) and is not run automatically.
           files: |
-            release-apks/ai-hub-daemon-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/sample-spoke-chat-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/ai-model-manager-${{ steps.ver.outputs.version }}-debug.apk
-            release-apks/sample-smart-notes-${{ steps.ver.outputs.version }}-debug.apk
+            release-apks/binder-service-daemon-${{ steps.ver.outputs.version }}-debug.apk
+            release-apks/spoke-chat-${{ steps.ver.outputs.version }}-debug.apk
+            release-apks/binder-ui-${{ steps.ver.outputs.version }}-debug.apk
+            release-apks/smart-notes-${{ steps.ver.outputs.version }}-debug.apk

@@ -9,10 +9,10 @@ class NativeLlamaEngine {
 
         init {
             try {
-                System.loadLibrary("aihub_native")
-                Log.i(TAG, "aihub_native shared library loaded successfully.")
+                System.loadLibrary("bindx_native")
+                Log.i(TAG, "bindx_native shared library loaded successfully.")
             } catch (e: UnsatisfiedLinkError) {
-                Log.w(TAG, "aihub_native library not found; running in host/mock mode.")
+                Log.w(TAG, "bindx_native library not found; running in host/mock mode.")
             }
         }
     }

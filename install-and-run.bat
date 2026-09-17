@@ -7,15 +7,15 @@ set "ADB=%ANDROID_HOME%\platform-tools\adb.exe"
 set "EMULATOR=%ANDROID_HOME%\emulator\emulator.exe"
 set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%"
 
-set "APK_HUB=ai-hub\build\outputs\apk\debug\ai-hub-debug.apk"
-set "APK_MANAGER=ai-model-manager\build\outputs\apk\debug\ai-model-manager-debug.apk"
-set "APK_CHAT=samples\sample-spoke-chat\build\outputs\apk\debug\sample-spoke-chat-debug.apk"
-set "APK_NOTES=samples\sample-smart-notes\build\outputs\apk\debug\sample-smart-notes-debug.apk"
+set "APK_HUB=binder-service\build\outputs\apk\debug\binder-service-debug.apk"
+set "APK_MANAGER=binder-ui\build\outputs\apk\debug\binder-ui-debug.apk"
+set "APK_CHAT=samples\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
+set "APK_NOTES=samples\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
 
-set "PKG_HUB=com.aihub.daemon"
-set "PKG_MANAGER=com.aihub.manager"
-set "PKG_CHAT=io.aihub.sample.chat"
-set "PKG_NOTES=io.aihub.sample.notes"
+set "PKG_HUB=org.bindx.runtime"
+set "PKG_MANAGER=org.bindx.manager"
+set "PKG_CHAT=org.bindx.chat"
+set "PKG_NOTES=org.bindx.notes"
 
 cd /d "%~dp0"
 
@@ -39,10 +39,10 @@ echo --- TEST PROFILES (Simulate Missing Components) ---
 echo  [1] PROFILE A: Spoke App ONLY (Missing Hub ^& Model Manager)
 echo      -^> Tests first-run user experience: missing engine banner, install prompt
 echo.
-echo  [2] PROFILE B: Spoke App + AI Hub ONLY (Missing Model Manager)
+echo  [2] PROFILE B: Spoke App + BindX ONLY (Missing Model Manager)
 echo      -^> Tests standalone local zero-internet mode with manual SAF storage
 echo.
-echo  [3] PROFILE C: AI Hub + Model Manager ONLY (Missing Spoke App)
+echo  [3] PROFILE C: BindX + Model Manager ONLY (Missing Spoke App)
 echo      -^> Tests daemon administration, model downloads, and keystore vault
 echo.
 echo  [4] PROFILE D: Full Ecosystem (Install All 4 Apps)
@@ -57,7 +57,7 @@ echo.
 echo --- APP LAUNCHERS ---
 echo  [9] Launch Spoke Chat
 echo  [10] Launch Smart Notes
-echo  [11] Launch AI Hub Dashboard
+echo  [11] Launch BindX Dashboard
 echo  [12] Launch Model Manager
 echo.
 echo --- UTILITIES ---
@@ -461,12 +461,12 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE B: Spoke App + AI Hub ONLY (Missing Manager)
+echo Setting up PROFILE B: Spoke App + BindX ONLY (Missing Manager)
 echo ======================================================================
 echo Uninstalling Model Manager to simulate missing cloud bridge...
 "%ADB%" uninstall %PKG_MANAGER% >nul 2>&1
 
-echo Installing AI Hub Daemon...
+echo Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
 echo Installing Spoke Chat...
 "%ADB%" install -r -d "%APK_CHAT%"
@@ -485,18 +485,18 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE C: AI Hub + Model Manager ONLY (No Spoke Apps)
+echo Setting up PROFILE C: BindX + Model Manager ONLY (No Spoke Apps)
 echo ======================================================================
 echo Uninstalling Spoke Apps...
 "%ADB%" uninstall %PKG_CHAT% >nul 2>&1
 "%ADB%" uninstall %PKG_NOTES% >nul 2>&1
 
-echo Installing AI Hub Daemon...
+echo Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
 echo Installing AI Model Manager...
 "%ADB%" install -r -d "%APK_MANAGER%"
 echo.
-echo PROFILE C Active! Launching AI Hub Dashboard...
+echo PROFILE C Active! Launching BindX Dashboard...
 "%ADB%" shell am force-stop %PKG_HUB% >nul 2>&1
 "%ADB%" shell am start -n %PKG_HUB%/.ui.MainActivity
 pause
@@ -509,7 +509,7 @@ echo.
 echo ======================================================================
 echo Setting up PROFILE D: Full Ecosystem (All 4 Apps)
 echo ======================================================================
-echo 1/4 Installing AI Hub Daemon...
+echo 1/4 Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
 echo 2/4 Installing AI Model Manager...
 "%ADB%" install -r -d "%APK_MANAGER%"
@@ -533,10 +533,10 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo Which app do you want to install?
-echo [1] AI Hub Daemon (com.aihub.daemon)
-echo [2] AI Model Manager (com.aihub.manager)
-echo [3] Spoke Chat Demo (io.aihub.sample.chat)
-echo [4] Smart Notes Demo (io.aihub.sample.notes)
+echo [1] BindX Daemon (org.bindx.runtime)
+echo [2] AI Model Manager (org.bindx.manager)
+echo [3] Spoke Chat Demo (org.bindx.chat)
+echo [4] Smart Notes Demo (org.bindx.notes)
 echo [5] Back
 set /p app_pick="Choose (1-5): "
 if "%app_pick%"=="1" "%ADB%" install -r -d "%APK_HUB%"
@@ -552,10 +552,10 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo Which component do you want to uninstall to test missing state?
-echo [1] AI Hub Daemon (com.aihub.daemon)
-echo [2] AI Model Manager (com.aihub.manager)
-echo [3] Spoke Chat Demo (io.aihub.sample.chat)
-echo [4] Smart Notes Demo (io.aihub.sample.notes)
+echo [1] BindX Daemon (org.bindx.runtime)
+echo [2] AI Model Manager (org.bindx.manager)
+echo [3] Spoke Chat Demo (org.bindx.chat)
+echo [4] Smart Notes Demo (org.bindx.notes)
 echo [5] Back
 set /p un_pick="Choose (1-5): "
 if "%un_pick%"=="1" "%ADB%" uninstall %PKG_HUB%
@@ -570,7 +570,7 @@ goto menu
 call :check_device
 if errorlevel 1 goto menu
 echo.
-echo Uninstalling all 4 AI Hub ecosystem applications...
+echo Uninstalling all 4 BindX ecosystem applications...
 "%ADB%" uninstall %PKG_HUB%
 "%ADB%" uninstall %PKG_MANAGER%
 "%ADB%" uninstall %PKG_CHAT%
@@ -608,7 +608,7 @@ if errorlevel 1 goto menu
 goto menu
 
 :run_tests
-call run-gradle.bat :hub-client-sdk:testDebugUnitTest :ai-hub:testDebugUnitTest
+call run-gradle.bat :hub-client-sdk:testDebugUnitTest :binder-service:testDebugUnitTest
 pause
 goto menu
 
@@ -619,9 +619,9 @@ goto menu
 
 :setup_hub_storage
 "%ADB%" shell "mkdir -p '/sdcard/Documents/LLM Models'" >nul 2>&1
-"%ADB%" shell "rm -rf /sdcard/Android/data/com.aihub.daemon/files/models" >nul 2>&1
+"%ADB%" shell "rm -rf /sdcard/Android/data/org.bindx.runtime/files/models" >nul 2>&1
 "%ADB%" shell "appops set %PKG_HUB% MANAGE_EXTERNAL_STORAGE allow" >nul 2>&1
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
 exit /b 0
 
 :: Helper: Deploys a file to /sdcard/Documents/LLM Models/
@@ -831,7 +831,7 @@ echo.
 echo  [1] Fast Wipe [Soft Disable]: Rename models to *.ignore [instant, preserves gigabytes]
 echo  [2] Restore All Models: Unhide all *.ignore models back to active [instant]
 echo  [3] Actual Wipe [Hard Delete]: Permanently delete all files from device
-echo  [4] Simulate SAF Folder Grant: Configure /Documents/LLM Models in AI Hub
+echo  [4] Simulate SAF Folder Grant: Configure /Documents/LLM Models in BindX
 echo  [5] Back to main menu
 echo.
 set "cm_choice="
@@ -846,16 +846,16 @@ goto clear_models
 
 :fast_wipe
 echo.
-echo Fast Wiping models via AI Hub Daemon [renaming to *.ignore in milliseconds]...
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_FAST_WIPE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
+echo Fast Wiping models via BindX Daemon [renaming to *.ignore in milliseconds]...
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_FAST_WIPE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
 echo Fast Wipe complete! All models soft-disabled. Model count is 0. Files preserved on device.
 pause
 goto clear_models
 
 :restore_models
 echo.
-echo Restoring models via AI Hub Daemon [unhiding *.ignore and re-indexing in milliseconds]...
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_RESTORE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
+echo Restoring models via BindX Daemon [unhiding *.ignore and re-indexing in milliseconds]...
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_RESTORE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
 echo All models restored and re-indexed!
 pause
 goto clear_models
@@ -863,7 +863,7 @@ goto clear_models
 :actual_wipe
 echo.
 echo Performing ACTUAL WIPE [Permanently deleting all files from /Documents/LLM Models]...
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_ACTUAL_WIPE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_ACTUAL_WIPE_MODELS -n %PKG_HUB%/.service.TestControlReceiver"
 echo Reset complete! /Documents/LLM Models is empty.
 pause
 goto clear_models
@@ -871,8 +871,8 @@ goto clear_models
 :simulate_saf
 echo.
 echo Simulating SAF Folder Grant to /Documents/LLM Models...
-"%ADB%" shell "appops set %PKG_HUB% MANAGE_EXTERNAL_STORAGE allow && am broadcast -a com.aihub.daemon.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'"
-echo Folder 'file:///sdcard/Documents/LLM Models' configured in AI Hub Daemon!
+"%ADB%" shell "appops set %PKG_HUB% MANAGE_EXTERNAL_STORAGE allow && am broadcast -a org.bindx.runtime.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'"
+echo Folder 'file:///sdcard/Documents/LLM Models' configured in BindX Daemon!
 pause
 goto clear_models
 
@@ -897,10 +897,10 @@ goto push_done
 
 :push_done
 echo.
-echo Syncing models with AI Hub Daemon...
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_RESCAN_MODELS -n %PKG_HUB%/.service.TestControlReceiver" >nul 2>&1
-echo Done! AI Hub model catalog updated.
+echo Syncing models with BindX Daemon...
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_RESCAN_MODELS -n %PKG_HUB%/.service.TestControlReceiver" >nul 2>&1
+echo Done! BindX model catalog updated.
 pause
 goto menu
 
@@ -975,9 +975,9 @@ goto dl_done
 
 :dl_done
 echo.
-echo Starter models deployed successfully! Syncing AI Hub...
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
-"%ADB%" shell "am broadcast -a com.aihub.daemon.ACTION_RESCAN_MODELS -n %PKG_HUB%/.service.TestControlReceiver" >nul 2>&1
+echo Starter models deployed successfully! Syncing BindX...
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_CONFIGURE_FOLDER -n %PKG_HUB%/.service.TestControlReceiver --es folder_uri 'file:///sdcard/Documents/LLM Models'" >nul 2>&1
+"%ADB%" shell "am broadcast -a org.bindx.runtime.ACTION_RESCAN_MODELS -n %PKG_HUB%/.service.TestControlReceiver" >nul 2>&1
 pause
 goto menu
 
@@ -988,13 +988,13 @@ echo.
 echo ======================================================================
 echo RESET APP AUTHORIZATIONS (Consent Sheet Test Flow)
 echo ======================================================================
-echo Clearing authorized apps database from AI Hub (preserving model files)...
-"%ADB%" shell "run-as %PKG_HUB% rm -f /data/data/%PKG_HUB%/databases/aihub_daemon.db /data/data/%PKG_HUB%/databases/aihub_daemon.db-wal /data/data/%PKG_HUB%/databases/aihub_daemon.db-shm" 2>nul
+echo Clearing authorized apps database from BindX (preserving model files)...
+"%ADB%" shell "run-as %PKG_HUB% rm -f /data/data/%PKG_HUB%/databases/bindx_daemon.db /data/data/%PKG_HUB%/databases/bindx_daemon.db-wal /data/data/%PKG_HUB%/databases/bindx_daemon.db-shm" 2>nul
 "%ADB%" shell am force-stop %PKG_HUB%
 echo.
-echo AI Hub database and permissions reset! (Model GGUFs preserved)
+echo BindX database and permissions reset! (Model GGUFs preserved)
 echo Next time Spoke Chat or Smart Notes connects, the user consent bottom-sheet will be presented.
-echo Launching AI Hub Daemon...
+echo Launching BindX Daemon...
 "%ADB%" shell am start -n %PKG_HUB%/.ui.MainActivity
 pause
 goto menu

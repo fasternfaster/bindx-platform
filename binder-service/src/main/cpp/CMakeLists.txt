@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22.1)
 
-project("aihub_native")
+project("bindx_native")
 
 set(LLAMA_STANDALONE OFF CACHE BOOL "llama standalone" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "llama tests" FORCE)
@@ -17,7 +17,7 @@ add_compile_options(-O3 -DNDEBUG)
 # Our .so files MUST use 0x4000 LOAD align or the device shows
 # "16 KB page size compatibility" and Play will reject the bundle.
 #
-# This flag covers aihub_native + llama/ggml objects in THIS cmake graph.
+# This flag covers bindx_native + llama/ggml objects in THIS cmake graph.
 # Isolated whisper is linked in whisper_jni/CMakeLists.txt (same flag).
 # Transitive prebuilts are NOT covered. NDK libomp.so is 4KB-aligned and
 # triggered the S25 "16 KB compatibility" warning â€” so OpenMP stays OFF.
@@ -43,7 +43,7 @@ add_subdirectory(llama.cpp)
 
 
 add_library(
-    aihub_native
+    bindx_native
     SHARED
     native_engine.cpp
 )
@@ -54,14 +54,14 @@ find_library(
 )
 
 target_include_directories(
-    aihub_native
+    bindx_native
     PRIVATE
     llama.cpp/include
     llama.cpp/ggml/include
 )
 
 target_link_libraries(
-    aihub_native
+    bindx_native
     PRIVATE
     llama
     ggml
@@ -100,4 +100,4 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(bindx_whisper_so ALL DEPENDS ${WHISPER_JNI_SO})
-add_dependencies(aihub_native bindx_whisper_so)
+add_dependencies(bindx_native bindx_whisper_so)

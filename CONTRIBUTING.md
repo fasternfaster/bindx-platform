@@ -1,4 +1,4 @@
-# Contributing to AI Hub Android
+# Contributing to BindX Android
 
 Thank you for your interest in contributing to the on-device AI ecosystem!
 
@@ -12,8 +12,8 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 
 2. **Clone & Build:**
    ```bash
-   git clone https://github.com/aihub-org/ai-hub-android.git
-   cd ai-hub-android
+   git clone https://github.com/bindx-org/binder-service-android.git
+   cd binder-service-android
    ./gradlew assembleDebug
    ```
 

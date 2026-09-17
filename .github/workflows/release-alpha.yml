@@ -34,29 +34,29 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Faster iterations: only ai-hub + sample-spoke-chat (skip ai-model-manager, sample-smart-notes).
-      - name: Run Unit Tests (ai-hub + spoke-chat)
+      # Faster iterations: only binder-service + spoke-chat (skip binder-ui, smart-notes).
+      - name: Run Unit Tests (binder-service + spoke-chat)
         run: >
           ./gradlew
-          :ai-hub:testDebugUnitTest
-          :samples:sample-spoke-chat:testDebugUnitTest
+          :binder-service:testDebugUnitTest
+          :samples:spoke-chat:testDebugUnitTest
           --stacktrace
 
-      - name: Assemble Debug (ai-hub + spoke-chat)
+      - name: Assemble Debug (binder-service + spoke-chat)
         run: >
           ./gradlew
-          :ai-hub:assembleDebug
-          :samples:sample-spoke-chat:assembleDebug
+          :binder-service:assembleDebug
+          :samples:spoke-chat:assembleDebug
           --stacktrace
 
       - name: Stage clearly named APK assets
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp ai-hub/build/outputs/apk/debug/ai-hub-debug.apk \
-            release-apks/ai-hub-daemon-alpha-debug.apk
-          cp samples/sample-spoke-chat/build/outputs/apk/debug/sample-spoke-chat-debug.apk \
-            release-apks/sample-spoke-chat-alpha-debug.apk
+          cp binder-service/build/outputs/apk/debug/binder-service-debug.apk \
+            release-apks/binder-service-daemon-alpha-debug.apk
+          cp samples/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
+            release-apks/spoke-chat-alpha-debug.apk
           ls -la release-apks/
 
       - name: Publish / update rolling Alpha prerelease
@@ -75,8 +75,8 @@ jobs:
             Updated from `${{ github.sha }}` on `${{ github.ref_name }}`.
 
             **Apps built in this Alpha (iteration focus):**
-            1. **AI Hub daemon** (`com.aihub.daemon`) → `ai-hub-daemon-alpha-debug.apk`
-            2. **Sample Spoke Chat** (`io.aihub.sample.chat`) → `sample-spoke-chat-alpha-debug.apk`
+            1. **BindX daemon** (`org.bindx.runtime`) → `binder-service-daemon-alpha-debug.apk`
+            2. **Sample Spoke Chat** (`org.bindx.chat`) → `spoke-chat-alpha-debug.apk`
 
             AI Model Manager and Sample Smart Notes are temporarily not built/published in Alpha.
 
@@ -84,5 +84,5 @@ jobs:
 
             On your phone (logged into GitHub): **Releases → Alpha (rolling)** → download APKs → install (allow unknown sources).
           files: |
-            release-apks/ai-hub-daemon-alpha-debug.apk
-            release-apks/sample-spoke-chat-alpha-debug.apk
+            release-apks/binder-service-daemon-alpha-debug.apk
+            release-apks/spoke-chat-alpha-debug.apk

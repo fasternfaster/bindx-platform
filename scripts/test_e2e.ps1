@@ -59,8 +59,8 @@ function Take-StepScreenshot([string]$stepName) {
 # 3. Check App Installation
 Write-Host "[2/6] Verifying installed packages..." -ForegroundColor Yellow
 $packages = adb -s $Device shell pm list packages
-$hubInstalled = ($packages -match "package:com\.aihub\.daemon").Count -gt 0
-$spokeInstalled = ($packages -match "package:io\.aihub\.sample\.chat").Count -gt 0
+$hubInstalled = ($packages -match "package:com\.bindx\.daemon").Count -gt 0
+$spokeInstalled = ($packages -match "package:io\.bindx\.sample\.chat").Count -gt 0
 
 if (-not $hubInstalled) {
     Write-Error "Package org.bindx.runtime is NOT installed on $Device!"
@@ -146,7 +146,7 @@ $modelName = "Unknown"
 $tokensPerSec = "N/A"
 
 while ($sw.Elapsed.TotalSeconds -lt $TimeoutSec) {
-    $rawLogs = adb -s $Device logcat -d -s "InferencePipeline" "AIHubNative"
+    $rawLogs = adb -s $Device logcat -d -s "InferencePipeline" "BindXNative"
     $logsStr = ($rawLogs -join "`n")
     
     if (-not $loaded) {

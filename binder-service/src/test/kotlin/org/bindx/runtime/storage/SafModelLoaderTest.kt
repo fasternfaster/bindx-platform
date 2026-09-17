@@ -67,7 +67,7 @@ class SafModelLoaderTest {
 
     @Test
     fun `gguf architecture in the weight file classifies as TEXT_LLM`() {
-        val dir = createTempDirectory("aihub-gguf-scan").toFile()
+        val dir = createTempDirectory("bindx-gguf-scan").toFile()
         try {
             writeMinimalGguf(File(dir, "mystery-model.gguf"), "qwen2")
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
@@ -83,7 +83,7 @@ class SafModelLoaderTest {
 
     @Test
     fun `scanDirectory classifies from sidecar data and leaves bare onnx unavailable`() {
-        val dir = createTempDirectory("aihub-piper-scan").toFile()
+        val dir = createTempDirectory("bindx-piper-scan").toFile()
         try {
             File(dir, "en_US-lessac-medium.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
             File(dir, "en_US-lessac-medium.onnx.json").writeText(piperSidecarJson)

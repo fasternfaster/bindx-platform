@@ -5,10 +5,10 @@
 #include <string>
 #include "whisper.h"
 
-#define TAG "AIHubWhisper"
+#define TAG "BindXWhisper"
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_aihub_daemon_engine_WhisperEngine_nativeInit(
+Java_org_bindx_runtime_engine_WhisperEngine_nativeInit(
     JNIEnv* env,
     jobject /* this */,
     jstring jpath,
@@ -46,7 +46,7 @@ Java_com_aihub_daemon_engine_WhisperEngine_nativeInit(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_aihub_daemon_engine_WhisperEngine_nativeFree(
+Java_org_bindx_runtime_engine_WhisperEngine_nativeFree(
     JNIEnv* /* env */,
     jobject /* this */,
     jlong ctx_ptr
@@ -56,7 +56,7 @@ Java_com_aihub_daemon_engine_WhisperEngine_nativeFree(
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_aihub_daemon_engine_WhisperEngine_nativeTranscribe(
+Java_org_bindx_runtime_engine_WhisperEngine_nativeTranscribe(
     JNIEnv* env,
     jobject /* this */,
     jlong ctx_ptr,

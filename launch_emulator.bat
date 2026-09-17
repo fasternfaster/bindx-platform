@@ -14,5 +14,5 @@ if errorlevel 1 (
 )
 
 echo Device ready! Launching Spoke Chat...
-"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" shell am start -n io.aihub.sample.chat/.MainActivity
+"%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe" shell am start -n org.bindx.chat/.MainActivity
 echo Done! The emulator window is visible on your desktop.

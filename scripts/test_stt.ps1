@@ -33,7 +33,7 @@ $Device = Get-AdbDevice -Preferred $Device
 Write-Host "Hub STT integration test on $Device" -ForegroundColor Cyan
 
 $pkgs = (adb -s $Device shell pm list packages) -join "`n"
-if ($pkgs -notmatch "package:com\.aihub\.daemon") {
+if ($pkgs -notmatch "package:com\.bindx\.daemon") {
     throw "org.bindx.runtime is not installed on $Device"
 }
 
@@ -42,7 +42,7 @@ Start-Sleep -Seconds 2
 
 if ($ViaChat) {
     $pkgs = (adb -s $Device shell pm list packages) -join "`n"
-    if ($pkgs -notmatch "package:io\.aihub\.sample\.chat") {
+    if ($pkgs -notmatch "package:io\.bindx\.sample\.chat") {
         throw "org.bindx.chat is not installed on $Device"
     }
     adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_GRANT_APP --es package_name org.bindx.chat --es modalities 'TEXT_LLM,TTS,STT' -n $Receiver" | Out-Null
@@ -57,14 +57,14 @@ if ($ViaChat) {
     $llmTag = "TEST_CHAT_LLM_SUCCESS"
     $userTag = "TEST_CHAT_USER_MSG"
     $ttsTag = "TEST_CHAT_TTS_SUCCESS"
-    $logTags = "SpokeAudioAssistant SpokeChat ChatViewModel InferencePipeline WhisperEngine AIHubWhisper TestControlReceiver PiperTtsEngine"
+    $logTags = "SpokeAudioAssistant SpokeChat ChatViewModel InferencePipeline WhisperEngine BindXWhisper TestControlReceiver PiperTtsEngine"
 } else {
     adb -s $Device logcat -c | Out-Null
     Write-Host "Dispatching ACTION_TEST_STT text='$Text'" -ForegroundColor Gray
     adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_TEST_STT -n $Receiver --es text '$Text'" | Out-Null
     $successTag = "TEST_STT_SUCCESS"
     $failTag = "TEST_STT_FAILED"
-    $logTags = "TestControlReceiver WhisperEngine InferencePipeline AIHubWhisper"
+    $logTags = "TestControlReceiver WhisperEngine InferencePipeline BindXWhisper"
 }
 
 $deadline = (Get-Date).AddSeconds($TimeoutSec)

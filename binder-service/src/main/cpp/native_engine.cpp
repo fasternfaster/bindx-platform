@@ -8,7 +8,7 @@
 #include <chrono>
 #include "llama.h"
 
-#define TAG "AIHubNative"
+#define TAG "BindXNative"
 
 struct ModelInstance {
     llama_model* model = nullptr;
@@ -46,7 +46,7 @@ static void unload_locked() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_unloadModel(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_unloadModel(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -55,7 +55,7 @@ Java_com_aihub_daemon_engine_NativeLlamaEngine_unloadModel(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_isModelResident(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_isModelResident(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -64,7 +64,7 @@ Java_com_aihub_daemon_engine_NativeLlamaEngine_isModelResident(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_getResidentSize(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_getResidentSize(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -73,7 +73,7 @@ Java_com_aihub_daemon_engine_NativeLlamaEngine_getResidentSize(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_loadModelNative(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
     JNIEnv* env,
     jobject /* this */,
     jstring jpath,
@@ -186,17 +186,17 @@ Java_com_aihub_daemon_engine_NativeLlamaEngine_loadModelNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_loadModelFromFd(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelFromFd(
     JNIEnv* env,
     jobject thiz,
     jint file_descriptor,
     jlong file_size
 ) {
-    return Java_com_aihub_daemon_engine_NativeLlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
+    return Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_aihub_daemon_engine_NativeLlamaEngine_generateTokens(
+Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
     JNIEnv* env,
     jobject /* this */,
     jstring jprompt,

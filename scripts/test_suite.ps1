@@ -239,7 +239,7 @@ $modelName = "Warm Resident Model"
 $prefillSpeed = "N/A"
 
 while ($sc3Start.Elapsed.TotalSeconds -lt $InferenceTimeoutSec) {
-    $rawLogs = adb -s $Device logcat -d -s "InferencePipeline" "AIHubNative"
+    $rawLogs = adb -s $Device logcat -d -s "InferencePipeline" "BindXNative"
     $logsStr = ($rawLogs -join "`n")
     
     if ($logsStr -match "Loading model:\s+([^\r\n]+)") {
@@ -635,7 +635,7 @@ Verifies that when an on-device neural voice model (Piper VITS ONNX) is installe
 ## Native Logcat Diagnostics
 
 ````text
-$((adb -s $Device logcat -d -s "InferencePipeline" "AIHubNative" "TestControlReceiver" "ConsentNotificationMgr" "PiperTtsEngine" "SpokeChat") -join "`r`n")
+$((adb -s $Device logcat -d -s "InferencePipeline" "BindXNative" "TestControlReceiver" "ConsentNotificationMgr" "PiperTtsEngine" "SpokeChat") -join "`r`n")
 ````
 "@
 

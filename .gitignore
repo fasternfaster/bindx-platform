@@ -30,25 +30,25 @@ local.properties
 *.so
 *.obj
 *.a
-# cmake copies libaihub_whisper.so here; *.so already ignores the binaries
-ai-hub/src/main/jniLibs/
+# cmake copies libbindx_whisper.so here; *.so already ignores the binaries
+binder-service/src/main/jniLibs/
 
 # Unused leftovers from the whisper.cpp clone (we only vendor cmake/ggml/include/src)
-ai-hub/src/main/cpp/whisper.cpp/.devops/
-ai-hub/src/main/cpp/whisper.cpp/.dockerignore
-ai-hub/src/main/cpp/whisper.cpp/.gitignore
-ai-hub/src/main/cpp/whisper.cpp/AUTHORS
-ai-hub/src/main/cpp/whisper.cpp/Makefile
-ai-hub/src/main/cpp/whisper.cpp/README_sycl.md
-ai-hub/src/main/cpp/whisper.cpp/build-xcframework.sh
-ai-hub/src/main/cpp/whisper.cpp/close-issue.yml
+binder-service/src/main/cpp/whisper.cpp/.devops/
+binder-service/src/main/cpp/whisper.cpp/.dockerignore
+binder-service/src/main/cpp/whisper.cpp/.gitignore
+binder-service/src/main/cpp/whisper.cpp/AUTHORS
+binder-service/src/main/cpp/whisper.cpp/Makefile
+binder-service/src/main/cpp/whisper.cpp/README_sycl.md
+binder-service/src/main/cpp/whisper.cpp/build-xcframework.sh
+binder-service/src/main/cpp/whisper.cpp/close-issue.yml
 
 # Keystores & sensitive credentials
 *.jks
 *.keystore
 signing.properties
 # Exception: committed shared DEBUG keystore (private repo; never for Play/release)
-!keystore/aihub-debug.keystore
+!keystore/bindx-debug.keystore
 
 # OS files
 .DS_Store
