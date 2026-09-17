@@ -53,6 +53,11 @@ find_library(
     log
 )
 
+find_library(
+    dl-lib
+    dl
+)
+
 target_include_directories(
     bindx_native
     PRIVATE
@@ -66,6 +71,7 @@ target_link_libraries(
     llama
     ggml
     ${log-lib}
+    ${dl-lib}
 )
 
 # Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml â€” llama.cpp's

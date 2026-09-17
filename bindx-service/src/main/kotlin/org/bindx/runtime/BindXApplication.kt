@@ -29,7 +29,11 @@ class BindXApplication : Application() {
     }
 
     val database by lazy { AppDatabase.getInstance(this) }
-    val nativeEngine by lazy { NativeLlamaEngine() }
+    val nativeEngine by lazy {
+        NativeLlamaEngine().apply {
+            applicationInfo.nativeLibraryDir?.let { initEnvironment(it) }
+        }
+    }
     val onnxEngine by lazy { org.bindx.runtime.engine.OnnxEngine(this) }
     val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
     val whisperEngine by lazy { org.bindx.runtime.engine.WhisperEngine() }

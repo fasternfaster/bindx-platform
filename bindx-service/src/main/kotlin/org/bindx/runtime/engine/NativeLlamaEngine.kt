@@ -94,6 +94,15 @@ class NativeLlamaEngine {
         }
     }
 
+    fun initEnvironment(nativeLibraryDir: String) {
+        try {
+            setNativeLibraryDirNative(nativeLibraryDir)
+        } catch (_: UnsatisfiedLinkError) {
+            // Ignored in mock/host test mode
+        }
+    }
+
+    private external fun setNativeLibraryDirNative(nativeLibraryDir: String)
     private external fun loadModelNative(
         path: String?,
         fileDescriptor: Int,

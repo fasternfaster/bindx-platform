@@ -72,6 +72,22 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_getResidentSize(
     return static_cast<jlong>(g_active.size);
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_NativeLlamaEngine_setNativeLibraryDirNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jlib_dir
+) {
+    if (jlib_dir == nullptr) return;
+    const char* lib_dir = env->GetStringUTFChars(jlib_dir, nullptr);
+    if (lib_dir) {
+        std::string adsp_path = std::string(lib_dir) + ";/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp";
+        setenv("ADSP_LIBRARY_PATH", adsp_path.c_str(), 1);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "ADSP_LIBRARY_PATH configured: %s", adsp_path.c_str());
+        env->ReleaseStringUTFChars(jlib_dir, lib_dir);
+    }
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
     JNIEnv* env,
@@ -94,12 +110,6 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
         }
     }
 
-    if (path_str.empty() && fd >= 0) {
-        char proc_path[64];
-        snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fd);
-        path_str = proc_path;
-    }
-
     bool path_readable = false;
     if (!path_str.empty()) {
         if (access(path_str.c_str(), R_OK) == 0) {
@@ -111,42 +121,45 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
     }
 
     llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = 0; // Pure CPU on Android
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    mparams.check_tensors = true;
+    mparams.n_gpu_layers = 0; // Pure CPU / Hexagon backend on Android
 
     llama_model* model = nullptr;
 
-    // Route 1: Try direct file path if readable
+    // Route 1: Try direct file path if readable (app internal data or test runner)
     if (path_readable) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model directly from path: %s", path_str.c_str());
         model = llama_model_load_from_file(path_str.c_str(), mparams);
     }
 
-    // Route 2: Try /proc/self/fd/<fd>
-    if (!model && fd >= 0) {
-        char proc_path[64];
-        snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", fd);
-        __android_log_print(ANDROID_LOG_INFO, TAG, "Attempting load via proc fd: %s", proc_path);
-        model = llama_model_load_from_file(proc_path, mparams);
-    }
-
-    // Route 3: Fallback to fdopen / llama_model_load_from_file_ptr
+    // Route 0 (Direct FD / mmap Ingestion): Use dup(fd) + fdopen to feed fileno(fp) to llama.cpp's internal mmap
     if (!model && fd >= 0) {
         int dup_fd = dup(fd);
         if (dup_fd >= 0) {
             FILE* fp = fdopen(dup_fd, "rb");
             if (fp) {
-                __android_log_print(ANDROID_LOG_INFO, TAG, "Attempting load via fdopen FILE* (dup_fd=%d)", dup_fd);
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model via detached FD (orig_fd=%d, dup_fd=%d, size=%lld)",
+                                    fd, dup_fd, static_cast<long long>(file_size));
                 model = llama_model_load_from_file_ptr(fp, mparams);
-                std::fclose(fp);
+                std::fclose(fp); // Closes dup_fd cleanly
             } else {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "fdopen failed on dup_fd=%d: %s", dup_fd, strerror(errno));
                 close(dup_fd);
             }
+        } else {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "dup(fd=%d) failed: %s", fd, strerror(errno));
         }
     }
 
+    // Deterministically close the original detached FD (from ParcelFileDescriptor.detachFd)
+    // to prevent FD leaks in the persistent daemon process.
+    if (fd >= 0) {
+        close(fd);
+    }
+
     if (!model) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model from path '%s' and fd %d", path_str.c_str(), fd);
-        if (fd >= 0) close(fd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model (path='%s', fd=%d)", path_str.c_str(), fd);
         return JNI_FALSE;
     }
 
@@ -178,7 +191,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
     g_active.model = model;
     g_active.ctx = ctx;
     g_active.vocab = vocab;
-    g_active.fd = fd;
+    g_active.fd = -1;
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Model successfully resident in memory! Size: %zu bytes", g_active.size);

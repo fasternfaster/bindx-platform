@@ -235,6 +235,15 @@ class InferencePipeline(
         val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, modelId)
         Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP")
 
+        val batcher = AdaptiveTokenMicroBatcher { chunk ->
+            try {
+                callback.onToken(chunk)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         // Real on-device neural generation via llama.cpp
         val success = withContext(Dispatchers.IO) {
             app.nativeEngine.generate(
@@ -246,14 +255,12 @@ class InferencePipeline(
             ) { token ->
                 responseBuilder.append(token)
                 completionTokens++
-                try {
-                    callback.onToken(token)
-                    true
-                } catch (_: Exception) {
-                    false
-                }
+                batcher.offer(token)
             }
         }
+
+        // Guarantee any remaining buffered tokens are flushed on completion
+        batcher.flush()
 
         if (!success || responseBuilder.isEmpty()) {
             callback.onError(BindXError.ERROR_INTERNAL, "Inference engine failed to produce tokens for prompt.")
@@ -669,3 +676,61 @@ class InferencePipeline(
         return raw
     }
 }
+
+/**
+ * Adaptive token micro-batcher for Binder IPC streaming.
+ * Buffers tokens into 25ms / 4-token micro-batches, flushing immediately on sentence/structural boundaries.
+ */
+class AdaptiveTokenMicroBatcher(
+    private val maxBatchTokens: Int = 4,
+    private val maxFlushDelayMs: Long = 25L,
+    private val onFlush: (String) -> Boolean
+) {
+    private val buffer = StringBuilder()
+    private var tokenCount = 0
+    private var lastFlushTime = System.currentTimeMillis()
+
+    private fun isBoundary(token: String): Boolean {
+        return token.contains('\n') ||
+                token.contains('.') ||
+                token.contains('!') ||
+                token.contains('?') ||
+                token.contains('`') ||
+                token.contains(':') ||
+                token.contains(';') ||
+                token.contains('，') ||
+                token.contains('。') ||
+                token.contains('！') ||
+                token.contains('？')
+    }
+
+    @Synchronized
+    fun offer(token: String): Boolean {
+        buffer.append(token)
+        tokenCount++
+        val now = System.currentTimeMillis()
+        val shouldFlush = tokenCount >= maxBatchTokens ||
+                (now - lastFlushTime >= maxFlushDelayMs) ||
+                isBoundary(token)
+
+        if (shouldFlush) {
+            return flush()
+        }
+        return true
+    }
+
+    @Synchronized
+    fun flush(): Boolean {
+        if (buffer.isEmpty()) return true
+        val text = buffer.toString()
+        buffer.clear()
+        tokenCount = 0
+        lastFlushTime = System.currentTimeMillis()
+        return try {
+            onFlush(text)
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
