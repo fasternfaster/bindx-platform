@@ -1,0 +1,243 @@
+package org.bindx.chat.ui.components
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.chat.data.AttachmentItem
+
+@Composable
+fun ChatInputDock(
+    inputText: String,
+    onInputChange: (String) -> Unit,
+    attachments: List<AttachmentItem>,
+    onRemoveAttachment: (String) -> Unit,
+    onAttachImageClick: () -> Unit,
+    onAttachFileClick: () -> Unit,
+    isListening: Boolean,
+    onMicClick: () -> Unit,
+    isGenerating: Boolean,
+    onSendClick: () -> Unit,
+    onStopClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showAttachMenu by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        // Attachment preview chips
+        AnimatedVisibility(visible = attachments.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(attachments, key = { it.id }) { item ->
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF262626),
+                        border = BorderStroke(1.dp, Color(0xFF383838))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (item.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
+                                contentDescription = null,
+                                tint = Color(0xFF64B5F6),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = item.name,
+                                fontSize = 12.sp,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = "Remove",
+                                tint = Color(0xFF9E9E9E),
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onRemoveAttachment(item.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating pill dock container
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xFF1E1E1E),
+            border = BorderStroke(1.dp, Color(0xFF333333)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Plus / Attachment Button
+                Box {
+                    IconButton(
+                        onClick = { showAttachMenu = true },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Add,
+                            contentDescription = "Attach",
+                            tint = Color(0xFFB0BEC5),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = showAttachMenu,
+                        onDismissRequest = { showAttachMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Attach Document (.txt, .md, code)") },
+                            onClick = {
+                                showAttachMenu = false
+                                onAttachFileClick()
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color(0xFF81C784))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Upload Photo / Image") },
+                            onClick = {
+                                showAttachMenu = false
+                                onAttachImageClick()
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF64B5F6))
+                            }
+                        )
+                    }
+                }
+
+                // Text Input
+                TextField(
+                    value = inputText,
+                    onValueChange = onInputChange,
+                    placeholder = {
+                        Text(
+                            if (isListening) "Listening..." else "Ask anything...",
+                            fontSize = 14.sp,
+                            color = if (isListening) Color(0xFF81C784) else Color(0xFF757575)
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
+                    ),
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Send,
+                        keyboardType = KeyboardType.Text
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { onSendClick() }
+                    )
+                )
+
+                // Voice / Mic Button
+                IconButton(
+                    onClick = onMicClick,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(if (isListening) Color(0xFF2E7D32) else Color.Transparent)
+                ) {
+                    Icon(
+                        if (isListening) Icons.Default.Mic else Icons.Default.MicNone,
+                        contentDescription = "Voice Input",
+                        tint = if (isListening) Color.White else Color(0xFFB0BEC5),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Send / Stop Button
+                if (isGenerating) {
+                    IconButton(
+                        onClick = onStopClick,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF422121))
+                    ) {
+                        Icon(
+                            Icons.Default.Stop,
+                            contentDescription = "Stop",
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onSendClick,
+                        enabled = inputText.isNotBlank() || attachments.isNotEmpty(),
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (inputText.isNotBlank() || attachments.isNotEmpty())
+                                    Color(0xFF1E88E5)
+                                else
+                                    Color(0xFF2A2A2A)
+                            )
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = if (inputText.isNotBlank() || attachments.isNotEmpty()) Color.White else Color(0xFF616161),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+        }
+    }
+}

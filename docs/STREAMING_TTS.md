@@ -155,8 +155,8 @@ All still go through `AudioAssistant` single-flight (`ttsGeneration` + hub `ttsJ
 Default on device is **SERIAL** for Gemma-sized models. To force OVERLAP for experiments:
 
 ```bash
-adb shell "mkdir -p /sdcard/Android/data/io.aihub.sample.chat/files"
-adb shell "echo overlap > /sdcard/Android/data/io.aihub.sample.chat/files/tts_stream_mode"
+adb shell "mkdir -p /sdcard/Android/data/org.bindx.chat/files"
+adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_mode"
 # values: auto | overlap | serial | degraded
 ```
 

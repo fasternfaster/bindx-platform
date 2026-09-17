@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Automated ADB-driven integration test runner for AI Hub Android.
+    Automated ADB-driven integration test runner for BindX Android.
 .DESCRIPTION
     Runs end-to-end testing against an emulator or physical device.
     Monitors logcat for native engine and inference milestones, captures step
@@ -24,7 +24,7 @@ $ProjectRoot = Resolve-Path "$ScriptDir\.."
 $ReportDir = "$ProjectRoot\build\reports\e2e"
 
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "  AI Hub Android - E2E Integration Test Runner" -ForegroundColor Cyan
+Write-Host "  BindX Android - E2E Integration Test Runner" -ForegroundColor Cyan
 Write-Host "  Target Device: $Device" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
@@ -63,14 +63,14 @@ $hubInstalled = ($packages -match "package:com\.aihub\.daemon").Count -gt 0
 $spokeInstalled = ($packages -match "package:io\.aihub\.sample\.chat").Count -gt 0
 
 if (-not $hubInstalled) {
-    Write-Error "Package com.aihub.daemon is NOT installed on $Device!"
+    Write-Error "Package org.bindx.runtime is NOT installed on $Device!"
     exit 1
 }
 if (-not $spokeInstalled) {
-    Write-Error "Package io.aihub.sample.chat is NOT installed on $Device!"
+    Write-Error "Package org.bindx.chat is NOT installed on $Device!"
     exit 1
 }
-Write-Host "       com.aihub.daemon and io.aihub.sample.chat are installed." -ForegroundColor Green
+Write-Host "       org.bindx.runtime and org.bindx.chat are installed." -ForegroundColor Green
 
 function Handle-PendingConsent {
     $focus = (adb -s $Device shell dumpsys window | Select-String "mCurrentFocus") -join "`n"
@@ -82,21 +82,21 @@ function Handle-PendingConsent {
         # Tap 'Grant Access' at (765, 1900)
         adb -s $Device shell input tap 765 1900
         Start-Sleep -Seconds 1
-        adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+        adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
         Start-Sleep -Seconds 1
         return $true
     }
     return $false
 }
 
-# 4. Launch AI Hub and Spoke Chat Fresh
-Write-Host "[3/6] Launching AI Hub and Spoke Chat fresh..." -ForegroundColor Yellow
-adb -s $Device shell am force-stop io.aihub.sample.chat
+# 4. Launch BindX and Spoke Chat Fresh
+Write-Host "[3/6] Launching BindX and Spoke Chat fresh..." -ForegroundColor Yellow
+adb -s $Device shell am force-stop org.bindx.chat
 Start-Sleep -Milliseconds 500
 adb -s $Device logcat -c
-adb -s $Device shell am start -n com.aihub.daemon/.ui.MainActivity | Out-Null
+adb -s $Device shell am start -n org.bindx.runtime/.ui.MainActivity | Out-Null
 Start-Sleep -Seconds 2
-adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
 Start-Sleep -Seconds 3
 
 # Check if ConsentActivity appeared immediately on bind
@@ -106,7 +106,7 @@ if (Handle-PendingConsent) {
 }
 
 $shot1 = Take-StepScreenshot "01_chat_launched"
-$StepResults += [PSCustomObject]@{ Step = "Launch Apps"; Status = "PASS"; Details = "AI Hub & Spoke Chat launched fresh"; Screenshot = "01_chat_launched.png" }
+$StepResults += [PSCustomObject]@{ Step = "Launch Apps"; Status = "PASS"; Details = "BindX & Spoke Chat launched fresh"; Screenshot = "01_chat_launched.png" }
 
 # 5. Trigger Inference
 Write-Host "[4/6] Triggering inference prompt..." -ForegroundColor Yellow
@@ -203,11 +203,11 @@ if ($loaded -and $generationStarted) {
 # 7. Generate Test Report
 Write-Host "[6/6] Generating test report..." -ForegroundColor Yellow
 $md = @"
-# AI Hub Android - E2E Integration Test Report
+# BindX Android - E2E Integration Test Report
 
 - **Date / Time**: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
 - **Target Device**: $Device
-- **Overall Result**: $(if ($StepResults.Status -contains "FAIL") { "❌ FAIL" } else { "✅ PASS" })
+- **Overall Result**: $(if ($StepResults.Status -contains "FAIL") { "âŒ FAIL" } else { "âœ… PASS" })
 
 ## Test Steps
 
@@ -216,7 +216,7 @@ $md = @"
 "@
 
 foreach ($res in $StepResults) {
-    $statusIcon = if ($res.Status -eq "PASS") { "✅ PASS" } else { "❌ FAIL" }
+    $statusIcon = if ($res.Status -eq "PASS") { "âœ… PASS" } else { "âŒ FAIL" }
     $md += "`n| $($res.Step) | $statusIcon | $($res.Details) | ![$($res.Step)]($($res.Screenshot)) |"
 }
 

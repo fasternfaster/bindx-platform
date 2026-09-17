@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "io.aihub.sample.notes"
+    namespace = "org.bindx.notes"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.aihub.sample.notes"
+        applicationId = "org.bindx.notes"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -49,5 +49,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md â€” NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

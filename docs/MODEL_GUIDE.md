@@ -1,4 +1,4 @@
-﻿# AI Hub Mobile Model Acquisition & Direct Download Guide
+# BindX Mobile Model Acquisition & Direct Download Guide
 
 This guide provides **direct, 1-click download links** for verified, mobile-optimized models designed to run locally on Android devices without internet access.
 
@@ -21,25 +21,25 @@ Every model in this suite is curated to run smoothly on devices with **2.5 GB to
 
 ---
 
-## 2. How to Install Models into AI Hub
+## 2. How to Install Models into BindX
 
 ### Method A: Automated 1-Click via `install-and-run.bat` (Easiest for PC/Emulator)
 1. Open a terminal and run `install-and-run.bat` from the repository root.
 2. Choose option `[15] Download & Push Curated Mobile Starter Pack`.
-3. The script automatically downloads the verified files via `curl`, creates their JSON metadata sidecars, and pushes them directly to `/sdcard/Android/data/com.aihub.daemon/files/models/` via ADB.
+3. The script automatically downloads the verified files via `curl`, creates their JSON metadata sidecars, and pushes them directly to `/sdcard/Android/data/org.bindx.runtime/files/models/` via ADB.
 
 ---
 
 ### Method B: 1-Tap In-App Download via AI Model Manager
 1. Launch **AI Model Manager** on your Android device.
 2. In the **Curated Starter Pack** section, tap `Download` next to any model (e.g., Qwen 2.5 0.5B or Whisper Tiny).
-3. The model downloads in the background with notification progress and is instantly indexed by AI Hub.
+3. The model downloads in the background with notification progress and is instantly indexed by BindX.
 
 ---
 
 ### Method C: Drag & Drop via Storage Access Framework (SAF)
 1. Download any `.gguf` file using Chrome or another browser directly on your Android device.
-2. Open **AI Hub**.
+2. Open **BindX**.
 3. In the **Model Storage Directories** card, tap **[ + Add Folder ]**.
 4. Select your `Downloads` directory (or your custom models folder) and tap **Allow Access**.
 5. Tap **[ ↻ Rescan ]** — your model will appear immediately in the models list!
@@ -57,7 +57,7 @@ If you already use LM Studio on your computer:
 
 ## 3. Creating Metadata Sidecar Files (`.json`)
 
-AI Hub automatically detects `.gguf` files even without sidecars. However, you can attach a JSON sidecar file alongside any model for rich capabilities and tier categorization.
+BindX automatically detects `.gguf` files even without sidecars. However, you can attach a JSON sidecar file alongside any model for rich capabilities and tier categorization.
 
 Example: `qwen2.5-0.5b-instruct-q4_k_m.json`:
 ```json

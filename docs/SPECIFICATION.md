@@ -16,8 +16,8 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
                                     │ 1. AIDL (Binder IPC)
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        App 1: AI Hub (Daemon)                          │
-│                      Package: com.aihub.daemon                         │
+│                        App 1: BindX (Daemon)                          │
+│                      Package: org.bindx.runtime                         │
 │                    Manifest: ZERO INTERNET PERMISSION                  │
 │                                                                        │
 │ • Local gatekeeper & app consent engine (UID + Cert SHA-256)           │
@@ -30,7 +30,7 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │                   App 2: AI Model & Cloud Manager                      │
-│                      Package: com.aihub.manager                        │
+│                      Package: org.bindx.manager                        │
 │                       Manifest: HAS INTERNET                           │
 │                                                                        │
 │ • Catalog discovery & background downloader (WorkManager)              │
@@ -43,7 +43,7 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
                                     ▼ (Optional Power Extension)
 ┌────────────────────────────────────────────────────────────────────────┐
 │                     App 3: Agentic Action Harness                      │
-│                      Package: com.aihub.harness                        │
+│                      Package: com.bindx.harness                        │
 │                                                                        │
 │ • High-privilege manifest (Accessibility, Overlay, Screen Capture)     │
 │ • Floating HUD with Emergency Kill Switch & action confirmation cards  │
@@ -56,7 +56,7 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
 
 ## 2. Core Application Specifications
 
-### App 1: AI Hub (`com.aihub.daemon`)
+### App 1: BindX (`org.bindx.runtime`)
 * **Network Boundary:** Completely omits `android.permission.INTERNET`. Provably air-gapped; cannot leak prompt or inference data to any network socket.
 * **Storage Footprint:** ~35 MB base APK. Bundles zero weights. Loads models strictly via user-granted Storage Access Framework (SAF) tree URIs.
 * **Security & Auth:**
@@ -67,13 +67,13 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
 * **Modality Kill-Switches:** Master hardware toggles let users disable entire pipelines (`Text LLM`, `Audio STT/TTS`, `Vision`, `Image Gen`). Disabling a modality immediately unmaps resident memory and rejects spoke requests with `ERROR_MODALITY_DISABLED` (405).
 * **Native Memory Management:** Maps models into virtual memory using POSIX zero-copy `mmap(MAP_PRIVATE)` on detached native file descriptors (`pfd.detachFd()`). Automatically unmaps resident memory on `ComponentCallbacks2.onTrimMemory()`, after 45 seconds of idle inactivity, or via sequential eviction before launching heavy diffusion workloads.
 
-### App 2: Model & Cloud Manager (`com.aihub.manager`)
+### App 2: Model & Cloud Manager (`org.bindx.manager`)
 * **Network Boundary:** Holds `android.permission.INTERNET` and `FOREGROUND_SERVICE_DATA_SYNC`.
 * **Download Destination:** Downloads `.gguf` / `.onnx` weight binaries and metadata sidecar `.json` files directly into the user's selected SAF document tree (`/Documents/Models/`).
-* **Clean Uninstallation:** Because models live in shared user storage, users can download models, configure sidecars, and uninstall this app. The AI Hub daemon continues running offline uninterrupted.
+* **Clean Uninstallation:** Because models live in shared user storage, users can download models, configure sidecars, and uninstall this app. The BindX daemon continues running offline uninterrupted.
 * **Cloud API Gateway:** Stores third-party API keys (Gemini, Claude, OpenAI) encrypted in `EncryptedSharedPreferences` backed by the Android Keystore. Exposes a private AIDL service protected by `android:protectionLevel="signature"` to stream cloud completions if local hardware is throttled or cloud routing is requested.
 
-### App 3: Agentic Action Harness (`com.aihub.harness`)
+### App 3: Agentic Action Harness (`com.bindx.harness`)
 * **Role:** Optional power extension for screen automation, UI understanding, and device actions.
 * **UI Structure:** A persistent floating pill (`SYSTEM_ALERT_WINDOW`) displaying current agent status, action confidence, and human-in-the-loop approval cards (`[Approve]`, `[Skip]`, `[Abort]`).
 * **Screen Ingestion:** Uses Android's official `VoiceInteractionSession` (Assistant API) for structured accessibility node capture, falling back to `MediaProjection` or `AccessibilityService` when necessary.
@@ -106,7 +106,7 @@ To prevent the Hub from bloating into an opinionated, unmaintainable monolithic 
 * Speaker diarization clustering (grouping speaker voice embeddings into named conversation profiles).
 * User editing interface, conversation history, and domain-specific prompt engineering.
 
-### AI Hub Responsibilities
+### BindX Responsibilities
 * Raw compute execution runtimes (`whisper.cpp`, `llama.cpp`, `Sherpa-ONNX`, `LiteRT`).
 * NPU/GPU context pooling and hardware acceleration routing.
 * **Sequential Memory Staging:** Unmapping Whisper before mapping Gemma/Llama to keep peak RAM spikes within device thresholds.
@@ -157,7 +157,7 @@ To make dynamic composition actionable, the Hub scans metadata sidecars (or extr
 When a Spoke app connects, it queries the Hub's runtime state to determine what features can be surfaced in its own UI:
 
 ```kotlin
-// In AI Hub Daemon Service
+// In BindX Daemon Service
 override fun getSystemCapabilityManifest(): CapabilityManifest {
     val activeModels = modelPool.getResidentModels()
     
@@ -176,7 +176,7 @@ override fun getSystemCapabilityManifest(): CapabilityManifest {
 ### Additive RAM Formula & Dynamic Dispatcher
 $$\text{RAM}_{\text{active}} = \text{RAM}_{\text{OS}} + \sum_{m \in \text{Active}} \left( \text{Weights}_m + \text{KV\_Cache}_m + \text{ScratchBuffer}_m \right)$$
 
-When an inference request arrives, the AI Hub does not simply query a fixed model. It executes a dynamic multi-tier routing pipeline:
+When an inference request arrives, the BindX does not simply query a fixed model. It executes a dynamic multi-tier routing pipeline:
 
 ```
                   Incoming InferenceRequest (Modality: TEXT_LLM, RequiresTools: true)
@@ -250,8 +250,8 @@ val summarizerRecipe = AiRecipe(
 ### 2. Passing the Recipe Across Apps
 * **Case A: Model Manager Is Already Installed (Direct Intent):**
   ```kotlin
-  val intent = Intent("com.aihub.manager.action.FULFILL_RECIPE").apply {
-      setPackage("com.aihub.manager")
+  val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
+      setPackage("org.bindx.manager")
       putExtra("EXTRA_RECIPE_MODALITY", recipe.requiredModality.name)
       putExtra("EXTRA_SUGGESTED_MODEL", recipe.suggestedModelId)
       putExtra("EXTRA_CALLING_APP_NAME", recipe.callingAppName)
@@ -265,7 +265,7 @@ val summarizerRecipe = AiRecipe(
       "model=${recipe.suggestedModelId}&modality=${recipe.requiredModality}&app=${recipe.callingAppName}",
       "UTF-8"
   )
-  val playStoreUri = Uri.parse("https://play.google.com/store/apps/details?id=com.aihub.manager&referrer=$encodedRecipe")
+  val playStoreUri = Uri.parse("https://play.google.com/store/apps/details?id=org.bindx.manager&referrer=$encodedRecipe")
   context.startActivity(Intent(Intent.ACTION_VIEW, playStoreUri))
   ```
   *When installed and opened for the first time, Model Manager queries the Google Play Install Referrer API, parses the query string, and immediately launches the setup sheet for that exact model.*
@@ -291,7 +291,7 @@ Instead of dumping the user into the full catalog, the Model Manager displays a 
 ```
 When the user taps **Download & Continue**:
 1. Manager starts a foreground service download with a live progress bar.
-2. Once the `.gguf` and `.json` sidecar land in the SAF folder, it registers approval in AI Hub.
+2. Once the `.gguf` and `.json` sidecar land in the SAF folder, it registers approval in BindX.
 3. It sets `setResult(Activity.RESULT_OK)` and calls `finish()`.
 4. The user is instantly returned to the Spoke App, where the feature triggers seamlessly.
 
@@ -308,7 +308,7 @@ When the user taps **Download & Continue**:
 ## 7. First-Time Setup & Storage Management
 
 ### Zero APK Weight Bloat
-* The AI Hub APK **ships with zero model weights** to keep the base download tiny (~35 MB).
+* The BindX APK **ships with zero model weights** to keep the base download tiny (~35 MB).
 * Initial setup requires a clear user download choice:
   * **Option 1: Quick Starter Pack ("Blue Pill")**: 1-tap download of an ultra-compact, high-utility nano model (~200–300 MB, e.g. SmolLM2 360M or Qwen 2.5 0.5B). Best for fast onboarding on constrained storage.
   * **Option 2: Full Power Suite ("Red Pill / Go for broke")**: Batch downloads the complete recommended suite (Chat LLM + Whisper Audio + Embeddings) for users with ample storage who want all modalities enabled immediately.
@@ -316,7 +316,7 @@ When the user taps **Download & Continue**:
 
 ### Model Viewing & Deletion (Both Apps)
 Users have full agency over storage across both applications:
-* **In AI Hub:** Settings $\rightarrow$ Installed Models list shows filename, tier, modality, resident state, and disk space occupied. Includes a **Delete** icon with confirmation dialog that unmaps the file and deletes it from user SAF storage.
+* **In BindX:** Settings $\rightarrow$ Installed Models list shows filename, tier, modality, resident state, and disk space occupied. Includes a **Delete** icon with confirmation dialog that unmaps the file and deletes it from user SAF storage.
 * **In Model Manager:** Installed Models tab displays local files with storage size, active status, and one-tap **Delete / Free Space** action.
 
 ---
@@ -332,12 +332,12 @@ Users have full agency over storage across both applications:
 
 ## 9. Architectural Invariant: Strict Single-Hub Routing & No Client-Side Cloud Bypass
 
-A foundational architectural requirement of the AI Hub ecosystem is:
-> **"If an app uses AI, it must do it all through AI Hub so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."**
+A foundational architectural requirement of the BindX ecosystem is:
+> **"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."**
 
 1. **Anti-Pattern (Bypass):** A spoke application containing its own cloud API keys or networking logic to route prompts directly to third-party cloud LLMs (e.g. Gemini, OpenAI, Anthropic). This bypasses daemon consent, evades token quotas, violates zero-internet verification, and blinds the user audit log.
-2. **Authorized Path (Hub Gateway):** If a spoke application desires or permits cloud fallback, it requests it through the AI Hub daemon. If the user and policy permit cloud fallback, the AI Hub daemon delegates the request to the Model Manager's `CloudGatewayService` over signature-protected IPC. The prompt and route are logged by AI Hub in the local audit database (`AuditLogEntity`).
-3. **Permissible Edge Exception:** Micro-embedded on-device models (< 5 MB) running locally inside the spoke app process strictly for pre-IPC sensor classification (such as Silero VAD or voice vs. noise detection) are permitted to operate standalone without routing through AI Hub.
+2. **Authorized Path (Hub Gateway):** If a spoke application desires or permits cloud fallback, it requests it through the BindX daemon. If the user and policy permit cloud fallback, the BindX daemon delegates the request to the Model Manager's `CloudGatewayService` over signature-protected IPC. The prompt and route are logged by BindX in the local audit database (`AuditLogEntity`).
+3. **Permissible Edge Exception:** Micro-embedded on-device models (< 5 MB) running locally inside the spoke app process strictly for pre-IPC sensor classification (such as Silero VAD or voice vs. noise detection) are permitted to operate standalone without routing through BindX.
 4. **No incentive to ship a private runtime:** The user owns the device; Hub manages inference. Optional micromanage APIs (§4, §18) must be rich enough that a spoke has no reason to bundle llama.cpp / Whisper / a second copy of the same GGUF. Direct client-side engines (except the <5 MB edge exception) are an anti-pattern equal to cloud bypass.
 
 ---
@@ -386,7 +386,7 @@ Code generated by on-device models is rendered with high-fidelity syntax highlig
 
 ## 14. Hierarchical Conversation Inspector (Audit Logs)
 
-The AI Hub daemon provides a transparent, chat-first 3-level audit inspection interface:
+The BindX daemon provides a transparent, chat-first 3-level audit inspection interface:
 
 1. **Level 1 (App Rollup Table):** Collapsible card of connected apps by recent activity (message counts, sessions, last used).
 2. **Level 2 (Session Browser):** Distinct conversation sessions with timestamps and turn counts.
@@ -408,18 +408,18 @@ The AI Hub daemon provides a transparent, chat-first 3-level audit inspection in
 
 ## 15. Zero-Trust Consent & Full-Width Security Dialog
 
-To safeguard user privacy without degrading user experience, AI Hub implements a zero-trust authorization architecture:
+To safeguard user privacy without degrading user experience, BindX implements a zero-trust authorization architecture:
 
 1. **Zero Preset Default:** Fresh installations ship with zero pre-authorized packages. Any new connection attempt by a spoke application triggers an authorization challenge.
 2. **Dual-Channel User Prompting (one heads-up, one dialog):**
-   - **Interactive Foreground Popup:** When a spoke app requests access, AI Hub launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single sheet).
+   - **Interactive Foreground Popup:** When a spoke app requests access, BindX launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single sheet).
    - **Heads-Up System Notification:** High-priority notification (`IMPORTANCE_HIGH`) with the **spoke launcher icon** (large icon) and **friendly app label** first — never lead with the raw package name (package may appear secondary/small).
 3. **Single Multi-Modality Consent Batch:** Rapid `hasCapability` / `getAvailableModels` / inference probes for the same package accumulate into one pending modality list (e.g. `TEXT_LLM` + `TTS` + `STT` when Spoke Chat asks for them). Approving once merges **all** listed modalities into `AuthorizedApp.allowedModalities`.
 4. **Factual Have / Need Inventory (not cheerleading):** For each requested modality the consent sheet shows Hub’s installed-model inventory:
    - **Ready — {model display name}** when a matching available model exists.
    - **Needs download — add from Models** when none is installed.
    - Primary CTA: **Approve**. When any modality needs a model: **Approve & add missing models** (grants access, then opens Hub Models wishlist and Model Manager if installed).
-5. **Full-Width Translucent Design + insets:** `Theme.AiHub.Dialog` utilizes `android:Theme.Material.NoActionBar` with a translucent window; the card uses safe-drawing window insets and a max height so primary actions stay above system navigation. Capability badges (e.g., `Text Generation`, `Automatic Speech Recognition`) use shared color-coded `ModalityChip`s (`maxLines = 1, softWrap = false`) — same chips on Apps tab and the permissions editor.
+5. **Full-Width Translucent Design + insets:** `Theme.BindX.Dialog` utilizes `android:Theme.Material.NoActionBar` with a translucent window; the card uses safe-drawing window insets and a max height so primary actions stay above system navigation. Capability badges (e.g., `Text Generation`, `Automatic Speech Recognition`) use shared color-coded `ModalityChip`s (`maxLines = 1, softWrap = false`) — same chips on Apps tab and the permissions editor.
 6. **Actions-first consent (next-next-next):** **Deny / Approve** (and **Approve & add missing models** when inventory needs downloads) sit at the **top** of the sheet under the app header; modality Have/Need list and duration options scroll below so first-run auth does not bury OK behind bottom nav.
 7. **Granular Access Duration** (UI order: **Always → 24h → 7d → Session**):
    - **Always:** Persistent trust recorded in Room database until explicitly revoked.
@@ -427,7 +427,7 @@ To safeguard user privacy without degrading user experience, AI Hub implements a
    - **7 Days:** Access remains valid for one week, then re-prompts.
    - **Current Session:** Access expires when the spoke app closes or after 15 minutes of inactivity.
    - **Default = Always**, tunable in Hub Settings → **Default Consent Duration** (Always / 24h / 7d / Session). Pref key `consent_default_duration_hours` in `ai_hub_prefs`.
-8. **Instantaneous Revocation Semantics:** Clicking **Revoke** on any connected application in AI Hub immediately deletes its database record by package name. Subsequent IPC calls from that package are instantly blocked with `ERROR_UNAUTHORIZED` (401) and generate a new authorization challenge.
+8. **Instantaneous Revocation Semantics:** Clicking **Revoke** on any connected application in BindX immediately deletes its database record by package name. Subsequent IPC calls from that package are instantly blocked with `ERROR_UNAUTHORIZED` (401) and generate a new authorization challenge.
 9. **Default grant-all:** When asking for authorization, the default is to **grant all requested modalities**. Users can uncheck. Hub Settings can change that default (alongside Default Consent Duration).
    *Current: Always duration + multi-modality batch merge on Approve. No Hub setting for “grant-all vs ask each modality.”*
 10. **Modality disable:** Users can disable a whole modality **globally** (kill switches) or **per app** (`allowedModalities`).
@@ -439,20 +439,20 @@ To safeguard user privacy without degrading user experience, AI Hub implements a
 
 To keep on-device storage organized and eliminate UI clutter:
 
-1. **Consolidated Model Storage Section:** AI Hub replaces fragmented storage buttons with a unified **Model Storage Directories** card displaying active directory counts, internal system paths, and connected external folders.
+1. **Consolidated Model Storage Section:** BindX replaces fragmented storage buttons with a unified **Model Storage Directories** card displaying active directory counts, internal system paths, and connected external folders.
 2. **Single-Action Add & Rescan:** Users configure additional storage locations via a single **Add Model Folder** action (via Storage Access Framework `ACTION_OPEN_DOCUMENT_TREE`) accompanied by a **Rescan** trigger that discovers newly added GGUF weights.
 3. **External Model Ingestion:** Quick links directly navigate to Hugging Face and LM Studio.
-4. **Desktop-to-Device Push Pipeline (`install-and-run.bat`):** Option `[14] Push Local GGUF Model to Emulator` automates pushing GGUF weights and sidecar metadata from PC/LM Studio (`.lmstudio/models/...`) directly to the emulator's app storage (`/sdcard/Android/data/com.aihub.daemon/files/models/`), enabling seamless local model testing.
+4. **Desktop-to-Device Push Pipeline (`install-and-run.bat`):** Option `[14] Push Local GGUF Model to Emulator` automates pushing GGUF weights and sidecar metadata from PC/LM Studio (`.lmstudio/models/...`) directly to the emulator's app storage (`/sdcard/Android/data/org.bindx.runtime/files/models/`), enabling seamless local model testing.
 
 ---
 
 ## 17. Multi-Capable Local Inference Engine Architecture (LM Studio for Mobile)
 
-The long-term vision of AI Hub is to serve as a **multi-capable local inference engine**—analogous to LM Studio on desktop, but natively engineered for mobile hardware constraints:
+The long-term vision of BindX is to serve as a **multi-capable local inference engine**—analogous to LM Studio on desktop, but natively engineered for mobile hardware constraints:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        AI Hub Native Engine Core                       │
+│                        BindX Native Engine Core                       │
 │                                                                        │
 │  ┌──────────────────────┐ ┌──────────────────────┐ ┌────────────────┐  │
 │  │   LLM Text Engine    │ │  Whisper STT Engine  │ │  Piper TTS     │  │
@@ -481,7 +481,7 @@ The long-term vision of AI Hub is to serve as a **multi-capable local inference 
    - Image inputs analyzed via Vision Projector (`SmolVLM` / `Moondream`).
    - Image generation requests dispatched to compact local diffusion models (< 500 MB, e.g., `BK-SDM-Tiny-LCM`).
 2. **Parallel Threads & Cooperative Execution:** Independent modalities execute across dedicated background worker threads, allowing continuous audio streaming while token generation is in progress.
-3. **Mid-Session Model Switching:** Users can switch the active text model mid-session (e.g. from a compact 0.5B model to a 1.7B model). Spoke Chat preserves the full conversational tree, automatically constructs the ancestral prompt context for the new model, and AI Hub audits each turn with its corresponding model route.
+3. **Mid-Session Model Switching:** Users can switch the active text model mid-session (e.g. from a compact 0.5B model to a 1.7B model). Spoke Chat preserves the full conversational tree, automatically constructs the ancestral prompt context for the new model, and BindX audits each turn with its corresponding model route.
 
 ---
 
@@ -490,7 +490,7 @@ The long-term vision of AI Hub is to serve as a **multi-capable local inference 
 To ensure models remain accessible to end-users without losing technical fidelity:
 
 1. **User Model Aliasing & Display Naming:**
-   - Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) to loaded models via AI Hub.
+   - Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) to loaded models via BindX.
    - Aliases are stored persistently in client-side key-value preferences.
    - **Technical Metadata Integrity:** Renaming affects display presentation only. Internal IPC identifiers (`modelId`), file descriptors, model architecture tags (`TEXT_LLM • NANO`), context window constraints, and tuning parameters remain completely unaltered in the Model Tuning Sheet and Conversation Inspector.
 2. **Engaging Cycling Status Words & Token Stream Hygiene:**
@@ -507,10 +507,10 @@ To ensure models remain accessible to end-users without losing technical fidelit
 
 ## 19. Storage Topology & Dual-Source Discovery
 
-AI Hub organizes on-device models across two distinct storage tiers:
+BindX organizes on-device models across two distinct storage tiers:
 
 1. **Default App Storage (Internal Scoped Directory):**
-   - Path: `/Android/data/com.aihub.daemon/files/models/`
+   - Path: `/Android/data/org.bindx.runtime/files/models/`
    - Purpose: Direct staging location for models pushed via developer tooling (`adb push`), automated desktop scripts (`install-and-run.bat`), and background downloads from the Model Manager.
    - Permissions: Accessible directly by the daemon process without requiring SAF permission dialogues.
 2. **External User Storage (Storage Access Framework Trees):**
@@ -525,14 +525,14 @@ AI Hub organizes on-device models across two distinct storage tiers:
 
 ## 20. Data Ownership & Retention (Spoke vs Hub)
 
-Spoke apps and AI Hub **choose independently** how they keep data. They must not assume a shared media store.
+Spoke apps and BindX **choose independently** how they keep data. They must not assume a shared media store.
 
 ### Spoke Chat (`samples/sample-spoke-chat`)
 * Owns **text conversation trees** (persist transcripts / branches locally).
 * **Regenerates TTS** on demand for assistant message playback (speaker icon → Hub TTS). Does **not** archive synthesized WAV as chat history.
 * **Never stores user voice prompts** (no mic WAV / PCM retained in Chat session storage). User utterances become text nodes only after STT.
 
-### AI Hub (`com.aihub.daemon`)
+### BindX (`org.bindx.runtime`)
 * Owns the **audit trail** for transparency and debugging: prompts, responses, routes, tokens, timing, and (when retained) TTS audio artifacts under Hub cache (`tts_audio/`).
 * **Configurable retention window** (days; `0` = keep forever) prunes Room audit rows and expired TTS/STT WAV files (`tts_audio/`, `stt_audio/`).
 * **Keep user voice** is an explicit opt-in setting (default **off**). When off, Hub must not persist mic/STT audio payloads in audit logs (redact `data:audio` / large PCM via `AuditRetention.sanitizeSttPromptForAudit`). Transcript text and assistant TTS may still be retained per the retention window.
@@ -547,7 +547,7 @@ Spoke apps and AI Hub **choose independently** how they keep data. They must not
 
 Keep this section, [`TODO.md`](../TODO.md), [`docs/TRACE.md`](TRACE.md), and [`IN_PROGRESS.md`](../IN_PROGRESS.md) updated together. `docs/ROADMAP.md` is a phase archive — do not implement from it.
 
-**Product law:** the user owns the device and manages inference in AI Hub. Apps request; Hub assigns; users override.
+**Product law:** the user owns the device and manages inference in BindX. Apps request; Hub assigns; users override.
 
 ### Shipped behavior (must stay accurate)
 1. **Alpha focus:** Hub daemon + Sample Spoke Chat only in CI/Alpha until Model Manager / Smart Notes re-enabled.

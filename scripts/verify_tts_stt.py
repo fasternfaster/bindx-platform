@@ -23,8 +23,8 @@ except ImportError:
 def pull_latest_wav_from_device(device_id: str, local_output: str) -> str:
     # Try sdcard path first, then run as run-as
     cmds = [
-        ["adb", "-s", device_id, "shell", "run-as", "com.aihub.daemon", "ls", "-t", "cache/tts_audio/"],
-        ["adb", "-s", device_id, "shell", "ls", "-t", "/sdcard/Android/data/com.aihub.daemon/cache/tts_audio/"]
+        ["adb", "-s", device_id, "shell", "run-as", "org.bindx.runtime", "ls", "-t", "cache/tts_audio/"],
+        ["adb", "-s", device_id, "shell", "ls", "-t", "/sdcard/Android/data/org.bindx.runtime/cache/tts_audio/"]
     ]
     
     latest_file = None
@@ -44,9 +44,9 @@ def pull_latest_wav_from_device(device_id: str, local_output: str) -> str:
     print(f"Found latest WAV: {latest_file} (run_as={use_run_as})")
     if use_run_as:
         with open(local_output, "wb") as f:
-            subprocess.run(["adb", "-s", device_id, "exec-out", "run-as", "com.aihub.daemon", "cat", f"cache/tts_audio/{latest_file}"], stdout=f, check=True)
+            subprocess.run(["adb", "-s", device_id, "exec-out", "run-as", "org.bindx.runtime", "cat", f"cache/tts_audio/{latest_file}"], stdout=f, check=True)
     else:
-        remote_path = f"/sdcard/Android/data/com.aihub.daemon/cache/tts_audio/{latest_file}"
+        remote_path = f"/sdcard/Android/data/org.bindx.runtime/cache/tts_audio/{latest_file}"
         subprocess.run(["adb", "-s", device_id, "pull", remote_path, local_output], check=True)
 
     return local_output
@@ -112,7 +112,7 @@ def main():
     parser = argparse.ArgumentParser(description="Zero-token TTS/STT round-trip evaluation")
     parser.add_argument("--wav", help="Local WAV file path to evaluate")
     parser.add_argument("--device", default="emulator-5554", help="ADB device ID to pull latest WAV from")
-    parser.add_argument("--expected", default="AI Hub neural speech synthesis is operational.", help="Expected spoken text")
+    parser.add_argument("--expected", default="BindX neural speech synthesis is operational.", help="Expected spoken text")
     parser.add_argument("--threshold", type=float, default=0.60, help="Minimum word similarity threshold (0.0 to 1.0)")
     args = parser.parse_args()
 

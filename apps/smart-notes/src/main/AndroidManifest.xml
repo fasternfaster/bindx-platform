@@ -4,10 +4,10 @@
     <!-- STRICT OFFLINE GUARANTEE: Zero Internet Permission -->
 
     <queries>
-        <package android:name="com.aihub.daemon" />
+        <package android:name="org.bindx.runtime" />
     </queries>
 
-    <uses-permission android:name="com.aihub.daemon.permission.BIND_AI_SERVICE" />
+    <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
 
     <application
         android:allowBackup="true"

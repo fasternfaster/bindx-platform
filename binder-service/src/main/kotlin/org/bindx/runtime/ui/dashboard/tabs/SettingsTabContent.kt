@@ -1,0 +1,313 @@
+package org.bindx.runtime.ui.dashboard.tabs
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.runtime.privacy.ConsentPrefs
+import org.bindx.runtime.ui.dashboard.ModalitySwitchesCard
+
+@Composable
+fun SettingsTabContent(
+    textEnabled: Boolean,
+    audioEnabled: Boolean,
+    visionEnabled: Boolean,
+    isSwitchesExpanded: Boolean,
+    onToggleSwitchesExpand: () -> Unit,
+    onTextEnabledChange: (Boolean) -> Unit,
+    onAudioEnabledChange: (Boolean) -> Unit,
+    onVisionEnabledChange: (Boolean) -> Unit,
+    modelCount: Int,
+    configuredFolderCount: Int,
+    appCount: Int,
+    auditRetentionDays: Int,
+    keepUserVoice: Boolean,
+    onAuditRetentionDaysChange: (Int) -> Unit,
+    onKeepUserVoiceChange: (Boolean) -> Unit,
+    defaultConsentDurationHours: Int,
+    onDefaultConsentDurationHoursChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(vertical = 16.dp)
+    ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF16291C)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF1B5E20)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Security,
+                        contentDescription = "Privacy Shield",
+                        tint = Color(0xFF00E676),
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column {
+                        Text(
+                            "Privacy First & 100% On-Device",
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF00E676),
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            "Your prompts, conversations, notes, and neural models run entirely locally. The BindX service intentionally omits the android.permission.INTERNET permission, providing a zero-leak guarantee.",
+                            fontSize = 12.sp,
+                            color = Color(0xFFDDDDDD),
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Storage,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Audit Retention",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Hub keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS â€” it never stores your mic audio.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        if (auditRetentionDays <= 0) "Keep audit forever"
+                        else "Keep audit for $auditRetentionDays days",
+                        fontSize = 12.sp,
+                        color = Color(0xFF80D8FF),
+                        fontWeight = FontWeight.Medium
+                    )
+                    Slider(
+                        value = auditRetentionDays.toFloat().coerceIn(0f, 90f),
+                        onValueChange = { onAuditRetentionDaysChange(it.toInt()) },
+                        valueRange = 0f..90f,
+                        steps = 17,
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFF80D8FF),
+                            activeTrackColor = Color(0xFF80D8FF)
+                        )
+                    )
+                    Text(
+                        "0 = forever Â· prunes Room logs and expired TTS WAV cache",
+                        fontSize = 10.sp,
+                        color = Color(0xFF78909C)
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = Color(0xFF2C3E50))
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Keep user voice",
+                                fontSize = 13.sp,
+                                color = Color.White,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                "When off, Hub does not retain mic/STT audio payloads (default).",
+                                fontSize = 11.sp,
+                                color = Color(0xFF78909C),
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Switch(
+                            checked = keepUserVoice,
+                            onCheckedChange = onKeepUserVoiceChange,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color(0xFF00E676),
+                                checkedTrackColor = Color(0xFF1B5E20)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Security,
+                            contentDescription = null,
+                            tint = Color(0xFF00E676),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Default Consent Duration",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Pre-selects the grant length on new app authorization prompts. Change anytime; existing grants are unchanged.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ConsentPrefs.OPTIONS.forEach { hours ->
+                            val selected = defaultConsentDurationHours == hours
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onDefaultConsentDurationHoursChange(hours) },
+                                label = {
+                                    Text(
+                                        ConsentPrefs.shortLabelFor(hours),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF1B3828),
+                                    selectedLabelColor = Color(0xFF00E676),
+                                    containerColor = Color(0xFF24303F),
+                                    labelColor = Color(0xFFB0BEC5)
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = Color(0xFF37474F),
+                                    selectedBorderColor = Color(0xFF00E676)
+                                )
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        ConsentPrefs.descriptionFor(defaultConsentDurationHours),
+                        fontSize = 11.sp,
+                        color = Color(0xFF78909C)
+                    )
+                }
+            }
+        }
+
+        item {
+            ModalitySwitchesCard(
+                textEnabled = textEnabled,
+                audioEnabled = audioEnabled,
+                visionEnabled = visionEnabled,
+                isExpanded = isSwitchesExpanded,
+                onToggleExpand = onToggleSwitchesExpand,
+                onTextEnabledChange = onTextEnabledChange,
+                onAudioEnabledChange = onAudioEnabledChange,
+                onVisionEnabledChange = onVisionEnabledChange
+            )
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "System & Daemon Diagnostics",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = Color(0xFF333333))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    DiagnosticRow("Daemon Service", "Running (Foreground Service)")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticRow("IPC Interface", "AIDL (org.bindx.runtime)")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticRow("Installed Models", "$modelCount")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticRow("Monitored Directories", "$configuredFolderCount")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticRow("Connected Applications", "$appCount")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    DiagnosticRow("Network Access", "None (No INTERNET permission)")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, fontSize = 12.sp, color = Color(0xFF9E9E9E))
+        Text(text = value, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
+    }
+}

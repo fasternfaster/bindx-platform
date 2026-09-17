@@ -2,11 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <queries>
-        <package android:name="com.aihub.daemon" />
-        <package android:name="com.aihub.manager" />
+        <package android:name="org.bindx.runtime" />
+        <package android:name="org.bindx.manager" />
     </queries>
 
-    <uses-permission android:name="com.aihub.daemon.permission.BIND_AI_SERVICE" />
+    <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application

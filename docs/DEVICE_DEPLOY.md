@@ -1,6 +1,6 @@
 # Device Deployment Guide
 
-Deploy AI Hub and sample apps to a physical Android device via USB.
+Deploy BindX and sample apps to a physical Android device via USB.
 
 ## Prerequisites
 
@@ -18,7 +18,7 @@ Deploy AI Hub and sample apps to a physical Android device via USB.
 # Find your device serial
 adb devices -l
 
-# Install AI Hub (daemon) and Spoke Chat (sample client)
+# Install BindX (daemon) and Spoke Chat (sample client)
 adb -s <SERIAL> install -r ai-hub/build/outputs/apk/debug/ai-hub-debug.apk
 adb -s <SERIAL> install -r samples/sample-spoke-chat/build/outputs/apk/debug/sample-spoke-chat-debug.apk
 ```
@@ -36,7 +36,7 @@ failures:
   = false`, AGP 8.5+) so `zipalign -P 16` applies.
 
 Hub cmake already passes `-Wl,-z,max-page-size=16384` for
-`libaihub_native.so` and `libaihub_whisper.so`.
+`libbindx_native.so` and `libbindx_whisper.so`.
 
 **Before shipping native changes**, unzip the APK and check every `lib/arm64-v8a/*.so`:
 
@@ -65,13 +65,13 @@ file is on disk.
   without turning on Settings → Keep user voice (that toggle still gates real mic).
 - Standalone STT rows are user turns (transcript + Listen), not Voice-chip-only.
 - Whisper **tiny.en** on ~1s Piper is lossy. Pad 500ms silence each side.
-  Ryan medium transcribed `Hello from AI Hub.` exactly; lessac-low did not.
+  Ryan medium transcribed `Hello from BindX.` exactly; lessac-low did not.
 - Sideload Hub with `adb install -r -d`. Phone UI is Lev's; emulator may be script-driven (see Agents.md §5).
 
 ## Shared debug signing
 
 Debug APKs (local `assembleDebug` and GitHub Actions **Alpha**) are signed with the
-**same committed keystore** under `keystore/` (`aihub-debug.keystore` + `debug.properties`).
+**same committed keystore** under `keystore/` (`bindx-debug.keystore` + `debug.properties`).
 
 - Local builds pick it up automatically via `keystore/debug-signing.gradle` applied from
   each app module (`:ai-hub`, `:samples:sample-spoke-chat`, and also
@@ -85,11 +85,11 @@ If a phone already has apps signed with Android's default debug key (or any othe
 updates will fail with **"App not installed"** until you uninstall once:
 
 ```bash
-adb -s <SERIAL> uninstall com.aihub.daemon
-adb -s <SERIAL> uninstall io.aihub.sample.chat
+adb -s <SERIAL> uninstall org.bindx.runtime
+adb -s <SERIAL> uninstall org.bindx.chat
 # If installed:
-adb -s <SERIAL> uninstall com.aihub.manager
-adb -s <SERIAL> uninstall io.aihub.sample.notes
+adb -s <SERIAL> uninstall org.bindx.manager
+adb -s <SERIAL> uninstall org.bindx.notes
 ```
 
 Then install the new Alpha or local debug APKs. After that, CI and local ADB builds
@@ -108,21 +108,21 @@ adb -s <SERIAL> install -r ai-hub/build/outputs/apk/release/ai-hub-release.apk
 adb -s <SERIAL> install -r samples/sample-spoke-chat/build/outputs/apk/release/sample-spoke-chat-release.apk
 ```
 
-Release signing uses the **same** `keystore/aihub-debug.keystore` as debug. That is
+Release signing uses the **same** `keystore/bindx-debug.keystore` as debug. That is
 intentional for phone sideload continuity. It is **not** a Play Store upload key.
 R8 minify is left off (default) so native/AIDL/Compose are not stripped without rules.
 
 ## Push Model Files
 
-AI Hub loads models from its app-specific external storage (preferred for reliable `file://` access):
+BindX loads models from its app-specific external storage (preferred for reliable `file://` access):
 
 ```bash
 # Create models directory
-adb -s <SERIAL> shell mkdir -p /sdcard/Android/data/com.aihub.daemon/files/models/
+adb -s <SERIAL> shell mkdir -p /sdcard/Android/data/org.bindx.runtime/files/models/
 
 # Push a GGUF model (example: Qwen 2.5 0.5B, ~469 MB)
 adb -s <SERIAL> push path/to/qwen2.5-0.5b-instruct-q4_k_m.gguf \
-    /sdcard/Android/data/com.aihub.daemon/files/models/
+    /sdcard/Android/data/org.bindx.runtime/files/models/
 ```
 
 ### Piper neural TTS (ONNX + JSON sidecar)
@@ -135,12 +135,12 @@ Piper voices need **both** the `.onnx` weights and the adjacent Piper JSON
 
 ```bash
 adb -s <SERIAL> push path/to/en_US-ryan-medium.onnx \
-    /sdcard/Android/data/com.aihub.daemon/files/models/
+    /sdcard/Android/data/org.bindx.runtime/files/models/
 adb -s <SERIAL> push path/to/en_US-ryan-medium.onnx.json \
-    /sdcard/Android/data/com.aihub.daemon/files/models/
+    /sdcard/Android/data/org.bindx.runtime/files/models/
 ```
 
-Then open AI Hub and scan/re-register that folder (or restart so the file scan picks them up).
+Then open BindX and scan/re-register that folder (or restart so the file scan picks them up).
 
 **Why this matters:** SAF `content://` picks can load the ONNX via ContentResolver but historically
 failed to read the JSON sidecar (empty `phoneme_id_map` → short ~0.5s beep instead of speech).
@@ -160,28 +160,28 @@ voice shows a readable config in logcat (`Loaded Piper config … N phoneme mapp
 ## Launch
 
 ```bash
-# Start AI Hub first (must be running to serve inference)
-adb -s <SERIAL> shell am start -n com.aihub.daemon/.ui.MainActivity
+# Start BindX first (must be running to serve inference)
+adb -s <SERIAL> shell am start -n org.bindx.runtime/.ui.MainActivity
 
 # Then start Spoke Chat
-adb -s <SERIAL> shell am start -n io.aihub.sample.chat/.MainActivity
+adb -s <SERIAL> shell am start -n org.bindx.chat/.MainActivity
 ```
 
 ## Verify Model Loaded
 
 ```bash
 # Check model files on device
-adb -s <SERIAL> shell ls -la /sdcard/Android/data/com.aihub.daemon/files/models/
+adb -s <SERIAL> shell ls -la /sdcard/Android/data/org.bindx.runtime/files/models/
 
 # Watch inference logs
-adb -s <SERIAL> logcat -s "AiHub" "NativeEngine" "PiperTtsEngine" "OnnxEngine" "EnglishG2P"
+adb -s <SERIAL> logcat -s "BindX" "NativeEngine" "PiperTtsEngine" "OnnxEngine" "EnglishG2P"
 ```
 
 ## Troubleshooting
 
 - **Device not detected**: Ensure USB cable supports data (not charge-only). Try: `adb kill-server && adb start-server`
 - **"Unauthorized"**: Unlock phone, accept the USB debugging dialog. Or: Developer options → Revoke USB debugging authorizations → reconnect.
-- **Model not loading**: Verify `.gguf` file exists in the models directory and AI Hub app is open.
+- **Model not loading**: Verify `.gguf` file exists in the models directory and BindX app is open.
 - **Samsung-specific**: Set USB mode to "File Transfer / MTP" in Developer options → USB configuration.
 
 ## Streaming TTS / model residency (ADB)
@@ -194,8 +194,8 @@ Spoke default is **SERIAL** (speak after the reply) for Gemma-sized GGUFs. Mid-g
 overlap is gated; force it for experiments:
 
 ```bash
-adb shell "mkdir -p /sdcard/Android/data/io.aihub.sample.chat/files"
-adb shell "echo overlap > /sdcard/Android/data/io.aihub.sample.chat/files/tts_stream_mode"
+adb shell "mkdir -p /sdcard/Android/data/org.bindx.chat/files"
+adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_mode"
 # values: auto | overlap | serial | degraded
 ```
 

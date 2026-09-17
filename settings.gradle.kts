@@ -30,8 +30,8 @@ includeBuild("../bindx-open") {
 }
 
 // Standalone Android Applications
-include(":ai-hub")
-include(":ai-model-manager")
+include(":binder-service")
+include(":binder-ui")
 
 // Showcase Applications
 include(":apps:spoke-chat")

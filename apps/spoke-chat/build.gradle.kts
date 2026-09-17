@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "io.aihub.sample.chat"
+    namespace = "org.bindx.chat"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.aihub.sample.chat"
+        applicationId = "org.bindx.chat"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -61,5 +61,5 @@ dependencies {
 }
 
 
-// Shared sideload signing (debug + release). See keystore/README.md Ã¢â‚¬â€ NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

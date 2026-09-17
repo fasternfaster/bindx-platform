@@ -1,5 +1,5 @@
 # ==============================================================================
-# AI Hub - 16KB Page Alignment Build, Verify & Deploy Script
+# BindX - 16KB Page Alignment Build, Verify & Deploy Script
 # ==============================================================================
 # Android 15+ devices (such as Samsung Galaxy S25 Ultra running One UI 7) require
 # native .so binaries to have PT_LOAD segments aligned to 16KB (0x4000) and
@@ -26,7 +26,7 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
 Write-Host "=================================================================" -ForegroundColor Cyan
-Write-Host "       AI Hub: 16KB Page-Size Compatibility Deployer" -ForegroundColor Cyan
+Write-Host "       BindX: 16KB Page-Size Compatibility Deployer" -ForegroundColor Cyan
 Write-Host "=================================================================" -ForegroundColor Cyan
 
 # 1. Device Selection
@@ -168,8 +168,8 @@ if ($InstallSpoke -and (Test-Path $SpokeApkPath)) {
 
 # 5. Launch app / service if requested
 if ($LaunchApp) {
-    Write-Host "`nLaunching AI Hub on device $DeviceId..." -ForegroundColor Yellow
-    & adb -s $DeviceId shell am start -n com.aihub.daemon/.ui.MainActivity
+    Write-Host "`nLaunching BindX on device $DeviceId..." -ForegroundColor Yellow
+    & adb -s $DeviceId shell am start -n org.bindx.runtime/.ui.MainActivity
 }
 
 Write-Host "`n=================================================================" -ForegroundColor Cyan

@@ -1,0 +1,249 @@
+package org.bindx.runtime.ui.dashboard
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.storage.SafModelLoader
+
+@Composable
+fun ModelStorageCard(
+    models: List<LocalModelEntity>,
+    configuredFolderUris: Set<String>,
+    onAddFolder: () -> Unit,
+    onRescan: () -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    onOpenStarterSuite: () -> Unit
+) {
+    val context = LocalContext.current
+    // Collapse display-label twins even if prefs still temporarily hold aliases.
+    val foldersToShow = remember(configuredFolderUris) {
+        SafModelLoader.dedupeByDisplayLabel(configuredFolderUris)
+    }
+    val totalActiveFolders = foldersToShow.size
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Model Storage Directories", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                }
+                Text(
+                    "$totalActiveFolders active",
+                    fontSize = 11.sp,
+                    color = if (totalActiveFolders > 0) Color(0xFF00E676) else Color(0xFFFFA726),
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = Color(0xFF333333))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            if (foldersToShow.isEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.FolderOpen,
+                            contentDescription = null,
+                            tint = Color(0xFFFFA726),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "No Models Folder Linked",
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                "Tap '+ Add Model Folder' to link your local models directory (e.g. Documents/LLM Models).",
+                                fontSize = 11.sp,
+                                color = Color(0xFFB0BEC5)
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Configured external SAF and storage folders (already display-deduped)
+                foldersToShow.forEach { uriStr ->
+                    val folderDisplay = SafModelLoader.formatDisplayPath(uriStr)
+                    val count = models.count { SafModelLoader.isModelInFolder(it.fileUriString, uriStr) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { openSystemFileBrowser(context, uriStr) }
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = "Browse Folder", tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(folderDisplay, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            Text(
+                                if (count == 1) "1 model found â€¢ Tap to browse" else "$count models found â€¢ Tap to browse",
+                                fontSize = 11.sp,
+                                color = if (count > 0) Color(0xFF00E676) else Color(0xFF888888)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onRemoveFolder(uriStr) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Remove Folder", tint = Color(0xFFFF7043), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Action Buttons: Add Folder & Rescan
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onAddFolder,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A)),
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Add Model Folder", fontSize = 12.sp, color = Color.White)
+                }
+
+                OutlinedButton(
+                    onClick = onRescan,
+                    shape = RoundedCornerShape(8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Rescan", fontSize = 12.sp, color = Color(0xFF00E676))
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = Color(0xFF2E2E2E))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            // Web Resources & Starter Suite Links
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Find GGUF weights: ", fontSize = 11.sp, color = Color(0xFF888888))
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://huggingface.co/models?search=gguf")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("â†— Hugging Face", fontSize = 11.sp, color = Color(0xFFFFB74D), fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://lmstudio.ai/models")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        },
+                        contentPadding = PaddingValues(0.dp)
+                    ) {
+                        Text("â†— LM Studio", fontSize = 11.sp, color = Color(0xFF00E676), fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                TextButton(
+                    onClick = onOpenStarterSuite,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Starter Suite", fontSize = 11.sp, color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+private fun openSystemFileBrowser(context: android.content.Context, folderUriStr: String) {
+    try {
+        val uri = Uri.parse(folderUriStr)
+        val targetDocUri = if (uri.scheme == "content") {
+            try {
+                val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                android.provider.DocumentsContract.buildDocumentUriUsingTree(uri, docId)
+            } catch (_: Exception) {
+                uri
+            }
+        } else {
+            val path = uri.path ?: folderUriStr.removePrefix("file://")
+            val relPath = path.removePrefix("/storage/emulated/0/").removePrefix("/sdcard/").trimStart('/')
+            android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$relPath")
+        }
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(targetDocUri, "vnd.android.document/directory")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        try {
+            val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                data = Uri.parse(folderUriStr)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallbackIntent)
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(context, "Cannot open file browser for this directory", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+}

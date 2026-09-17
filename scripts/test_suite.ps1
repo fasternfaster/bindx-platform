@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Automated ADB Test Suite for AI Hub Android and Spoke Clients.
+    Automated ADB Test Suite for BindX Android and Spoke Clients.
 .DESCRIPTION
     Runs deterministic, repeatable integration tests across 3 core scenarios:
       1. Zero-Trust App Authorization Flow (ConsentActivity)
@@ -31,7 +31,7 @@ if ($Device -ne "emulator-5554") {
 }
 
 Write-Host "================================================================" -ForegroundColor Cyan
-Write-Host "   AI Hub Android - Multi-Scenario E2E Integration Test Suite" -ForegroundColor Cyan
+Write-Host "   BindX Android - Multi-Scenario E2E Integration Test Suite" -ForegroundColor Cyan
 Write-Host "   Target Device: $Device" -ForegroundColor Cyan
 Write-Host "================================================================" -ForegroundColor Cyan
 
@@ -85,18 +85,18 @@ function Wait-ForFocus([string]$pattern, [int]$timeoutSec = 10) {
 if ($Scenario -eq "all" -or $Scenario -eq "1") {
     Write-Host "[2/4] Resetting system state to ensure 100% test repeatability..." -ForegroundColor Yellow
 
-# Revoke authorization in AI Hub database via broadcast
-adb -s $Device shell am broadcast -a com.aihub.daemon.ACTION_REVOKE_APP -n com.aihub.daemon/.service.TestControlReceiver --es package_name io.aihub.sample.chat | Out-Null
+# Revoke authorization in BindX database via broadcast
+adb -s $Device shell am broadcast -a org.bindx.runtime.ACTION_REVOKE_APP -n org.bindx.runtime/.service.TestControlReceiver --es package_name org.bindx.chat | Out-Null
 Start-Sleep -Milliseconds 500
 
 # Clear Spoke Chat state and preferences
-adb -s $Device shell pm clear io.aihub.sample.chat | Out-Null
+adb -s $Device shell pm clear org.bindx.chat | Out-Null
 # Pre-grant RECORD_AUDIO so system runtime permission dialog doesn't block in-app dialogs
-adb -s $Device shell pm grant io.aihub.sample.chat android.permission.RECORD_AUDIO | Out-Null
+adb -s $Device shell pm grant org.bindx.chat android.permission.RECORD_AUDIO | Out-Null
 adb -s $Device logcat -c
 Start-Sleep -Milliseconds 500
 
-Write-Host "       Clean state established (AI Hub auth revoked, Spoke Chat state cleared)." -ForegroundColor Green
+Write-Host "       Clean state established (BindX auth revoked, Spoke Chat state cleared)." -ForegroundColor Green
 }
 
 # ================================================================
@@ -107,7 +107,7 @@ Write-Host "`n>>> SCENARIO 1: Zero-Trust App Authorization Flow <<<" -Foreground
 $sc1Start = [System.Diagnostics.Stopwatch]::StartNew()
 
 # Launch Spoke Chat
-adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
 $consentDetected = Wait-ForFocus "ConsentActivity" -timeoutSec 8
 
 if ($consentDetected) {
@@ -123,9 +123,9 @@ if ($consentDetected) {
     Start-Sleep -Seconds 1
     
     # Ensure Spoke Chat is resumed in foreground
-    adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+    adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
     Start-Sleep -Seconds 1
-    $chatFocus = Wait-ForFocus "io.aihub.sample.chat.MainActivity" -timeoutSec 5
+    $chatFocus = Wait-ForFocus "org.bindx.chat.MainActivity" -timeoutSec 5
     
     $shot2 = Capture-Screenshot "02_zero_trust_auth_granted.png"
     $TestResults += [PSCustomObject]@{
@@ -296,16 +296,16 @@ if ($loaded -and $generationStarted) {
 
 # ================================================================
 }
-# SCENARIO 4: "Upgrade in AI Hub" Navigation Flow
+# SCENARIO 4: "Upgrade in BindX" Navigation Flow
 # ================================================================
 if ($Scenario -eq "all" -or $Scenario -eq "4") {
-Write-Host "`n>>> SCENARIO 4: 'Upgrade in AI Hub' Navigation Flow <<<" -ForegroundColor Cyan
+Write-Host "`n>>> SCENARIO 4: 'Upgrade in BindX' Navigation Flow <<<" -ForegroundColor Cyan
 $sc4Start = [System.Diagnostics.Stopwatch]::StartNew()
 
 # Reset Spoke Chat state so privacy dialog triggers fresh
-adb -s $Device shell pm clear io.aihub.sample.chat | Out-Null
-adb -s $Device shell pm grant io.aihub.sample.chat android.permission.RECORD_AUDIO | Out-Null
-adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+adb -s $Device shell pm clear org.bindx.chat | Out-Null
+adb -s $Device shell pm grant org.bindx.chat android.permission.RECORD_AUDIO | Out-Null
+adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
 Start-Sleep -Seconds 3
 
 # Tap Mic Button to open Privacy Notice (bounds [777, 2167][898, 2293] -> tap 840, 2230)
@@ -324,36 +324,36 @@ if ($uiXml -notmatch "Audio Privacy Notice") {
 }
 
 if ($uiXml -match "Audio Privacy Notice") {
-    # Tap 'Upgrade in AI Hub' button (bounds [340, 1728][699, 1854] -> tap 520, 1790)
+    # Tap 'Upgrade in BindX' button (bounds [340, 1728][699, 1854] -> tap 520, 1790)
     adb -s $Device shell input tap 520 1790
     Start-Sleep -Seconds 2
     
-    $hubFocus = Wait-ForFocus "com.aihub.daemon" -timeoutSec 8
+    $hubFocus = Wait-ForFocus "org.bindx.runtime" -timeoutSec 8
     $shot8 = Capture-Screenshot "08_upgrade_in_ai_hub_launched.png"
     
     if ($hubFocus) {
-        Write-Host "  [PASS] 'Upgrade in AI Hub' successfully deep-linked to AI Hub daemon." -ForegroundColor Green
+        Write-Host "  [PASS] 'Upgrade in BindX' successfully deep-linked to BindX daemon." -ForegroundColor Green
         $TestResults += [PSCustomObject]@{
-            Scenario = "4. Upgrade in AI Hub Flow"
+            Scenario = "4. Upgrade in BindX Flow"
             Status = "PASS"
             Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
-            Details = "Tapped 'Upgrade in AI Hub' in privacy dialog; successfully navigated to AI Hub dashboard."
+            Details = "Tapped 'Upgrade in BindX' in privacy dialog; successfully navigated to BindX dashboard."
             Screenshot = "08_upgrade_in_ai_hub_launched.png"
         }
     } else {
-        Write-Host "  [FAIL] Failed to transition to AI Hub daemon!" -ForegroundColor Red
+        Write-Host "  [FAIL] Failed to transition to BindX daemon!" -ForegroundColor Red
         $TestResults += [PSCustomObject]@{
-            Scenario = "4. Upgrade in AI Hub Flow"
+            Scenario = "4. Upgrade in BindX Flow"
             Status = "FAIL"
             Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
-            Details = "AI Hub daemon activity failed to enter foreground after tapping upgrade."
+            Details = "BindX daemon activity failed to enter foreground after tapping upgrade."
             Screenshot = "08_upgrade_in_ai_hub_launched.png"
         }
     }
 } else {
     Write-Host "  [FAIL] Audio Privacy Notice not displayed for Upgrade flow!" -ForegroundColor Red
     $TestResults += [PSCustomObject]@{
-        Scenario = "4. Upgrade in AI Hub Flow"
+        Scenario = "4. Upgrade in BindX Flow"
         Status = "FAIL"
         Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
         Details = "Privacy dialog did not appear upon mic tap."
@@ -370,7 +370,7 @@ Write-Host "`n>>> SCENARIO 5: Persistent Cloud Fallback Indicator <<<" -Foregrou
 $sc5Start = [System.Diagnostics.Stopwatch]::StartNew()
 
 # Bring Spoke Chat to foreground
-adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
 Start-Sleep -Seconds 2
 
 # Tap Mic Button (tap 840, 2230)
@@ -448,13 +448,13 @@ Write-Host "`n>>> SCENARIO 6: On-Device Neural Piper TTS Synthesis <<<" -Foregro
 $sc6Start = [System.Diagnostics.Stopwatch]::StartNew()
 
 # 1. Dispatch Model Rescan & Grant TTS Modality via TestControlReceiver
-adb -s $Device shell "am broadcast -a com.aihub.daemon.ACTION_RESCAN_MODELS -n com.aihub.daemon/.service.TestControlReceiver" | Out-Null
+adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_RESCAN_MODELS -n org.bindx.runtime/.service.TestControlReceiver" | Out-Null
 Start-Sleep -Milliseconds 500
-adb -s $Device shell "am broadcast -a com.aihub.daemon.ACTION_GRANT_APP --es package_name io.aihub.sample.chat --es modalities 'TEXT_LLM,TTS' -n com.aihub.daemon/.service.TestControlReceiver" | Out-Null
+adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_GRANT_APP --es package_name org.bindx.chat --es modalities 'TEXT_LLM,TTS' -n org.bindx.runtime/.service.TestControlReceiver" | Out-Null
 Start-Sleep -Milliseconds 500
 
 # 2. Ensure Spoke Chat is in foreground
-adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
 Start-Sleep -Seconds 2
 
 # 3. Clear logcat buffer for clean event matching
@@ -462,7 +462,7 @@ adb -s $Device logcat -c
 
 # 4. Dispatch TEST_TTS_SPEAK broadcast intent to Spoke Chat with transcript recording
 Write-Host "  Dispatching TEST_TTS_SPEAK event to Spoke Chat (recording prompt & response)..." -ForegroundColor Gray
-adb -s $Device shell "am broadcast -a io.aihub.sample.chat.TEST_TTS_SPEAK --es text 'AI Hub neural speech synthesis is operational.' --es user_prompt 'Synthesize test speech'" | Out-Null
+adb -s $Device shell "am broadcast -a org.bindx.chat.TEST_TTS_SPEAK --es text 'BindX neural speech synthesis is operational.' --es user_prompt 'Synthesize test speech'" | Out-Null
 
 # 5. Event assertion loop: check logcat for Piper synthesis confirmation
 $ttsSuccess = $false
@@ -485,7 +485,7 @@ $sttPass = $false
 $sttSummary = ""
 if ($ttsSuccess) {
     Write-Host "  Running zero-token offline STT verification on synthesized WAV..." -ForegroundColor Gray
-    $sttOut = python scripts/verify_tts_stt.py --device $Device --expected "AI Hub neural speech synthesis is operational." --threshold 0.50
+    $sttOut = python scripts/verify_tts_stt.py --device $Device --expected "BindX neural speech synthesis is operational." --threshold 0.50
     $sttOutStr = $sttOut -join "`n"
     Write-Host $sttOutStr -ForegroundColor Gray
     if ($LASTEXITCODE -eq 0) {
@@ -500,7 +500,7 @@ if ($ttsSuccess) {
 Start-Sleep -Seconds 1
 adb -s $Device shell uiautomator dump /sdcard/ui_dump.xml | Out-Null
 $chatXml = (adb -s $Device shell cat /sdcard/ui_dump.xml) -join "`n"
-$hasTranscript = ($chatXml -match "AI Hub neural speech synthesis")
+$hasTranscript = ($chatXml -match "BindX neural speech synthesis")
 
 $shot11 = Capture-Screenshot "11_neural_tts_transcript.png"
 
@@ -551,7 +551,7 @@ $allPassed = ($TestResults.Status -notcontains "FAIL")
 $overallStatus = if ($allPassed) { "ALL TESTS PASSED" } else { "SOME TESTS FAILED" }
 
 $md = @"
-# AI Hub Android - Automated E2E Test Suite Report
+# BindX Android - Automated E2E Test Suite Report
 
 - **Date / Timestamp**: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")
 - **Target Device**: $Device
@@ -575,7 +575,7 @@ $md += @"
 ---
 
 ## Scenario 1: Zero-Trust App Authorization Gate
-Verifies that any unapproved application binding to AI Hub is immediately intercepted by the security manager and presented with the zero-trust \`ConsentActivity\` modal.
+Verifies that any unapproved application binding to BindX is immediately intercepted by the security manager and presented with the zero-trust \`ConsentActivity\` modal.
 
 - **Initial Interception**:
   ![Zero-Trust Consent Gate](01_zero_trust_consent_gate.png)
@@ -606,11 +606,11 @@ Verifies model weights residency, prompt prefill evaluation, and token streaming
 
 ---
 
-## Scenario 4: "Upgrade in AI Hub" Navigation Flow
-Verifies that the "Upgrade in AI Hub" button in the privacy degradation dialog deep-links cleanly into the AI Hub daemon for downloading/configuring local models.
+## Scenario 4: "Upgrade in BindX" Navigation Flow
+Verifies that the "Upgrade in BindX" button in the privacy degradation dialog deep-links cleanly into the BindX daemon for downloading/configuring local models.
 
-- **AI Hub Daemon Launched**:
-  ![Upgrade in AI Hub Launched](08_upgrade_in_ai_hub_launched.png)
+- **BindX Daemon Launched**:
+  ![Upgrade in BindX Launched](08_upgrade_in_ai_hub_launched.png)
 
 ---
 
@@ -625,7 +625,7 @@ Verifies that while in degraded voice mode, the UI persistently reminds users of
 ---
 
 ## Scenario 6: On-Device Neural Piper TTS Inference & Audio Delivery
-Verifies that when an on-device neural voice model (Piper VITS ONNX) is installed in AI Hub, voice synthesis requests route directly to the local ONNX Runtime engine, generating high-fidelity WAV audio without falling back to cloud platform providers.
+Verifies that when an on-device neural voice model (Piper VITS ONNX) is installed in BindX, voice synthesis requests route directly to the local ONNX Runtime engine, generating high-fidelity WAV audio without falling back to cloud platform providers.
 
 - **On-Device Voice Synthesis & Chat Transcript**:
   ![Neural TTS Synthesis & Transcript](11_neural_tts_transcript.png)

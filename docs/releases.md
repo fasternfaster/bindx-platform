@@ -1,6 +1,6 @@
 # Phone downloads: Alpha & Stable APKs
 
-Sideload AI Hub builds from **GitHub Releases** (private repo — stay logged into GitHub on the phone browser).
+Sideload BindX builds from **GitHub Releases** (private repo — stay logged into GitHub on the phone browser).
 
 Models (GGUF, etc.) are **not** attached to Releases. Push models separately; see [DEVICE_DEPLOY.md](DEVICE_DEPLOY.md).
 
@@ -9,8 +9,8 @@ Models (GGUF, etc.) are **not** attached to Releases. Push models separately; se
 - **When:** Every push/merge to `master`/`main`, or **Actions → Release Alpha APKs → Run workflow**. Prefer feature branches for incremental work; merging to `master` cuts Alpha.
 - **Where:** Releases → **Alpha (rolling)** (prerelease, tag `alpha`).
 - **Assets** (same names each time — soft-replaced). Current iteration focus is **two APKs**:
-  1. `ai-hub-daemon-alpha-debug.apk` — **AI Hub daemon** (`com.aihub.daemon`) ← start here
-  2. `sample-spoke-chat-alpha-debug.apk` — **Sample Spoke Chat** (`io.aihub.sample.chat`) ← primary sample
+  1. `ai-hub-daemon-alpha-debug.apk` — **BindX daemon** (`org.bindx.runtime`) ← start here
+  2. `sample-spoke-chat-alpha-debug.apk` — **Sample Spoke Chat** (`org.bindx.chat`) ← primary sample
 
 AI Model Manager and Sample Smart Notes are temporarily **not** built or published in Alpha (or Build & Test). Longer-term: path filters / a setting for which apps build.
 
@@ -49,6 +49,6 @@ so GitHub Actions, Lev_minisforum, and assistant VMs produce the same signing ce
 2. **Releases** → pick **Alpha (rolling)** or a **Stable v\*** release.
 3. For **Alpha**, download the two APKs (daemon + Spoke Chat). Stable may still list all four.
 4. Install (enable install from browser / unknown sources if prompted).
-5. Launch **AI Hub** first, then **Spoke Chat**.
+5. Launch **BindX** first, then **Spoke Chat**.
 
 For USB/`adb` install paths, see [DEVICE_DEPLOY.md](DEVICE_DEPLOY.md).

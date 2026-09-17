@@ -4,19 +4,19 @@
 .DESCRIPTION
     Piper-synthesizes a short English phrase, then transcribes it with Hub Whisper.
     Default: Hub TestControlReceiver (TEST_STT_SUCCESS).
-    -ViaChat: Spoke Chat TEST_HUB_STT (Chat TTS fixture → Hub prompt(STT); TEST_CHAT_STT_SUCCESS).
+    -ViaChat: Spoke Chat TEST_HUB_STT (Chat TTS fixture â†’ Hub prompt(STT); TEST_CHAT_STT_SUCCESS).
 .PARAMETER Device
     ADB serial. Default: first authorized device, else emulator-5554.
 #>
 param(
     [string]$Device = "",
-    [string]$Text = "Hello from AI Hub.",
+    [string]$Text = "Hello from BindX.",
     [int]$TimeoutSec = 0,
     [switch]$ViaChat
 )
 
 $ErrorActionPreference = "Stop"
-$Receiver = "com.aihub.daemon/.service.TestControlReceiver"
+$Receiver = "org.bindx.runtime/.service.TestControlReceiver"
 
 function Get-AdbDevice {
     param([string]$Preferred)
@@ -34,24 +34,24 @@ Write-Host "Hub STT integration test on $Device" -ForegroundColor Cyan
 
 $pkgs = (adb -s $Device shell pm list packages) -join "`n"
 if ($pkgs -notmatch "package:com\.aihub\.daemon") {
-    throw "com.aihub.daemon is not installed on $Device"
+    throw "org.bindx.runtime is not installed on $Device"
 }
 
-adb -s $Device shell "am broadcast -a com.aihub.daemon.ACTION_RESCAN_MODELS -n $Receiver" | Out-Null
+adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_RESCAN_MODELS -n $Receiver" | Out-Null
 Start-Sleep -Seconds 2
 
 if ($ViaChat) {
     $pkgs = (adb -s $Device shell pm list packages) -join "`n"
     if ($pkgs -notmatch "package:io\.aihub\.sample\.chat") {
-        throw "io.aihub.sample.chat is not installed on $Device"
+        throw "org.bindx.chat is not installed on $Device"
     }
-    adb -s $Device shell "am broadcast -a com.aihub.daemon.ACTION_GRANT_APP --es package_name io.aihub.sample.chat --es modalities 'TEXT_LLM,TTS,STT' -n $Receiver" | Out-Null
-    adb -s $Device shell am start -n io.aihub.sample.chat/.MainActivity | Out-Null
+    adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_GRANT_APP --es package_name org.bindx.chat --es modalities 'TEXT_LLM,TTS,STT' -n $Receiver" | Out-Null
+    adb -s $Device shell am start -n org.bindx.chat/.MainActivity | Out-Null
     Start-Sleep -Seconds 3
     adb -s $Device logcat -c | Out-Null
     Write-Host "Dispatching TEST_HUB_STT text='$Text' (no mic; Chat TTS fixture -> Hub Whisper)" -ForegroundColor Gray
     Write-Host "Emulator Whisper can take 2-3 minutes. Waiting up to ${TimeoutSec}s..." -ForegroundColor Gray
-    adb -s $Device shell "am broadcast -a io.aihub.sample.chat.TEST_HUB_STT --es text '$Text'" | Out-Null
+    adb -s $Device shell "am broadcast -a org.bindx.chat.TEST_HUB_STT --es text '$Text'" | Out-Null
     $successTag = "TEST_CHAT_STT_SUCCESS"
     $failTag = "TEST_CHAT_STT_FAILED"
     $llmTag = "TEST_CHAT_LLM_SUCCESS"
@@ -61,7 +61,7 @@ if ($ViaChat) {
 } else {
     adb -s $Device logcat -c | Out-Null
     Write-Host "Dispatching ACTION_TEST_STT text='$Text'" -ForegroundColor Gray
-    adb -s $Device shell "am broadcast -a com.aihub.daemon.ACTION_TEST_STT -n $Receiver --es text '$Text'" | Out-Null
+    adb -s $Device shell "am broadcast -a org.bindx.runtime.ACTION_TEST_STT -n $Receiver --es text '$Text'" | Out-Null
     $successTag = "TEST_STT_SUCCESS"
     $failTag = "TEST_STT_FAILED"
     $logTags = "TestControlReceiver WhisperEngine InferencePipeline AIHubWhisper"
@@ -145,7 +145,7 @@ if ($ViaChat -and -not $fail) {
     }
 
     Write-Host "Dispatching TEST_PLATFORM_STT_FALLBACK (Hub STT unavailable -> privacy + platform STT)" -ForegroundColor Gray
-    adb -s $Device shell "am broadcast -a io.aihub.sample.chat.TEST_PLATFORM_STT_FALLBACK --es text 'Platform speech fallback.'" | Out-Null
+    adb -s $Device shell "am broadcast -a org.bindx.chat.TEST_PLATFORM_STT_FALLBACK --es text 'Platform speech fallback.'" | Out-Null
     $fbDeadline = (Get-Date).AddSeconds(30)
     $privacyOk = $false
     $platformOk = $false
