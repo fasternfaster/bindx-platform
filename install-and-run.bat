@@ -9,8 +9,8 @@ set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%"
 
 set "APK_HUB=binder-service\build\outputs\apk\debug\binder-service-debug.apk"
 set "APK_MANAGER=binder-ui\build\outputs\apk\debug\binder-ui-debug.apk"
-set "APK_CHAT=samples\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
-set "APK_NOTES=samples\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
+set "APK_CHAT=apps\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
+set "APK_NOTES=apps\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
 
 set "PKG_HUB=org.bindx.runtime"
 set "PKG_MANAGER=org.bindx.manager"
@@ -27,7 +27,7 @@ call :init_device
 cls
 set "choice="
 echo ======================================================================
-echo       AI HUB ANDROID: TEST PROFILES ^& MISSING COMPONENT RUNNER
+echo       BINDX PLATFORM: TEST PROFILES ^& MISSING COMPONENT RUNNER
 echo ======================================================================
 if defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [!TARGET_DEVICE!] [!TARGET_DESC!]
 if not defined TARGET_DEVICE echo  ACTIVE TARGET DEVICE: [None Selected / Default Emulator]
@@ -608,7 +608,7 @@ if errorlevel 1 goto menu
 goto menu
 
 :run_tests
-call run-gradle.bat :hub-client-sdk:testDebugUnitTest :binder-service:testDebugUnitTest
+call run-gradle.bat :binder-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest
 pause
 goto menu
 
