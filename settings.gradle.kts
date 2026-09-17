@@ -8,6 +8,7 @@ pluginManagement {
             }
         }
         mavenCentral()
+        mavenLocal()
         gradlePluginPortal()
     }
 }
@@ -16,10 +17,18 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        mavenLocal()
     }
 }
 
-rootProject.name = "ai-hub-android"
+rootProject.name = "bindx-platform"
+
+includeBuild("../bindx-open") {
+    dependencySubstitution {
+        substitute(module("org.bindx:spec")).using(project(":spec"))
+        substitute(module("org.bindx:client")).using(project(":sdk"))
+    }
+}
 
 // Core IPC contracts and client SDK
 include(":core-aidl")

@@ -39,6 +39,7 @@ android {
 
 dependencies {
     implementation(project(":hub-client-sdk"))
+    implementation(libs.bindx.client)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -60,5 +61,5 @@ dependencies {
 }
 
 
-// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md â€” NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

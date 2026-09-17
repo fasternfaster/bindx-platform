@@ -54,12 +54,13 @@ object SpeechTextSanitizer {
         s = mdDecor.replace(s, "")
         s = s.replace('\r', ' ').replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
-        // Strip repeated role prefixes (e.g. "Assistant: Assistant: …")
-        repeat(3) { s = rolePrefix.replace(s, "").trim() }
-        // Leading punctuation (e.g. stray "?") confuses G2P / Piper
+
+        repeat(3) {
+            s = leadingJunk.replace(s, "").trim()
+            s = rolePrefix.replace(s, "").trim()
+        }
         s = leadingJunk.replace(s, "").trim()
-        s = s.trimStart('?', '!', '.', ',', ';', ':', '-', '—', '…', '"', '\'', '“', '”', '？', '！')
-        return s.trim()
+        return s
     }
 
     /** Split into sentence-sized chunks for sequential TTS (post-LLM, not parallel). */

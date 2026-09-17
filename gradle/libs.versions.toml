@@ -66,6 +66,10 @@ turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 androidx-room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 
+# BindX Open SDK & Spec
+bindx-spec = { group = "org.bindx", name = "spec", version = "1.0.0-SNAPSHOT" }
+bindx-client = { group = "org.bindx", name = "client", version = "1.0.0-SNAPSHOT" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
