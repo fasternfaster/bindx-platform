@@ -31,17 +31,17 @@ local.properties
 *.obj
 *.a
 # cmake copies libbindx_whisper.so here; *.so already ignores the binaries
-binder-service/src/main/jniLibs/
+bindx-service/src/main/jniLibs/
 
 # Unused leftovers from the whisper.cpp clone (we only vendor cmake/ggml/include/src)
-binder-service/src/main/cpp/whisper.cpp/.devops/
-binder-service/src/main/cpp/whisper.cpp/.dockerignore
-binder-service/src/main/cpp/whisper.cpp/.gitignore
-binder-service/src/main/cpp/whisper.cpp/AUTHORS
-binder-service/src/main/cpp/whisper.cpp/Makefile
-binder-service/src/main/cpp/whisper.cpp/README_sycl.md
-binder-service/src/main/cpp/whisper.cpp/build-xcframework.sh
-binder-service/src/main/cpp/whisper.cpp/close-issue.yml
+bindx-service/src/main/cpp/whisper.cpp/.devops/
+bindx-service/src/main/cpp/whisper.cpp/.dockerignore
+bindx-service/src/main/cpp/whisper.cpp/.gitignore
+bindx-service/src/main/cpp/whisper.cpp/AUTHORS
+bindx-service/src/main/cpp/whisper.cpp/Makefile
+bindx-service/src/main/cpp/whisper.cpp/README_sycl.md
+bindx-service/src/main/cpp/whisper.cpp/build-xcframework.sh
+bindx-service/src/main/cpp/whisper.cpp/close-issue.yml
 
 # Keystores & sensitive credentials
 *.jks

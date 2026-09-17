@@ -9,10 +9,10 @@ Models (GGUF, etc.) are **not** attached to Releases. Push models separately; se
 - **When:** Every push/merge to `master`/`main`, or **Actions → Release Alpha APKs → Run workflow**. Prefer feature branches for incremental work; merging to `master` cuts Alpha.
 - **Where:** Releases → **Alpha (rolling)** (prerelease, tag `alpha`).
 - **Assets** (same names each time — soft-replaced). Current iteration focus is **two APKs**:
-  1. `ai-hub-daemon-alpha-debug.apk` — **BindX daemon** (`org.bindx.runtime`) ← start here
+  1. `bindx-service-alpha-debug.apk` — **BindX daemon** (`org.bindx.runtime`) ← start here
   2. `sample-spoke-chat-alpha-debug.apk` — **Sample Spoke Chat** (`org.bindx.chat`) ← primary sample
 
-AI Model Manager and Sample Smart Notes are temporarily **not** built or published in Alpha (or Build & Test). Longer-term: path filters / a setting for which apps build.
+BindX Manager and Sample Smart Notes are temporarily **not** built or published in Alpha (or Build & Test). Longer-term: path filters / a setting for which apps build.
 
 Use Alpha for day-to-day iteration on the daemon + Spoke Chat.
 
@@ -21,7 +21,7 @@ Use Alpha for day-to-day iteration on the daemon + Spoke Chat.
 - **When:** Push a tag `v*` (e.g. `git tag v1.0.0 && git push origin v1.0.0`), or **Actions → Release Stable APKs → Run workflow** with version `v1.0.0`.
 - **Where:** Releases → **Stable vX.Y.Z** (latest non-prerelease).
 - **Assets** (version in the filename), e.g.:
-  1. `ai-hub-daemon-v1.0.0-debug.apk`
+  1. `bindx-service-v1.0.0-debug.apk`
   2. `sample-spoke-chat-v1.0.0-debug.apk`
   3. `ai-model-manager-v1.0.0-debug.apk`
   4. `sample-smart-notes-v1.0.0-debug.apk`

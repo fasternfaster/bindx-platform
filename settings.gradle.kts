@@ -30,8 +30,8 @@ includeBuild("../bindx-open") {
 }
 
 // Standalone Android Applications
-include(":binder-service")
-include(":binder-ui")
+include(":bindx-service")
+include(":bindx-ui")
 
 // Showcase Applications
 include(":apps:spoke-chat")

@@ -7,7 +7,7 @@ The BindX ecosystem enforces a strict security boundary by separating the infere
 1. **Zero Internet Daemon (`org.bindx.runtime`):**
    - The manifest intentionally omits `android.permission.INTERNET`.
    - The OS kernel physically blocks socket creation and outbound network traffic at the Linux UID level.
-   - Any third-party security auditor can inspect the APK manifest with `aapt dump permissions binder-service.apk` or Android OS App Info to verify the absence of internet permission.
+   - Any third-party security auditor can inspect the APK manifest with `aapt dump permissions bindx-service.apk` or Android OS App Info to verify the absence of internet permission.
 
 2. **Calling App Authentication:**
    - Callers are verified via `Binder.getCallingUid()` and their cryptographic APK signing certificate SHA-256 fingerprint.
@@ -15,7 +15,7 @@ The BindX ecosystem enforces a strict security boundary by separating the infere
 
 3. **Cloud Gateway Isolation:**
    - `org.bindx.manager.service.CloudGatewayService` is secured with a `signature`-level permission (`org.bindx.manager.permission.BIND_CLOUD`).
-   - Third-party apps cannot bind to this service directly. Only the official `binder-service` APK signed with the same developer key can bridge cloud fallback requests.
+   - Third-party apps cannot bind to this service directly. Only the official `bindx-service` APK signed with the same developer key can bridge cloud fallback requests.
 
 ## Reporting a Vulnerability
 

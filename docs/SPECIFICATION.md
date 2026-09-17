@@ -78,7 +78,7 @@ The ecosystem decouples on-device AI capabilities across three distinct applicat
 * **UI Structure:** A persistent floating pill (`SYSTEM_ALERT_WINDOW`) displaying current agent status, action confidence, and human-in-the-loop approval cards (`[Approve]`, `[Skip]`, `[Abort]`).
 * **Screen Ingestion:** Uses Android's official `VoiceInteractionSession` (Assistant API) for structured accessibility node capture, falling back to `MediaProjection` or `AccessibilityService` when necessary.
 * **Execution:** Taps and gestures can be injected via `AccessibilityService.dispatchGesture()` or wirelessly via local Shizuku (ADB) integration.
-* **Isolation Strategy:** Packaged in its own standalone APK so high-privilege accessibility permissions do not jeopardize Play Store distribution of the core Hub or Model Manager.
+* **Isolation Strategy:** Packaged in its own standalone APK so high-privilege accessibility permissions do not jeopardize Play Store distribution of the core Hub or BindX Manager.
 
 ---
 
@@ -216,7 +216,7 @@ When an inference request arrives, the BindX does not simply query a fixed model
 
 > This app uses on-device intelligence and requires a one-time installation of a helper application. You will need to authorize this app and any others once and install the required intelligence package. Continue, or use the app without intelligence.
 
-**Continue** proceeds to install/consent/package. **Use without intelligence** is a first-class callback (degraded spoke UI). Authorize once per app (and other apps once). Hub/Model Manager satisfy the package; the spoke does not pick a GGUF file.
+**Continue** proceeds to install/consent/package. **Use without intelligence** is a first-class callback (degraded spoke UI). Authorize once per app (and other apps once). Hub/BindX Manager satisfy the package; the spoke does not pick a GGUF file.
 
 *Current: stub. `HubClient.ensureReady(AiRecipe)` exists but Chat/Notes do not use it. Missing Hub → Play/toast. Missing model → `REQUEST_CAPABILITY` intent. No Continue-vs-without sheet and no canonical copy.*
 
@@ -224,7 +224,7 @@ The Android OS and Google Play cannot automatically resolve or install external 
 
 ```
 ┌─────────────────┐       1. Lacks Model        ┌───────────────────────┐
-│    Spoke App    │ ──────────────────────────► │     Model Manager     │
+│    Spoke App    │ ──────────────────────────► │     BindX Manager     │
 │ (e.g. NotesApp) │                             │ (Modal Bottom Sheet)  │
 │                 │ ◄────────────────────────── │                       │
 └─────────────────┘      3. Auto-return on      └───────────────────────┘
@@ -248,7 +248,7 @@ val summarizerRecipe = AiRecipe(
 ```
 
 ### 2. Passing the Recipe Across Apps
-* **Case A: Model Manager Is Already Installed (Direct Intent):**
+* **Case A: BindX Manager Is Already Installed (Direct Intent):**
   ```kotlin
   val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
       setPackage("org.bindx.manager")
@@ -259,7 +259,7 @@ val summarizerRecipe = AiRecipe(
   }
   activityResultLauncher.launch(intent)
   ```
-* **Case B: Model Manager Is NOT Installed (Google Play Referrer):**
+* **Case B: BindX Manager Is NOT Installed (Google Play Referrer):**
   ```kotlin
   val encodedRecipe = URLEncoder.encode(
       "model=${recipe.suggestedModelId}&modality=${recipe.requiredModality}&app=${recipe.callingAppName}",
@@ -268,10 +268,10 @@ val summarizerRecipe = AiRecipe(
   val playStoreUri = Uri.parse("https://play.google.com/store/apps/details?id=org.bindx.manager&referrer=$encodedRecipe")
   context.startActivity(Intent(Intent.ACTION_VIEW, playStoreUri))
   ```
-  *When installed and opened for the first time, Model Manager queries the Google Play Install Referrer API, parses the query string, and immediately launches the setup sheet for that exact model.*
+  *When installed and opened for the first time, BindX Manager queries the Google Play Install Referrer API, parses the query string, and immediately launches the setup sheet for that exact model.*
 
-### 3. Model Manager "Fulfill Recipe" Modal UI
-Instead of dumping the user into the full catalog, the Model Manager displays a focused dialog:
+### 3. BindX Manager "Fulfill Recipe" Modal UI
+Instead of dumping the user into the full catalog, the BindX Manager displays a focused dialog:
 
 ```
 ┌────────────────────────────────────────────────────────┐
@@ -317,7 +317,7 @@ When the user taps **Download & Continue**:
 ### Model Viewing & Deletion (Both Apps)
 Users have full agency over storage across both applications:
 * **In BindX:** Settings $\rightarrow$ Installed Models list shows filename, tier, modality, resident state, and disk space occupied. Includes a **Delete** icon with confirmation dialog that unmaps the file and deletes it from user SAF storage.
-* **In Model Manager:** Installed Models tab displays local files with storage size, active status, and one-tap **Delete / Free Space** action.
+* **In BindX Manager:** Installed Models tab displays local files with storage size, active status, and one-tap **Delete / Free Space** action.
 
 ---
 
@@ -336,7 +336,7 @@ A foundational architectural requirement of the BindX ecosystem is:
 > **"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."**
 
 1. **Anti-Pattern (Bypass):** A spoke application containing its own cloud API keys or networking logic to route prompts directly to third-party cloud LLMs (e.g. Gemini, OpenAI, Anthropic). This bypasses daemon consent, evades token quotas, violates zero-internet verification, and blinds the user audit log.
-2. **Authorized Path (Hub Gateway):** If a spoke application desires or permits cloud fallback, it requests it through the BindX daemon. If the user and policy permit cloud fallback, the BindX daemon delegates the request to the Model Manager's `CloudGatewayService` over signature-protected IPC. The prompt and route are logged by BindX in the local audit database (`AuditLogEntity`).
+2. **Authorized Path (Hub Gateway):** If a spoke application desires or permits cloud fallback, it requests it through the BindX daemon. If the user and policy permit cloud fallback, the BindX daemon delegates the request to the BindX Manager's `CloudGatewayService` over signature-protected IPC. The prompt and route are logged by BindX in the local audit database (`AuditLogEntity`).
 3. **Permissible Edge Exception:** Micro-embedded on-device models (< 5 MB) running locally inside the spoke app process strictly for pre-IPC sensor classification (such as Silero VAD or voice vs. noise detection) are permitted to operate standalone without routing through BindX.
 4. **No incentive to ship a private runtime:** The user owns the device; Hub manages inference. Optional micromanage APIs (§4, §18) must be rich enough that a spoke has no reason to bundle llama.cpp / Whisper / a second copy of the same GGUF. Direct client-side engines (except the <5 MB edge exception) are an anti-pattern equal to cloud bypass.
 
@@ -360,7 +360,7 @@ To support advanced reasoning and non-linear exploration, spoke applications uti
 Informing users about model privacy must be clear and reassuring without screaming:
 1. **Visual Language:**
    - `🛡️ On-Device`: Green chip / badge (`#1B3828` background, `#81C784` text). Denotes 100% private, offline, zero-network inference.
-   - `☁️ Internet / Cloud`: Amber chip / badge (`#3E2723` background, `#FFB74D` text). Denotes inference routed via the Model Manager cloud gateway.
+   - `☁️ Internet / Cloud`: Amber chip / badge (`#3E2723` background, `#FFB74D` text). Denotes inference routed via the BindX Manager cloud gateway.
 2. **Model Selector Cards:** Detail model parameters, file size, quantization level, and privacy guarantee.
 3. **Assistant Turn Badges:** Every generated message displays its exact execution route (e.g., `🛡️ ModelName (CPU)` or `☁️ Cloud Gateway`).
 
@@ -418,7 +418,7 @@ To safeguard user privacy without degrading user experience, BindX implements a 
 4. **Factual Have / Need Inventory (not cheerleading):** For each requested modality the consent sheet shows Hub’s installed-model inventory:
    - **Ready — {model display name}** when a matching available model exists.
    - **Needs download — add from Models** when none is installed.
-   - Primary CTA: **Approve**. When any modality needs a model: **Approve & add missing models** (grants access, then opens Hub Models wishlist and Model Manager if installed).
+   - Primary CTA: **Approve**. When any modality needs a model: **Approve & add missing models** (grants access, then opens Hub Models wishlist and BindX Manager if installed).
 5. **Full-Width Translucent Design + insets:** `Theme.BindX.Dialog` utilizes `android:Theme.Material.NoActionBar` with a translucent window; the card uses safe-drawing window insets and a max height so primary actions stay above system navigation. Capability badges (e.g., `Text Generation`, `Automatic Speech Recognition`) use shared color-coded `ModalityChip`s (`maxLines = 1, softWrap = false`) — same chips on Apps tab and the permissions editor.
 6. **Actions-first consent (next-next-next):** **Deny / Approve** (and **Approve & add missing models** when inventory needs downloads) sit at the **top** of the sheet under the app header; modality Have/Need list and duration options scroll below so first-run auth does not bury OK behind bottom nav.
 7. **Granular Access Duration** (UI order: **Always → 24h → 7d → Session**):
@@ -496,7 +496,7 @@ To ensure models remain accessible to end-users without losing technical fidelit
 2. **Engaging Cycling Status Words & Token Stream Hygiene:**
    - Replaces static "Thinking..." indicators or raw technical step tokens (`Step 1/4`, etc.) with cycling status phrases inspired by modern LLM interfaces (*"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."* for image generation; *"Thinking..."*, *"Reasoning..."*, *"Synthesizing..."*, *"Analyzing context..."* for text reasoning).
    - Intermediate progressive step tokens emitted by diffusion pipelines are filtered from final conversational text streams, ensuring generated media renders as pure images without markdown clutter or completion fluff strings.
-3. **What apps may request vs what they get:** A spoke specifies an engine via **optional filters** (modality, family, min context, max size, min tier) and/or a **specific model name**. Hub or Model Manager **satisfies** that as a hint. The model the user has enabled is **not 100% guaranteed**. Hub returns **model info** on assign (id, displayName, family, tier, context, size, resident, match=`EXACT|FILTER|FALLBACK`) so the app can notify the user if the on-device model is not the one it tested — reducing bad-review risk and avoiding duplicate downloads of the same family.
+3. **What apps may request vs what they get:** A spoke specifies an engine via **optional filters** (modality, family, min context, max size, min tier) and/or a **specific model name**. Hub or BindX Manager **satisfies** that as a hint. The model the user has enabled is **not 100% guaranteed**. Hub returns **model info** on assign (id, displayName, family, tier, context, size, resident, match=`EXACT|FILTER|FALLBACK`) so the app can notify the user if the on-device model is not the one it tested — reducing bad-review risk and avoiding duplicate downloads of the same family.
    *Current: `preferredModelId` or `firstOrNull()` with **silent** fallback. `minTier` is unused in routing. `onRoutingDecided(String)` is a display route, not structured info.*
 4. **User-enabled model list:** Users limit which **loaded** models are presented to apps by marking them **enabled/disabled**, **globally or per app**. Disabled models never appear in `getAvailableModels` and are never assigned. `LocalModelEntity.isAvailable` remains “file is readable,” not “user enabled.”
    *Current: missing/broken — no enable flag. Kill switches and per-app modalities exist (§15); per-model allowlists do not.*
@@ -511,7 +511,7 @@ BindX organizes on-device models across two distinct storage tiers:
 
 1. **Default App Storage (Internal Scoped Directory):**
    - Path: `/Android/data/org.bindx.runtime/files/models/`
-   - Purpose: Direct staging location for models pushed via developer tooling (`adb push`), automated desktop scripts (`install-and-run.bat`), and background downloads from the Model Manager.
+   - Purpose: Direct staging location for models pushed via developer tooling (`adb push`), automated desktop scripts (`install-and-run.bat`), and background downloads from the BindX Manager.
    - Permissions: Accessible directly by the daemon process without requiring SAF permission dialogues.
 2. **External User Storage (Storage Access Framework Trees):**
    - Path: User-selected folders on internal storage or external SD cards (e.g., `/Documents/Models/`, `/Download/AI-Models/`).
@@ -550,7 +550,7 @@ Keep this section, [`TODO.md`](../TODO.md), [`docs/TRACE.md`](TRACE.md), and [`I
 **Product law:** the user owns the device and manages inference in BindX. Apps request; Hub assigns; users override.
 
 ### Shipped behavior (must stay accurate)
-1. **Alpha focus:** Hub daemon + Sample Spoke Chat only in CI/Alpha until Model Manager / Smart Notes re-enabled.
+1. **Alpha focus:** Hub daemon + Sample Spoke Chat only in CI/Alpha until BindX Manager / Smart Notes re-enabled.
 2. **Phone installs:** Release APKs via ADB; shared debug keystore; prefer Minisforum/local assemble over GitHub Actions minutes.
 3. **Hub Piper TTS (shipped):** ONNX Piper with content:// JSON sidecars, G2P prosody, warm session, mid-gen sentence streaming, audit WAVs in `tts_audio/`. Chat regenerates TTS; does not store user mic.
 4. **Voice interim (shipped):** Tap-to-stop TTS; Chat STT = platform `SpeechRecognizer` + privacy dialog/badge (`usesHubStt=false`); Hub Piper TTS when available. Duplex deferred (§23). Sprint 1 Whisper live-voice experiment **closed as failed** (no partials, 30s encoder window, unusable). Sprint 2 = streaming on-device STT.
@@ -570,7 +570,7 @@ See `IN_PROGRESS.md` (the one active feature) and `docs/SPRINTS.md`. One feature
 New product talk from Lev folds into the matching SPEC section **in the same change**. If it contradicts this document, the agent says so **before** coding. TRACE.md Current column tracks now/stub/broken/deferred. When a feature ships, Current → now and the TODO line is **deleted** (not left `[x]`).
 
 ### Deferred wishes
-§22 Inspector analytics · §23 duplex design · §24 Model Manager benchmark · §25 scheduler/vendor/bootstrap · §26 system prompt overrides (see ROADMAP priority stack).
+§22 Inspector analytics · §23 duplex design · §24 BindX Manager benchmark · §25 scheduler/vendor/bootstrap · §26 system prompt overrides (see ROADMAP priority stack).
 
 ---
 
@@ -611,15 +611,15 @@ When any leg still uses platform STT/TTS, Spoke Chat must keep notifying the use
 
 ---
 
-## 24. Future Wishes — Model Manager Multi-Model Benchmark (Not Started)
+## 24. Future Wishes — BindX Manager Multi-Model Benchmark (Not Started)
 
-Product wish recorded 2026-09-14. **Do not implement until Model Manager is re-prioritized** (Alpha currently focuses Hub + Spoke Chat).
+Product wish recorded 2026-09-14. **Do not implement until BindX Manager is re-prioritized** (Alpha currently focuses Hub + Spoke Chat).
 
-**Goal:** Fair, comparable evaluation of several installed models of the **same modality** inside Model Manager.
+**Goal:** Fair, comparable evaluation of several installed models of the **same modality** inside BindX Manager.
 
 1. **Multi-select** models of one modality (TEXT_LLM, TTS, STT, …).
 2. Provide **one shared input** (prompt text, or audio for STT, or speak-text for TTS).
-3. Model Manager **loads each model in series** (unload between runs so RAM/thermal do not bias later candidates) and records a result list.
+3. BindX Manager **loads each model in series** (unload between runs so RAM/thermal do not bias later candidates) and records a result list.
 4. **Optional blind test** — hide model names until the user scores or reveals (A/B style), so preference is not brand-biased.
 5. **Performance metrics** per run for fair comparison (at minimum: wall time, time-to-first-token / time-to-first-audio, tokens/sec or audio duration, output length; memory peak if cheap to capture).
 6. **Results sortable** by length, speed (tok/s or realtime factor), time-to-answer / time-to-first-audio, and user score when blind-tested.

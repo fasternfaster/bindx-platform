@@ -1,6 +1,6 @@
-# BindX Android: The On-Device AI Ecosystem
+# BindX Platform: The On-Device AI Daemon & Ecosystem
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Proprietary_Commercial-red.svg)](LICENSE)
 [![Zero Network Permission](https://img.shields.io/badge/Network_Access-ZERO_PERMISSIONS-00E676.svg)](SECURITY.md)
 [![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26+)-00B0FF.svg)](https://developer.android.com)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0+-7C4DFF.svg)](https://kotlinlang.org)
@@ -12,19 +12,19 @@
 
 ## Overview
 
-**BindX** is an open-source system daemon and developer ecosystem that provides standardized, private, on-device neural inference for third-party Android applications.
+**BindX** provides standardized, private, on-device neural inference for third-party Android applications.
 
-By separating the **Zero-Permission Inference Daemon (`org.bindx.runtime`)** from the **Internet-Enabled Asset & Cloud Manager (`org.bindx.manager`)**, BindX offers an ironclad, mathematically and kernel-verified guarantee that user prompts, audio recordings, and images never leave the device.
+By separating the **Zero-Permission Inference Daemon (`org.bindx.runtime`)** from the **Internet-Enabled Asset & Cloud Manager (`org.bindx.manager`)**, BindX offers an ironclad, kernel-verified guarantee that user prompts, audio recordings, and images never leave the device without user consent.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │                          Third-Party Spoke Apps                        │
-│                   (Dependencies: hub-client-sdk.aar)                   │
+│                   (Dependency: org.bindx:client:1.0.0)                 │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │ 1. AIDL (High-Speed Binder IPC)
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│                        App 1: BindX (Daemon)                          │
+│                        App 1: BindX Service (Daemon)                   │
 │                      Package: org.bindx.runtime                         │
 │                    Manifest: ZERO INTERNET PERMISSION                  │
 │                                                                        │
@@ -37,8 +37,8 @@ By separating the **Zero-Permission Inference Daemon (`org.bindx.runtime`)** fro
                │ 2. Protected Signature AIDL Bridge       │ 3. Secure Action IPC
                ▼                                          ▼
 ┌──────────────────────────────┐        ┌────────────────────────────────┐
-│ App 2: AI Model Manager      │        │ App 3: Agentic Action Harness  │
-│ Package: org.bindx.manager   │        │ Package: com.bindx.harness     │
+│ App 2: BindX Manager (UI)    │        │ App 3: Agentic Action Harness  │
+│ Package: org.bindx.manager   │        │ Package: org.bindx.harness     │
 │ Manifest: HAS INTERNET       │        │ Manifest: ACCESSIBILITY / ADB  │
 │                              │        │                                │
 │ • Model Catalog & Downloader │        │ • Floating Overlay Pill (Alert)│
@@ -48,7 +48,7 @@ By separating the **Zero-Permission Inference Daemon (`org.bindx.runtime`)** fro
 └──────────────────────────────┘        └────────────────────────────────┘
 ```
 
-> 📖 **Documentation:**  
+> 📖 **Platform Documentation:**  
 > - **[Architecture specification](docs/SPECIFICATION.md)** — topology, Binder, RAM, consent, models, Inspector.  
 > - **[Device deployment](docs/DEVICE_DEPLOY.md)** — build, sideload, models, 16 KB pages.  
 > - **[Engineering roadmap](docs/ROADMAP.md)** — phased backlog (pipes, engines, harness, multimodal).
@@ -65,104 +65,32 @@ By separating the **Zero-Permission Inference Daemon (`org.bindx.runtime`)** fro
    - *Text Streaming Lane:* Asynchronous Binder token pipes (`ParcelFileDescriptor.createPipe()`).
    - *Vision Frame Lane:* Read-only ashmem/`SharedMemory` for 4K frames without Binder parcel bloat.
    - *Audio Chunk Lane:* 500ms sliding raw PCM Binder streams with edge Silero VAD filtering.
-5. **Separation of Risk (App 3 Harness):** Risky permissions (`BIND_ACCESSIBILITY_SERVICE`, `SYSTEM_ALERT_WINDOW`, `PROJECT_MEDIA`) are quarantined inside `com.bindx.harness`, safeguarding `binder-service` and `binder-ui` from Play Store rejection.
+5. **Separation of Risk (App 3 Harness):** Quarantines elevated permissions (`BIND_ACCESSIBILITY_SERVICE`, `SYSTEM_ALERT_WINDOW`, `PROJECT_MEDIA`) inside `org.bindx.harness`, safeguarding `bindx-service` and `bindx-ui` from Play Store policy conflicts.
 
 ---
 
-## Ecosystem Modules
+## Ecosystem Component & Licensing Map
 
-| Module | Type | License | Status | Description |
+| Component | Repository | Visibility | License | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **`:core-aidl`** | Library | Apache 2.0 | Complete | Shared AIDL interfaces (`IHubAiService`, `IInferenceCallback`), parcelables, and error codes. |
-| **`:hub-client-sdk`** | Library (AAR) | Apache 2.0 | Complete | Lightweight client SDK for spoke app developers with Kotlin Coroutines Flow. |
-| **`:binder-service`** | Application | Apache 2.0 | Complete | Core daemon without internet access; manages Room DB, C++ NDK mmap engine, and consent. |
-| **`:binder-ui`** | Application | Apache 2.0 | Complete | Background model downloader (WorkManager), Android Keystore vault, and cloud fallback bridge. |
-| **`:ai-harness`** | Application | Apache 2.0 | Roadmap | Agentic action runner with accessibility tree parser, screen grabber, and Shizuku/ADB execution. |
-| **`:samples:spoke-chat`** | Application | Apache 2.0 | Complete | Reference chatbot showing streaming, cancellation, and missing-hub onboarding. |
-| **`:samples:smart-notes`** | Application | Apache 2.0 | Complete | 100% offline Markdown notes app with AI summarization, grammar, and voice note transcription. |
+| **BindX SDK & Spec** (`:spec`, `:sdk`) | `bindx-open` | Public | Apache 2.0 | AIDL contracts, IPC stubs, and Kotlin client library for 3rd-party integration. |
+| **BindX Chat Sample** (`:sample-chat`) | `bindx-open` | Public | Apache 2.0 | Minimal reference implementation demonstrating client connection in < 200 lines. |
+| **BindX Service Daemon** (`:bindx-service`) | `bindx-platform` | Private | Proprietary / Dual (AGPLv3/OEM) | System daemon, AIDL service, GGUF resource scheduler, mmap engine, and audit database. |
+| **BindX Manager UI** (`:bindx-ui`) | `bindx-platform` | Private | Proprietary Commercial | Model management console, HuggingFace marketplace, background downloader, and cloud bridge. |
+| **Spoke Chat (Flagship)** (`:apps:spoke-chat`) | `bindx-platform` | Private | Proprietary Commercial | Flagship consumer app with multi-turn vector memory, conversation branching, and neural TTS. |
+| **Smart Notes** (`:apps:smart-notes`) | `bindx-platform` | Private | Proprietary Commercial | Ambient smart note-taking spoke app demonstration. |
 
 ---
 
-## 5-Minute Developer Quickstart
+## Quickstart (Building the Platform)
 
-Third-party Android app developers can integrate on-device AI in three simple steps:
-
-### 1. Add Gradle Dependency
-
-```kotlin
-// build.gradle.kts
-dependencies {
-    implementation("io.bindx:client-sdk:1.0.0")
-}
-```
-
-### 2. Declare Daemon Query in `AndroidManifest.xml`
-
-```xml
-<manifest>
-    <queries>
-        <package android:name="org.bindx.runtime" />
-    </queries>
-    <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
-</manifest>
-```
-
-### 3. Connect and Stream Tokens
-
-```kotlin
-import org.bindx.client.HubClient
-
-class ChatActivity : ComponentActivity() {
-
-    private var client: HubClient? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        // Check if BindX is installed
-        if (!HubClient.isInstalled(this)) {
-            HubClient.openInstallPage(this) // Redirects to Google Play
-            return
-        }
-
-        // Connect to daemon
-        HubClient.connect(this, onReady = { hub ->
-            client = hub
-        })
-    }
-
-    fun askAi(promptText: String) {
-        lifecycleScope.launch {
-            client?.prompt(promptText)?.collect { token ->
-                // Update your UI in real time as tokens arrive
-                chatTextView.append(token)
-            }
-        }
-    }
-}
-```
-
----
-
-## Verifying the Privacy Guarantee
-
-You can independently verify that the BindX Daemon has zero internet permissions using standard Android developer tools:
-
+### 1. Build and Test All Modules
 ```bash
-# Dump all permissions declared in the BindX Daemon APK:
-aapt dump permissions binder-service/build/outputs/apk/debug/binder-service-debug.apk
-
-# Output confirms:
-# package: org.bindx.runtime
-# (Notice: android.permission.INTERNET is completely absent)
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
 ```
 
----
-
-## Community & Contributing
-
-We welcome contributions from the community! Check out [CONTRIBUTING.md](CONTRIBUTING.md) to get started and read our [SECURITY.md](SECURITY.md) policy.
-
-## License
-
-This project is licensed under the **Apache License, Version 2.0** - see the [LICENSE](LICENSE) file for details. Third-party spoke applications can link `hub-client-sdk` into closed-source or commercial apps without any viral copyleft restrictions.
+### 2. Sideload to Device
+```bash
+./install-and-run.bat
+```

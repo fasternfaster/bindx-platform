@@ -30,8 +30,8 @@ Every model in this suite is curated to run smoothly on devices with **2.5 GB to
 
 ---
 
-### Method B: 1-Tap In-App Download via AI Model Manager
-1. Launch **AI Model Manager** on your Android device.
+### Method B: 1-Tap In-App Download via BindX Manager
+1. Launch **BindX Manager** on your Android device.
 2. In the **Curated Starter Pack** section, tap `Download` next to any model (e.g., Qwen 2.5 0.5B or Whisper Tiny).
 3. The model downloads in the background with notification progress and is instantly indexed by BindX.
 

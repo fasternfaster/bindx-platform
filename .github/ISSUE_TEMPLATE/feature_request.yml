@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an idea or new capability for AI Hub
+description: Suggest an idea or new capability for BindX
 labels: ["enhancement"]
 body:
   - type: textarea

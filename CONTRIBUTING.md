@@ -12,8 +12,8 @@ Thank you for your interest in contributing to the on-device AI ecosystem!
 
 2. **Clone & Build:**
    ```bash
-   git clone https://github.com/bindx-org/binder-service-android.git
-   cd binder-service-android
+   git clone https://github.com/bindx-org/bindx-service-android.git
+   cd bindx-service-android
    ./gradlew assembleDebug
    ```
 

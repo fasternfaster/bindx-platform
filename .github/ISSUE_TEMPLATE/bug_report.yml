@@ -1,5 +1,5 @@
 name: Bug Report
-description: File a bug report for AI Hub, Model Manager, or the Client SDK
+description: File a bug report for BindX, BindX Manager, or the BindX SDK
 labels: ["bug"]
 body:
   - type: markdown
@@ -10,9 +10,9 @@ body:
     attributes:
       label: Affected Component
       options:
-        - ai-hub (Daemon)
-        - ai-model-manager (Downloader/Cloud)
-        - hub-client-sdk (AAR Library)
+        - bindx-service (Daemon)
+        - bindx-ui (Downloader/Cloud)
+        - bindx-sdk (AAR Library)
         - core-aidl (IPC Contracts)
         - sample-apps
     validations:

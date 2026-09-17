@@ -55,12 +55,12 @@ if (-not $VerifyOnly) {
 }
 
 # 2. Build APKs
-$DaemonApkPath = Join-Path $RepoRoot "ai-hub\build\outputs\apk\debug\ai-hub-debug.apk"
+$DaemonApkPath = Join-Path $RepoRoot "bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
 $SpokeApkPath = Join-Path $RepoRoot "samples\sample-spoke-chat\build\outputs\apk\debug\sample-spoke-chat-debug.apk"
 
 if (-not $SkipBuild -and -not $VerifyOnly) {
     Write-Host "`n[2/4] Compiling 16KB-compatible APKs with Gradle..." -ForegroundColor Yellow
-    $gradleTasks = @(":ai-hub:assembleDebug")
+    $gradleTasks = @(":bindx-service:assembleDebug")
     if ($InstallSpoke) {
         $gradleTasks += ":samples:sample-spoke-chat:assembleDebug"
     }

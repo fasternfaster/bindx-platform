@@ -19,7 +19,7 @@ Deploy BindX and sample apps to a physical Android device via USB.
 adb devices -l
 
 # Install BindX (daemon) and Spoke Chat (sample client)
-adb -s <SERIAL> install -r ai-hub/build/outputs/apk/debug/ai-hub-debug.apk
+adb -s <SERIAL> install -r bindx-service/build/outputs/apk/debug/bindx-service-debug.apk
 adb -s <SERIAL> install -r samples/sample-spoke-chat/build/outputs/apk/debug/sample-spoke-chat-debug.apk
 ```
 
@@ -52,7 +52,7 @@ llama.cpp uses its own thread pool. Do not re-enable OpenMP unless you ship a
 16 KB-aligned runtime. If the warning comes back, a new `.so` is unaligned —
 do not package it.
 
-See `ai-hub/src/main/cpp/CMakeLists.txt`.
+See `bindx-service/src/main/cpp/CMakeLists.txt`.
 
 ## Inspector STT replay (Whisper)
 
@@ -74,7 +74,7 @@ Debug APKs (local `assembleDebug` and GitHub Actions **Alpha**) are signed with 
 **same committed keystore** under `keystore/` (`bindx-debug.keystore` + `debug.properties`).
 
 - Local builds pick it up automatically via `keystore/debug-signing.gradle` applied from
-  each app module (`:ai-hub`, `:samples:sample-spoke-chat`, and also
+  each app module (`:bindx-service`, `:apps:spoke-chat`, and also
   `:ai-model-manager` / `:samples:sample-smart-notes` when those are enabled).
 - No extra env vars or `~/.android/debug.keystore` setup is required once you have this repo.
 - **DEBUG ONLY** — never use this keystore for Play Store or release signing.
@@ -102,9 +102,9 @@ tooling) that still updates over prior Alpha/debug installs:
 
 ```bash
 export ANDROID_HOME=/home/box/Android/Sdk
-./gradlew :ai-hub:assembleRelease :samples:sample-spoke-chat:assembleRelease
+./gradlew :bindx-service:assembleRelease :apps:spoke-chat:assembleRelease
 
-adb -s <SERIAL> install -r ai-hub/build/outputs/apk/release/ai-hub-release.apk
+adb -s <SERIAL> install -r bindx-service/build/outputs/apk/release/bindx-service-release.apk
 adb -s <SERIAL> install -r samples/sample-spoke-chat/build/outputs/apk/release/sample-spoke-chat-release.apk
 ```
 

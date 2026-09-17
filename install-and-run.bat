@@ -7,8 +7,8 @@ set "ADB=%ANDROID_HOME%\platform-tools\adb.exe"
 set "EMULATOR=%ANDROID_HOME%\emulator\emulator.exe"
 set "PATH=%JAVA_HOME%\bin;%ANDROID_HOME%\platform-tools;%PATH%"
 
-set "APK_HUB=binder-service\build\outputs\apk\debug\binder-service-debug.apk"
-set "APK_MANAGER=binder-ui\build\outputs\apk\debug\binder-ui-debug.apk"
+set "APK_HUB=bindx-service\build\outputs\apk\debug\bindx-service-debug.apk"
+set "APK_MANAGER=bindx-ui\build\outputs\apk\debug\bindx-ui-debug.apk"
 set "APK_CHAT=apps\spoke-chat\build\outputs\apk\debug\spoke-chat-debug.apk"
 set "APK_NOTES=apps\smart-notes\build\outputs\apk\debug\smart-notes-debug.apk"
 
@@ -36,13 +36,13 @@ echo  [0] Switch / Connect Target Device (Physical USB / Wi-Fi / Emulator)
 echo ======================================================================
 echo.
 echo --- TEST PROFILES (Simulate Missing Components) ---
-echo  [1] PROFILE A: Spoke App ONLY (Missing Hub ^& Model Manager)
+echo  [1] PROFILE A: Spoke App ONLY (Missing BindX ^& BindX Manager)
 echo      -^> Tests first-run user experience: missing engine banner, install prompt
 echo.
-echo  [2] PROFILE B: Spoke App + BindX ONLY (Missing Model Manager)
+echo  [2] PROFILE B: Spoke App + BindX ONLY (Missing BindX Manager)
 echo      -^> Tests standalone local zero-internet mode with manual SAF storage
 echo.
-echo  [3] PROFILE C: BindX + Model Manager ONLY (Missing Spoke App)
+echo  [3] PROFILE C: BindX + BindX Manager ONLY (Missing Spoke App)
 echo      -^> Tests daemon administration, model downloads, and keystore vault
 echo.
 echo  [4] PROFILE D: Full Ecosystem (Install All 4 Apps)
@@ -58,7 +58,7 @@ echo --- APP LAUNCHERS ---
 echo  [9] Launch Spoke Chat
 echo  [10] Launch Smart Notes
 echo  [11] Launch BindX Dashboard
-echo  [12] Launch Model Manager
+echo  [12] Launch BindX Manager
 echo.
 echo --- UTILITIES ---
 echo  [13] Run Smoke Unit Tests
@@ -463,7 +463,7 @@ echo.
 echo ======================================================================
 echo Setting up PROFILE B: Spoke App + BindX ONLY (Missing Manager)
 echo ======================================================================
-echo Uninstalling Model Manager to simulate missing cloud bridge...
+echo Uninstalling BindX Manager to simulate missing cloud bridge...
 "%ADB%" uninstall %PKG_MANAGER% >nul 2>&1
 
 echo Installing BindX Daemon...
@@ -485,7 +485,7 @@ call :check_device
 if errorlevel 1 goto menu
 echo.
 echo ======================================================================
-echo Setting up PROFILE C: BindX + Model Manager ONLY (No Spoke Apps)
+echo Setting up PROFILE C: BindX + BindX Manager ONLY (No Spoke Apps)
 echo ======================================================================
 echo Uninstalling Spoke Apps...
 "%ADB%" uninstall %PKG_CHAT% >nul 2>&1
@@ -493,7 +493,7 @@ echo Uninstalling Spoke Apps...
 
 echo Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
-echo Installing AI Model Manager...
+echo Installing BindX Manager...
 "%ADB%" install -r -d "%APK_MANAGER%"
 echo.
 echo PROFILE C Active! Launching BindX Dashboard...
@@ -511,7 +511,7 @@ echo Setting up PROFILE D: Full Ecosystem (All 4 Apps)
 echo ======================================================================
 echo 1/4 Installing BindX Daemon...
 "%ADB%" install -r -d "%APK_HUB%"
-echo 2/4 Installing AI Model Manager...
+echo 2/4 Installing BindX Manager...
 "%ADB%" install -r -d "%APK_MANAGER%"
 echo 3/4 Installing Spoke Chat Demo...
 "%ADB%" install -r -d "%APK_CHAT%"
@@ -534,7 +534,7 @@ if errorlevel 1 goto menu
 echo.
 echo Which app do you want to install?
 echo [1] BindX Daemon (org.bindx.runtime)
-echo [2] AI Model Manager (org.bindx.manager)
+echo [2] BindX Manager (org.bindx.manager)
 echo [3] Spoke Chat Demo (org.bindx.chat)
 echo [4] Smart Notes Demo (org.bindx.notes)
 echo [5] Back
@@ -553,7 +553,7 @@ if errorlevel 1 goto menu
 echo.
 echo Which component do you want to uninstall to test missing state?
 echo [1] BindX Daemon (org.bindx.runtime)
-echo [2] AI Model Manager (org.bindx.manager)
+echo [2] BindX Manager (org.bindx.manager)
 echo [3] Spoke Chat Demo (org.bindx.chat)
 echo [4] Smart Notes Demo (org.bindx.notes)
 echo [5] Back
@@ -608,7 +608,7 @@ if errorlevel 1 goto menu
 goto menu
 
 :run_tests
-call run-gradle.bat :binder-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest
+call run-gradle.bat :bindx-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest
 pause
 goto menu
 

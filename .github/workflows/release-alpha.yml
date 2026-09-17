@@ -34,18 +34,18 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Faster iterations: only binder-service + spoke-chat (skip binder-ui, smart-notes).
-      - name: Run Unit Tests (binder-service + spoke-chat)
+      # Faster iterations: only bindx-service + spoke-chat (skip bindx-ui, smart-notes).
+      - name: Run Unit Tests (bindx-service + spoke-chat)
         run: >
           ./gradlew
-          :binder-service:testDebugUnitTest
+          :bindx-service:testDebugUnitTest
           :samples:spoke-chat:testDebugUnitTest
           --stacktrace
 
-      - name: Assemble Debug (binder-service + spoke-chat)
+      - name: Assemble Debug (bindx-service + spoke-chat)
         run: >
           ./gradlew
-          :binder-service:assembleDebug
+          :bindx-service:assembleDebug
           :samples:spoke-chat:assembleDebug
           --stacktrace
 
@@ -53,8 +53,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-apks
-          cp binder-service/build/outputs/apk/debug/binder-service-debug.apk \
-            release-apks/binder-service-daemon-alpha-debug.apk
+          cp bindx-service/build/outputs/apk/debug/bindx-service-debug.apk \
+            release-apks/bindx-service-daemon-alpha-debug.apk
           cp samples/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
             release-apks/spoke-chat-alpha-debug.apk
           ls -la release-apks/
@@ -75,14 +75,14 @@ jobs:
             Updated from `${{ github.sha }}` on `${{ github.ref_name }}`.
 
             **Apps built in this Alpha (iteration focus):**
-            1. **BindX daemon** (`org.bindx.runtime`) → `binder-service-daemon-alpha-debug.apk`
+            1. **BindX daemon** (`org.bindx.runtime`) → `bindx-service-daemon-alpha-debug.apk`
             2. **Sample Spoke Chat** (`org.bindx.chat`) → `spoke-chat-alpha-debug.apk`
 
-            AI Model Manager and Sample Smart Notes are temporarily not built/published in Alpha.
+            BindX Manager and Sample Smart Notes are temporarily not built/published in Alpha.
 
             Models are **not** bundled — see [docs/releases.md](../blob/master/docs/releases.md) and [DEVICE_DEPLOY.md](../blob/master/docs/DEVICE_DEPLOY.md).
 
             On your phone (logged into GitHub): **Releases → Alpha (rolling)** → download APKs → install (allow unknown sources).
           files: |
-            release-apks/binder-service-daemon-alpha-debug.apk
+            release-apks/bindx-service-daemon-alpha-debug.apk
             release-apks/spoke-chat-alpha-debug.apk

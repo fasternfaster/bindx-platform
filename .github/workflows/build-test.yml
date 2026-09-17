@@ -31,20 +31,20 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Faster iterations: only ai-hub + sample-spoke-chat (skip ai-model-manager, sample-smart-notes).
+      # Faster iterations: only bindx-service + spoke-chat (skip bindx-ui, smart-notes).
       # Longer-term: path filters / toggle for which apps build.
-      - name: Run Unit Tests (ai-hub + spoke-chat)
+      - name: Run Unit Tests (bindx-service + spoke-chat)
         run: >
           ./gradlew
-          :ai-hub:testDebugUnitTest
-          :samples:sample-spoke-chat:testDebugUnitTest
+          :bindx-service:testDebugUnitTest
+          :samples:spoke-chat:testDebugUnitTest
           --stacktrace
 
-      - name: Assemble Debug (ai-hub + spoke-chat)
+      - name: Assemble Debug (bindx-service + spoke-chat)
         run: >
           ./gradlew
-          :ai-hub:assembleDebug
-          :samples:sample-spoke-chat:assembleDebug
+          :bindx-service:assembleDebug
+          :samples:spoke-chat:assembleDebug
           --stacktrace
 
       - name: Upload Build Artifacts
@@ -52,5 +52,5 @@ jobs:
         with:
           name: debug-apks
           path: |
-            ai-hub/build/outputs/apk/debug/*.apk
-            samples/sample-spoke-chat/build/outputs/apk/debug/*.apk
+            bindx-service/build/outputs/apk/debug/*.apk
+            samples/spoke-chat/build/outputs/apk/debug/*.apk
