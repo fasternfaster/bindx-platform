@@ -1,0 +1,4 @@
+-keep class io.aihub.client.** { *; }
+-keep interface io.aihub.client.** { *; }
+-keep class com.aihub.core.** { *; }
+-keep interface com.aihub.core.** { *; }

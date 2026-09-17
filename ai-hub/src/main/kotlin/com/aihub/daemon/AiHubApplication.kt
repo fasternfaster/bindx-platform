@@ -1,0 +1,115 @@
+package com.aihub.daemon
+
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.os.Build
+import com.aihub.daemon.data.db.AppDatabase
+import com.aihub.daemon.data.db.LocalModelEntity
+import com.aihub.daemon.engine.LifecycleManager
+import com.aihub.daemon.engine.NativeLlamaEngine
+import com.aihub.daemon.security.AppAuthenticator
+import com.aihub.daemon.storage.ModelModalityClassifier
+import com.aihub.daemon.privacy.AuditRetention
+import com.aihub.daemon.storage.SafModelLoader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class AiHubApplication : Application() {
+
+    companion object {
+        const val INFERENCE_CHANNEL_ID = "ai_hub_inference_channel"
+        const val AUTH_CHANNEL_ID = "ai_hub_auth_channel"
+        const val PREFS_CLASSIFICATION_SCHEMA = "model_classification_schema"
+        lateinit var instance: AiHubApplication
+            private set
+    }
+
+    val database by lazy { AppDatabase.getInstance(this) }
+    val nativeEngine by lazy { NativeLlamaEngine() }
+    val onnxEngine by lazy { com.aihub.daemon.engine.OnnxEngine(this) }
+    val piperTtsEngine by lazy { com.aihub.daemon.engine.PiperTtsEngine(this, onnxEngine) }
+    val whisperEngine by lazy { com.aihub.daemon.engine.WhisperEngine() }
+    val lifecycleManager by lazy {
+        val prefs = getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        val timeout = LifecycleManager.clampIdleTimeoutMs(
+            prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
+        )
+        LifecycleManager(nativeEngine, onnxEngine, whisperEngine, idleTimeoutMs = timeout)
+    }
+    val safModelLoader by lazy { SafModelLoader(this) }
+    val appAuthenticator by lazy { AppAuthenticator(this, database) }
+
+    /**
+     * Writes a freshly scanned catalog, applying user display-name and modality overrides.
+     */
+    suspend fun commitIndexedModels(discovered: List<LocalModelEntity>): List<LocalModelEntity> {
+        val finalized = safModelLoader.applyUserOverrides(discovered)
+        database.localModelDao().clearAll()
+        if (finalized.isNotEmpty()) {
+            database.localModelDao().insertModels(finalized)
+        }
+        getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(PREFS_CLASSIFICATION_SCHEMA, ModelModalityClassifier.CLASSIFICATION_SCHEMA)
+            .apply()
+        return finalized
+    }
+
+    /**
+     * Usable (classified) models for inference. Re-scans when the catalog is empty or
+     * the classification schema is older than the current rules.
+     */
+    suspend fun syncIndexedModels(): List<LocalModelEntity> {
+        val dao = database.localModelDao()
+        val prefs = getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
+        val indexed = dao.getAllIndexedModels()
+        if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA) {
+            val discovered = safModelLoader.scanAllAvailableModels()
+            commitIndexedModels(discovered)
+        }
+        return dao.getAllModels()
+    }
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        createNotificationChannels()
+        appScope.launch {
+            AuditRetention.pruneIfNeeded(this@AiHubApplication, database)
+        }
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val inferenceChannel = NotificationChannel(
+                INFERENCE_CHANNEL_ID,
+                "AI Inference Daemon",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Notifies when on-device AI inference is actively processing"
+                setShowBadge(false)
+            }
+
+            val authChannel = NotificationChannel(
+                AUTH_CHANNEL_ID,
+                "AI Authorization Requests",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Prompts you to approve apps requesting to use AI Hub"
+                enableVibration(true)
+                setShowBadge(true)
+            }
+
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(inferenceChannel)
+            manager.createNotificationChannel(authChannel)
+        }
+    }
+}

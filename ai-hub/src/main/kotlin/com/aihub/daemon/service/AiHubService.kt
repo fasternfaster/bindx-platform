@@ -1,0 +1,332 @@
+package com.aihub.daemon.service
+
+import android.app.Notification
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.aihub.core.AiHubError
+import com.aihub.core.IHubAiService
+import com.aihub.core.IInferenceCallback
+import com.aihub.core.InferenceRequest
+import com.aihub.core.Modality
+import com.aihub.core.ModelTier
+import com.aihub.daemon.AiHubApplication
+import com.aihub.daemon.security.AppAuthenticator
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+class AiHubService : Service() {
+
+    private val TAG = "AiHubService"
+    private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val app by lazy { application as AiHubApplication }
+    private var activeInferenceCount = 0
+
+    private val consentManager by lazy { ConsentNotificationManager(this) }
+    private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
+
+    private val binder = object : IHubAiService.Stub() {
+        override fun getServiceVersion(): Int {
+            val callingUid = Binder.getCallingUid()
+            serviceScope.launch {
+                val auth = app.appAuthenticator.authenticateCaller(callingUid)
+                if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
+                    consentManager.triggerConsentFlow(auth, Modality.TEXT_LLM)
+                }
+            }
+            return 1
+        }
+
+        override fun hasCapability(modality: String, minTier: String): Boolean {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking {
+                app.appAuthenticator.authenticateCaller(callingUid)
+            }
+            Log.d(TAG, "hasCapability: modality=$modality, minTier=$minTier, callingUid=$callingUid, auth=$auth")
+            if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
+                consentManager.triggerConsentFlow(auth, modality)
+                return false
+            } else if (auth is AppAuthenticator.AuthResult.Denied) {
+                return false
+            }
+
+            return runBlocking(Dispatchers.IO) {
+                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+                var models = all.filter { it.modality == modality }
+                if (models.isEmpty() && (modality == Modality.TEXT_LLM || modality == "TEXT")) {
+                    models = all.filter { it.modality == Modality.TEXT_LLM || it.modality == "TEXT" }
+                }
+                val match = models.any { ModelTier.satisfies(it.tier, minTier) }
+                Log.d(TAG, "hasCapability: $modality match=$match (models=${models.map { it.modelId }})")
+                match
+            }
+        }
+
+        override fun getAvailableModelsJson(modality: String): String {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking {
+                app.appAuthenticator.authenticateCaller(callingUid)
+            }
+            if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
+                consentManager.triggerConsentFlow(auth, modality)
+                return "[]"
+            } else if (auth is AppAuthenticator.AuthResult.Denied) {
+                return "[]"
+            }
+
+            val array = JSONArray()
+            val models = runBlocking(Dispatchers.IO) {
+                val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+                var list = all.filter { it.modality == modality }
+                if (list.isEmpty() && (modality == Modality.TEXT_LLM || modality == "TEXT")) {
+                    list = all.filter { it.modality == Modality.TEXT_LLM || it.modality == "TEXT" }
+                }
+                list
+            }
+            for (m in models) {
+                array.put(JSONObject().apply {
+                    put("id", m.modelId)
+                    put("displayName", m.displayName)
+                    put("modality", m.modality)
+                    put("tier", m.tier)
+                    put("sizeBytes", m.sizeBytes)
+                    put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
+                })
+            }
+            return array.toString()
+        }
+
+        override fun streamInference(request: InferenceRequest, callback: IInferenceCallback) {
+            val callingUid = Binder.getCallingUid()
+            serviceScope.launch {
+                handleInference(callingUid, request, callback)
+            }
+        }
+
+        override fun cancelInference(requestId: String) {
+            inferencePipeline.cancelInference(requestId)
+            decrementActiveInference()
+        }
+
+        override fun recordSpokeAudit(
+            request: InferenceRequest,
+            responseText: String?,
+            routeUsed: String?,
+            durationMs: Long,
+            promptTokens: Int,
+            completionTokens: Int,
+            timestampMs: Long
+        ) {
+            val callingUid = Binder.getCallingUid()
+            serviceScope.launch {
+                handleRecordSpokeAudit(
+                    callingUid = callingUid,
+                    request = request,
+                    responseText = responseText,
+                    routeUsed = routeUsed,
+                    durationMs = durationMs,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    timestampMs = timestampMs
+                )
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder = binder
+
+    private suspend fun handleInference(callingUid: Int, request: InferenceRequest, callback: IInferenceCallback) {
+        val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = request.modality)
+        when (authResult) {
+            is AppAuthenticator.AuthResult.RequiresConsent -> {
+                // Coalesce with any other modalities this spoke already probed.
+                consentManager.triggerConsentFlow(authResult, request.modality)
+                val mods = consentManager.getPendingModalities(authResult.packageName)
+                    .ifEmpty { listOf(request.modality) }
+                val consentIntent = consentManager.createConsentIntent(
+                    packageName = authResult.packageName,
+                    certHash = authResult.certHash,
+                    appName = authResult.appName,
+                    modalities = mods
+                )
+                callback.onConsentRequired(consentIntent)
+
+                val approvedApp = consentManager.awaitUserConsent(
+                    packageName = authResult.packageName,
+                    certHash = authResult.certHash,
+                    requiredModality = request.modality,
+                    timeoutMs = 600_000L
+                )
+                consentManager.dismissConsentNotification(authResult.packageName)
+
+                if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
+                    inferencePipeline.executeApprovedInference(
+                        appInfo = approvedApp,
+                        request = request,
+                        callback = callback,
+                        scope = serviceScope,
+                        onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
+                        onInferenceFinished = { decrementActiveInference() }
+                    )
+                } else {
+                    callback.onError(
+                        AiHubError.ERROR_UNAUTHORIZED,
+                        "Authorization for ${authResult.appName} was not granted or timed out."
+                    )
+                }
+            }
+            is AppAuthenticator.AuthResult.Denied -> {
+                callback.onError(authResult.errorCode, authResult.reason)
+            }
+            is AppAuthenticator.AuthResult.Approved -> {
+                inferencePipeline.executeApprovedInference(
+                    appInfo = authResult.app,
+                    request = request,
+                    callback = callback,
+                    scope = serviceScope,
+                    onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
+                    onInferenceFinished = { decrementActiveInference() }
+                )
+            }
+        }
+    }
+
+    /**
+     * Persist a client-supplied audit row. Requires the caller to already be an
+     * authorized spoke app (any modality). Does not escalate STT consent — Chat
+     * platform-SpeechRecognizer fallback only needs Hub to store the row.
+     */
+    private suspend fun handleRecordSpokeAudit(
+        callingUid: Int,
+        request: InferenceRequest,
+        responseText: String?,
+        routeUsed: String?,
+        durationMs: Long,
+        promptTokens: Int,
+        completionTokens: Int,
+        timestampMs: Long
+    ) {
+        val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = null)
+        when (authResult) {
+            is AppAuthenticator.AuthResult.Approved -> {
+                inferencePipeline.recordClientAudit(
+                    appInfo = authResult.app,
+                    request = request,
+                    responseText = responseText,
+                    routeUsed = routeUsed,
+                    durationMs = durationMs,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    timestampMs = timestampMs
+                )
+            }
+            is AppAuthenticator.AuthResult.RequiresConsent -> {
+                Log.w(TAG, "recordSpokeAudit skipped — ${authResult.packageName} not yet authorized")
+            }
+            is AppAuthenticator.AuthResult.Denied -> {
+                Log.w(TAG, "recordSpokeAudit denied: ${authResult.reason}")
+            }
+        }
+    }
+
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private var lastInferenceAppName: String = "Spoke"
+    private val stopForegroundRunnable = Runnable {
+        synchronized(this) {
+            if (activeInferenceCount != 0) return@Runnable
+            try {
+                if (wakeLock?.isHeld == true) {
+                    wakeLock?.release()
+                }
+            } catch (e: Exception) {
+                Log.w("AiHubService", "Could not release WakeLock: ${e.message}")
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
+            } catch (e: Exception) {
+                Log.w("AiHubService", "Could not stop foreground: ${e.message}")
+            }
+        }
+    }
+
+    private fun incrementActiveInference(appName: String) {
+        synchronized(this) {
+            // Cancel pending remove so LLM → TTS stays one ongoing notification.
+            mainHandler.removeCallbacks(stopForegroundRunnable)
+            activeInferenceCount++
+            lastInferenceAppName = appName
+            try {
+                if (wakeLock == null) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+                    wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "aihub:inference_wakelock")
+                }
+                if (wakeLock?.isHeld != true) {
+                    wakeLock?.acquire(180_000L) // 3 minute safety timeout
+                }
+            } catch (e: Exception) {
+                Log.w("AiHubService", "Could not acquire WakeLock: ${e.message}")
+            }
+            postInferenceNotification(appName, "Preparing your answer…")
+        }
+    }
+
+    private fun decrementActiveInference() {
+        synchronized(this) {
+            activeInferenceCount = maxOf(0, activeInferenceCount - 1)
+            if (activeInferenceCount == 0) {
+                // Brief grace so sequential LLM then TTS does not flash two notifications.
+                mainHandler.removeCallbacks(stopForegroundRunnable)
+                mainHandler.postDelayed(stopForegroundRunnable, 450L)
+            } else {
+                postInferenceNotification(lastInferenceAppName, "Preparing your answer…")
+            }
+        }
+    }
+
+    private fun postInferenceNotification(appName: String, status: String) {
+        try {
+            val notification = buildInferenceNotification(appName, status)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    1001,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(1001, notification)
+            }
+        } catch (e: Exception) {
+            Log.w("AiHubService", "Could not promote to foreground service: ${e.message}")
+        }
+    }
+
+    /**
+     * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
+     * Avoids duplicate shade entries when voice turns chain generating → speaking.
+     */
+    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
+        return NotificationCompat.Builder(this, AiHubApplication.INFERENCE_CHANNEL_ID)
+            .setContentTitle("AI Hub: $status")
+            .setContentText("On-device inference for $appName")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+}

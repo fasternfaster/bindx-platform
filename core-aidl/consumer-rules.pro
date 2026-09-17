@@ -1,0 +1,2 @@
+-keep class com.aihub.core.** { *; }
+-keep interface com.aihub.core.** { *; }

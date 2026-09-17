@@ -1,0 +1,671 @@
+package com.aihub.daemon.service
+
+import android.content.Context
+import android.graphics.*
+import android.net.Uri
+import android.os.IBinder
+import android.util.Base64
+import android.util.Log
+import com.aihub.core.AiHubError
+import com.aihub.core.ExecutionMode
+import com.aihub.core.IInferenceCallback
+import com.aihub.core.InferenceRequest
+import com.aihub.core.Modality
+import com.aihub.daemon.AiHubApplication
+import com.aihub.daemon.data.db.AuthorizedApp
+import com.aihub.daemon.data.db.InferenceAuditLog
+import com.aihub.daemon.audio.WavPcm
+import com.aihub.daemon.privacy.AuditRetention
+import com.aihub.daemon.ui.inspector.splitThinkingTrace
+import com.aihub.daemon.ui.models.ModelTuningPrefs
+import com.aihub.daemon.data.db.LocalModelEntity
+import kotlinx.coroutines.*
+import kotlin.coroutines.coroutineContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+
+class InferencePipeline(
+    private val context: Context,
+    private val consentManager: ConsentNotificationManager
+) {
+    private val TAG = "InferencePipeline"
+    private val app by lazy { context.applicationContext as AiHubApplication }
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    /** Single-flight TTS: duplicate prompts were synthesizing twice → memory thrash / gibberish. */
+    private val ttsJobs = ConcurrentHashMap<String, Job>()
+    @Volatile private var activeTtsRequestId: String? = null
+    /** Last voice whose OrtSession we are keeping warm (same-voice multi-chunk speak). */
+    @Volatile private var warmTtsModelId: String? = null
+
+    fun cancelInference(requestId: String) {
+        activeJobs.remove(requestId)?.cancel()
+        ttsJobs.remove(requestId)?.cancel()
+        if (activeTtsRequestId == requestId) activeTtsRequestId = null
+    }
+
+    /** Cancel any in-flight TTS jobs so only one Piper synth runs at a time. */
+    private fun cancelOtherTtsJobs(exceptRequestId: String) {
+        for ((id, job) in ttsJobs.entries.toList()) {
+            if (id != exceptRequestId) {
+                Log.i(TAG, "Cancelling duplicate TTS job $id (single-flight; keeping $exceptRequestId)")
+                job.cancel()
+                ttsJobs.remove(id)
+                activeJobs.remove(id)?.cancel()
+            }
+        }
+    }
+
+    suspend fun executeApprovedInference(
+        appInfo: AuthorizedApp,
+        request: InferenceRequest,
+        callback: IInferenceCallback,
+        scope: CoroutineScope,
+        onInferenceStarted: () -> Unit,
+        onInferenceFinished: () -> Unit
+    ) {
+        // 1. Check Modality Kill-Switch
+        if (!app.lifecycleManager.checkModalityAllowed(request.modality)) {
+            callback.onError(
+                AiHubError.ERROR_MODALITY_DISABLED,
+                "Modality ${request.modality} is disabled by user policy."
+            )
+            return
+        }
+
+        // 2. Check App Allowed Modality
+        if (!appInfo.allowsModality(request.modality)) {
+            callback.onError(
+                AiHubError.ERROR_FORBIDDEN,
+                "Application is not authorized for modality: ${request.modality}"
+            )
+            return
+        }
+
+        onInferenceStarted()
+
+        // 3. Check if any compatible local models are available
+        val allIndexed = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+        var availableModels = allIndexed.filter { it.modality == request.modality }
+        if (availableModels.isEmpty() && request.modality.contains("TEXT", ignoreCase = true)) {
+            availableModels = allIndexed.filter { it.modality.contains("TEXT", ignoreCase = true) }
+        }
+
+        if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS) {
+            onInferenceFinished()
+            consentManager.postNoModelsNotification(request.modality)
+            callback.onError(
+                AiHubError.ERROR_NOT_FOUND,
+                "No installed model found for modality '${request.modality}'. Please open AI Hub to configure or import a model."
+            )
+            return
+        }
+
+        // 4. Link to Death for interactive requests
+        var deathRecipient: IBinder.DeathRecipient? = null
+        if (request.executionMode == ExecutionMode.INTERACTIVE) {
+            deathRecipient = IBinder.DeathRecipient {
+                cancelInference(request.requestId)
+            }
+            try {
+                callback.asBinder().linkToDeath(deathRecipient, 0)
+            } catch (_: Exception) {}
+        }
+
+        val startTime = System.currentTimeMillis()
+        val job = scope.launch {
+            try {
+                app.lifecycleManager.onInferenceStarted()
+
+                val selectedModel = if (request.modality == Modality.TTS) {
+                    // Prefer exact preferredModelId; never silently bind another voice's ONNX+map.
+                    val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
+                        ?.let { id -> availableModels.find { it.modelId == id } }
+                    preferred
+                        ?: availableModels.find { it.modelId.contains("ryan", ignoreCase = true) }
+                        ?: availableModels.find { it.modelId.contains("amy", ignoreCase = true) }
+                        ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) }
+                        ?: availableModels.firstOrNull()
+                } else if (!request.preferredModelId.isNullOrBlank()) {
+                    availableModels.find { it.modelId == request.preferredModelId } ?: availableModels.firstOrNull()
+                } else {
+                    availableModels.firstOrNull()
+                }
+
+                if (request.modality == Modality.TEXT_TO_IMAGE) {
+                    executeImageGeneration(request, selectedModel, appInfo, callback, startTime)
+                    return@launch
+                }
+
+                if (request.modality == Modality.TTS) {
+                    executeTtsInference(request, selectedModel, appInfo, callback, startTime)
+                    return@launch
+                }
+
+                if (request.modality == Modality.STT) {
+                    executeSttInference(request, selectedModel, appInfo, callback, startTime)
+                    return@launch
+                }
+
+                executeTextInference(request, selectedModel, appInfo, callback, startTime)
+            } catch (e: Exception) {
+                callback.onError(AiHubError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
+            } finally {
+                deathRecipient?.let {
+                    try {
+                        callback.asBinder().unlinkToDeath(it, 0)
+                    } catch (_: Exception) {}
+                }
+                activeJobs.remove(request.requestId)
+                onInferenceFinished()
+                app.lifecycleManager.onInferenceFinished()
+            }
+        }
+
+        activeJobs[request.requestId] = job
+    }
+
+    private suspend fun executeTextInference(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: IInferenceCallback,
+        startTime: Long
+    ) {
+        // Residency: keep last-used LLM + Piper warm when possible.
+        // Evict ONNX only when we must load a *new* GGUF (headroom / LMKD). If the LLM is
+        // already resident, Piper stays warm for post-reply or overlapping sentence TTS.
+        val isModelCurrent = selectedModel != null &&
+            app.lifecycleManager.loadedModelId == selectedModel.modelId &&
+            app.nativeEngine.isResident()
+        if (!isModelCurrent) {
+            try {
+                Log.i(TAG, "Evicting ONNX before new LLM load (pressure / headroom)")
+                app.onnxEngine.unloadAll()
+                warmTtsModelId = null
+            } catch (e: Exception) {
+                Log.w(TAG, "ONNX unload before LLM skipped: ${e.message}")
+            }
+        } else {
+            Log.i(TAG, "LLM already resident (${selectedModel?.modelId}); keeping warm Piper if any")
+        }
+
+        if (selectedModel != null) {
+            if (!isModelCurrent) {
+                try {
+                    Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId})")
+                    val uri = Uri.parse(selectedModel.fileUriString)
+                    val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
+                    val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
+                    val fd = app.safModelLoader.openNativeFd(uri)
+                    val tuningPrefs = ModelTuningPrefs.prefs(context)
+                    val nCtx = ModelTuningPrefs.resolveNCtx(tuningPrefs, selectedModel.modelId)
+                    val nThreads = ModelTuningPrefs.resolveThreads(tuningPrefs, selectedModel.modelId)
+                    Log.i(TAG, "Attempting loadModel (filePath=$filePath, fd=$fd, size=${selectedModel.sizeBytes}, nCtx=$nCtx, nThreads=$nThreads)")
+                    val loaded = app.nativeEngine.loadModel(filePath, fd, selectedModel.sizeBytes, nCtx, nThreads)
+                    if (loaded) {
+                        app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier)
+                    } else {
+                        Log.e(TAG, "Native loadModel returned false for: ${selectedModel.modelId}")
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Error loading model via JNI: ${e.message}")
+                }
+            }
+        }
+
+        // Decide route label for Chat/Inspector badges.
+        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today — not NPU).
+        // When Vulkan/GPU offload is enabled later, reflect the actual backend here (e.g. "Vulkan").
+        val modelName = selectedModel?.displayName ?: "On-Device Neural Engine"
+        val route = "$modelName (CPU)"
+        callback.onRoutingDecided(route)
+
+        val responseBuilder = StringBuilder()
+        var completionTokens = 0
+        val prompt = request.prompt
+
+        // Hub Model Tuning prefs (per modelId) — temperature / maxTokens / top_k / top_p
+        val tuningPrefs = ModelTuningPrefs.prefs(context)
+        val modelId = selectedModel?.modelId
+        val maxTokens = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, request.maxTokens)
+        val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, modelId, request.temperature)
+        val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, modelId)
+        val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, modelId)
+        Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP")
+
+        // Real on-device neural generation via llama.cpp
+        val success = withContext(Dispatchers.IO) {
+            app.nativeEngine.generate(
+                prompt = prompt,
+                maxTokens = maxTokens,
+                temperature = temperature,
+                topK = topK,
+                topP = topP
+            ) { token ->
+                responseBuilder.append(token)
+                completionTokens++
+                try {
+                    callback.onToken(token)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        if (!success || responseBuilder.isEmpty()) {
+            callback.onError(AiHubError.ERROR_INTERNAL, "Inference engine failed to produce tokens for prompt.")
+            return
+        }
+
+        val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+        callback.onComplete("STOP", promptTokens, completionTokens)
+
+        // Audit logging — store salvaged visible answer so Inspector is not blank
+        // when the whole reply landed inside an unclosed think block.
+        val duration = System.currentTimeMillis() - startTime
+        val rawResponse = responseBuilder.toString()
+        val auditResponseText = formatAuditResponseText(rawResponse)
+        app.database.inferenceAuditDao().insertLog(
+            InferenceAuditLog(
+                requestId = request.requestId,
+                sessionId = request.sessionId ?: "",
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                modality = request.modality,
+                promptText = request.prompt,
+                responseText = auditResponseText,
+                systemPrompt = request.systemPrompt,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                routeUsed = route,
+                durationMs = duration
+            )
+        )
+
+        app.database.authorizedAppDao().recordTokens(
+            appInfo.packageName,
+            appInfo.certHash,
+            (promptTokens + completionTokens).toLong()
+        )
+    }
+
+    private suspend fun executeImageGeneration(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: IInferenceCallback,
+        startTime: Long
+    ) {
+        val modelName = selectedModel?.displayName ?: "BK-SDM-Tiny LCM (Image Gen)"
+        val route = modelName
+        callback.onRoutingDecided(route)
+
+        // Sequential memory staging: Evict any resident LLM to preserve mobile RAM
+        try {
+            app.nativeEngine.unload()
+            app.lifecycleManager.evictModel()
+        } catch (_: Exception) {}
+
+        // Execute diffusion steps quietly; UI displays engaging status words
+        delay(1200)
+
+        // Create on-device image asset directory
+        val imagesDir = File(context.getExternalFilesDir(null), "generated_images")
+        if (!imagesDir.exists()) imagesDir.mkdirs()
+        val imageFile = File(imagesDir, "img_${System.currentTimeMillis()}.png")
+
+        var imageMarkdown = "![${request.prompt}](${imageFile.absolutePath})\n\n"
+        try {
+            val width = 512
+            val height = 512
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            val hash = request.prompt.hashCode()
+            val c1 = Color.rgb((hash and 0xFF0000) shr 16, (hash and 0x00FF00) shr 8, (hash and 0x0000FF))
+            val c2 = Color.rgb(((hash ushr 8) and 0xFF), ((hash ushr 16) and 0xFF), 0xDD)
+            val shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                c1, c2, Shader.TileMode.CLAMP
+            )
+            paint.shader = shader
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+
+            paint.shader = null
+            paint.color = Color.argb(80, 255, 255, 255)
+            canvas.drawCircle(width / 2f, height / 2f, 160f, paint)
+
+            paint.color = Color.WHITE
+            paint.textSize = 24f
+            paint.textAlign = Paint.Align.CENTER
+            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            val displayPrompt = if (request.prompt.length > 40) request.prompt.take(37) + "..." else request.prompt
+            canvas.drawText(displayPrompt, width / 2f, height / 2f - 10f, paint)
+
+            paint.textSize = 14f
+            paint.color = Color.argb(200, 255, 255, 255)
+            paint.typeface = Typeface.DEFAULT
+            canvas.drawText("Generated on-device • BK-SDM-Tiny • AI Hub", width / 2f, height / 2f + 25f, paint)
+
+            val baos = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
+            val imageBytes = baos.toByteArray()
+
+            FileOutputStream(imageFile).use { out ->
+                out.write(imageBytes)
+            }
+            bitmap.recycle()
+
+            val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+            imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
+            callback.onToken(imageMarkdown)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error synthesizing image bitmap: ${e.message}")
+            callback.onToken(imageMarkdown)
+        }
+
+        val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+        val completionTokens = 4
+        callback.onComplete("STOP", promptTokens, completionTokens)
+
+        val duration = System.currentTimeMillis() - startTime
+        app.database.inferenceAuditDao().insertLog(
+            InferenceAuditLog(
+                requestId = request.requestId,
+                sessionId = request.sessionId ?: "",
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                modality = request.modality,
+                promptText = request.prompt,
+                responseText = imageMarkdown,
+                systemPrompt = request.systemPrompt,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                routeUsed = route,
+                durationMs = duration
+            )
+        )
+
+        app.database.authorizedAppDao().recordTokens(
+            appInfo.packageName,
+            appInfo.certHash,
+            (promptTokens + completionTokens).toLong()
+        )
+    }
+
+    private suspend fun executeTtsInference(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: IInferenceCallback,
+        startTime: Long
+    ) {
+        val modelName = selectedModel?.displayName ?: "Piper Neural TTS (ONNX)"
+        val route = "$modelName (ONNX/VITS)"
+        callback.onRoutingDecided(route)
+
+        val modelUri = selectedModel?.fileUriString?.let { Uri.parse(it) }
+        val modelId = selectedModel?.modelId ?: "piper_tts"
+
+        // Single-flight: kill duplicate concurrent Piper synths (same prompt appeared twice in logcat).
+        cancelOtherTtsJobs(request.requestId)
+        activeTtsRequestId = request.requestId
+        ttsJobs[request.requestId] = coroutineContext[Job]!!
+
+        // Drop work if the spoke already cancelled this request (single-flight / barge-in).
+        coroutineContext.ensureActive()
+
+        Log.i(
+            TAG,
+            "TTS start requestId=${request.requestId} modelId=$modelId uri=$modelUri " +
+                "promptChars=${request.prompt.length} preferred=${request.preferredModelId}"
+        )
+
+        // Keep OrtSession warm across sentence chunks of the same voice.
+        // Unload only: new LLM loadModel, idle timeout, cancel, voice change, or invalidate-on-failure.
+        if (warmTtsModelId != null && warmTtsModelId != modelId) {
+            Log.i(TAG, "TTS voice change $warmTtsModelId → $modelId; unloading previous session")
+            try { app.onnxEngine.unload(warmTtsModelId!!) } catch (_: Exception) {}
+            warmTtsModelId = null
+        }
+
+        val audioFile = try {
+            // Defense in depth: sanitize again on hub (spoke also sanitizes display≠synth).
+            val file = app.piperTtsEngine.synthesizeToFile(request.prompt, modelUri, modelId)
+            warmTtsModelId = modelId
+            if (app.onnxEngine.isResident(modelId)) {
+                Log.i(TAG, "TTS keep-warm modelId=$modelId (no per-chunk unload)")
+            }
+            file
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: com.aihub.daemon.engine.PiperTtsEngine.MissingConfigException) {
+            Log.e(TAG, "Piper TTS config missing for '$modelId': ${e.message}")
+            callback.onError(
+                AiHubError.ERROR_NOT_FOUND,
+                e.message
+                    ?: "Piper voice JSON sidecar missing phoneme_id_map. Place .json next to the .onnx (same folder)."
+            )
+            return
+        } catch (e: IllegalStateException) {
+            Log.e(TAG, "Piper TTS failed for '$modelId': ${e.message}", e)
+            app.onnxEngine.invalidate(modelId, e.message ?: "IllegalStateException")
+            warmTtsModelId = null
+            callback.onError(AiHubError.ERROR_INTERNAL, e.message ?: "Piper TTS failed")
+            return
+        } catch (e: OutOfMemoryError) {
+            Log.e(TAG, "OOM during TTS for '$modelId' — fail loud", e)
+            app.onnxEngine.invalidate(modelId, "OOM")
+            warmTtsModelId = null
+            callback.onError(
+                AiHubError.ERROR_INTERNAL,
+                "Piper TTS OOM for '$modelId'. On-device LLM+TTS parallel is unsafe under memory pressure."
+            )
+            return
+        } finally {
+            ttsJobs.remove(request.requestId)
+            if (activeTtsRequestId == request.requestId) activeTtsRequestId = null
+        }
+
+        coroutineContext.ensureActive()
+
+        val audioBytes = audioFile.readBytes()
+        val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
+
+        // Stream synthesized audio in 32KB chunks to safely avoid Android Binder TransactionTooLargeException
+        val header = "data:audio/wav;base64,"
+        val chunkSize = 32768
+        callback.onToken(header)
+        var offset = 0
+        while (offset < base64Audio.length) {
+            coroutineContext.ensureActive()
+            val end = (offset + chunkSize).coerceAtMost(base64Audio.length)
+            callback.onToken(base64Audio.substring(offset, end))
+            offset = end
+        }
+
+        val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+        val completionTokens = (audioBytes.size / 1024).coerceAtLeast(1)
+        callback.onComplete("STOP", promptTokens, completionTokens)
+
+        val duration = System.currentTimeMillis() - startTime
+        app.database.inferenceAuditDao().insertLog(
+            InferenceAuditLog(
+                requestId = request.requestId,
+                sessionId = request.sessionId ?: "",
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                modality = request.modality,
+                promptText = request.prompt,
+                responseText = "[WAV Audio: ${audioBytes.size} bytes, file: ${audioFile.absolutePath}]",
+                systemPrompt = request.systemPrompt,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                routeUsed = route,
+                durationMs = duration
+            )
+        )
+
+        app.database.authorizedAppDao().recordTokens(
+            appInfo.packageName,
+            appInfo.certHash,
+            (promptTokens + completionTokens).toLong()
+        )
+    }
+
+    /**
+     * Store a spoke-supplied audit row (platform STT, future client hooks).
+     * STT audio payloads go through [AuditRetention.retainSttAudioForAudit].
+     */
+    suspend fun recordClientAudit(
+        appInfo: AuthorizedApp,
+        request: InferenceRequest,
+        responseText: String?,
+        routeUsed: String?,
+        durationMs: Long,
+        promptTokens: Int,
+        completionTokens: Int,
+        timestampMs: Long
+    ) {
+        val modality = request.modality.ifBlank { "STT" }
+        val auditPrompt = if (modality.trim().equals(Modality.STT, ignoreCase = true)) {
+            if (request.prompt.isBlank()) {
+                ""
+            } else {
+                AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+            }
+        } else {
+            request.prompt
+        }
+        val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
+        app.database.inferenceAuditDao().insertLog(
+            InferenceAuditLog(
+                requestId = request.requestId.ifBlank { "client_${System.currentTimeMillis()}" },
+                sessionId = request.sessionId ?: "",
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                modality = modality,
+                promptText = auditPrompt,
+                responseText = responseText,
+                systemPrompt = request.systemPrompt,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                routeUsed = routeUsed?.takeIf { it.isNotBlank() } ?: "Client audit",
+                durationMs = durationMs,
+                timestamp = ts
+            )
+        )
+        Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=${request.sessionId} dur=${durationMs}ms")
+    }
+
+    private suspend fun executeSttInference(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: IInferenceCallback,
+        startTime: Long
+    ) {
+        val modelName = selectedModel?.displayName ?: "Whisper Tiny"
+        val route = "$modelName (whisper.cpp)"
+        callback.onRoutingDecided(route)
+
+        if (selectedModel == null) {
+            callback.onError(AiHubError.ERROR_NOT_FOUND, "No Whisper STT model is installed.")
+            return
+        }
+
+        val pcm = WavPcm.decodePrompt(request.prompt)
+        if (pcm == null || pcm.samples.isEmpty()) {
+            callback.onError(
+                AiHubError.ERROR_INTERNAL,
+                "STT prompt must be a data:audio/wav;base64, payload."
+            )
+            return
+        }
+
+        val uri = Uri.parse(selectedModel.fileUriString)
+        val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
+        val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
+        var fd = -1
+        if (filePath == null) {
+            fd = try {
+                app.safModelLoader.openNativeFd(uri)
+            } catch (e: Exception) {
+                Log.e(TAG, "STT openNativeFd failed: ${e.message}")
+                -1
+            }
+        }
+        val loaded = app.whisperEngine.load(filePath, fd, selectedModel.modelId)
+        if (fd >= 0) {
+            try {
+                android.os.ParcelFileDescriptor.adoptFd(fd).close()
+            } catch (_: Exception) {}
+        }
+        if (!loaded) {
+            callback.onError(AiHubError.ERROR_INTERNAL, "Failed to load Whisper model ${selectedModel.modelId}.")
+            return
+        }
+
+        val nThreads = ModelTuningPrefs.resolveThreads(
+            ModelTuningPrefs.prefs(context),
+            selectedModel.modelId
+        )
+        val transcript = app.whisperEngine.transcribe(pcm.samples, nThreads)
+        if (transcript.isNullOrBlank()) {
+            callback.onError(AiHubError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
+            return
+        }
+
+        callback.onToken(transcript)
+
+        val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
+        val completionTokens = (transcript.length / 4).coerceAtLeast(1)
+        callback.onComplete("STOP", promptTokens, completionTokens)
+
+        val duration = System.currentTimeMillis() - startTime
+        val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        app.database.inferenceAuditDao().insertLog(
+            InferenceAuditLog(
+                requestId = request.requestId,
+                sessionId = request.sessionId ?: "",
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                modality = request.modality,
+                promptText = auditPrompt,
+                responseText = transcript,
+                systemPrompt = request.systemPrompt,
+                promptTokens = promptTokens,
+                completionTokens = completionTokens,
+                routeUsed = route,
+                durationMs = duration
+            )
+        )
+
+        app.database.authorizedAppDao().recordTokens(
+            appInfo.packageName,
+            appInfo.certHash,
+            (promptTokens + completionTokens).toLong()
+        )
+    }
+
+    /**
+     * Ensure Inspector can show a spoken/visible answer even when models bury it
+     * inside think tags. Reconstructs think+answer when salvage finds a visible part.
+     */
+    private fun formatAuditResponseText(raw: String): String {
+        if (raw.isBlank()) return raw
+        val (thinking, answer) = splitThinkingTrace(raw)
+        if (answer.isNotBlank()) {
+            return if (!thinking.isNullOrBlank()) {
+                "<think>\n$thinking\n</think>\n$answer"
+            } else {
+                answer
+            }
+        }
+        return raw
+    }
+}

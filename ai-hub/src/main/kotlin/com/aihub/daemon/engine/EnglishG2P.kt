@@ -1,0 +1,330 @@
+package com.aihub.daemon.engine
+
+import android.content.Context
+import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
+
+/**
+ * On-device Grapheme-to-Phoneme (G2P) engine for English Piper neural TTS.
+ * Converts raw English text into IPA (International Phonetic Alphabet) phonemes matching Piper's vocoder.
+ * Bundles a compressed 126,000-word CMUDict dictionary with fallback to rule-based English digraph phonics.
+ */
+object EnglishG2P {
+
+    private const val TAG = "EnglishG2P"
+    private val dictionary = ConcurrentHashMap<String, String>()
+    @Volatile
+    private var isLoaded = false
+    private val loadLock = Any()
+
+    // Domain-specific acronyms and tech terms with proper stress markers
+    private val ACRONYMS = mapOf(
+        "ai" to "eɪ ˈaɪ",
+        "hub" to "hˈʌb",
+        "llm" to "ˌɛl ˌɛl ˈɛm",
+        "tts" to "tˌiː tˌiː ˈɛs",
+        "stt" to "ˌɛs tˌiː ˈt",
+        "api" to "ˌeɪ pˌiː ˈaɪ",
+        "ui" to "jˌuː ˈaɪ",
+        "url" to "jˌuː ɑːɹ ˈɛl",
+        "http" to "ˌeɪtʃ tˌiː tˌiː pˈiː",
+        "onnx" to "ˈɑnɪks",
+        "android" to "ˈændɹɔɪd",
+        "antigravity" to "ˌæntɪɡɹˈævɪti",
+        "wav" to "wˈæv",
+        "cpu" to "sˌiː pˌiː jˈuː",
+        "gpu" to "dʒˌiː pˌiː jˈuː",
+        "ram" to "ɹˈæm",
+        "s" to "ˈɛs"
+    )
+
+    fun initialize(context: Context) {
+        if (isLoaded) return
+        synchronized(loadLock) {
+            if (isLoaded) return
+            try {
+                val start = System.currentTimeMillis()
+                val assetList = context.assets.list("") ?: emptyArray()
+                val assetName = when {
+                    assetList.contains("cmudict_ipa.txt") -> "cmudict_ipa.txt"
+                    assetList.contains("cmudict_ipa.txt.gz") -> "cmudict_ipa.txt.gz"
+                    else -> "cmudict_ipa.txt"
+                }
+                context.assets.open(assetName).use { rawIn ->
+                    val bis = java.io.BufferedInputStream(rawIn)
+                    bis.mark(4)
+                    val magic1 = bis.read()
+                    val magic2 = bis.read()
+                    bis.reset()
+                    val inStream: java.io.InputStream = if (magic1 == 0x1f && magic2 == 0x8b) {
+                        GZIPInputStream(bis)
+                    } else {
+                        bis
+                    }
+                    inStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        for (line in lines) {
+                            val spaceIdx = line.indexOf(' ')
+                            if (spaceIdx > 0) {
+                                val word = line.substring(0, spaceIdx)
+                                val ipa = line.substring(spaceIdx + 1)
+                                dictionary[word] = ipa
+                            }
+                        }
+                    }
+                }
+                isLoaded = true
+                val duration = System.currentTimeMillis() - start
+                Log.i(TAG, "Loaded ${dictionary.size} words from $assetName in ${duration}ms")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to load cmudict dictionary: ${e.message}", e)
+            }
+        }
+    }
+
+    /**
+     * Converts raw text into a sequence of Piper token IDs.
+     */
+    fun textToPhonemeIds(
+        text: String,
+        idMap: Map<String, LongArray>,
+        context: Context? = null
+    ): LongArray {
+        if (!isLoaded && context != null) {
+            initialize(context)
+        }
+
+        val bosId = idMap["^"]?.firstOrNull() ?: 1L
+        val eosId = idMap["$"]?.firstOrNull() ?: 2L
+        val padId = idMap["_"]?.firstOrNull() ?: 0L
+        val spaceId = idMap[" "]?.firstOrNull() ?: 3L
+
+        val ipaString = textToIpa(text)
+        val tokens = mutableListOf<Long>()
+        tokens.add(bosId)
+        tokens.add(padId)
+
+        fun emitIds(ids: LongArray) {
+            for (id in ids) {
+                tokens.add(id)
+                tokens.add(padId)
+            }
+        }
+
+        fun emitPause(spaces: Int) {
+            repeat(spaces.coerceAtLeast(1)) {
+                tokens.add(spaceId)
+                tokens.add(padId)
+            }
+        }
+
+        for (ch in ipaString) {
+            val key = ch.toString()
+            when {
+                idMap.containsKey(key) -> {
+                    emitIds(idMap.getValue(key))
+                }
+                ch == ' ' -> emitPause(1)
+                // Stress marks: use map entry if present; otherwise drop (phonemes already chosen)
+                ch == '\u02C8' || ch == '\u02CC' -> {
+                    idMap[key]?.let { emitIds(it) }
+                }
+                // Intra-WAV pauses only. Inter-sentence dead air must not come from OrtSession reload.
+                // Tuned ~400–600ms period / ~150–300ms comma (see docs/STREAMING_TTS.md).
+                ch == '.' || ch == '?' || ch == '!' -> emitPause(3)
+                ch == ';' || ch == ':' -> emitPause(2)
+                ch == ',' -> emitPause(2)
+                ch == '\u2026' || ch == '\u2014' || ch == '-' -> emitPause(2)
+                else -> {
+                    // Skip unknown combining marks / unmapped glyphs
+                }
+            }
+        }
+
+        tokens.add(eosId)
+        return tokens.toLongArray()
+    }
+
+    /**
+     * Converts input English sentence into IPA phoneme string.
+     */
+    fun textToIpa(text: String): String {
+        val normalized = normalizeNumbers(text)
+        val tokens = tokenize(normalized)
+        val result = StringBuilder()
+
+        for ((index, token) in tokens.withIndex()) {
+            if (index > 0) {
+                val prev = tokens[index - 1]
+                if (!isPunctuation(prev) && !isPunctuation(token)) {
+                    result.append(' ')
+                }
+            }
+
+            if (isPunctuation(token)) {
+                result.append(token)
+            } else {
+                val ipa = wordToIpa(token)
+                result.append(ipa)
+            }
+        }
+
+        return result.toString()
+    }
+
+    private fun wordToIpa(word: String): String {
+        val lower = word.lowercase().trim()
+        if (lower.isEmpty()) return ""
+
+        // 1. Acronym check
+        ACRONYMS[lower]?.let { return it }
+
+        // 2. Dictionary lookup
+        dictionary[lower]?.let { return it }
+
+        // 3. Fallback to rule-based English G2P
+        return ruleBasedG2P(lower)
+    }
+
+    /**
+     * Rule-based G2P phonics parser for out-of-vocabulary English words.
+     */
+    fun ruleBasedG2P(word: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        val len = word.length
+
+        while (i < len) {
+            // Check 4-letter patterns
+            if (i + 4 <= len) {
+                val sub4 = word.substring(i, i + 4)
+                when (sub4) {
+                    "tion" -> { sb.append("ʃən"); i += 4; continue }
+                    "sion" -> { sb.append("ʒən"); i += 4; continue }
+                }
+            }
+
+            // Check 3-letter patterns
+            if (i + 3 <= len) {
+                val sub3 = word.substring(i, i + 3)
+                when (sub3) {
+                    "ing" -> { sb.append("ɪŋ"); i += 3; continue }
+                    "tch" -> { sb.append("tʃ"); i += 3; continue }
+                    "all" -> { sb.append("ɔl"); i += 3; continue }
+                    "igh" -> { sb.append("aɪ"); i += 3; continue }
+                }
+            }
+
+            // Check 2-letter digraphs
+            if (i + 2 <= len) {
+                val sub2 = word.substring(i, i + 2)
+                when (sub2) {
+                    "th" -> { sb.append("θ"); i += 2; continue }
+                    "sh" -> { sb.append("ʃ"); i += 2; continue }
+                    "ch" -> { sb.append("tʃ"); i += 2; continue }
+                    "ph" -> { sb.append("f"); i += 2; continue }
+                    "wh" -> { sb.append("w"); i += 2; continue }
+                    "ck" -> { sb.append("k"); i += 2; continue }
+                    "ng" -> { sb.append("ŋ"); i += 2; continue }
+                    "qu" -> { sb.append("kw"); i += 2; continue }
+                    "wr" -> { sb.append("ɹ"); i += 2; continue }
+                    "kn" -> { sb.append("n"); i += 2; continue }
+                    "ee", "ea" -> { sb.append("i"); i += 2; continue }
+                    "oo" -> { sb.append("u"); i += 2; continue }
+                    "ai", "ay" -> { sb.append("eɪ"); i += 2; continue }
+                    "oi", "oy" -> { sb.append("ɔɪ"); i += 2; continue }
+                    "oa" -> { sb.append("oʊ"); i += 2; continue }
+                    "ou", "ow" -> { sb.append("aʊ"); i += 2; continue }
+                    "au", "aw" -> { sb.append("ɔ"); i += 2; continue }
+                    "er", "ir", "ur" -> { sb.append("ɚ"); i += 2; continue }
+                    "ar" -> { sb.append("ɑɹ"); i += 2; continue }
+                    "or" -> { sb.append("ɔɹ"); i += 2; continue }
+                }
+            }
+
+            // Single letters
+            val c = word[i]
+            when (c) {
+                'a' -> sb.append("æ")
+                'e' -> sb.append("ɛ")
+                'i' -> sb.append("ɪ")
+                'o' -> sb.append("ɑ")
+                'u' -> sb.append("ʌ")
+                'r' -> sb.append("ɹ")
+                'c' -> {
+                    val next = if (i + 1 < len) word[i + 1] else ' '
+                    if (next in listOf('e', 'i', 'y')) sb.append("s") else sb.append("k")
+                }
+                'g' -> {
+                    val next = if (i + 1 < len) word[i + 1] else ' '
+                    if (next in listOf('e', 'i', 'y')) sb.append("dʒ") else sb.append("ɡ")
+                }
+                'x' -> sb.append("ks")
+                'y' -> {
+                    if (i == 0) sb.append("j") else sb.append("i")
+                }
+                in 'a'..'z' -> sb.append(c)
+                else -> {}
+            }
+            i++
+        }
+
+        return sb.toString()
+    }
+
+    private fun tokenize(text: String): List<String> {
+        val result = mutableListOf<String>()
+        val currentWord = StringBuilder()
+
+        for (ch in text) {
+            if (ch.isLetterOrDigit() || ch == '\'') {
+                currentWord.append(ch)
+            } else {
+                if (currentWord.isNotEmpty()) {
+                    result.add(currentWord.toString())
+                    currentWord.clear()
+                }
+                if (ch in listOf('.', ',', '!', '?', ';', ':')) {
+                    result.add(ch.toString())
+                }
+            }
+        }
+        if (currentWord.isNotEmpty()) {
+            result.add(currentWord.toString())
+        }
+        return result
+    }
+
+    private fun isPunctuation(str: String): Boolean {
+        return str.length == 1 && str[0] in listOf('.', ',', '!', '?', ';', ':')
+    }
+
+    private fun normalizeNumbers(text: String): String {
+        // First split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
+        val separated = text.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
+        return separated.replace(Regex("\\b(\\d+)\\b")) { matchResult ->
+            val num = matchResult.value.toLongOrNull() ?: return@replace matchResult.value
+            numberToWords(num)
+        }
+    }
+
+    private fun numberToWords(n: Long): String {
+        if (n == 0L) return "zero"
+        if (n < 0L) return "minus " + numberToWords(-n)
+
+        val units = arrayOf(
+            "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"
+        )
+        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+
+        return when {
+            n < 20 -> units[n.toInt()]
+            n < 100 -> tens[(n / 10).toInt()] + (if (n % 10 != 0L) "-" + units[(n % 10).toInt()] else "")
+            n < 1000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
+            n < 1000000 -> numberToWords(n / 1000) + " thousand" + (if (n % 1000 != 0L) " " + numberToWords(n % 1000) else "")
+            n < 1000000000 -> numberToWords(n / 1000000) + " million" + (if (n % 1000000 != 0L) " " + numberToWords(n % 1000000) else "")
+            else -> n.toString()
+        }
+    }
+}

@@ -1,0 +1,318 @@
+package io.aihub.sample.chat.viewmodel
+
+import com.aihub.core.InferenceRequest
+import com.aihub.core.Modality
+import io.aihub.client.HubClient
+import io.aihub.client.InferenceEvent
+import io.aihub.sample.chat.data.ConversationTree
+import io.aihub.sample.chat.data.MessageNode
+import io.aihub.sample.chat.ui.components.ModelOption
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+class InferenceCoordinator {
+
+    var activeJob: Job? = null
+        private set
+
+    fun cancelActiveJob() {
+        activeJob?.cancel()
+        activeJob = null
+    }
+
+    fun buildFullContextPrompt(
+        conversationTree: ConversationTree,
+        aiNodeId: String,
+        currentPrompt: String,
+        customSystemPrompt: String
+    ): String {
+        val aiNode = conversationTree.nodes[aiNodeId]
+        val ancestors = mutableListOf<MessageNode>()
+        var curr: MessageNode? = aiNode?.parentId?.let { conversationTree.nodes[it] }
+        while (curr != null) {
+            ancestors.add(0, curr)
+            curr = curr.parentId?.let { conversationTree.nodes[it] }
+        }
+
+        val sb = StringBuilder()
+        if (customSystemPrompt.isNotBlank()) {
+            sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
+        }
+
+        if (ancestors.size > 1) {
+            for (node in ancestors.dropLast(1)) {
+                if (node.route == "Context Memory Anchor") {
+                    sb.append(node.text.trim()).append("\n\n")
+                } else if (node.sender == "USER") {
+                    sb.append("User: ").append(node.text.trim()).append("\n")
+                } else if (node.sender == "AI") {
+                    sb.append("Assistant: ").append(node.text.trim()).append("\n\n")
+                }
+            }
+            sb.append("User: ").append(currentPrompt.trim())
+        } else if (ancestors.isNotEmpty() && ancestors[0].route == "Context Memory Anchor") {
+            sb.append(ancestors[0].text.trim()).append("\n\n")
+            sb.append("User: ").append(currentPrompt.trim())
+        } else {
+            sb.append(currentPrompt.trim())
+        }
+        return sb.toString()
+    }
+
+    fun streamInference(
+        scope: CoroutineScope,
+        client: HubClient,
+        conversationTree: ConversationTree,
+        aiNodeId: String,
+        prompt: String,
+        currentModelName: String,
+        availableModels: List<ModelOption>,
+        customSystemPrompt: String,
+        onDisplayRefresh: () -> Unit,
+        onVoiceTranscriptUpdated: (String) -> Unit,
+        onVisibleTextDelta: ((delta: String, accumulated: String) -> Unit)? = null,
+        /** Fired when <think> opens/closes so voice UI can show working (not dump CoT). */
+        onThinkingActiveChanged: ((active: Boolean) -> Unit)? = null,
+        onInferenceCompleted: (aiNode: MessageNode, fullText: String) -> Unit,
+        onGenerationStateChanged: (Boolean) -> Unit
+    ) {
+        val startTime = System.currentTimeMillis()
+        val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
+
+        onGenerationStateChanged(true)
+
+        activeJob = scope.launch {
+            val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
+            var inThinking = false
+            val thinkingBuffer = StringBuilder()
+            val textBuffer = StringBuilder()
+            var tokenCount = 0
+            var thinkingNotified = false
+
+            try {
+                val chosenModel = availableModels.find { it.name == currentModelName }
+                val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
+                val isImageGen = chosenModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
+                val effectiveModality = if (isImageGen) Modality.TEXT_TO_IMAGE else Modality.TEXT_LLM
+                val cleanedPrompt = if (isImageSlash) {
+                    prompt.trim().removePrefix("/image").removePrefix("/draw").trim()
+                } else if (isImageGen) {
+                    prompt.trim()
+                } else {
+                    effectivePrompt
+                }
+
+                val request = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    sessionId = conversationTree.sessionId,
+                    prompt = cleanedPrompt,
+                    systemPrompt = if (isImageGen) null else customSystemPrompt.takeIf { it.isNotBlank() },
+                    modality = effectiveModality,
+                    preferredModelId = chosenModel?.id,
+                    allowCloudFallback = false,
+                    maxTokens = 1024
+                )
+
+                client.streamEvents(request).collect { event ->
+                    when (event) {
+                        is InferenceEvent.Routing -> {
+                            aiNode.route = event.route
+                            onDisplayRefresh()
+                        }
+                        is InferenceEvent.Token -> {
+                            val token = event.text
+                            tokenCount++
+                            val openIdx = indexOfThinkOpen(token)
+                            val closeIdx = indexOfThinkClose(token)
+                            var answerDelta: String? = null
+                            when {
+                                openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
+                                    // Prefix before open tag is answer
+                                    if (!inThinking && openIdx > 0) {
+                                        val pre = token.substring(0, openIdx)
+                                        textBuffer.append(pre)
+                                        answerDelta = pre
+                                    }
+                                    inThinking = true
+                                    if (!thinkingNotified) {
+                                        thinkingNotified = true
+                                        onThinkingActiveChanged?.invoke(true)
+                                    }
+                                    val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
+                                    val closeInRest = indexOfThinkClose(afterOpen)
+                                    if (closeInRest >= 0) {
+                                        thinkingBuffer.append(afterOpen.substring(0, closeInRest))
+                                        inThinking = false
+                                        if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                        val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
+                                        if (after.isNotBlank()) {
+                                            textBuffer.append(after)
+                                            answerDelta = (answerDelta ?: "") + after
+                                        }
+                                    } else if (afterOpen.isNotBlank()) {
+                                        thinkingBuffer.append(afterOpen)
+                                    }
+                                }
+                                closeIdx >= 0 -> {
+                                    if (inThinking && closeIdx > 0) {
+                                        thinkingBuffer.append(token.substring(0, closeIdx))
+                                    }
+                                    inThinking = false
+                                    if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                    val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
+                                    if (after.isNotBlank()) {
+                                        textBuffer.append(after)
+                                        answerDelta = after
+                                    }
+                                }
+                                inThinking -> {
+                                    thinkingBuffer.append(token)
+                                    // Mid-stream: promote spoken answer as soon as a clear marker/tail appears
+                                    val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
+                                    if (early != null) {
+                                        thinkingBuffer.clear()
+                                        thinkingBuffer.append(early.first)
+                                        textBuffer.append(early.second)
+                                        inThinking = false
+                                        if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                        answerDelta = early.second
+                                    }
+                                }
+                                else -> {
+                                    textBuffer.append(token)
+                                    answerDelta = token
+                                }
+                            }
+
+                            aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                            val visible = textBuffer.toString()
+                            aiNode.text = visible
+                            onVoiceTranscriptUpdated(visible)
+                            if (!answerDelta.isNullOrEmpty()) {
+                                onVisibleTextDelta?.invoke(answerDelta, visible)
+                            }
+                            onDisplayRefresh()
+                        }
+                        is InferenceEvent.Complete -> {
+                            // Unclosed think / answer buried in CoT (some models): salvage before TTS
+                            if (inThinking || textBuffer.isBlank()) {
+                                val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
+                                thinkingBuffer.clear()
+                                thinkingBuffer.append(salvaged.first)
+                                textBuffer.clear()
+                                textBuffer.append(salvaged.second)
+                                inThinking = false
+                                aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                                aiNode.text = textBuffer.toString()
+                                onVoiceTranscriptUpdated(aiNode.text)
+                            }
+                            val duration = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                            aiNode.latencyMs = duration
+                            aiNode.completionTokens = tokenCount
+                            aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                            if (tokenCount > 0) {
+                                aiNode.tokensPerSec = (tokenCount * 1000f) / duration
+                            }
+
+                            aiNode.isGenerating = false
+                            onGenerationStateChanged(false)
+                            onDisplayRefresh()
+                            onInferenceCompleted(aiNode, textBuffer.toString())
+                        }
+                        is InferenceEvent.Error -> {
+                            aiNode.isGenerating = false
+                            aiNode.isError = true
+                            aiNode.text = "Inference Error: ${event.message}"
+                            onGenerationStateChanged(false)
+                            onDisplayRefresh()
+                        }
+                        is InferenceEvent.ConsentRequired -> {}
+                    }
+                }
+            } catch (e: CancellationException) {
+                aiNode.isGenerating = false
+                if (aiNode.text.isBlank()) {
+                    aiNode.text = "(Generation stopped)"
+                }
+                onGenerationStateChanged(false)
+                onDisplayRefresh()
+            } catch (e: Exception) {
+                aiNode.isGenerating = false
+                aiNode.isError = true
+                aiNode.text = "Error: ${e.message}"
+                onGenerationStateChanged(false)
+                onDisplayRefresh()
+            } finally {
+                aiNode.isGenerating = false
+                onGenerationStateChanged(false)
+                onDisplayRefresh()
+            }
+        }
+    }
+
+    companion object {
+        private val openPat = Regex("""<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""", RegexOption.IGNORE_CASE)
+        private val closePat = Regex("""<\s*/\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""", RegexOption.IGNORE_CASE)
+
+        fun indexOfThinkOpen(token: String): Int = openPat.find(token)?.range?.first ?: -1
+        fun indexOfThinkClose(token: String): Int = closePat.find(token)?.range?.first ?: -1
+        fun thinkOpenLen(token: String, at: Int): Int =
+            openPat.find(token, at)?.value?.length ?: 0
+        fun thinkCloseLen(token: String, at: Int): Int =
+            closePat.find(token, at)?.value?.length ?: 0
+
+        /**
+         * During stream only: promote when an Answer:/Final: marker or a solid trailing
+         * paragraph appears. Does NOT last-resort promote the whole CoT (that waits for Complete).
+         */
+        fun tryEarlySalvageFromThinking(thinking: String): Pair<String, String>? {
+            if (thinking.length < 32) return null
+            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
+            val marker = markers.findAll(thinking).lastOrNull()
+            if (marker != null) {
+                val after = thinking.substring(marker.range.last + 1).trim()
+                if (after.length >= 8) {
+                    return thinking.substring(0, marker.range.first).trim() to after
+                }
+            }
+            val parts = thinking.split(Regex("\n\\s*\n"))
+            if (parts.size >= 2) {
+                val tail = parts.last().trim()
+                val head = parts.dropLast(1).joinToString("\n\n").trim()
+                if (tail.length >= 24 &&
+                    !tail.startsWith("Let me", ignoreCase = true) &&
+                    !tail.startsWith("I need", ignoreCase = true) &&
+                    !tail.startsWith("The user", ignoreCase = true)
+                ) {
+                    return head to tail
+                }
+            }
+            return null
+        }
+
+        /** Promote trailing answer buried inside CoT when think block never closed. */
+        fun salvageAnswerFromBuffers(thinking: String, answer: String): Pair<String, String> {
+            if (answer.isNotBlank()) return thinking to answer
+            if (thinking.isBlank()) return "" to ""
+            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
+            val marker = markers.findAll(thinking).lastOrNull()
+            if (marker != null) {
+                val after = thinking.substring(marker.range.last + 1).trim()
+                if (after.length >= 8) {
+                    return thinking.substring(0, marker.range.first).trim() to after
+                }
+            }
+            val parts = thinking.split(Regex("\n\\s*\n"))
+            if (parts.size >= 2) {
+                val tail = parts.last().trim()
+                val head = parts.dropLast(1).joinToString("\n\n").trim()
+                if (tail.length >= 24) return head to tail
+            }
+            // Last resort: speak the whole block rather than hang silently (some models)
+            return "" to thinking.trim()
+        }
+    }
+}

@@ -1,0 +1,238 @@
+package com.aihub.daemon.ui.dashboard.tabs
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aihub.daemon.R
+import com.aihub.daemon.data.db.LocalModelEntity
+import com.aihub.daemon.storage.SafModelLoader
+import com.aihub.daemon.ui.dashboard.ModelStorageCard
+import com.aihub.daemon.ui.models.ModelItemRow
+
+@Composable
+fun ModelsTabContent(
+    models: List<LocalModelEntity>,
+    isManagerInstalled: Boolean,
+    requestedModality: String? = null,
+    onClearRequestedModality: () -> Unit = {},
+    onOpenManager: () -> Unit,
+    onOpenStarterGuide: () -> Unit,
+    onRenameModel: (LocalModelEntity) -> Unit,
+    onTuneModel: (LocalModelEntity) -> Unit,
+    onDeleteModel: (LocalModelEntity) -> Unit,
+    configuredFolderUris: Set<String>,
+    onAddFolder: () -> Unit,
+    onRescan: () -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val foldersToShow = remember(configuredFolderUris) {
+        SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
+    }
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(vertical = 16.dp)
+    ) {
+        // Capability Wishlist / Request Banner
+        if (requestedModality != null) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2638)),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFF4285F4)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = Color(0xFF64B5F6),
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                "Capability Wishlist: $requestedModality",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = onClearRequestedModality,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Dismiss",
+                                    tint = Color(0xFF888888),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "A connected spoke app requested '$requestedModality' capability. To satisfy this request, download or place a compatible model into your model folder.",
+                            fontSize = 13.sp,
+                            color = Color(0xFFCCCCCC),
+                            lineHeight = 18.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            if (isManagerInstalled) {
+                                Button(
+                                    onClick = onOpenManager,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                                ) {
+                                    Text("Open Model Manager", fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+
+        // Models Management Section Header
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Installed Models (${models.size})",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 16.sp
+                )
+                if (isManagerInstalled && models.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = onOpenManager,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_model_manager),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Model Manager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Models List or Empty State
+        if (models.isEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            "No Models Installed",
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            fontSize = 15.sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "AI Hub ships lean with zero weight bloat. Connect a folder containing GGUF or ONNX neural weights, or select from the Starter Pack.",
+                            fontSize = 12.sp,
+                            color = Color(0xFF999999),
+                            lineHeight = 16.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (isManagerInstalled) {
+                                Button(
+                                    onClick = onOpenManager,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF1E2638),
+                                        contentColor = Color.White
+                                    ),
+                                    border = BorderStroke(1.dp, Color(0xFFB388FF)),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_model_manager),
+                                        contentDescription = "Model Manager",
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Model Manager", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onOpenStarterGuide,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E676)),
+                                border = BorderStroke(1.dp, Color(0xFF00E676)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Bolt,
+                                    contentDescription = null,
+                                    tint = Color(0xFF00E676),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Starter Pack (<500MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            items(models, key = { it.modelId }) { model ->
+                ModelItemRow(
+                    model = model,
+                    onRename = { onRenameModel(it) },
+                    onTune = { onTuneModel(it) },
+                    onDelete = { onDeleteModel(it) }
+                )
+            }
+        }
+
+        // Consolidated Model Storage Directories Card
+        item {
+            ModelStorageCard(
+                models = models,
+                configuredFolderUris = foldersToShow,
+                onAddFolder = onAddFolder,
+                onRescan = onRescan,
+                onRemoveFolder = onRemoveFolder,
+                onOpenStarterSuite = onOpenStarterGuide
+            )
+        }
+    }
+}

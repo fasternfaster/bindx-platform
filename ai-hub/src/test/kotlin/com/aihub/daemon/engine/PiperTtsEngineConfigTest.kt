@@ -1,0 +1,105 @@
+package com.aihub.daemon.engine
+
+import android.content.Context
+import android.net.Uri
+import io.mockk.every
+import io.mockk.mockk
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/**
+ * JVM unit tests for Piper JSON sidecar parsing / empty-map fail-loud behavior.
+ * (ContentResolver SAF paths are covered by device/logcat verification.)
+ */
+class PiperTtsEngineConfigTest {
+
+    private fun engine(): PiperTtsEngine {
+        val context = mockk<Context>(relaxed = true)
+        val onnx = mockk<OnnxEngine>(relaxed = true)
+        return PiperTtsEngine(context, onnx)
+    }
+
+    @Test
+    fun parseVoiceConfigJson_readsPhonemeMapAndAudio() {
+        val json = """
+            {
+              "audio": { "sample_rate": 22050 },
+              "inference": { "noise_scale": 0.333, "length_scale": 1.0, "noise_w": 0.8 },
+              "phoneme_id_map": {
+                "_": [0],
+                "^": [1],
+                "$": [2],
+                " ": [3],
+                "a": [10]
+              }
+            }
+        """.trimIndent()
+
+        val config = engine().parseVoiceConfigJson(json)
+        assertEquals(22050, config.sampleRate)
+        assertEquals(5, config.phonemeIdMap.size)
+        assertEquals(10L, config.phonemeIdMap.getValue("a")[0])
+    }
+
+    @Test
+    fun getOrLoadConfig_throwsWhenUriNullAndNoSidecar() {
+        try {
+            engine().getOrLoadConfig(null, "en_US-ryan-medium")
+            fail("Expected MissingConfigException")
+        } catch (e: PiperTtsEngine.MissingConfigException) {
+            assertTrue(e.message!!.contains("phoneme_id_map"))
+        }
+    }
+
+    @Test
+    fun parseVoiceConfigJson_emptyMapDetected() {
+        val json = """{ "audio": { "sample_rate": 22050 }, "phoneme_id_map": {} }"""
+        val config = engine().parseVoiceConfigJson(json)
+        assertTrue(config.phonemeIdMap.isEmpty())
+    }
+
+    @Test
+    fun configCacheKey_includesUriToAvoidCrossVoiceMixup() {
+        val uriA = mockk<Uri>()
+        val uriB = mockk<Uri>()
+        every { uriA.toString() } returns "file:///a/ryan.onnx"
+        every { uriB.toString() } returns "file:///b/ryan.onnx"
+        val a = PiperTtsEngine.configCacheKey("en_US-ryan-medium", uriA)
+        val b = PiperTtsEngine.configCacheKey("en_US-ryan-medium", uriB)
+        val c = PiperTtsEngine.configCacheKey("piper-en_US-lessac-low", null)
+        assertTrue(a != b)
+        assertTrue(a != c)
+        assertTrue(a.contains("en_US-ryan-medium"))
+        assertTrue(a.contains("file:///a/ryan.onnx"))
+        assertTrue(c.startsWith("piper-en_US-lessac-low|"))
+    }
+
+    @Test
+    fun sanitizeForSpeech_stripsMarkdownAndLeadingPunct() {
+        val raw = """
+            ?**Hello** world!
+            
+            ```kotlin
+            println("nope")
+            ```
+            
+            | a | b |
+            |---|---|
+            | 1 | 2 |
+            
+            - bullet
+            # Heading
+        """.trimIndent()
+        val clean = PiperTtsEngine.sanitizeForSpeech(raw)
+        assertFalse(clean.startsWith("?"))
+        assertFalse(clean.contains("```"))
+        assertFalse(clean.contains("**"))
+        assertFalse(clean.contains("|"))
+        assertFalse(clean.contains("#"))
+        assertTrue(clean.contains("Hello"))
+        assertTrue(clean.contains("world"))
+    }
+}

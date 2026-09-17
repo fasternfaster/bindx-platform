@@ -1,0 +1,33 @@
+name: Bug Report
+description: File a bug report for AI Hub, Model Manager, or the Client SDK
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for taking the time to report an issue!
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - ai-hub (Daemon)
+        - ai-model-manager (Downloader/Cloud)
+        - hub-client-sdk (AAR Library)
+        - core-aidl (IPC Contracts)
+        - sample-apps
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android Version
+      placeholder: e.g. Pixel 8 Pro, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      placeholder: Describe what happened and expected behavior
+    validations:
+      required: true

@@ -1,0 +1,507 @@
+package com.aihub.daemon.ui
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aihub.core.Modality
+import com.aihub.daemon.AiHubApplication
+import com.aihub.daemon.data.db.AuthorizedApp
+import com.aihub.daemon.privacy.ConsentPrefs
+import com.aihub.daemon.service.ConsentNotificationManager
+import com.aihub.daemon.ui.components.AppIconImage
+import com.aihub.daemon.ui.components.ModalityChip
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class ConsentActivity : ComponentActivity() {
+
+    companion object {
+        const val EXTRA_PACKAGE_NAME = "extra_package_name"
+        const val EXTRA_CERT_HASH = "extra_cert_hash"
+        const val EXTRA_APP_NAME = "extra_app_name"
+        const val EXTRA_MODALITY = "extra_modality"
+        /** Comma-separated list of all modalities in this consent batch. */
+        const val EXTRA_MODALITIES = "extra_modalities"
+    }
+
+    private val consentManager by lazy { ConsentNotificationManager(applicationContext) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        renderFromIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        renderFromIntent(intent)
+    }
+
+    private fun renderFromIntent(intent: Intent) {
+        val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: "Unknown Package"
+        val certHash = intent.getStringExtra(EXTRA_CERT_HASH) ?: "unknown_cert"
+        val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: packageName
+        val fromExtra = parseModalities(intent)
+        val fromPending = consentManager.getPendingModalities(packageName)
+        val initialModalities = (fromExtra + fromPending).distinct().ifEmpty { listOf("TEXT_LLM") }
+        val defaultDuration = ConsentPrefs.defaultDurationHours(applicationContext)
+
+        setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xB3000000)
+                ) {
+                    var modalities by remember(packageName, initialModalities) {
+                        mutableStateOf(initialModalities)
+                    }
+                    var modalityStatus by remember { mutableStateOf<Map<String, ModalityInventoryStatus>>(emptyMap()) }
+
+                    // Absorb late probes (Chat TEXT then TTS/STT within the coalesce window).
+                    LaunchedEffect(packageName) {
+                        repeat(8) {
+                            delay(200)
+                            val pending = consentManager.getPendingModalities(packageName)
+                            if (pending.isNotEmpty()) {
+                                val merged = (modalities + pending).distinct()
+                                if (merged != modalities) modalities = merged
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(modalities) {
+                        modalityStatus = withContext(Dispatchers.IO) {
+                            resolveModalityInventory(modalities)
+                        }
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        ConsentDialogCard(
+                            appName = appName,
+                            packageName = packageName,
+                            modalities = modalities,
+                            modalityStatus = modalityStatus,
+                            defaultDurationHours = defaultDuration,
+                            onApprove = { durationHours, openModelsAfter ->
+                                persistGrant(
+                                    packageName = packageName,
+                                    certHash = certHash,
+                                    appName = appName,
+                                    modalities = modalities,
+                                    durationHours = durationHours,
+                                    openModelsAfter = openModelsAfter,
+                                    missingModalities = modalityStatus
+                                        .filter { !it.value.ready }
+                                        .keys
+                                        .toList()
+                                )
+                            },
+                            onDeny = {
+                                consentManager.dismissConsentNotification(packageName)
+                                finish()
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun parseModalities(intent: Intent): List<String> {
+        val multi = intent.getStringExtra(EXTRA_MODALITIES)
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        if (multi.isNotEmpty()) return multi.distinct()
+        val single = intent.getStringExtra(EXTRA_MODALITY)?.trim().orEmpty()
+        return if (single.isNotEmpty()) listOf(single) else emptyList()
+    }
+
+    private suspend fun resolveModalityInventory(
+        modalities: List<String>
+    ): Map<String, ModalityInventoryStatus> {
+        val db = AiHubApplication.instance.database
+        val all = try {
+            // Prefer freshly synced catalog when possible.
+            AiHubApplication.instance.syncIndexedModels()
+                .filter { it.isAvailable && Modality.isUsable(it.modality) }
+        } catch (_: Exception) {
+            db.localModelDao().getAllModels().filter { Modality.isUsable(it.modality) }
+        }
+        return modalities.associateWith { mod ->
+            val matches = all.filter { modelMatchesModality(it.modality, mod) }
+            val best = matches.maxByOrNull { it.sizeBytes } ?: matches.firstOrNull()
+            if (best != null) {
+                ModalityInventoryStatus(
+                    ready = true,
+                    detail = "Ready — ${best.displayName.ifBlank { best.modelId }}"
+                )
+            } else {
+                ModalityInventoryStatus(
+                    ready = false,
+                    detail = "Needs download — add from Models"
+                )
+            }
+        }
+    }
+
+    private fun modelMatchesModality(modelModality: String, requested: String): Boolean {
+        val m = modelModality.trim().uppercase()
+        val r = requested.trim().uppercase()
+        if (m == r) return true
+        if ((r == "TEXT_LLM" || r == "TEXT") && (m == "TEXT_LLM" || m == "TEXT")) return true
+        return false
+    }
+
+    private fun persistGrant(
+        packageName: String,
+        certHash: String,
+        appName: String,
+        modalities: List<String>,
+        durationHours: Int,
+        openModelsAfter: Boolean,
+        missingModalities: List<String>
+    ) {
+        val expiresAt = when {
+            durationHours == 0 -> System.currentTimeMillis() + (15 * 60 * 1000L)
+            durationHours > 0 -> System.currentTimeMillis() + (durationHours * 60 * 60 * 1000L)
+            else -> 0L
+        }
+
+        CoroutineScope(Dispatchers.IO).launch {
+            val existing = AiHubApplication.instance.database.authorizedAppDao()
+                .getApp(packageName, certHash)
+            val mergedModalities = (
+                (existing?.allowedModalities?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    ?: emptyList()) + modalities
+                ).distinct().joinToString(",")
+
+            AiHubApplication.instance.database.authorizedAppDao().insertOrUpdate(
+                AuthorizedApp(
+                    packageName = packageName,
+                    certHash = certHash,
+                    appName = appName,
+                    allowedModalities = mergedModalities,
+                    expiresAt = expiresAt
+                )
+            )
+            consentManager.dismissConsentNotification(packageName)
+
+            withContext(Dispatchers.Main) {
+                if (openModelsAfter) {
+                    val targetMod = missingModalities.firstOrNull() ?: modalities.firstOrNull()
+                    val hubIntent = Intent(this@ConsentActivity, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        if (targetMod != null) putExtra("EXTRA_MODALITY", targetMod)
+                    }
+                    startActivity(hubIntent)
+                    // Prefer Model Manager when installed; Hub Models tab still opens via EXTRA above.
+                    try {
+                        val mm = packageManager.getLaunchIntentForPackage("com.aihub.manager")
+                        if (mm != null) {
+                            mm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(mm)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+                finish()
+            }
+        }
+    }
+}
+
+data class ModalityInventoryStatus(
+    val ready: Boolean,
+    val detail: String
+)
+
+@Composable
+fun ConsentDialogCard(
+    appName: String,
+    packageName: String,
+    modalities: List<String>,
+    modalityStatus: Map<String, ModalityInventoryStatus>,
+    defaultDurationHours: Int = ConsentPrefs.DEFAULT_DURATION_HOURS,
+    onApprove: (durationHours: Int, openModelsAfter: Boolean) -> Unit,
+    onDeny: () -> Unit
+) {
+    var selectedDuration by remember(defaultDurationHours) { mutableIntStateOf(defaultDurationHours) }
+    val anyMissing = modalities.any { modalityStatus[it]?.ready == false }
+    val scroll = rememberScrollState()
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val maxCardHeight = (screenH * 0.88f).dp
+    val detailsMaxHeight = ((screenH * 0.88f) - 230f).coerceAtLeast(140f).dp
+
+    Card(
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+        border = BorderStroke(1.dp, Color(0xFF333333)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxCardHeight)
+            .wrapContentHeight()
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(20.dp)
+                .fillMaxWidth()
+        ) {
+            // --- Header (always visible) ---
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF2A2A2A),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        AppIconImage(
+                            packageName = packageName,
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "wants access to on-device AI",
+                        fontSize = 12.sp,
+                        color = Color(0xFF9E9E9E)
+                    )
+                    Text(
+                        text = packageName,
+                        fontSize = 10.sp,
+                        color = Color(0xFF666666),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    Icons.Default.Security,
+                    contentDescription = null,
+                    tint = Color(0xFF00E676),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // --- Primary actions FIRST (next-next-next / no scroll for OK) ---
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDeny,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFFF5252)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Deny", fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = { onApprove(selectedDuration, false) },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF00E676),
+                        contentColor = Color.Black
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Approve", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (anyMissing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onApprove(selectedDuration, true) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFFFB74D)
+                    ),
+                    border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Approve & add missing models", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = Color(0xFF333333))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // --- Scrollable details below actions ---
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = detailsMaxHeight)
+                    .verticalScroll(scroll)
+            ) {
+                Text(
+                    text = "Requested capabilities",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCCCCCC)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                modalities.forEach { modality ->
+                    val status = modalityStatus[modality]
+                    val ready = status?.ready == true
+                    val detail = status?.detail
+                        ?: if (status == null) "Checking models…" else "Needs download — add from Models"
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFF262626),
+                        border = BorderStroke(
+                            1.dp,
+                            if (ready) Color(0xFF00E676).copy(alpha = 0.35f) else Color(0xFFFFB74D).copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                ModalityChip(modality = modality)
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = detail,
+                                    fontSize = 12.sp,
+                                    color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2)
+                                )
+                            }
+                            Icon(
+                                imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Download,
+                                contentDescription = null,
+                                tint = if (ready) Color(0xFF00E676) else Color(0xFFFFB74D),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "Grant Access Duration:",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFCCCCCC)
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Order: Always, 24h, 7d, Session (matches ConsentPrefs.OPTIONS)
+                val options = ConsentPrefs.OPTIONS.map { hours ->
+                    Triple(hours, ConsentPrefs.labelFor(hours), ConsentPrefs.descriptionFor(hours))
+                }
+
+                options.forEach { (duration, title, desc) ->
+                    val isSelected = selectedDuration == duration
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) Color(0xFF1B382B) else Color(0xFF252525),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) Color(0xFF00E676) else Color(0xFF333333)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clickable { selectedDuration = duration }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (isSelected) Color(0xFF00E676) else Color(0xFF666666),
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = title,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = if (isSelected) Color.White else Color(0xFFCCCCCC)
+                                )
+                                Text(
+                                    text = desc,
+                                    fontSize = 11.sp,
+                                    color = if (isSelected) Color(0xFFA5D6A7) else Color(0xFF888888)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

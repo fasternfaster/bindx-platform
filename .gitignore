@@ -1,0 +1,73 @@
+# Built application files
+*.apk
+*.aar
+*.aab
+
+# Files for the ART/Dalvik VM
+*.dex
+
+# Java class files
+*.class
+
+# Generated files
+bin/
+gen/
+out/
+build/
+.gradle/
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+.shelf/
+local.properties
+
+# C++ / NDK
+.cxx/
+*.o
+*.so
+*.obj
+*.a
+# cmake copies libaihub_whisper.so here; *.so already ignores the binaries
+ai-hub/src/main/jniLibs/
+
+# Unused leftovers from the whisper.cpp clone (we only vendor cmake/ggml/include/src)
+ai-hub/src/main/cpp/whisper.cpp/.devops/
+ai-hub/src/main/cpp/whisper.cpp/.dockerignore
+ai-hub/src/main/cpp/whisper.cpp/.gitignore
+ai-hub/src/main/cpp/whisper.cpp/AUTHORS
+ai-hub/src/main/cpp/whisper.cpp/Makefile
+ai-hub/src/main/cpp/whisper.cpp/README_sycl.md
+ai-hub/src/main/cpp/whisper.cpp/build-xcframework.sh
+ai-hub/src/main/cpp/whisper.cpp/close-issue.yml
+
+# Keystores & sensitive credentials
+*.jks
+*.keystore
+signing.properties
+# Exception: committed shared DEBUG keystore (private repo; never for Play/release)
+!keystore/aihub-debug.keystore
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Log files
+*.log
+
+installapks.ps1
+pushmodels.ps1
+
+# AI Models & Weights
+*.onnx
+*.onnx.json
+*.gguf
+*.safetensors
+*.bin
+piper-*.json
+
+# Audio & Test artifacts
+*.wav
+

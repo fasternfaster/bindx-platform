@@ -1,0 +1,4 @@
+<resources>
+    <string name="manager_app_name">AI Model Manager</string>
+    <string name="manager_tagline">Model Downloader &amp; Cloud Bridge</string>
+</resources>
