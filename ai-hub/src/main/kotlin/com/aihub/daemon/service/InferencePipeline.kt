@@ -6,11 +6,11 @@ import android.net.Uri
 import android.os.IBinder
 import android.util.Base64
 import android.util.Log
-import com.aihub.core.AiHubError
-import com.aihub.core.ExecutionMode
-import com.aihub.core.IInferenceCallback
-import com.aihub.core.InferenceRequest
-import com.aihub.core.Modality
+import org.bindx.core.BindXError
+import org.bindx.core.ExecutionMode
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import com.aihub.daemon.AiHubApplication
 import com.aihub.daemon.data.db.AuthorizedApp
 import com.aihub.daemon.data.db.InferenceAuditLog
@@ -33,7 +33,7 @@ class InferencePipeline(
     private val TAG = "InferencePipeline"
     private val app by lazy { context.applicationContext as AiHubApplication }
     private val activeJobs = ConcurrentHashMap<String, Job>()
-    /** Single-flight TTS: duplicate prompts were synthesizing twice → memory thrash / gibberish. */
+    /** Single-flight TTS: duplicate prompts were synthesizing twice â†’ memory thrash / gibberish. */
     private val ttsJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var activeTtsRequestId: String? = null
     /** Last voice whose OrtSession we are keeping warm (same-voice multi-chunk speak). */
@@ -68,7 +68,7 @@ class InferencePipeline(
         // 1. Check Modality Kill-Switch
         if (!app.lifecycleManager.checkModalityAllowed(request.modality)) {
             callback.onError(
-                AiHubError.ERROR_MODALITY_DISABLED,
+                BindXError.ERROR_MODALITY_DISABLED,
                 "Modality ${request.modality} is disabled by user policy."
             )
             return
@@ -77,7 +77,7 @@ class InferencePipeline(
         // 2. Check App Allowed Modality
         if (!appInfo.allowsModality(request.modality)) {
             callback.onError(
-                AiHubError.ERROR_FORBIDDEN,
+                BindXError.ERROR_FORBIDDEN,
                 "Application is not authorized for modality: ${request.modality}"
             )
             return
@@ -96,7 +96,7 @@ class InferencePipeline(
             onInferenceFinished()
             consentManager.postNoModelsNotification(request.modality)
             callback.onError(
-                AiHubError.ERROR_NOT_FOUND,
+                BindXError.ERROR_NOT_FOUND,
                 "No installed model found for modality '${request.modality}'. Please open AI Hub to configure or import a model."
             )
             return
@@ -150,7 +150,7 @@ class InferencePipeline(
 
                 executeTextInference(request, selectedModel, appInfo, callback, startTime)
             } catch (e: Exception) {
-                callback.onError(AiHubError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
+                callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
                 deathRecipient?.let {
                     try {
@@ -216,7 +216,7 @@ class InferencePipeline(
         }
 
         // Decide route label for Chat/Inspector badges.
-        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today — not NPU).
+        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today â€” not NPU).
         // When Vulkan/GPU offload is enabled later, reflect the actual backend here (e.g. "Vulkan").
         val modelName = selectedModel?.displayName ?: "On-Device Neural Engine"
         val route = "$modelName (CPU)"
@@ -226,7 +226,7 @@ class InferencePipeline(
         var completionTokens = 0
         val prompt = request.prompt
 
-        // Hub Model Tuning prefs (per modelId) — temperature / maxTokens / top_k / top_p
+        // Hub Model Tuning prefs (per modelId) â€” temperature / maxTokens / top_k / top_p
         val tuningPrefs = ModelTuningPrefs.prefs(context)
         val modelId = selectedModel?.modelId
         val maxTokens = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, request.maxTokens)
@@ -256,14 +256,14 @@ class InferencePipeline(
         }
 
         if (!success || responseBuilder.isEmpty()) {
-            callback.onError(AiHubError.ERROR_INTERNAL, "Inference engine failed to produce tokens for prompt.")
+            callback.onError(BindXError.ERROR_INTERNAL, "Inference engine failed to produce tokens for prompt.")
             return
         }
 
         val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         callback.onComplete("STOP", promptTokens, completionTokens)
 
-        // Audit logging — store salvaged visible answer so Inspector is not blank
+        // Audit logging â€” store salvaged visible answer so Inspector is not blank
         // when the whole reply landed inside an unclosed think block.
         val duration = System.currentTimeMillis() - startTime
         val rawResponse = responseBuilder.toString()
@@ -349,7 +349,7 @@ class InferencePipeline(
             paint.textSize = 14f
             paint.color = Color.argb(200, 255, 255, 255)
             paint.typeface = Typeface.DEFAULT
-            canvas.drawText("Generated on-device • BK-SDM-Tiny • AI Hub", width / 2f, height / 2f + 25f, paint)
+            canvas.drawText("Generated on-device â€¢ BK-SDM-Tiny â€¢ AI Hub", width / 2f, height / 2f + 25f, paint)
 
             val baos = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
@@ -428,13 +428,13 @@ class InferencePipeline(
         // Keep OrtSession warm across sentence chunks of the same voice.
         // Unload only: new LLM loadModel, idle timeout, cancel, voice change, or invalidate-on-failure.
         if (warmTtsModelId != null && warmTtsModelId != modelId) {
-            Log.i(TAG, "TTS voice change $warmTtsModelId → $modelId; unloading previous session")
+            Log.i(TAG, "TTS voice change $warmTtsModelId â†’ $modelId; unloading previous session")
             try { app.onnxEngine.unload(warmTtsModelId!!) } catch (_: Exception) {}
             warmTtsModelId = null
         }
 
         val audioFile = try {
-            // Defense in depth: sanitize again on hub (spoke also sanitizes display≠synth).
+            // Defense in depth: sanitize again on hub (spoke also sanitizes displayâ‰ synth).
             val file = app.piperTtsEngine.synthesizeToFile(request.prompt, modelUri, modelId)
             warmTtsModelId = modelId
             if (app.onnxEngine.isResident(modelId)) {
@@ -446,7 +446,7 @@ class InferencePipeline(
         } catch (e: com.aihub.daemon.engine.PiperTtsEngine.MissingConfigException) {
             Log.e(TAG, "Piper TTS config missing for '$modelId': ${e.message}")
             callback.onError(
-                AiHubError.ERROR_NOT_FOUND,
+                BindXError.ERROR_NOT_FOUND,
                 e.message
                     ?: "Piper voice JSON sidecar missing phoneme_id_map. Place .json next to the .onnx (same folder)."
             )
@@ -455,14 +455,14 @@ class InferencePipeline(
             Log.e(TAG, "Piper TTS failed for '$modelId': ${e.message}", e)
             app.onnxEngine.invalidate(modelId, e.message ?: "IllegalStateException")
             warmTtsModelId = null
-            callback.onError(AiHubError.ERROR_INTERNAL, e.message ?: "Piper TTS failed")
+            callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Piper TTS failed")
             return
         } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM during TTS for '$modelId' — fail loud", e)
+            Log.e(TAG, "OOM during TTS for '$modelId' â€” fail loud", e)
             app.onnxEngine.invalidate(modelId, "OOM")
             warmTtsModelId = null
             callback.onError(
-                AiHubError.ERROR_INTERNAL,
+                BindXError.ERROR_INTERNAL,
                 "Piper TTS OOM for '$modelId'. On-device LLM+TTS parallel is unsafe under memory pressure."
             )
             return
@@ -574,14 +574,14 @@ class InferencePipeline(
         callback.onRoutingDecided(route)
 
         if (selectedModel == null) {
-            callback.onError(AiHubError.ERROR_NOT_FOUND, "No Whisper STT model is installed.")
+            callback.onError(BindXError.ERROR_NOT_FOUND, "No Whisper STT model is installed.")
             return
         }
 
         val pcm = WavPcm.decodePrompt(request.prompt)
         if (pcm == null || pcm.samples.isEmpty()) {
             callback.onError(
-                AiHubError.ERROR_INTERNAL,
+                BindXError.ERROR_INTERNAL,
                 "STT prompt must be a data:audio/wav;base64, payload."
             )
             return
@@ -606,7 +606,7 @@ class InferencePipeline(
             } catch (_: Exception) {}
         }
         if (!loaded) {
-            callback.onError(AiHubError.ERROR_INTERNAL, "Failed to load Whisper model ${selectedModel.modelId}.")
+            callback.onError(BindXError.ERROR_INTERNAL, "Failed to load Whisper model ${selectedModel.modelId}.")
             return
         }
 
@@ -616,7 +616,7 @@ class InferencePipeline(
         )
         val transcript = app.whisperEngine.transcribe(pcm.samples, nThreads)
         if (transcript.isNullOrBlank()) {
-            callback.onError(AiHubError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
+            callback.onError(BindXError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
             return
         }
 

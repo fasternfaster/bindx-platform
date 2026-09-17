@@ -19,7 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import com.aihub.daemon.data.db.LocalModelEntity
 import com.aihub.daemon.ui.components.ModalityChipsRow
 
@@ -83,34 +83,34 @@ fun ModelItemRow(
                 ) {
                     if (unclassified) {
                         Text(
-                            "Unclassified • unavailable",
+                            "Unclassified â€¢ unavailable",
                             fontSize = 11.sp,
                             color = Color(0xFFFFCC80),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        // Compact short labels; multi-chip when sidecar lists several / Any↔Any
+                        // Compact short labels; multi-chip when sidecar lists several / Anyâ†”Any
                         ModalityChipsRow(
                             primaryModality = model.modality,
                             modalitiesCsv = model.modalitiesCsv.ifBlank { null },
                             compact = true
                         )
                         Text(
-                            "• ${model.tier}",
+                            "â€¢ ${model.tier}",
                             fontSize = 11.sp,
                             color = Color(0xFFAAAAAA)
                         )
                     }
                     Text(
-                        "• ${(model.sizeBytes / (1024 * 1024))} MB",
+                        "â€¢ ${(model.sizeBytes / (1024 * 1024))} MB",
                         fontSize = 11.sp,
                         color = if (unclassified) Color(0xFFFFCC80) else Color(0xFFAAAAAA)
                     )
                 }
                 if (!model.hasSidecar) {
                     Text(
-                        "No sidecar JSON — open tuning for details",
+                        "No sidecar JSON â€” open tuning for details",
                         fontSize = 10.sp,
                         color = Color(0xFFFFB74D),
                         maxLines = 1,

@@ -1,7 +1,7 @@
 package com.aihub.daemon.storage
 
 import android.content.Context
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

@@ -59,7 +59,7 @@
             android:foregroundServiceType="specialUse">
             <intent-filter>
                 <action android:name="org.bindx.runtime.service.BIND" />
-                <action android:name="com.aihub.daemon.action.BIND_SERVICE" />
+                
             </intent-filter>
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

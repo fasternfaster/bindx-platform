@@ -34,7 +34,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":core-aidl"))
+    implementation(libs.bindx.spec)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -69,5 +69,5 @@ dependencies {
     testImplementation(libs.mockk)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md â€” NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

@@ -60,7 +60,7 @@ android {
 
     // 16KB devices (S25): uncompressed JNI so AGP 8.5+ zip-aligns .so to 16KB.
     // Legacy extract+compress made the system checker report "Unknown error"
-    // even for ELF-aligned libs. NDK libomp.so is 4KB â€” never package it.
+    // even for ELF-aligned libs. NDK libomp.so is 4KB Ã¢â‚¬â€ never package it.
     packaging {
         jniLibs {
             keepDebugSymbols.add("**/libaihub_whisper.so")
@@ -71,7 +71,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":core-aidl"))
+    
     implementation(libs.bindx.spec)
 
     implementation(libs.androidx.core.ktx)
@@ -111,5 +111,5 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md â€” NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md Ã¢â‚¬â€ NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

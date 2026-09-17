@@ -1,6 +1,6 @@
 package com.aihub.daemon.storage
 
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import org.json.JSONObject
 import java.io.InputStream
 import java.nio.ByteBuffer

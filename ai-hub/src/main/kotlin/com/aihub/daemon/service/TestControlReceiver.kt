@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import com.aihub.daemon.AiHubApplication
 import com.aihub.daemon.data.db.AuthorizedApp
 import com.aihub.daemon.data.db.InferenceAuditLog

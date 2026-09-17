@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
-import com.aihub.core.AiHubError
+import org.bindx.core.BindXError
 import com.aihub.daemon.data.db.AppDatabase
 import com.aihub.daemon.data.db.AuthorizedApp
 import java.security.MessageDigest
@@ -30,7 +30,7 @@ class AppAuthenticator(
     ): AuthResult {
         val packageManager = context.packageManager
         val packages = packageManager.getPackagesForUid(callingUid)
-            ?: return AuthResult.Denied("Unknown caller UID: $callingUid", AiHubError.ERROR_UNAUTHORIZED)
+            ?: return AuthResult.Denied("Unknown caller UID: $callingUid", BindXError.ERROR_UNAUTHORIZED)
 
         val packageName = packages.first()
         val certHash = getCertSha256(packageManager, packageName)
@@ -50,9 +50,9 @@ class AppAuthenticator(
 
         return when {
             registeredApp == null -> AuthResult.RequiresConsent(packageName, certHash, appName)
-            registeredApp.isBlocked -> AuthResult.Denied("Access revoked by user", AiHubError.ERROR_FORBIDDEN)
+            registeredApp.isBlocked -> AuthResult.Denied("Access revoked by user", BindXError.ERROR_FORBIDDEN)
             registeredApp.isExpired() -> AuthResult.RequiresConsent(packageName, certHash, appName)
-            registeredApp.isThrottled() -> AuthResult.Denied("Daily token quota exceeded", AiHubError.ERROR_QUOTA_EXCEEDED)
+            registeredApp.isThrottled() -> AuthResult.Denied("Daily token quota exceeded", BindXError.ERROR_QUOTA_EXCEEDED)
             requiredModality != null && !registeredApp.allowsModality(requiredModality) -> AuthResult.RequiresConsent(packageName, certHash, appName)
             else -> AuthResult.Approved(registeredApp)
         }

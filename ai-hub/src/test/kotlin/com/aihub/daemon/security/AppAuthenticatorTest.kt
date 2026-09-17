@@ -2,7 +2,7 @@ package com.aihub.daemon.security
 
 import android.content.Context
 import android.content.pm.PackageManager
-import com.aihub.core.AiHubError
+import org.bindx.core.BindXError
 import com.aihub.daemon.data.db.AppDatabase
 import com.aihub.daemon.data.db.AuthorizedApp
 import com.aihub.daemon.data.db.AuthorizedAppDao

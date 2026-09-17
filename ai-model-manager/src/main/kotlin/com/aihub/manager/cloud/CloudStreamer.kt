@@ -1,7 +1,7 @@
 package com.aihub.manager.cloud
 
-import com.aihub.core.AiHubError
-import com.aihub.core.IInferenceCallback
+import org.bindx.core.BindXError
+import org.bindx.core.IInferenceCallback
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,7 +19,7 @@ class CloudStreamer(
 
     fun streamGemini(prompt: String, callback: IInferenceCallback) {
         val apiKey = vault.getApiKey("GEMINI") ?: run {
-            callback.onError(AiHubError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in Model Manager.")
+            callback.onError(BindXError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in Model Manager.")
             return
         }
 
@@ -37,7 +37,7 @@ class CloudStreamer(
 
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                callback.onError(AiHubError.ERROR_INTERNAL, e.localizedMessage ?: "Cloud gateway network failure.")
+                callback.onError(BindXError.ERROR_INTERNAL, e.localizedMessage ?: "Cloud gateway network failure.")
             }
 
             override fun onResponse(call: Call, response: Response) {
@@ -61,7 +61,7 @@ class CloudStreamer(
                     }
                     callback.onComplete("STOP", prompt.length / 4, totalTokens)
                 } ?: run {
-                    callback.onError(AiHubError.ERROR_INTERNAL, "Empty response body from cloud.")
+                    callback.onError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
                 }
             }
         })

@@ -3,10 +3,10 @@ package com.aihub.manager.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import com.aihub.core.IHubAiService
-import com.aihub.core.IInferenceCallback
-import com.aihub.core.InferenceRequest
-import com.aihub.core.Modality
+import org.bindx.core.IBindXService
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import com.aihub.manager.cloud.CloudStreamer
 import com.aihub.manager.cloud.KeyStoreVault
 import okhttp3.OkHttpClient
@@ -24,7 +24,7 @@ class CloudGatewayService : Service() {
     private val vault by lazy { KeyStoreVault(this) }
     private val streamer by lazy { CloudStreamer(httpClient, vault) }
 
-    private val binder = object : IHubAiService.Stub() {
+    private val binder = object : IBindXService.Stub() {
         override fun getServiceVersion(): Int = 1
 
         override fun hasCapability(modality: String, minTier: String): Boolean {

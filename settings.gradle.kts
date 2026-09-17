@@ -1,4 +1,4 @@
-pluginManagement {
+﻿pluginManagement {
     repositories {
         google {
             content {
@@ -8,7 +8,6 @@ pluginManagement {
             }
         }
         mavenCentral()
-        mavenLocal()
         gradlePluginPortal()
     }
 }
@@ -30,14 +29,10 @@ includeBuild("../bindx-open") {
     }
 }
 
-// Core IPC contracts and client SDK
-include(":core-aidl")
-include(":hub-client-sdk")
-
 // Standalone Android Applications
 include(":ai-hub")
 include(":ai-model-manager")
 
-// Showcase Spoke Applications
-include(":samples:sample-spoke-chat")
-include(":samples:sample-smart-notes")
+// Showcase Applications
+include(":apps:spoke-chat")
+include(":apps:smart-notes")

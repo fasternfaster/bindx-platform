@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import com.aihub.core.Modality
-import com.aihub.core.ModelTier
+import org.bindx.core.Modality
+import org.bindx.core.ModelTier
 import com.aihub.daemon.data.db.LocalModelEntity
 import org.json.JSONObject
 
@@ -593,7 +593,7 @@ internal object ModelModalityClassifier {
 
     /**
      * Prefer explicit context_window, then context_length / n_ctx (GGUF/HF sidecars).
-     * Returns 2048 only when none are present (weak default — UI must not treat it as a hard max).
+     * Returns 2048 only when none are present (weak default â€” UI must not treat it as a hard max).
      */
     fun parseContextWindow(json: JSONObject): Int {
         val candidates = listOf(

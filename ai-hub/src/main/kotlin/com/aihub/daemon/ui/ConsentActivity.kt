@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import com.aihub.daemon.AiHubApplication
 import com.aihub.daemon.data.db.AuthorizedApp
 import com.aihub.daemon.privacy.ConsentPrefs
@@ -168,12 +168,12 @@ class ConsentActivity : ComponentActivity() {
             if (best != null) {
                 ModalityInventoryStatus(
                     ready = true,
-                    detail = "Ready — ${best.displayName.ifBlank { best.modelId }}"
+                    detail = "Ready â€” ${best.displayName.ifBlank { best.modelId }}"
                 )
             } else {
                 ModalityInventoryStatus(
                     ready = false,
-                    detail = "Needs download — add from Models"
+                    detail = "Needs download â€” add from Models"
                 )
             }
         }
@@ -405,7 +405,7 @@ fun ConsentDialogCard(
                     val status = modalityStatus[modality]
                     val ready = status?.ready == true
                     val detail = status?.detail
-                        ?: if (status == null) "Checking models…" else "Needs download — add from Models"
+                        ?: if (status == null) "Checking modelsâ€¦" else "Needs download â€” add from Models"
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),

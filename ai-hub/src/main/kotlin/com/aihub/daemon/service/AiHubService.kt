@@ -11,12 +11,12 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
-import com.aihub.core.AiHubError
-import com.aihub.core.IHubAiService
-import com.aihub.core.IInferenceCallback
-import com.aihub.core.InferenceRequest
-import com.aihub.core.Modality
-import com.aihub.core.ModelTier
+import org.bindx.core.BindXError
+import org.bindx.core.IBindXService
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.bindx.core.ModelTier
 import com.aihub.daemon.AiHubApplication
 import com.aihub.daemon.security.AppAuthenticator
 import kotlinx.coroutines.*
@@ -33,7 +33,7 @@ class AiHubService : Service() {
     private val consentManager by lazy { ConsentNotificationManager(this) }
     private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
 
-    private val binder = object : IHubAiService.Stub() {
+    private val binder = object : IBindXService.Stub() {
         override fun getServiceVersion(): Int {
             val callingUid = Binder.getCallingUid()
             serviceScope.launch {
@@ -178,7 +178,7 @@ class AiHubService : Service() {
                     )
                 } else {
                     callback.onError(
-                        AiHubError.ERROR_UNAUTHORIZED,
+                        BindXError.ERROR_UNAUTHORIZED,
                         "Authorization for ${authResult.appName} was not granted or timed out."
                     )
                 }
@@ -201,7 +201,7 @@ class AiHubService : Service() {
 
     /**
      * Persist a client-supplied audit row. Requires the caller to already be an
-     * authorized spoke app (any modality). Does not escalate STT consent — Chat
+     * authorized spoke app (any modality). Does not escalate STT consent â€” Chat
      * platform-SpeechRecognizer fallback only needs Hub to store the row.
      */
     private suspend fun handleRecordSpokeAudit(
@@ -229,7 +229,7 @@ class AiHubService : Service() {
                 )
             }
             is AppAuthenticator.AuthResult.RequiresConsent -> {
-                Log.w(TAG, "recordSpokeAudit skipped — ${authResult.packageName} not yet authorized")
+                Log.w(TAG, "recordSpokeAudit skipped â€” ${authResult.packageName} not yet authorized")
             }
             is AppAuthenticator.AuthResult.Denied -> {
                 Log.w(TAG, "recordSpokeAudit denied: ${authResult.reason}")
@@ -266,7 +266,7 @@ class AiHubService : Service() {
 
     private fun incrementActiveInference(appName: String) {
         synchronized(this) {
-            // Cancel pending remove so LLM → TTS stays one ongoing notification.
+            // Cancel pending remove so LLM â†’ TTS stays one ongoing notification.
             mainHandler.removeCallbacks(stopForegroundRunnable)
             activeInferenceCount++
             lastInferenceAppName = appName
@@ -281,7 +281,7 @@ class AiHubService : Service() {
             } catch (e: Exception) {
                 Log.w("AiHubService", "Could not acquire WakeLock: ${e.message}")
             }
-            postInferenceNotification(appName, "Preparing your answer…")
+            postInferenceNotification(appName, "Preparing your answerâ€¦")
         }
     }
 
@@ -293,7 +293,7 @@ class AiHubService : Service() {
                 mainHandler.removeCallbacks(stopForegroundRunnable)
                 mainHandler.postDelayed(stopForegroundRunnable, 450L)
             } else {
-                postInferenceNotification(lastInferenceAppName, "Preparing your answer…")
+                postInferenceNotification(lastInferenceAppName, "Preparing your answerâ€¦")
             }
         }
     }
@@ -317,9 +317,9 @@ class AiHubService : Service() {
 
     /**
      * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
-     * Avoids duplicate shade entries when voice turns chain generating → speaking.
+     * Avoids duplicate shade entries when voice turns chain generating â†’ speaking.
      */
-    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
+    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answerâ€¦"): Notification {
         return NotificationCompat.Builder(this, AiHubApplication.INFERENCE_CHANNEL_ID)
             .setContentTitle("AI Hub: $status")
             .setContentText("On-device inference for $appName")

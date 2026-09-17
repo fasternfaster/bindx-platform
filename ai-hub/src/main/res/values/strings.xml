@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">AI Hub</string>
+    <string name="app_name">BindX: Model Binder</string>
     <string name="app_tagline">Your Phone. Your AI. Zero Cloud.</string>
     <string name="privacy_guarantee">Zero Network Access Guaranteed</string>
 </resources>

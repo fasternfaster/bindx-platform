@@ -1,7 +1,7 @@
 package com.aihub.daemon.engine
 
 import android.util.Log
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * or until [idleTimeoutMs] after the last job finishes. Refcounts overlapping
  * TEXT_LLM + TTS so a finishing TTS chunk cannot idle-unload a live generate.
  *
- * @param idleTimeoutMs default 60s (clamp 30–120s). Pref `model_idle_timeout_ms`.
+ * @param idleTimeoutMs default 60s (clamp 30â€“120s). Pref `model_idle_timeout_ms`.
  */
 class LifecycleManager(
     private val nativeEngine: NativeLlamaEngine,
@@ -81,10 +81,10 @@ class LifecycleManager(
     private fun scheduleIdleUnload() {
         idleJob?.cancel()
         idleJob = scope.launch {
-            Log.i(TAG, "Idle timer ${idleTimeoutMs}ms — keep LLM+ONNX warm until then")
+            Log.i(TAG, "Idle timer ${idleTimeoutMs}ms â€” keep LLM+ONNX warm until then")
             delay(idleTimeoutMs)
             if (activeInferences.get() == 0) {
-                Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
+                Log.i(TAG, "Idle timeout reached â€” unloading resident LLM+ONNX")
                 nativeEngine.unload()
                 onnxEngine?.unloadAll()
                 whisperEngine?.unload()

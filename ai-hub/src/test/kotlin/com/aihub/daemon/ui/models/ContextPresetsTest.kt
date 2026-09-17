@@ -1,6 +1,6 @@
 package com.aihub.daemon.ui.models
 
-import com.aihub.core.Modality
+import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
