@@ -121,7 +121,7 @@ fun ModelStorageCard(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(folderDisplay, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                             Text(
-                                if (count == 1) "1 model found â€¢ Tap to browse" else "$count models found â€¢ Tap to browse",
+                                if (count == 1) "1 model found • Tap to browse" else "$count models found • Tap to browse",
                                 fontSize = 11.sp,
                                 color = if (count > 0) Color(0xFF00E676) else Color(0xFF888888)
                             )
@@ -186,7 +186,7 @@ fun ModelStorageCard(
                         },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("â†— Hugging Face", fontSize = 11.sp, color = Color(0xFFFFB74D), fontWeight = FontWeight.SemiBold)
+                        Text("↗ Hugging Face", fontSize = 11.sp, color = Color(0xFFFFB74D), fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     TextButton(
@@ -198,7 +198,7 @@ fun ModelStorageCard(
                         },
                         contentPadding = PaddingValues(0.dp)
                     ) {
-                        Text("â†— LM Studio", fontSize = 11.sp, color = Color(0xFF00E676), fontWeight = FontWeight.SemiBold)
+                        Text("↗ LM Studio", fontSize = 11.sp, color = Color(0xFF00E676), fontWeight = FontWeight.SemiBold)
                     }
                 }
 

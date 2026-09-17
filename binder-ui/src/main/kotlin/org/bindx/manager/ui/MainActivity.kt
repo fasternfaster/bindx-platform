@@ -387,7 +387,7 @@ fun ManagerDashboard(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "â€¢ $recipePurpose",
+                        "• $recipePurpose",
                         fontSize = 12.sp,
                         color = Color(0xFF00E676),
                         fontWeight = FontWeight.Medium
@@ -400,8 +400,8 @@ fun ManagerDashboard(
                     ) {
                         Column(modifier = Modifier.padding(10.dp)) {
                             Text("Recommended Model:", fontSize = 11.sp, color = Color(0xFFAAAAAA))
-                            Text("ðŸ“¦ $recipeSuggestedModel", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
-                            Text("âš¡ Optimized for on-device offline processing", fontSize = 11.sp, color = Color(0xFF00B0FF))
+                            Text("📦 $recipeSuggestedModel", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                            Text("⚡ Optimized for on-device offline processing", fontSize = 11.sp, color = Color(0xFF00B0FF))
                         }
                     }
                 }
@@ -518,11 +518,11 @@ fun ManagerDashboard(
                                 Text("Hugging Face Taxonomy Guide", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("â€¢ Text Generation: Large Language Models for chat, reasoning, writing, and coding.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
+                            Text("• Text Generation: Large Language Models for chat, reasoning, writing, and coding.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("â€¢ Automatic Speech Recognition: Transcribes speech into text locally.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
+                            Text("• Automatic Speech Recognition: Transcribes speech into text locally.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("â€¢ GGUF: The universal format for running quantized neural models efficiently on device CPUs and NPUs.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
+                            Text("• GGUF: The universal format for running quantized neural models efficiently on device CPUs and NPUs.", fontSize = 12.sp, color = Color(0xFFDDDDDD))
                         }
                     }
                 }
@@ -642,7 +642,7 @@ fun ManagerDashboard(
                                 border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f))
                             ) {
                                 Text(
-                                    "âš¡ QUICK STARTER",
+                                    "⚡ QUICK STARTER",
                                     color = Color(0xFF00E676),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -664,9 +664,9 @@ fun ManagerDashboard(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("â€¢ Quantization: Q4_K_M GGUF format", fontSize = 12.sp, color = Color(0xFFCCCCCC))
-                        Text("â€¢ RAM Footprint: < 400 MB (Runs on any phone)", fontSize = 12.sp, color = Color(0xFFCCCCCC))
-                        Text("â€¢ Latency: Instant responses with minimal battery drain", fontSize = 12.sp, color = Color(0xFFCCCCCC))
+                        Text("• Quantization: Q4_K_M GGUF format", fontSize = 12.sp, color = Color(0xFFCCCCCC))
+                        Text("• RAM Footprint: < 400 MB (Runs on any phone)", fontSize = 12.sp, color = Color(0xFFCCCCCC))
+                        Text("• Latency: Instant responses with minimal battery drain", fontSize = 12.sp, color = Color(0xFFCCCCCC))
                         Spacer(modifier = Modifier.height(14.dp))
                         Button(
                             onClick = {
@@ -705,7 +705,7 @@ fun ManagerDashboard(
                                 border = BorderStroke(1.dp, Color(0xFFB388FF).copy(alpha = 0.6f))
                             ) {
                                 Text(
-                                    "ðŸ”¥ GO FOR BROKE SUITE",
+                                    "🔥 GO FOR BROKE SUITE",
                                     color = Color(0xFFD1C4E9),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -725,7 +725,7 @@ fun ManagerDashboard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Text("â€¢", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("SmolLM2 360M Instruct", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -747,7 +747,7 @@ fun ManagerDashboard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Text("â€¢", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Llama 3.2 1B Instruct", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -769,7 +769,7 @@ fun ManagerDashboard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Text("â€¢", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Qwen 2.5 1.5B Instruct", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -791,7 +791,7 @@ fun ManagerDashboard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Text("â€¢", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("•", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Whisper Small", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -861,7 +861,7 @@ fun ManagerDashboard(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(fileInfo.name, fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 13.sp)
-                                    Text("${fileInfo.sizeBytes / (1024 * 1024)} MB â€¢ Ready in BindX", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                                    Text("${fileInfo.sizeBytes / (1024 * 1024)} MB • Ready in BindX", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                                 }
                                 IconButton(onClick = { fileToDelete = fileInfo }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Delete Model", tint = Color(0xFFFF5252))
@@ -969,7 +969,7 @@ fun ManagerDashboard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "âš¡ ${liveModel.downloads} downloads â€¢ â¤ï¸ ${liveModel.likes} â€¢ ${liveModel.estimatedSizeText}",
+                                    "⚡ ${liveModel.downloads} downloads • ❤️ ${liveModel.likes} • ${liveModel.estimatedSizeText}",
                                     fontSize = 11.sp,
                                     color = Color(0xFF00E676)
                                 )
@@ -1158,7 +1158,7 @@ fun ModelCatalogCard(
 
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "${model.sizeText} â€¢ Tier: ${model.tier}",
+                        "${model.sizeText} • Tier: ${model.tier}",
                         fontSize = 11.sp,
                         color = Color(0xFFAAAAAA)
                     )
@@ -1169,7 +1169,7 @@ fun ModelCatalogCard(
                         color = Color(0xFF16291C)
                     ) {
                         Text(
-                            text = "â— ${model.compatibilityBadge}",
+                            text = "● ${model.compatibilityBadge}",
                             color = Color(0xFF00E676),
                             fontSize = 10.sp,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

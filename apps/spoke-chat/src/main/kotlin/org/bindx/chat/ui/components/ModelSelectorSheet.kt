@@ -27,7 +27,7 @@ data class ModelOption(
     val sizeText: String,
     val isCurrent: Boolean = false,
     val isCloud: Boolean = false,
-    val note: String = "100% On-Device ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ Private & Offline",
+    val note: String = "100% On-Device • Private & Offline",
     val sizeBytes: Long = 0L
 )
 
@@ -40,13 +40,13 @@ fun ModelSelectorSheet(
     currentVoiceId: String? = null,
     hasLocalTts: Boolean = false,
     hasLocalStt: Boolean = false,
-    /** Hub has Whisper (or other STT) installed ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â drives wishlist/list visibility. */
+    /** Hub has Whisper (or other STT) installed — drives wishlist/list visibility. */
     hubHasSttCapability: Boolean = false,
     isHubInstalled: Boolean = true,
     onSelectModel: (ModelOption) -> Unit,
     onSelectVoice: (String) -> Unit = {},
     onRequestAddModality: (String) -> Unit,
-    onInstallBindX: () -> Unit = {},
+    onInstallHub: () -> Unit = {},
     onOpenBindX: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -118,7 +118,7 @@ fun ModelSelectorSheet(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
-                                    onClick = onInstallBindX,
+                                    onClick = onInstallHub,
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
@@ -165,7 +165,7 @@ fun ModelSelectorSheet(
                         }
                     }
                 } else {
-                    // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 1. Language & Reasoning Models ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+                    // ── 1. Language & Reasoning Models ──
                     item {
                         Text("LANGUAGE & REASONING (LLM)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                         Spacer(modifier = Modifier.height(4.dp))
@@ -231,7 +231,7 @@ fun ModelSelectorSheet(
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "${model.modality} ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${model.sizeText}",
+                                        text = "${model.modality} • ${model.sizeText}",
                                         fontSize = 12.sp,
                                         color = Color(0xFFB0BEC5)
                                     )
@@ -255,7 +255,7 @@ fun ModelSelectorSheet(
                         }
                     }
 
-                    // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 2. Speech Synthesis Voices (TTS) ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+                    // ── 2. Speech Synthesis Voices (TTS) ──
                     item {
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
@@ -354,7 +354,7 @@ fun ModelSelectorSheet(
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
-                                                text = "Piper VITS ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ 22.05 kHz ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢ ${voice.sizeText}",
+                                                text = "Piper VITS • 22.05 kHz • ${voice.sizeText}",
                                                 fontSize = 12.sp,
                                                 color = Color(0xFFB0BEC5)
                                             )
@@ -388,7 +388,7 @@ fun ModelSelectorSheet(
                     }
                 }
 
-                // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 3. Speech-to-Text models on Hub ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+                // ── 3. Speech-to-Text models on Hub ──
                 if (sttModels.isNotEmpty()) {
                     item {
                         Spacer(modifier = Modifier.height(16.dp))
@@ -423,7 +423,7 @@ fun ModelSelectorSheet(
                     }
                 }
 
-                // ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ 4. Additional System Modalities ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬ÃƒÂ¢Ã¢â‚¬ÂÃ¢â€šÂ¬
+                // ── 4. Additional System Modalities ──
                 item {
                     Spacer(modifier = Modifier.height(16.dp))
                     Text("SYSTEM MODALITIES & CAPABILITIES", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
@@ -440,7 +440,7 @@ fun ModelSelectorSheet(
                             "Neural Speech-to-Text (Whisper)",
                             when {
                                 hasLocalStt -> "Active (On-Device)"
-                                hubHasStt -> "On Hub (${sttModels.size.coerceAtLeast(1)}) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Chat uses system STT for now"
+                                hubHasStt -> "On Hub (${sttModels.size.coerceAtLeast(1)}) — Chat uses system STT for now"
                                 else -> "Not Installed"
                             }
                         ),
@@ -508,7 +508,7 @@ fun ModelSelectorSheet(
                             Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ¢â‚¬â„¢ BindX operates with zero internet permissions. All Piper neural voices synthesize 100% locally on-device.",
+                                text = "🔒 BindX operates with zero internet permissions. All Piper neural voices synthesize 100% locally on-device.",
                                 fontSize = 11.sp,
                                 color = Color(0xFFA5D6A7),
                                 lineHeight = 15.sp

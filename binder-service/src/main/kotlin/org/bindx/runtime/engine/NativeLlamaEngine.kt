@@ -45,10 +45,10 @@ class NativeLlamaEngine {
     }
 
     /**
-     * Generate tokens with Edge Galleryâ€“class sampling params.
-     * @param temperature 0â€“2 (typical 0.8)
-     * @param topK 1â€“100 (typical 40)
-     * @param topP 0â€“1 (typical 0.95)
+     * Generate tokens with Edge Gallery–class sampling params.
+     * @param temperature 0–2 (typical 0.8)
+     * @param topK 1–100 (typical 40)
+     * @param topP 0–1 (typical 0.95)
      */
     fun generate(
         prompt: String,

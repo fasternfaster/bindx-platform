@@ -54,10 +54,10 @@ fun StarterModelsDialog(
                 )
 
                 val starterList = listOf(
-                    Triple("Qwen 2.5 0.5B Instruct", "398 MB â€¢ Text LLM", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
-                    Triple("BK-SDM-Tiny LCM", "320 MB â€¢ Text-to-Image", "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"),
-                    Triple("Whisper Tiny STT", "75 MB â€¢ Speech Recognition", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"),
-                    Triple("Piper Voice en_US", "35 MB â€¢ Neural TTS", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx")
+                    Triple("Qwen 2.5 0.5B Instruct", "398 MB • Text LLM", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
+                    Triple("BK-SDM-Tiny LCM", "320 MB • Text-to-Image", "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"),
+                    Triple("Whisper Tiny STT", "75 MB • Speech Recognition", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"),
+                    Triple("Piper Voice en_US", "35 MB • Neural TTS", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx")
                 )
 
                 starterList.forEach { (name, desc, url) ->

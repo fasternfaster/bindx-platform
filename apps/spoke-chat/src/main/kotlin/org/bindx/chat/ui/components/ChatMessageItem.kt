@@ -102,7 +102,7 @@ fun ChatMessageItem(
                 }
             }
 
-            // User Message Toolbar: Branch Navigator `< 1/2 >` and Edit Button `[âœï¸]`
+            // User Message Toolbar: Branch Navigator `< 1/2 >` and Edit Button `[✏️]`
             Row(
                 modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -174,8 +174,8 @@ fun ChatMessageItem(
                     rawRoute.contains("Gateway", ignoreCase = true) ||
                     rawRoute.contains("Gemini", ignoreCase = true)
             val cleanRoute = rawRoute
-                .replace("(Local CPU)", "â€¢ CPU")
-                .replace("(Local NPU)", "â€¢ NPU")
+                .replace("(Local CPU)", "• CPU")
+                .replace("(Local NPU)", "• NPU")
                 .replace("(Local)", "")
                 .replace("Local ", "")
                 .trim()
@@ -269,9 +269,9 @@ fun ChatMessageItem(
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp)
                         ) {
                             val seconds = node.latencyMs / 1000.0
-                            val tpsStr = if (node.tokensPerSec > 0f) " â€¢ âš¡ %.1f t/s".format(node.tokensPerSec) else ""
+                            val tpsStr = if (node.tokensPerSec > 0f) " • ⚡ %.1f t/s".format(node.tokensPerSec) else ""
                             Text(
-                                text = "â±ï¸ %.2fs%s".format(seconds, tpsStr),
+                                text = "⏱️ %.2fs%s".format(seconds, tpsStr),
                                 fontSize = 11.sp,
                                 color = Color(0xFF78909C),
                                 fontWeight = FontWeight.Normal

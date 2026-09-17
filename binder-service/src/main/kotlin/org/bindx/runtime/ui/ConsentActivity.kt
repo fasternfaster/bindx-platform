@@ -168,12 +168,12 @@ class ConsentActivity : ComponentActivity() {
             if (best != null) {
                 ModalityInventoryStatus(
                     ready = true,
-                    detail = "Ready Ã¢â‚¬â€ ${best.displayName.ifBlank { best.modelId }}"
+                    detail = "Ready — ${best.displayName.ifBlank { best.modelId }}"
                 )
             } else {
                 ModalityInventoryStatus(
                     ready = false,
-                    detail = "Needs download Ã¢â‚¬â€ add from Models"
+                    detail = "Needs download — add from Models"
                 )
             }
         }
@@ -405,7 +405,7 @@ fun ConsentDialogCard(
                     val status = modalityStatus[modality]
                     val ready = status?.ready == true
                     val detail = status?.detail
-                        ?: if (status == null) "Checking modelsÃ¢â‚¬Â¦" else "Needs download Ã¢â‚¬â€ add from Models"
+                        ?: if (status == null) "Checking models…" else "Needs download — add from Models"
 
                     Surface(
                         shape = RoundedCornerShape(12.dp),

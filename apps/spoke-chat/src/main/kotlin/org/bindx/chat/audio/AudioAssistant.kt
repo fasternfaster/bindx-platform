@@ -45,7 +45,7 @@ class AudioAssistant(
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
     /** Fired after barge-in cancels TTS and schedules STT (tap or VAD). */
     var onBargeInListening: (() -> Unit)? = null
-    /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
+    /** Final utterance handed to Hub Whisper — overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -63,14 +63,14 @@ class AudioAssistant(
     private var speechStartTime = 0L
     var isContinuousMode = false
 
-    /** Spoke conversation id Ã¢â‚¬â€ must match TEXT_LLM audit sessionId. */
+    /** Spoke conversation id — must match TEXT_LLM audit sessionId. */
     var auditSessionId: String? = null
     /** When false, Chat uses platform SpeechRecognizer even if Hub has Whisper. */
     var preferHubStt: () -> Boolean = { true }
 
     /**
      * PCM from SpeechRecognizer.onBufferReceived (+ optional barge-in preroll) for Hub audit.
-     * Do NOT open a parallel AudioRecord while SpeechRecognizer is listening Ã¢â‚¬â€ that steals
+     * Do NOT open a parallel AudioRecord while SpeechRecognizer is listening — that steals
      * the mic on most devices and yields ERROR_AUDIO / empty transcripts.
      */
     private val sttPcmLock = Any()
@@ -115,7 +115,7 @@ class AudioAssistant(
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.i(TAG, "Audio focus lost ($change); stopping TTS for mic handoff")
-                // Do not auto-arm STT here Ã¢â‚¬â€ caller (barge-in / tap) owns that transition.
+                // Do not auto-arm STT here — caller (barge-in / tap) owns that transition.
                 stopSpeaking()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -148,9 +148,9 @@ class AudioAssistant(
         private const val BARGE_IN_REL_MULT = 2.2
         /** Fire sooner so leading words are still being spoken when STT arms. */
         private const val BARGE_IN_HOT_FRAMES = 2
-        /** Natural end-of-TTS Ã¢â€ â€™ listen handoff (not barge-in). */
+        /** Natural end-of-TTS → listen handoff (not barge-in). */
         private const val POST_TTS_LISTEN_DELAY_MS = 150L
-        /** ~12s of 16-bit/16kHz mono Ã¢â‚¬â€ stays under Binder 1MB after base64. */
+        /** ~12s of 16-bit/16kHz mono — stays under Binder 1MB after base64. */
         private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 12
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
         private const val HUB_STT_SILENCE_END_MS = 1100
@@ -316,7 +316,7 @@ class AudioAssistant(
 
     private fun applyBargeInDuck(player: MediaPlayer?) {
         if (player == null) return
-        // Full volume while speaking Ã¢â‚¬â€ speak-over/duck deferred with duplex.
+        // Full volume while speaking — speak-over/duck deferred with duplex.
         try { player.setVolume(1f, 1f) } catch (_: Exception) {}
     }
 
@@ -345,7 +345,7 @@ class AudioAssistant(
         }
     }
 
-    /** Prefer on-device recognizer Ã¢â‚¬â€ OEMs more often deliver onBufferReceived / GET_AUDIO. */
+    /** Prefer on-device recognizer — OEMs more often deliver onBufferReceived / GET_AUDIO. */
     private fun createBestSpeechRecognizer(): SpeechRecognizer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -495,7 +495,7 @@ class AudioAssistant(
             } catch (e: Exception) {
                 Log.w(TAG, "Barge-in VAD loop error: ${e.message}")
             } finally {
-                // Keep AudioRecord alive until bargeInToListen frees the mic for STT Ã¢â‚¬â€
+                // Keep AudioRecord alive until bargeInToListen frees the mic for STT —
                 // avoids a dead gap between VAD trip and recognizer start.
                 if (!triggered) {
                     releaseBargeInRecord()
@@ -524,9 +524,9 @@ class AudioAssistant(
     }
 
     /**
-     * speaking Ã¢â€ â€™ (VAD or tap) Ã¢â€ â€™ cancel TTS Ã¢â€ â€™ abandon player focus Ã¢â€ â€™ arm STT.
+     * speaking → (VAD or tap) → cancel TTS → abandon player focus → arm STT.
      * Keeps continuous voice mode on so the listen window opens immediately.
-     * Does not wait for TTS echo silence Ã¢â‚¬â€ cancels playback and opens the mic ASAP.
+     * Does not wait for TTS echo silence — cancels playback and opens the mic ASAP.
      */
     fun bargeInToListen() {
         val prerollMs = lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
@@ -740,7 +740,7 @@ class AudioAssistant(
             speechRecognizer?.startListening(intent)
             // Safety timeout to unmute after 750ms if onReadyForSpeech is delayed
             mainHandler.postDelayed({ unmuteSystemBeep() }, 750L)
-            // No sidecar AudioRecord here Ã¢â‚¬â€ SpeechRecognizer must own the mic exclusively.
+            // No sidecar AudioRecord here — SpeechRecognizer must own the mic exclusively.
         } catch (e: Exception) {
             unmuteSystemBeep()
             Log.e(TAG, "Failed to start speech recognizer: ${e.message}")
@@ -796,7 +796,7 @@ class AudioAssistant(
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text Ã¢â€°Â  display text: strip markdown/symbols before Piper/platform TTS.
+        // Synth text ≠ display text: strip markdown/symbols before Piper/platform TTS.
         val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
 
         if (cleanText.isEmpty()) {
@@ -811,7 +811,7 @@ class AudioAssistant(
             // Platform TTS path already started in beginUtterance
             return
         }
-        // Do not replace ttsJob Ã¢â‚¬â€ beginUtterance already launched the consumer.
+        // Do not replace ttsJob — beginUtterance already launched the consumer.
         scope.launch {
             try {
                 for (chunk in chunks) {
@@ -847,7 +847,7 @@ class AudioAssistant(
                 Log.i(TAG, "TTS enqueue chunk '${clean.take(40)}'")
                 return
             }
-            // Inbox closed mid-utterance (finishSpeakQueue raced) Ã¢â‚¬â€ keep text for platform fallback.
+            // Inbox closed mid-utterance (finishSpeakQueue raced) — keep text for platform fallback.
             Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${clean.take(40)}'")
             synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
             return
@@ -1331,7 +1331,7 @@ class AudioAssistant(
             Log.i(TAG, "playQuickAck skipped (platform TTS not ready): \"$clean\"")
             return
         }
-        // Do not bump ttsGeneration / tear down neural queue Ã¢â‚¬â€ answer stream may start soon.
+        // Do not bump ttsGeneration / tear down neural queue — answer stream may start soon.
         val utteranceId = "voice_ack_${System.currentTimeMillis()}"
         try {
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -1345,7 +1345,7 @@ class AudioAssistant(
                     Log.w(TAG, "Quick ack error")
                 }
             })
-            // Soft focus; ignore failure Ã¢â‚¬â€ ack is best-effort filler, not the answer.
+            // Soft focus; ignore failure — ack is best-effort filler, not the answer.
             requestTtsAudioFocus()
             textToSpeech?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (e: Exception) {
@@ -1368,7 +1368,7 @@ class AudioAssistant(
     }
 
     /**
-     * Sprint 1 harness: Chat Ã¢â€ â€™ Hub TTS fixture WAV Ã¢â€ â€™ Hub `prompt(STT)`.
+     * Sprint 1 harness: Chat → Hub TTS fixture WAV → Hub `prompt(STT)`.
      * Does not use platform SpeechRecognizer. Logs TEST_CHAT_STT_SUCCESS / FAILED.
      */
     fun testHubSttFromText(text: String, preferredVoice: String? = null) {
@@ -1514,7 +1514,7 @@ class AudioAssistant(
                     silenceMs = 0
                     if (!signaledSpeech) {
                         signaledSpeech = true
-                        mainHandler.post { onSpeechPartial?.invoke("Ã¢â‚¬Â¦") }
+                        mainHandler.post { onSpeechPartial?.invoke("…") }
                     }
                 } else if (heardSpeech) {
                     silenceMs += frameMs
@@ -1742,7 +1742,7 @@ class AudioAssistant(
         if (transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
         val client = hubClientProvider?.invoke()
         if (client == null) {
-            Log.w(TAG, "Platform STT audit skipped Ã¢â‚¬â€ BindXClient not bound")
+            Log.w(TAG, "Platform STT audit skipped — BindXClient not bound")
             return
         }
         val session = auditSessionId

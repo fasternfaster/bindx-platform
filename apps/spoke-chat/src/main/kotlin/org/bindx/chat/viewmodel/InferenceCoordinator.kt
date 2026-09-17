@@ -270,7 +270,7 @@ class InferenceCoordinator {
          */
         fun tryEarlySalvageFromThinking(thinking: String): Pair<String, String>? {
             if (thinking.length < 32) return null
-            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-Ã¢â‚¬â€œÃ¢â‚¬â€]\s*""")
+            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
             val marker = markers.findAll(thinking).lastOrNull()
             if (marker != null) {
                 val after = thinking.substring(marker.range.last + 1).trim()
@@ -297,7 +297,7 @@ class InferenceCoordinator {
         fun salvageAnswerFromBuffers(thinking: String, answer: String): Pair<String, String> {
             if (answer.isNotBlank()) return thinking to answer
             if (thinking.isBlank()) return "" to ""
-            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-Ã¢â‚¬â€œÃ¢â‚¬â€]\s*""")
+            val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
             val marker = markers.findAll(thinking).lastOrNull()
             if (marker != null) {
                 val after = thinking.substring(marker.range.last + 1).trim()

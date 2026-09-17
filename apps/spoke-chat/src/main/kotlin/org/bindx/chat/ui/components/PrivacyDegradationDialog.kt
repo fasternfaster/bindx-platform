@@ -38,11 +38,11 @@ fun PrivacyDegradationDialog(
 
     val detail = when {
         platformStt && platformTts ->
-            "âš ï¸ Privacy Notice: Built-in system providers may transmit your voice and transcripts to external cloud servers (Google or Samsung) for recognition and synthesis.\n\nInstalling / enabling Hub neural STT and TTS keeps audio on-device. Chat uses Hub Whisper when it is installed; this notice appears only for the platform engines Chat is actually using."
+            "⚠️ Privacy Notice: Built-in system providers may transmit your voice and transcripts to external cloud servers (Google or Samsung) for recognition and synthesis.\n\nInstalling / enabling Hub neural STT and TTS keeps audio on-device. Chat uses Hub Whisper when it is installed; this notice appears only for the platform engines Chat is actually using."
         platformStt && !platformTts ->
-            "âš ï¸ Privacy Notice: Android SpeechRecognizer / system dictation may leave the device (Google or Samsung cloud). Piper TTS stays local.\n\nThis notice appears only when Chat is not routing recognition through Hub Whisper."
+            "⚠️ Privacy Notice: Android SpeechRecognizer / system dictation may leave the device (Google or Samsung cloud). Piper TTS stays local.\n\nThis notice appears only when Chat is not routing recognition through Hub Whisper."
         else ->
-            "âš ï¸ Privacy Notice: Built-in system TTS providers may transmit text to external cloud servers (Google or Samsung) for synthesis."
+            "⚠️ Privacy Notice: Built-in system TTS providers may transmit text to external cloud servers (Google or Samsung) for synthesis."
     }
 
     AlertDialog(

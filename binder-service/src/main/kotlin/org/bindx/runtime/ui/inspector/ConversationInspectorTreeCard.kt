@@ -205,7 +205,7 @@ fun ConversationInspectorTreeCard(
                                                         color = Color(0xFF18283A)
                                                     ) {
                                                         Text(
-                                                            text = "ðŸ’¬ ${appItem.sessionCount} session${if (appItem.sessionCount == 1) "" else "s"}",
+                                                            text = "💬 ${appItem.sessionCount} session${if (appItem.sessionCount == 1) "" else "s"}",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF80D8FF),
                                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -216,7 +216,7 @@ fun ConversationInspectorTreeCard(
                                                         color = Color(0xFF1A2E22)
                                                     ) {
                                                         Text(
-                                                            text = "ðŸ“¨ ${appItem.messageCount} msg${if (appItem.messageCount == 1) "" else "s"}",
+                                                            text = "📨 ${appItem.messageCount} msg${if (appItem.messageCount == 1) "" else "s"}",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF00E676),
                                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -227,7 +227,7 @@ fun ConversationInspectorTreeCard(
                                                         color = Color(0xFF262035)
                                                     ) {
                                                         Text(
-                                                            text = "âš¡ ${appItem.totalTokens} tok",
+                                                            text = "⚡ ${appItem.totalTokens} tok",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFFB388FF),
                                                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
@@ -279,7 +279,7 @@ fun ConversationInspectorTreeCard(
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = "${sessions.size} Sessions recorded â€¢ Tap to view chat",
+                                        text = "${sessions.size} Sessions recorded • Tap to view chat",
                                         fontSize = 11.sp,
                                         color = Color(0xFF80D8FF)
                                     )
@@ -341,12 +341,12 @@ fun ConversationInspectorTreeCard(
                                                         horizontalArrangement = Arrangement.SpaceBetween
                                                     ) {
                                                         Text(
-                                                            text = "ðŸ•’ ${formatDateTime(sess.lastTimestamp)}",
+                                                            text = "🕒 ${formatDateTime(sess.lastTimestamp)}",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF90A4AE)
                                                         )
                                                         Text(
-                                                            text = "âš¡ ${sess.totalTokens} tok",
+                                                            text = "⚡ ${sess.totalTokens} tok",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF80D8FF)
                                                         )
@@ -393,13 +393,13 @@ fun ConversationInspectorTreeCard(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "${nav.appName} â€¢ Chat Transcript",
+                                        text = "${nav.appName} • Chat Transcript",
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
                                         fontSize = 13.sp
                                     )
                                     Text(
-                                        text = "${sessionLogs.size} audit rows â€¢ chat view",
+                                        text = "${sessionLogs.size} audit rows • chat view",
                                         fontSize = 10.sp,
                                         color = Color(0xFF00E676)
                                     )
@@ -408,9 +408,9 @@ fun ConversationInspectorTreeCard(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Readability toggles â€” selected = hide that layer (same for all three).
+                            // Readability toggles — selected = hide that layer (same for all three).
                             Text(
-                                text = "Filters â€” tap to hide Think traces, System prompts, or Voice details",
+                                text = "Filters — tap to hide Think traces, System prompts, or Voice details",
                                 fontSize = 10.sp,
                                 color = Color(0xFF78909C),
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -494,7 +494,7 @@ fun ConversationInspectorTreeCard(
 
                             // Text LLM is always the main transcript (chat-like).
                             // Speak bar is always shown when TTS/STT audio is attached.
-                            // Voice chip toggles model/meta/transcript details â€” never hides text or speak controls.
+                            // Voice chip toggles model/meta/transcript details — never hides text or speak controls.
                             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                 for (turn in displayTurns) {
                                     when (turn) {

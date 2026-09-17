@@ -142,7 +142,7 @@ fun AppPermissionsDialog(
                                             color = Color(0xFF3E2723)
                                         ) {
                                             Text(
-                                                text = "â˜ï¸ Internet",
+                                                text = "☁️ Internet",
                                                 color = Color(0xFFFFB74D),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,

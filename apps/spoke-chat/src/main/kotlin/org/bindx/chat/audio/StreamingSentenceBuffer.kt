@@ -7,7 +7,7 @@ package org.bindx.chat.audio
 class StreamingSentenceBuffer {
     private val buf = StringBuilder()
 
-    /** `.!?` followed by whitespace â€” does not split `3.14` or `Dr.X`. */
+    /** `.!?` followed by whitespace — does not split `3.14` or `Dr.X`. */
     private val boundary = Regex("(?<=[.!?])\\s+")
 
     fun reset() {

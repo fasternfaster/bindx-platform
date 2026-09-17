@@ -39,10 +39,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-/** Text / vision presets Ã¢â‚¬â€ Edge GalleryÃ¢â‚¬â€œclass 512Ã¢â‚¬Â¦32768; never hard-cap at weak sidecar 2048. */
+/** Text / vision presets — Edge Gallery–class 512…32768; never hard-cap at weak sidecar 2048. */
 private val TEXT_VISION_CONTEXT_PRESETS = listOf(512, 1024, 2048, 4096, 8192, 16384, 32768)
 
-/** TTS / STT presets Ã¢â‚¬â€ chunked audio does not need huge context. */
+/** TTS / STT presets — chunked audio does not need huge context. */
 private val AUDIO_CONTEXT_PRESETS = listOf(512, 1024, 2048)
 
 /** Device-aware default CPU threads: half of cores, clamped to [2, 8]. */
@@ -55,8 +55,8 @@ fun defaultCpuThreads(): Int {
  * Modality-aware context slider presets.
  *
  * Sidecar `context_window` / `context_length` / `n_ctx` often defaults to 2048 when
- * missing Ã¢â‚¬â€ that must NOT become a hard max for TEXT_LLM / VISION. Those modalities
- * always expose 512Ã¢â‚¬Â¦32768 (higher when metadata says so). TTS/STT stay on small presets.
+ * missing — that must NOT become a hard max for TEXT_LLM / VISION. Those modalities
+ * always expose 512…32768 (higher when metadata says so). TTS/STT stay on small presets.
  * Recommended remains sidecar value when present, else 4096 for LLM/VISION.
  *
  * @return steps for the slider and a recommended value (nearest preset).
@@ -72,7 +72,7 @@ internal fun contextPresetsForModality(
     val base = when {
         isAudio -> AUDIO_CONTEXT_PRESETS
         isImage -> listOf(77, 256, 512, 1024)
-        else -> TEXT_VISION_CONTEXT_PRESETS // TEXT_LLM, VISION, unclassified Ã¢â€ â€™ text presets
+        else -> TEXT_VISION_CONTEXT_PRESETS // TEXT_LLM, VISION, unclassified → text presets
     }
 
     // Ceiling: always reach 32K for text/vision; honor higher metadata when present.
@@ -401,7 +401,7 @@ fun ModelTuningSheet(
                         }
 
                         Column {
-                            // Modality editor = dropdown only (no chip above Ã¢â‚¬â€ avoids 3Ãƒâ€” "Text Generation").
+                            // Modality editor = dropdown only (no chip above — avoids 3× "Text Generation").
                             // Metadata card below shows the chip once.
                             Text("Modality", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Spacer(modifier = Modifier.height(6.dp))
@@ -454,9 +454,9 @@ fun ModelTuningSheet(
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Model Specifications & Metadata", fontWeight = FontWeight.Bold, color = Color(0xFF80D8FF), fontSize = 12.sp)
-                                Text("Ã¢â‚¬Â¢ Model ID: ${model.modelId}", fontSize = 11.sp, color = Color.White)
+                                Text("• Model ID: ${model.modelId}", fontSize = 11.sp, color = Color.White)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Ã¢â‚¬Â¢ Modality: ", fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                                    Text("• Modality: ", fontSize = 11.sp, color = Color(0xFFB0BEC5))
                                     if (Modality.isUsable(model.modality) || model.modalitiesCsv.isNotBlank()) {
                                         ModalityChipsRow(
                                             primaryModality = model.modality,
@@ -466,15 +466,15 @@ fun ModelTuningSheet(
                                     } else {
                                         Text("Unclassified", fontSize = 11.sp, color = Color(0xFFFFCC80))
                                     }
-                                    Text("  Ã¢â‚¬Â¢ Tier: ${model.tier}", fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                                    Text("• Tier: ${model.tier}", fontSize = 11.sp, color = Color(0xFFB0BEC5))
                                 }
                                 Text(
-                                    "Ã¢â‚¬Â¢ Weights Size: ${model.sizeBytes / (1024 * 1024)} MB (${model.sizeBytes} bytes)",
+                                    "• Weights Size: ${model.sizeBytes / (1024 * 1024)} MB (${model.sizeBytes} bytes)",
                                     fontSize = 11.sp,
                                     color = Color(0xFFB0BEC5)
                                 )
                                 Text(
-                                    "Ã¢â‚¬Â¢ Model file: ${SafModelLoader.formatDisplayPath(model.fileUriString)}",
+                                    "• Model file: ${SafModelLoader.formatDisplayPath(model.fileUriString)}",
                                     fontSize = 10.sp,
                                     color = Color(0xFF78909C),
                                     maxLines = 2,
@@ -482,19 +482,19 @@ fun ModelTuningSheet(
                                 )
                                 if (model.hasSidecar && sidecarNames.isNotEmpty()) {
                                     Text(
-                                        "Ã¢â‚¬Â¢ Sidecar JSON: ${sidecarNames.joinToString(", ")}",
+                                        "• Sidecar JSON: ${sidecarNames.joinToString(", ")}",
                                         fontSize = 11.sp,
                                         color = Color(0xFF81C784)
                                     )
                                 } else if (!model.hasSidecar) {
                                     Text(
-                                        "Ã¢â‚¬Â¢ Sidecar JSON: none detected beside weights",
+                                        "• Sidecar JSON: none detected beside weights",
                                         fontSize = 11.sp,
                                         color = Color(0xFFFFB74D)
                                     )
                                 }
                                 Text(
-                                    "Ã¢â‚¬Â¢ Native context window: ${model.contextWindow} tokens",
+                                    "• Native context window: ${model.contextWindow} tokens",
                                     fontSize = 11.sp,
                                     color = Color(0xFFB0BEC5)
                                 )
@@ -575,7 +575,7 @@ fun ModelTuningSheet(
                                 )
                             )
                             Text(
-                                "Detected CPU cores: $maxThreads  Ã¢â‚¬Â¢  Default: $deviceDefaultThreads (device)",
+                                "Detected CPU cores: $maxThreads  •  Default: $deviceDefaultThreads (device)",
                                 fontSize = 11.sp,
                                 color = Color.Gray
                             )
@@ -727,15 +727,15 @@ fun ModelTuningSheet(
                                         fontSize = 13.sp
                                     )
                                 }
-                                Text("Ã¢â‚¬Â¢ Weights: $weightMb MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                                Text("• Weights: $weightMb MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                                 Text(
-                                    "Ã¢â‚¬Â¢ KV Cache: $kvCacheMb MB (calculated for $contextSize tokens)",
+                                    "• KV Cache: $kvCacheMb MB (calculated for $contextSize tokens)",
                                     fontSize = 11.sp,
                                     color = Color(0xFFAAAAAA)
                                 )
-                                Text("Ã¢â‚¬Â¢ Scratch Buffer: $scratchMb MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                                Text("• Scratch Buffer: $scratchMb MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
                                 Text(
-                                    "Ã¢â‚¬Â¢ Device Free RAM: $availRamMb MB / $totalRamMb MB Total (${(ofTotal * 100).roundToInt()}% of total)",
+                                    "• Device Free RAM: $availRamMb MB / $totalRamMb MB Total (${(ofTotal * 100).roundToInt()}% of total)",
                                     fontSize = 11.sp,
                                     color = Color(0xFF80D8FF)
                                 )
@@ -747,8 +747,8 @@ fun ModelTuningSheet(
                                         color = Color(0x33FF5252)
                                     ) {
                                         Text(
-                                            "Ã¢Å¡Â Ã¯Â¸Â High memory pressure: estimated footprint is a large share of total device RAM " +
-                                                "(Ã¢â€°Â¥75% of total, or exceeds free + reclaimable headroom on a constrained device). " +
+                                            "⚠️ High memory pressure: estimated footprint is a large share of total device RAM " +
+                                                "(≥75% of total, or exceeds free + reclaimable headroom on a constrained device). " +
                                                 "Lower context size to reduce LMK risk.",
                                             color = Color(0xFFFF8A80),
                                             fontSize = 11.sp,
@@ -762,8 +762,8 @@ fun ModelTuningSheet(
                                         color = Color(0x33FFA000)
                                     ) {
                                         Text(
-                                            "Ã¢â€žÂ¹Ã¯Â¸Â Footprint exceeds currently free RAM, but total device memory is ample " +
-                                                "(Android can reclaim). Usually fine Ã¢â‚¬â€ lower context only if you see kills or jank.",
+                                            "ℹ️ Footprint exceeds currently free RAM, but total device memory is ample " +
+                                                "(Android can reclaim). Usually fine — lower context only if you see kills or jank.",
                                             color = Color(0xFFFFE0B2),
                                             fontSize = 11.sp,
                                             modifier = Modifier.padding(8.dp)
@@ -778,7 +778,7 @@ fun ModelTuningSheet(
                             modifier = Modifier.padding(horizontal = 4.dp)
                         ) {
                             Text(
-                                text = "Ã°Å¸â€â€™ Privacy: 100% On-Device. BindX operates without internet permission; inference executes locally and prompt data never leaves this device.",
+                                text = "🔒 Privacy: 100% On-Device. BindX operates without internet permission; inference executes locally and prompt data never leaves this device.",
                                 fontSize = 11.sp,
                                 color = Color(0xFF81C784),
                                 lineHeight = 15.sp
@@ -822,7 +822,7 @@ fun ModelTuningSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Footer: Cancel | Save Ã¢â‚¬â€ short equal-weight labels so text never truncates
+                // Footer: Cancel | Save — short equal-weight labels so text never truncates
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),

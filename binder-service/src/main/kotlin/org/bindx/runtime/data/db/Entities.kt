@@ -42,7 +42,7 @@ data class AuthorizedApp(
 data class LocalModelEntity(
     @PrimaryKey val modelId: String,
     val displayName: String,
-    val modality: String, // Primary routing capability: TEXT_LLM, STT, TTS, VISION, â€¦
+    val modality: String, // Primary routing capability: TEXT_LLM, STT, TTS, VISION, …
     val tier: String,     // NANO, SMALL, MEDIUM, LARGE
     val contextWindow: Int,
     val fileUriString: String,
@@ -50,7 +50,7 @@ data class LocalModelEntity(
     val isAvailable: Boolean = true,
     val pairedProjectorUriString: String? = null,
     val hasSidecar: Boolean = false,
-    /** Optional comma-separated modalities from sidecar for multi-chip UI (Anyâ†”Any / extras). Primary [modality] still routes. */
+    /** Optional comma-separated modalities from sidecar for multi-chip UI (Any ↔ Any / extras). Primary [modality] still routes. */
     val modalitiesCsv: String = ""
 )
 

@@ -69,7 +69,7 @@ object HuggingFaceMarketplace {
                             downloads = downloads,
                             likes = likes,
                             pipelineTag = pipeline,
-                            description = "Live model from Hugging Face Hub â€¢ ${downloads} downloads â€¢ ${likes} likes",
+                            description = "Live model from Hugging Face Hub • ${downloads} downloads • ${likes} likes",
                             downloadUrl = downloadUrl,
                             estimatedSizeText = if (modelName.contains("360m", true) || modelName.contains("0.5b", true)) "~240 MB"
                             else if (modelName.contains("1b", true) || modelName.contains("1.5b", true)) "~950 MB"

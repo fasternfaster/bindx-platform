@@ -295,7 +295,7 @@ fun HubDashboard(
                                     pagerState.animateScrollToPage(index)
                                 }
                             },
-                            // Badge overlays the icon so title rows stay the same height â€”
+                            // Badge overlays the icon so title rows stay the same height —
                             // inline count chips next to labels were shifting icon/text alignment.
                             icon = {
                                 BadgedBox(

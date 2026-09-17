@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * or until [idleTimeoutMs] after the last job finishes. Refcounts overlapping
  * TEXT_LLM + TTS so a finishing TTS chunk cannot idle-unload a live generate.
  *
- * @param idleTimeoutMs default 60s (clamp 30Ã¢â‚¬â€œ120s). Pref `model_idle_timeout_ms`.
+ * @param idleTimeoutMs default 60s (clamp 30–120s). Pref `model_idle_timeout_ms`.
  */
 class LifecycleManager(
     private val nativeEngine: NativeLlamaEngine,
@@ -81,10 +81,10 @@ class LifecycleManager(
     private fun scheduleIdleUnload() {
         idleJob?.cancel()
         idleJob = scope.launch {
-            Log.i(TAG, "Idle timer ${idleTimeoutMs}ms Ã¢â‚¬â€ keep LLM+ONNX warm until then")
+            Log.i(TAG, "Idle timer ${idleTimeoutMs}ms — keep LLM+ONNX warm until then")
             delay(idleTimeoutMs)
             if (activeInferences.get() == 0) {
-                Log.i(TAG, "Idle timeout reached Ã¢â‚¬â€ unloading resident LLM+ONNX")
+                Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
                 nativeEngine.unload()
                 onnxEngine?.unloadAll()
                 whisperEngine?.unload()

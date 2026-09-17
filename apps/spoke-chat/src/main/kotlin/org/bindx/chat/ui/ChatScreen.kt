@@ -34,7 +34,7 @@ fun ChatScreen(
     onAttachFileClick: () -> Unit,
     onMicClick: () -> Unit,
     onOpenBindXApp: () -> Unit,
-    onInstallBindXApp: () -> Unit,
+    onInstallHubApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -91,7 +91,7 @@ fun ChatScreen(
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onModelPillClick = {
                         if (!viewModel.isHubInstalled) {
-                            onInstallBindXApp()
+                            onInstallHubApp()
                         } else {
                             showModelSheet = true
                         }
@@ -131,7 +131,7 @@ fun ChatScreen(
                     .padding(innerPadding)
                     .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
             ) {
-                // Nano / low-tier banner removed ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â Sample Chat works on Nano.
+                // Nano / low-tier banner removed — Sample Chat works on Nano.
                 // Missing BindX banner or No Models banner or empty greeting state
                 if (!viewModel.isHubInstalled) {
                     Box(
@@ -174,7 +174,7 @@ fun ChatScreen(
                                 )
                                 Spacer(modifier = Modifier.height(20.dp))
                                 Button(
-                                    onClick = onInstallBindXApp,
+                                    onClick = onInstallHubApp,
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
@@ -343,9 +343,9 @@ fun ChatScreen(
                     showModelSheet = false
                     viewModel.requestModalityFromHub(mod, context)
                 },
-                onInstallBindX = {
+                onInstallHub = {
                     showModelSheet = false
-                    onInstallBindXApp()
+                    onInstallHubApp()
                 },
                 onOpenBindX = {
                     showModelSheet = false

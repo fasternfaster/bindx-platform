@@ -83,34 +83,34 @@ fun ModelItemRow(
                 ) {
                     if (unclassified) {
                         Text(
-                            "Unclassified Ã¢â‚¬Â¢ unavailable",
+                            "Unclassified • unavailable",
                             fontSize = 11.sp,
                             color = Color(0xFFFFCC80),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     } else {
-                        // Compact short labels; multi-chip when sidecar lists several / AnyÃ¢â€ â€Any
+                        // Compact short labels; multi-chip when sidecar lists several / Any ↔ Any
                         ModalityChipsRow(
                             primaryModality = model.modality,
                             modalitiesCsv = model.modalitiesCsv.ifBlank { null },
                             compact = true
                         )
                         Text(
-                            "Ã¢â‚¬Â¢ ${model.tier}",
+                            "• ${model.tier}",
                             fontSize = 11.sp,
                             color = Color(0xFFAAAAAA)
                         )
                     }
                     Text(
-                        "Ã¢â‚¬Â¢ ${(model.sizeBytes / (1024 * 1024))} MB",
+                        "• ${(model.sizeBytes / (1024 * 1024))} MB",
                         fontSize = 11.sp,
                         color = if (unclassified) Color(0xFFFFCC80) else Color(0xFFAAAAAA)
                     )
                 }
                 if (!model.hasSidecar) {
                     Text(
-                        "No sidecar JSON Ã¢â‚¬â€ open tuning for details",
+                        "No sidecar JSON — open tuning for details",
                         fontSize = 10.sp,
                         color = Color(0xFFFFB74D),
                         maxLines = 1,

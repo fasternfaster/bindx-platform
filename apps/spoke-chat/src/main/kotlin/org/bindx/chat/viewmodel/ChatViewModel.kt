@@ -80,14 +80,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         /**
-         * Injected when Live Voice overlay is active. Keep short and spoken-only ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â
+         * Injected when Live Voice overlay is active. Keep short and spoken-only —
          * never mention think/reasoning tags (some models otherwise enter endless CoT).
          * Salvage/sanitizer still strips tags if emitted. Prefer this over messy custom
          * prompts in voice mode; think-related custom lines are stripped first.
          */
         const val VOICE_MODE_SYSTEM_HINT =
             "You are in a live voice conversation. Reply in 1-3 short spoken sentences and stop. " +
-            "Natural spoken prose only ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â no markdown, lists, code, or role labels like Assistant:."
+            "Natural spoken prose only — no markdown, lists, code, or role labels like Assistant:."
 
         /** @deprecated Sample Chat no longer shows a low-tier banner; Nano is fine. */
         @Deprecated("Low-tier banner removed; Sample Chat accepts Nano")
@@ -123,7 +123,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showPrivacyDegradationDialog by mutableStateOf(false)
     private var pendingAudioAction: (() -> Unit)? = null
 
-    // Low-tier / Nano banner removed ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â Sample Chat works fine on Nano.
+    // Low-tier / Nano banner removed — Sample Chat works fine on Nano.
     // Kept as no-ops so any stale UI bindings compile cleanly if referenced.
     var showLowTierBanner by mutableStateOf(false)
         private set
@@ -282,10 +282,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                             isCurrent = false,
                             isCloud = false,
                             note = when (m.modality) {
-                                Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ 512x512"
-                                Modality.TTS -> "Neural Voice ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ 22.05 kHz American English"
-                                Modality.STT -> "Neural Speech-to-Text ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ On-device Whisper"
-                                else -> if (m.isResident) "Active in RAM ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Zero Latency" else "100% On-Device ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ Private & Offline"
+                                Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
+                                Modality.TTS -> "Neural Voice • 22.05 kHz American English"
+                                Modality.STT -> "Neural Speech-to-Text • On-device Whisper"
+                                else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
                             },
                             sizeBytes = m.sizeBytes
                         )
@@ -538,7 +538,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Sprint 1 harness: Hub STT unavailable ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ privacy notice ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢ platform STT audit path.
+     * Sprint 1 harness: Hub STT unavailable → privacy notice → platform STT audit path.
      * Does not open AudioRecord / SpeechRecognizer (no leftover mic).
      */
     fun testPlatformSttFallback(phrase: String) {
@@ -738,7 +738,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             "mode=$activeStreamingMode reason=${ttsDecision.reason} hasLocalTts=$hasLocalTts voiceAnswerStream=$voiceAnswerStream"
         )
         if (voiceMode && voiceCoordinator.voiceState != LiveVoiceState.THINKING) {
-            // Text-entered prompt while overlay open (no STT path) ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â still avoid silence.
+            // Text-entered prompt while overlay open (no STT path) — still avoid silence.
             voiceCoordinator.enterThinkingWithAck()
         }
         inferenceCoordinator.streamInference(
@@ -768,7 +768,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                         enqueueVoiceAnswerSentence(aiNode.id, s)
                     }
                     if (voiceMode && toSpeak.isEmpty() && !voiceAnswerGate.answerStarted) {
-                        voiceCoordinator.updateWorkingHint("Working on your answerÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
+                        voiceCoordinator.updateWorkingHint("Working on your answer…")
                     }
                 }
             },
@@ -776,10 +776,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (!voiceCoordinator.showVoiceOverlay) return@streamInference
                 if (active) {
                     voiceAnswerGate.markersHandledThinking = true
-                    voiceCoordinator.updateWorkingHint("ThinkingÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦ (answer next)")
+                    voiceCoordinator.updateWorkingHint("Thinking… (answer next)")
                 } else {
                     voiceAnswerGate.markersHandledThinking = true
-                    voiceCoordinator.updateWorkingHint("Almost readyÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¦")
+                    voiceCoordinator.updateWorkingHint("Almost ready…")
                 }
             },
             onInferenceCompleted = { completedAiNode, fullText ->
@@ -829,7 +829,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 } else if (!voiceCoordinator.showVoiceOverlay && fullText.isNotBlank() &&
                     activeStreamingMode != StreamingTtsMode.OVERLAP
                 ) {
-                    // Text mode SERIAL unchanged ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â no auto-speak.
+                    // Text mode SERIAL unchanged — no auto-speak.
                 }
             },
             onGenerationStateChanged = { generating ->

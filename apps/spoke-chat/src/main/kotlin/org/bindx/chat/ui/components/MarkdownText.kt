@@ -305,7 +305,7 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         }
 
         // 3. Bullet points or numbered lists or sub-bullets
-        val isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("â€¢ ") || trimmed.startsWith("â†³ ")
+        val isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") || trimmed.startsWith("↳ ")
         val isNumbered = Regex("^\\d+\\.\\s+").containsMatchIn(trimmed)
 
         if (isBullet || isNumbered) {
@@ -314,14 +314,14 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             val content: String
             if (isNumbered) {
                 val match = Regex("^(\\d+\\.)\\s+(.*)").find(trimmed)
-                bulletPrefix = match?.groupValues?.get(1) ?: "â€¢"
+                bulletPrefix = match?.groupValues?.get(1) ?: "•"
                 content = match?.groupValues?.get(2) ?: trimmed
-            } else if (trimmed.startsWith("â†³ ")) {
-                bulletPrefix = "â†³"
-                content = trimmed.removePrefix("â†³ ").trim()
+            } else if (trimmed.startsWith("↳ ")) {
+                bulletPrefix = "↳"
+                content = trimmed.removePrefix("↳ ").trim()
             } else {
-                bulletPrefix = "â€¢"
-                content = trimmed.replace(Regex("^[-*â€¢]\\s+"), "")
+                bulletPrefix = "•"
+                content = trimmed.replace(Regex("^[-*?]\\s+"), "")
             }
             blocks.add(MarkdownBlock.BulletItem(bulletPrefix, content, indentLevel = indent))
             i++

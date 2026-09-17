@@ -109,7 +109,7 @@ fun SettingsTabContent(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Hub keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS â€” it never stores your mic audio.",
+                        "Hub keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS — it never stores your mic audio.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
                         lineHeight = 16.sp
@@ -133,7 +133,7 @@ fun SettingsTabContent(
                         )
                     )
                     Text(
-                        "0 = forever Â· prunes Room logs and expired TTS WAV cache",
+                        "0 = forever · prunes Room logs and expired TTS WAV cache",
                         fontSize = 10.sp,
                         color = Color(0xFF78909C)
                     )

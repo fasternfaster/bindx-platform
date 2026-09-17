@@ -50,7 +50,7 @@ object ContextCompressor {
                 .filterNot { line -> FILLER_PATTERNS.any { it.matches(line) } }
 
             for (line in sectionLines) {
-                val cleanLine = line.replace(Regex("^[-*â€¢\\d.]+\\s*"), "").trim()
+                val cleanLine = line.replace(Regex("^[-*•\\d.]+\\s*"), "").trim()
                 if (cleanLine.isNotBlank()) {
                     results.add(cleanLine)
                 }
@@ -66,9 +66,9 @@ object ContextCompressor {
             if (line.startsWith("---")) continue
 
             // Markdown bullet or numbered item
-            val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("â€¢ ") || Regex("^\\d+\\.\\s+").containsMatchIn(line)
+            val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") || Regex("^\\d+\\.\\s+").containsMatchIn(line)
             if (isBullet) {
-                val cleanBullet = line.replace(Regex("^[-*â€¢\\d.]+\\s*"), "").trim()
+                val cleanBullet = line.replace(Regex("^[-*•\\d.]+\\s*"), "").trim()
                 // If it has bold heading like **Layers**: The network...
                 val boldMatch = Regex("^\\*\\*([^\\*]+)\\*\\*[:\\s]*(.*)").find(cleanBullet)
                 if (boldMatch != null) {
@@ -115,14 +115,14 @@ object ContextCompressor {
      */
     fun formatMemoryAnchor(entries: List<CompressedTurnEntry>): String {
         return buildString {
-            append("ðŸ§  **Context Memory Anchor (Key Decisions & Prior Inquiries)**\n\n")
+            append("🧠 **Context Memory Anchor (Key Decisions & Prior Inquiries)**\n\n")
             entries.forEachIndexed { index, entry ->
-                append("â€¢ **Inquiry**: ${entry.userQuestion.trim()}\n")
+                append("• **Inquiry**: ${entry.userQuestion.trim()}\n")
                 if (entry.attachments.isNotEmpty()) {
-                    append("  â†³ **Attachments**: ${entry.attachments.joinToString(", ")}\n")
+                    append("  ↳ **Attachments**: ${entry.attachments.joinToString(", ")}\n")
                 }
                 if (entry.decisionsAndAnswers.isNotEmpty()) {
-                    append("  â†³ **Decisions & Key Takeaways**:\n")
+                    append("  ↳ **Decisions & Key Takeaways**:\n")
                     for (d in entry.decisionsAndAnswers) {
                         append("    - $d\n")
                     }
@@ -139,17 +139,17 @@ object ContextCompressor {
      */
     fun parseExistingAnchor(text: String): List<CompressedTurnEntry> {
         val entries = mutableListOf<CompressedTurnEntry>()
-        val blocks = text.split("â€¢ **Inquiry**:")
+        val blocks = text.split("• **Inquiry**:")
         for (block in blocks) {
             val lines = block.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            if (lines.isEmpty() || lines[0].startsWith("ðŸ§ ")) continue
+            if (lines.isEmpty() || lines[0].startsWith("🧠")) continue
             val question = lines[0].removePrefix(":").trim()
             val decisions = mutableListOf<String>()
             val attachments = mutableListOf<String>()
 
             for (line in lines.drop(1)) {
-                if (line.startsWith("â†³ **Attachments**:")) {
-                    val attStr = line.substringAfter("â†³ **Attachments**:").trim()
+                if (line.startsWith("↳ **Attachments**:")) {
+                    val attStr = line.substringAfter("↳ **Attachments**:").trim()
                     attachments.addAll(attStr.split(",").map { it.trim() }.filter { it.isNotEmpty() })
                 } else if (line.startsWith("- ")) {
                     val dec = line.removePrefix("- ").trim()

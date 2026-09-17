@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
                             BindXClient.openInstallPage(this)
                         }
                     },
-                    onInstallBindXApp = {
+                    onInstallHubApp = {
                         BindXClient.openInstallPage(this)
                     }
                 )

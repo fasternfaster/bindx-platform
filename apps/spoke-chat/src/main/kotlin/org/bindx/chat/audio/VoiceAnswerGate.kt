@@ -5,7 +5,7 @@ package org.bindx.chat.audio
  *
  * Prefer explicit `<think>` markers (handled upstream in [org.bindx.chat.viewmodel.InferenceCoordinator]).
  * When a model dumps unmarked preamble, optionally skip clearly "thinking-like" leading
- * sentences until the first clear answer sentence â€” conservative; when unsure, speak.
+ * sentences until the first clear answer sentence — conservative; when unsure, speak.
  */
 class VoiceAnswerGate {
     /** True after we have accepted at least one answer sentence for TTS. */
@@ -13,7 +13,7 @@ class VoiceAnswerGate {
         private set
 
     /**
-     * When true, upstream already stripped CoT via markers â€” pass sentences through.
+     * When true, upstream already stripped CoT via markers — pass sentences through.
      * Set from [onThinkingActiveChanged] / after `</think>`.
      */
     var markersHandledThinking: Boolean = false

@@ -241,7 +241,7 @@ fun shortModelTag(routeUsed: String): String {
     val paren = cleaned.indexOf('(')
     if (paren >= 0) cleaned = cleaned.substring(0, paren).trimEnd()
     cleaned = cleaned.replace("Local ", "", ignoreCase = true).trim()
-    return if (cleaned.length > 36) cleaned.take(33) + "â€¦" else cleaned.ifBlank { "Voice" }
+    return if (cleaned.length > 36) cleaned.take(33) + "…" else cleaned.ifBlank { "Voice" }
 }
 
 
@@ -341,7 +341,7 @@ fun splitThinkingTrace(raw: String): Pair<String?, String> {
  * is treated as the spoken/visible answer when models bury it inside CoT.
  */
 private fun salvageAnswerFromThinking(thinking: String): Pair<String, String>? {
-    val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-â€“â€”]\s*""")
+    val markers = Regex("""(?i)(?:^|\n)\s*(?:answer|final(?:\s+answer)?|response)\s*[:\-–—]\s*""")
     val marker = markers.findAll(thinking).lastOrNull()
     if (marker != null) {
         val before = thinking.substring(0, marker.range.first).trim()

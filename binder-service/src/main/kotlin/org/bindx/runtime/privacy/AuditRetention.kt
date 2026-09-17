@@ -10,7 +10,7 @@ import java.io.File
  * Hub-side audit retention.
  *
  * Spoke apps (e.g. Chat) own their text transcripts and should regenerate TTS
- * for playback â€” they must not store user mic audio. Hub optionally retains
+ * for playback — they must not store user mic audio. Hub optionally retains
  * full audit + TTS WAVs for debugging, with a toggle to exclude user voice.
  * When Keep user voice is on, STT mic payloads are written under `stt_audio/`
  * and referenced by absolute `file:` path in the audit row (mirrors TTS).
@@ -63,7 +63,7 @@ object AuditRetention {
             prompt.length > 500 ||
             prompt.contains("base64,", ignoreCase = true)
         return if (looksLikeAudio) {
-            "[User voice omitted â€” enable Keep user voice in Hub Settings to retain]"
+            "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
         } else {
             prompt
         }
@@ -97,19 +97,19 @@ object AuditRetention {
         }
         val decoded = decodeAudioPayloadBytes(prompt)
         if (decoded == null) {
-            // Non-audio / short text STT prompts â€” keep as-is for audit
-            return if (prompt.length > 500) "[Audio Stream Input â€” unrecognized payload]" else prompt
+            // Non-audio / short text STT prompts — keep as-is for audit
+            return if (prompt.length > 500) "[Audio Stream Input — unrecognized payload]" else prompt
         }
         return try {
             val dir = File(context.cacheDir, STT_AUDIO_DIR).also { it.mkdirs() }
             val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
             val file = File(dir, "stt_${safeId}_${System.currentTimeMillis()}.wav")
             file.writeBytes(decoded)
-            Log.i(TAG, "Retained STT audio ${decoded.size} bytes â†’ ${file.absolutePath}")
+            Log.i(TAG, "Retained STT audio ${decoded.size} bytes → ${file.absolutePath}")
             "[WAV Audio: ${decoded.size} bytes, file: ${file.absolutePath}]"
         } catch (e: Exception) {
             Log.w(TAG, "STT audio retain failed: ${e.message}")
-            "[Audio Stream Input â€” retention failed]"
+            "[Audio Stream Input — retention failed]"
         }
     }
 
@@ -144,7 +144,7 @@ object AuditRetention {
             bytes[10] == 'V'.code.toByte() &&
             bytes[11] == 'E'.code.toByte()
 
-    /** Minimal PCM â†’ WAV wrapper (same layout as PiperTtsEngine). */
+    /** Minimal PCM → WAV wrapper (same layout as PiperTtsEngine). */
     fun wrapPcmWithWavHeader(
         pcmData: ByteArray,
         sampleRate: Int,

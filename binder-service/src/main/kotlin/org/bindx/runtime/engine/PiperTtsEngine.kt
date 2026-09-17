@@ -34,9 +34,9 @@ class PiperTtsEngine(
         /**
          * Cache key must include URI so two Piper voices (e.g. lessac-low @16kHz vs ryan-medium @22kHz)
          * never share phoneme_id_map / sampleRate even if modelIds collide or URIs move after rescan.
-         * Logcat smoking gun: wrong map across voices Ã¢â€ â€™ unintelligible speech (not A4 tone).
+         * Logcat smoking gun: wrong map across voices → unintelligible speech (not A4 tone).
          * Separate issue: LMKD reclaim of org.bindx.runtime after large LLM load can corrupt a
-         * resident OrtSession Ã¢â‚¬â€ prefer unload+reload around TTS (see InferencePipeline).
+         * resident OrtSession — prefer unload+reload around TTS (see InferencePipeline).
          */
         fun configCacheKey(modelId: String, modelUri: Uri?): String =
             "$modelId|${modelUri?.toString().orEmpty()}"
@@ -62,7 +62,7 @@ class PiperTtsEngine(
             s = s.replace(Regex("[*_~>`#|]"), "")
             s = s.replace('\r', ' ').replace('\n', ' ')
             s = s.replace(Regex("\\s{2,}"), " ").trim()
-        s = s.trimStart('?', '!', '.', ',', ';', ':', '-', '"', '\'')
+            s = s.trimStart('?', '!', '.', ',', ';', ':', '-', '—', '…', '"', '\'', '“', '”')
             return s.trim()
         }
     }
@@ -96,7 +96,7 @@ class PiperTtsEngine(
             ) {
                 return cached
             }
-            // Stale or URI-mismatched entry Ã¢â‚¬â€ never reuse across voices.
+            // Stale or URI-mismatched entry — never reuse across voices.
             configCache.remove(key)
             Log.w(TAG, "Evicted Piper config cache for key='$key' (uri mismatch or empty map)")
         }
@@ -323,7 +323,7 @@ class PiperTtsEngine(
         }
 
         // Prefer a freshly loaded session when absent. Resident sessions may be corrupted after
-        // LMKD reclaim under LLM memory pressure (1st OK, later garbage) Ã¢â‚¬â€ callers should unload
+        // LMKD reclaim under LLM memory pressure (1st OK, later garbage) — callers should unload
         // after TTS / before large LLM loads (InferencePipeline).
         val session = if (modelUri != null) {
             onnxEngine.getSession(modelId) ?: onnxEngine.loadSessionFromUri(modelId, modelUri)
@@ -339,7 +339,7 @@ class PiperTtsEngine(
             } catch (e: MissingConfigException) {
                 throw e
             } catch (e: OutOfMemoryError) {
-                Log.e(TAG, "OOM during Piper synth for '$modelId' Ã¢â‚¬â€ fail loud (no gibberish fallback)", e)
+                Log.e(TAG, "OOM during Piper synth for '$modelId' — fail loud (no gibberish fallback)", e)
                 throw IllegalStateException(
                     "Piper OOM for '$modelId' (likely LLM+TTS memory pressure). Retry after freeing models.",
                     e
@@ -360,7 +360,7 @@ class PiperTtsEngine(
     }
 
     /**
-     * Fail loud on empty/absurdly short PCM Ã¢â‚¬â€ typical symptom of corrupted OrtSession after LMKD
+     * Fail loud on empty/absurdly short PCM — typical symptom of corrupted OrtSession after LMKD
      * or wrong sample-rate/map pairing. Prefer error over unintelligible playback.
      */
     private fun validatePcmOrThrow(pcm: ByteArray, text: String, modelId: String, config: VoiceConfig) {
@@ -374,7 +374,7 @@ class PiperTtsEngine(
         if (text.length >= 12 && pcm.size < minBytes) {
             throw IllegalStateException(
                 "Piper PCM suspiciously short for '$modelId': ${pcm.size} bytes for ${text.length} chars " +
-                    "@ ${config.sampleRate} Hz (minExpected~$minBytes). Possible OOM/corrupt session Ã¢â‚¬â€ refuse play."
+                    "@ ${config.sampleRate} Hz (minExpected~$minBytes). Possible OOM/corrupt session — refuse play."
             )
         }
     }

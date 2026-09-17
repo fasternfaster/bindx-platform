@@ -83,7 +83,7 @@ fun LiveVoiceOverlay(
         }
         val glowColor by animateColorAsState(targetGlowColor, animationSpec = tween(500), label = "glowColor")
 
-        // Scrollable transcript state â€” auto-scroll to bottom on new content
+        // Scrollable transcript state — auto-scroll to bottom on new content
         val transcriptScrollState = rememberScrollState()
         LaunchedEffect(userTranscript, aiTranscript) {
             transcriptScrollState.animateScrollTo(transcriptScrollState.maxValue)
@@ -103,7 +103,7 @@ fun LiveVoiceOverlay(
             .padding(top = 24.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-            // â”€â”€ Top Bar: Model Pill + Context Gauge â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Top Bar: Model Pill + Context Gauge ──────────────────────
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -144,7 +144,7 @@ fun LiveVoiceOverlay(
                                     modifier = Modifier.clickable { onOpenSettings?.invoke() }
                                 ) {
                                     Text(
-                                        text = if (hasLocalTts && !hasLocalStt) "ðŸŽ™ï¸ Sys STT" else "â˜ï¸ Fallback",
+                                        text = if (hasLocalTts && !hasLocalStt) "🎙️ Sys STT" else "☁️ Fallback",
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFFFB74D),
@@ -217,7 +217,7 @@ fun LiveVoiceOverlay(
                 }
             }
 
-            // â”€â”€ Persistent Cloud Degradation Warning Banner â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Persistent Cloud Degradation Warning Banner ─────────────
             if (isCloudAudioDegraded) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
@@ -232,7 +232,7 @@ fun LiveVoiceOverlay(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("âš ï¸", fontSize = 14.sp)
+                        Text("⚠️", fontSize = 14.sp)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -257,7 +257,7 @@ fun LiveVoiceOverlay(
                 }
             }
 
-            // â”€â”€ Status Pill â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Status Pill ──────────────────────────────────────────────
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
                 shape = RoundedCornerShape(20.dp),
@@ -278,10 +278,10 @@ fun LiveVoiceOverlay(
                     Text(
                         text = when (voiceState) {
                             LiveVoiceState.LISTENING ->
-                                if (userTranscript.isNotBlank()) "Live \u2022 Listeningâ€¦"
-                                else "Live \u2022 Listeningâ€¦"
+                                if (userTranscript.isNotBlank()) "Live \u2022 Listening…"
+                                else "Live \u2022 Listening…"
                             LiveVoiceState.THINKING ->
-                                if (workingHint.isNotBlank()) workingHint else "Working on your answerâ€¦"
+                                if (workingHint.isNotBlank()) workingHint else "Working on your answer…"
                             LiveVoiceState.SPEAKING -> "Speaking (Tap or speak to interrupt)"
                         },
                         color = Color.White,
@@ -291,7 +291,7 @@ fun LiveVoiceOverlay(
                 }
             }
 
-            // â”€â”€ Scrollable Transcript Area (takes remaining space) â”€â”€â”€â”€â”€â”€â”€
+            // ── Scrollable Transcript Area (takes remaining space) ───────
             Spacer(modifier = Modifier.height(16.dp))
             Column(
                 modifier = Modifier
@@ -335,7 +335,7 @@ fun LiveVoiceOverlay(
                             .fillMaxWidth(0.9f)
                             .align(Alignment.CenterHorizontally)
                     ) {
-                        // Same Markdown renderer as ChatMessageItem (display â‰  TTS sanitize path)
+                        // Same Markdown renderer as ChatMessageItem (display ≠ TTS sanitize path)
                         MarkdownText(
                             markdown = aiTranscript,
                             modifier = Modifier.padding(12.dp),
@@ -345,13 +345,13 @@ fun LiveVoiceOverlay(
                     }
                 }
 
-                // Status pill above already shows workingHint â€” do not duplicate here.
+                // Status pill above already shows workingHint — do not duplicate here.
 
                 // Empty state hint when no transcript
                 if (userTranscript.isBlank() && aiTranscript.isBlank() && voiceState == LiveVoiceState.LISTENING) {
                     Spacer(modifier = Modifier.weight(1f))
                     Text(
-                        text = "Speak â€” a live caption appears as we transcribe",
+                        text = "Speak — a live caption appears as we transcribe",
                         color = Color(0xFF546E7A),
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
@@ -362,7 +362,7 @@ fun LiveVoiceOverlay(
                 }
             }
 
-            // â”€â”€ Compact Waveform (bottom, smaller) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+            // ── Compact Waveform (bottom, smaller) ───────────────────────
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -422,7 +422,7 @@ fun LiveVoiceOverlay(
                 }
             }
 
-            // â”€â”€ Action Buttons (no sample prompt chips in voice UI) â”€â”€â”€â”€â”€â”€
+            // ── Action Buttons (no sample prompt chips in voice UI) ──────
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = "Speak naturally. Turns are automatic.",

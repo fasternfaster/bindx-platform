@@ -141,7 +141,7 @@ fun ChatTopAppBar(
                                     modifier = Modifier.clickable { onOpenSettings?.invoke() }
                                 ) {
                                     Text(
-                                        text = if (hasLocalTts && !hasLocalStt) "ðŸŽ™ï¸ Sys" else "â˜ï¸ Fallback",
+                                        text = if (hasLocalTts && !hasLocalStt) "🎙️ Sys" else "☁️ Fallback",
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFFFB74D),

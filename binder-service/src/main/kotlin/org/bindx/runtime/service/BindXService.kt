@@ -201,7 +201,7 @@ class BindXService : Service() {
 
     /**
      * Persist a client-supplied audit row. Requires the caller to already be an
-     * authorized spoke app (any modality). Does not escalate STT consent Ã¢â‚¬â€ Chat
+     * authorized spoke app (any modality). Does not escalate STT consent — Chat
      * platform-SpeechRecognizer fallback only needs Hub to store the row.
      */
     private suspend fun handleRecordSpokeAudit(
@@ -229,7 +229,7 @@ class BindXService : Service() {
                 )
             }
             is AppAuthenticator.AuthResult.RequiresConsent -> {
-                Log.w(TAG, "recordSpokeAudit skipped Ã¢â‚¬â€ ${authResult.packageName} not yet authorized")
+                Log.w(TAG, "recordSpokeAudit skipped — ${authResult.packageName} not yet authorized")
             }
             is AppAuthenticator.AuthResult.Denied -> {
                 Log.w(TAG, "recordSpokeAudit denied: ${authResult.reason}")
@@ -266,7 +266,7 @@ class BindXService : Service() {
 
     private fun incrementActiveInference(appName: String) {
         synchronized(this) {
-            // Cancel pending remove so LLM Ã¢â€ â€™ TTS stays one ongoing notification.
+            // Cancel pending remove so LLM → TTS stays one ongoing notification.
             mainHandler.removeCallbacks(stopForegroundRunnable)
             activeInferenceCount++
             lastInferenceAppName = appName
@@ -281,7 +281,7 @@ class BindXService : Service() {
             } catch (e: Exception) {
                 Log.w("BindXService", "Could not acquire WakeLock: ${e.message}")
             }
-            postInferenceNotification(appName, "Preparing your answerÃ¢â‚¬Â¦")
+            postInferenceNotification(appName, "Preparing your answer…")
         }
     }
 
@@ -293,7 +293,7 @@ class BindXService : Service() {
                 mainHandler.removeCallbacks(stopForegroundRunnable)
                 mainHandler.postDelayed(stopForegroundRunnable, 450L)
             } else {
-                postInferenceNotification(lastInferenceAppName, "Preparing your answerÃ¢â‚¬Â¦")
+                postInferenceNotification(lastInferenceAppName, "Preparing your answer…")
             }
         }
     }
@@ -317,9 +317,9 @@ class BindXService : Service() {
 
     /**
      * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
-     * Avoids duplicate shade entries when voice turns chain generating Ã¢â€ â€™ speaking.
+     * Avoids duplicate shade entries when voice turns chain generating → speaking.
      */
-    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answerÃ¢â‚¬Â¦"): Notification {
+    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
         return NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
             .setContentTitle("BindX: $status")
             .setContentText("On-device inference for $appName")

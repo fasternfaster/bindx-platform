@@ -3,7 +3,7 @@ package org.bindx.runtime.privacy
 import android.content.Context
 
 /**
- * Hub Settings â†’ default consent grant duration for new authorizations.
+ * Hub Settings → default consent grant duration for new authorizations.
  *
  * Hours encoding matches [org.bindx.runtime.ui.ConsentActivity] persistGrant:
  * -1 = Always, 0 = Current Session (~15 min), >0 = hours until expiry.

@@ -348,7 +348,7 @@ fun NormalChatTurnItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "â±ï¸ ${log.durationMs}ms" + (if (tokensPerSec != null) " â€¢ âš¡ $tokensPerSec" else ""),
+                        text = "⏱️ ${log.durationMs}ms" + (if (tokensPerSec != null) " • ⚡ $tokensPerSec" else ""),
                         fontSize = 10.sp,
                         color = Color(0xFF81C784)
                     )
@@ -507,7 +507,7 @@ fun TtsVoiceChrome(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    "TTS Â· $model",
+                    "TTS · $model",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF81C784),
@@ -530,7 +530,7 @@ fun TtsVoiceChrome(
                 add("$avgLabel: ${formatAuditTokensPerSec(totalTok, totalMs)}")
                 ttsChunks.forEachIndexed { idx, c ->
                     val spoken = (c.promptText ?: "").trim()
-                    add("Chunk ${idx + 1}: ${c.durationMs}ms Â· ${formatAuditTokensPerSec(c.completionTokens, c.durationMs)}")
+                    add("Chunk ${idx + 1}: ${c.durationMs}ms · ${formatAuditTokensPerSec(c.completionTokens, c.durationMs)}")
                     if (spoken.isNotEmpty()) add("  text: $spoken")
                     extractAudioPathHints(c.responseText).forEach { add("  file: $it") }
                 }
@@ -576,7 +576,7 @@ fun SttVoiceChrome(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    "STT Â· $model",
+                    "STT · $model",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF80D8FF),
@@ -590,9 +590,9 @@ fun SttVoiceChrome(
         }
         val transcript = (stt.responseText ?: "").trim()
         val retainedNote = if (hasReplay) {
-            "User voice WAV retained (Settings â†’ Keep user voice)."
+            "User voice WAV retained (Settings → Keep user voice)."
         } else {
-            "No mic WAV on Hub. Enable Settings â†’ Keep user voice to retain replayable audio."
+            "No mic WAV on Hub. Enable Settings → Keep user voice to retain replayable audio."
         }
         InspectorVoiceDetailsPanel(
             title = "STT details",
@@ -601,7 +601,7 @@ fun SttVoiceChrome(
                 add("Model / route: ${stt.routeUsed}")
                 add("Duration: ${stt.durationMs}ms")
                 add("Tokens/sec: ${formatAuditTokensPerSec(stt.completionTokens, stt.durationMs)}")
-                add("Prompt tokens: ${stt.promptTokens} Â· Completion tokens: ${stt.completionTokens}")
+                add("Prompt tokens: ${stt.promptTokens} · Completion tokens: ${stt.completionTokens}")
                 if (transcript.isNotEmpty()) add("Transcript: $transcript")
                 hints.forEach { add("file: $it") }
                 add("Note: $retainedNote")

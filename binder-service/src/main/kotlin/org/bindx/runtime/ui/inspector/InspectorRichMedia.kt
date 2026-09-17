@@ -79,7 +79,7 @@ fun InspectorRichMediaContent(
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         bitmap = bmp
                         val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
-                        imageSpecs = "PNG â€¢ ${bmp.width} Ã— ${bmp.height} px â€¢ ${sizeKb} KB"
+                        imageSpecs = "PNG • ${bmp.width} × ${bmp.height} px • ${sizeKb} KB"
                     } catch (_: Exception) {}
                 } else {
                     try {
@@ -88,7 +88,7 @@ fun InspectorRichMediaContent(
                             val bmp = BitmapFactory.decodeFile(file.absolutePath)
                             bitmap = bmp
                             val sizeKb = (file.length() / 1024).coerceAtLeast(1)
-                            imageSpecs = "PNG â€¢ ${bmp.width} Ã— ${bmp.height} px â€¢ ${sizeKb} KB"
+                            imageSpecs = "PNG • ${bmp.width} × ${bmp.height} px • ${sizeKb} KB"
                         }
                     } catch (_: Exception) {}
                 }
@@ -310,7 +310,7 @@ fun InspectorAudioPlayerCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "$sizeText â€¢ 16kHz WAV",
+                            text = "$sizeText • 16kHz WAV",
                             fontSize = 10.sp,
                             color = Color(0xFF81C784),
                             fontWeight = FontWeight.Medium

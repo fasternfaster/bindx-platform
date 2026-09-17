@@ -6,7 +6,7 @@ body:
     id: problem
     attributes:
       label: Problem Description
-      placeholder: What problem does this solve?
+      placeholder: What problem does this solve•
     validations:
       required: true
   - type: textarea

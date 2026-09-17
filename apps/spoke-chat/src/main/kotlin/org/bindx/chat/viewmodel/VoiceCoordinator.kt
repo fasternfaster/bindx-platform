@@ -131,13 +131,13 @@ class VoiceCoordinator(private val context: Context) {
 
     /**
      * Voice THINKING: compact working hint only.
-     * Spoken ack comes from the LLM via VOICE_MODE_SYSTEM_HINT (same Piper voice) ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â
+     * Spoken ack comes from the LLM via VOICE_MODE_SYSTEM_HINT (same Piper voice) —
      * do not play a platform-TTS "Okay." which sounds like a different speaker.
      */
     fun enterThinkingWithAck(ackPhrase: String = "Okay.") {
         stopTranscribeTick()
         voiceState = LiveVoiceState.THINKING
-        workingHint = "Preparing your answerÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
+        workingHint = "Preparing your answer…"
         // ackPhrase retained for API compat; intentionally not spoken via platform TTS.
     }
 
@@ -189,7 +189,7 @@ class VoiceCoordinator(private val context: Context) {
                 startTranscribeTick()
             }
             audioAssistant?.isHubSttBusy == true -> {
-                // Already transcribing ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â do not reopen mic or drop the job.
+                // Already transcribing — do not reopen mic or drop the job.
                 voiceState = LiveVoiceState.THINKING
                 startTranscribeTick()
             }
@@ -220,7 +220,7 @@ class VoiceCoordinator(private val context: Context) {
         voiceState = LiveVoiceState.THINKING
         userVoiceTranscript = ""
         aiVoiceTranscript = ""
-        workingHint = "Transcribing on-deviceÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
+        workingHint = "Transcribing on-device…"
         isListening = false
         audioAssistant?.isContinuousMode = false
         audioAssistant?.stopSpeaking()
@@ -249,7 +249,7 @@ class VoiceCoordinator(private val context: Context) {
         override fun run() {
             transcribeTickSec++
             if (showVoiceOverlay && voiceState == LiveVoiceState.THINKING) {
-                workingHint = "Transcribing on-deviceÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦ ${transcribeTickSec}s"
+                workingHint = "Transcribing on-device… ${transcribeTickSec}s"
                 mainHandler.postDelayed(this, 1000L)
             }
         }
@@ -258,7 +258,7 @@ class VoiceCoordinator(private val context: Context) {
     private fun startTranscribeTick() {
         mainHandler.removeCallbacks(transcribeTickRunnable)
         transcribeTickSec = 0
-        workingHint = "Transcribing on-deviceÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦"
+        workingHint = "Transcribing on-device…"
         mainHandler.postDelayed(transcribeTickRunnable, 1000L)
     }
 

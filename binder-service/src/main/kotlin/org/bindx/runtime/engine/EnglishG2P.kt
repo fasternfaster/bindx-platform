@@ -20,23 +20,23 @@ object EnglishG2P {
 
     // Domain-specific acronyms and tech terms with proper stress markers
     private val ACRONYMS = mapOf(
-        "ai" to "eÉª ËˆaÉª",
-        "hub" to "hËˆÊŒb",
-        "llm" to "ËŒÉ›l ËŒÉ›l ËˆÉ›m",
-        "tts" to "tËŒiË tËŒiË ËˆÉ›s",
-        "stt" to "ËŒÉ›s tËŒiË Ëˆt",
-        "api" to "ËŒeÉª pËŒiË ËˆaÉª",
-        "ui" to "jËŒuË ËˆaÉª",
-        "url" to "jËŒuË É‘ËÉ¹ ËˆÉ›l",
-        "http" to "ËŒeÉªtÊƒ tËŒiË tËŒiË pËˆiË",
-        "onnx" to "ËˆÉ‘nÉªks",
-        "android" to "ËˆÃ¦ndÉ¹É”Éªd",
-        "antigravity" to "ËŒÃ¦ntÉªÉ¡É¹ËˆÃ¦vÉªti",
-        "wav" to "wËˆÃ¦v",
-        "cpu" to "sËŒiË pËŒiË jËˆuË",
-        "gpu" to "dÊ’ËŒiË pËŒiË jËˆuË",
-        "ram" to "É¹ËˆÃ¦m",
-        "s" to "ËˆÉ›s"
+        "ai" to "eɪ ˈaɪ",
+        "hub" to "hˈʌb",
+        "llm" to "ˌɛl ˌɛl ˈɛm",
+        "tts" to "tˌiː tˌiː ˈɛs",
+        "stt" to "ˌɛs tˌiː ˈt",
+        "api" to "ˌeɪ pˌiː ˈaɪ",
+        "ui" to "jˌuː ˈaɪ",
+        "url" to "jˌuː ɑːɹ ˈɛl",
+        "http" to "ˌeɪtʃ tˌiː tˌiː pˈiː",
+        "onnx" to "ˈɑnɪks",
+        "android" to "ˈændɹɔɪd",
+        "antigravity" to "ˌæntɪɡɹˈævɪti",
+        "wav" to "wˈæv",
+        "cpu" to "sˌiː pˌiː jˈuː",
+        "gpu" to "dʒˌiː pˌiː jˈuː",
+        "ram" to "ɹˈæm",
+        "s" to "ˈɛs"
     )
 
     fun initialize(context: Context) {
@@ -130,7 +130,7 @@ object EnglishG2P {
                     idMap[key]?.let { emitIds(it) }
                 }
                 // Intra-WAV pauses only. Inter-sentence dead air must not come from OrtSession reload.
-                // Tuned ~400â€“600ms period / ~150â€“300ms comma (see docs/STREAMING_TTS.md).
+                // Tuned ~400–600ms period / ~150–300ms comma (see docs/STREAMING_TTS.md).
                 ch == '.' || ch == '?' || ch == '!' -> emitPause(3)
                 ch == ';' || ch == ':' -> emitPause(2)
                 ch == ',' -> emitPause(2)
@@ -199,8 +199,8 @@ object EnglishG2P {
             if (i + 4 <= len) {
                 val sub4 = word.substring(i, i + 4)
                 when (sub4) {
-                    "tion" -> { sb.append("ÊƒÉ™n"); i += 4; continue }
-                    "sion" -> { sb.append("Ê’É™n"); i += 4; continue }
+                    "tion" -> { sb.append("ʃən"); i += 4; continue }
+                    "sion" -> { sb.append("ʒən"); i += 4; continue }
                 }
             }
 
@@ -208,10 +208,10 @@ object EnglishG2P {
             if (i + 3 <= len) {
                 val sub3 = word.substring(i, i + 3)
                 when (sub3) {
-                    "ing" -> { sb.append("ÉªÅ‹"); i += 3; continue }
-                    "tch" -> { sb.append("tÊƒ"); i += 3; continue }
-                    "all" -> { sb.append("É”l"); i += 3; continue }
-                    "igh" -> { sb.append("aÉª"); i += 3; continue }
+                    "ing" -> { sb.append("ɪŋ"); i += 3; continue }
+                    "tch" -> { sb.append("tʃ"); i += 3; continue }
+                    "all" -> { sb.append("ɔl"); i += 3; continue }
+                    "igh" -> { sb.append("aɪ"); i += 3; continue }
                 }
             }
 
@@ -219,45 +219,45 @@ object EnglishG2P {
             if (i + 2 <= len) {
                 val sub2 = word.substring(i, i + 2)
                 when (sub2) {
-                    "th" -> { sb.append("Î¸"); i += 2; continue }
-                    "sh" -> { sb.append("Êƒ"); i += 2; continue }
-                    "ch" -> { sb.append("tÊƒ"); i += 2; continue }
+                    "th" -> { sb.append("θ"); i += 2; continue }
+                    "sh" -> { sb.append("ʃ"); i += 2; continue }
+                    "ch" -> { sb.append("tʃ"); i += 2; continue }
                     "ph" -> { sb.append("f"); i += 2; continue }
                     "wh" -> { sb.append("w"); i += 2; continue }
                     "ck" -> { sb.append("k"); i += 2; continue }
-                    "ng" -> { sb.append("Å‹"); i += 2; continue }
+                    "ng" -> { sb.append("ŋ"); i += 2; continue }
                     "qu" -> { sb.append("kw"); i += 2; continue }
-                    "wr" -> { sb.append("É¹"); i += 2; continue }
+                    "wr" -> { sb.append("ɹ"); i += 2; continue }
                     "kn" -> { sb.append("n"); i += 2; continue }
                     "ee", "ea" -> { sb.append("i"); i += 2; continue }
                     "oo" -> { sb.append("u"); i += 2; continue }
-                    "ai", "ay" -> { sb.append("eÉª"); i += 2; continue }
-                    "oi", "oy" -> { sb.append("É”Éª"); i += 2; continue }
-                    "oa" -> { sb.append("oÊŠ"); i += 2; continue }
-                    "ou", "ow" -> { sb.append("aÊŠ"); i += 2; continue }
-                    "au", "aw" -> { sb.append("É”"); i += 2; continue }
-                    "er", "ir", "ur" -> { sb.append("Éš"); i += 2; continue }
-                    "ar" -> { sb.append("É‘É¹"); i += 2; continue }
-                    "or" -> { sb.append("É”É¹"); i += 2; continue }
+                    "ai", "ay" -> { sb.append("eɪ"); i += 2; continue }
+                    "oi", "oy" -> { sb.append("ɔɪ"); i += 2; continue }
+                    "oa" -> { sb.append("oʊ"); i += 2; continue }
+                    "ou", "ow" -> { sb.append("aʊ"); i += 2; continue }
+                    "au", "aw" -> { sb.append("ɔ"); i += 2; continue }
+                    "er", "ir", "ur" -> { sb.append("ɚ"); i += 2; continue }
+                    "ar" -> { sb.append("ɑɹ"); i += 2; continue }
+                    "or" -> { sb.append("ɔɹ"); i += 2; continue }
                 }
             }
 
             // Single letters
             val c = word[i]
             when (c) {
-                'a' -> sb.append("Ã¦")
-                'e' -> sb.append("É›")
-                'i' -> sb.append("Éª")
-                'o' -> sb.append("É‘")
-                'u' -> sb.append("ÊŒ")
-                'r' -> sb.append("É¹")
+                'a' -> sb.append("æ")
+                'e' -> sb.append("ɛ")
+                'i' -> sb.append("ɪ")
+                'o' -> sb.append("ɑ")
+                'u' -> sb.append("ʌ")
+                'r' -> sb.append("ɹ")
                 'c' -> {
                     val next = if (i + 1 < len) word[i + 1] else ' '
                     if (next in listOf('e', 'i', 'y')) sb.append("s") else sb.append("k")
                 }
                 'g' -> {
                     val next = if (i + 1 < len) word[i + 1] else ' '
-                    if (next in listOf('e', 'i', 'y')) sb.append("dÊ’") else sb.append("É¡")
+                    if (next in listOf('e', 'i', 'y')) sb.append("dʒ") else sb.append("ɡ")
                 }
                 'x' -> sb.append("ks")
                 'y' -> {

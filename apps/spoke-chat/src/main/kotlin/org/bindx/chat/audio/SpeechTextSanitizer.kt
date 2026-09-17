@@ -33,9 +33,9 @@ object SpeechTextSanitizer {
     private val sentenceSplit = Regex("(?<=[.!?])\\s+")
     /** Model echo / chat-template role labels that must never be spoken. */
     private val rolePrefix = Regex(
-        """^(?i)\s*(?:assistant|ai|bot|system|user|model|human)\s*[:\-â€“â€”]\s*"""
+        """^(?i)\s*(?:assistant|ai|bot|system|user|model|human)\s*[:\-–—]\s*"""
     )
-    private val leadingJunk = Regex("""^[\s?ï¼Ÿ!ï¼.ã€‚,ï¼Œ;ï¼›:ï¼š\-â€“â€”â€¦"'â€œâ€â€˜â€™]+""")
+    private val leadingJunk = Regex("""^[\s?？!！.。,，;；:：\-–—…"'“”‘’]+""")
 
     fun sanitizeForSpeech(text: String): String {
         var s = text
@@ -54,13 +54,14 @@ object SpeechTextSanitizer {
         s = mdDecor.replace(s, "")
         s = s.replace('\r', ' ').replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
-
+        // Strip repeated role prefixes and leading junk in alternation
         repeat(3) {
             s = leadingJunk.replace(s, "").trim()
             s = rolePrefix.replace(s, "").trim()
         }
         s = leadingJunk.replace(s, "").trim()
-        return s
+        s = s.trimStart('?', '!', '.', ',', ';', ':', '-', '—', '…', '"', '\'', '“', '”', '？', '！')
+        return s.trim()
     }
 
     /** Split into sentence-sized chunks for sequential TTS (post-LLM, not parallel). */

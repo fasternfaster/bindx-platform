@@ -7,7 +7,7 @@ package org.bindx.chat.audio
  * chosen when availMem and loaded LLM size both look safe, or when an explicit
  * override forces it for device experiments.
  *
- * Thresholds are documented in docs/STREAMING_TTS.md â€” tune here.
+ * Thresholds are documented in docs/STREAMING_TTS.md — tune here.
  */
 enum class StreamingTtsMode {
     /** Synth completed sentences while TEXT_LLM is still generating. */
@@ -35,9 +35,9 @@ data class StreamingTtsDecision(
 object StreamingTtsBudget {
     const val TAG = "StreamingTtsBudget"
 
-    /** availMem must be above this AND LLM â‰¤ max to auto-overlap. */
+    /** availMem must be above this AND LLM ≤ max to auto-overlap. */
     const val OVERLAP_MIN_AVAIL_BYTES: Long = 1200L * 1024 * 1024
-    /** Gemma-class ~3 GB GGUFs always miss this â†’ SERIAL. */
+    /** Gemma-class ~3 GB GGUFs always miss this → SERIAL. */
     const val OVERLAP_MAX_LLM_BYTES: Long = 800L * 1024 * 1024
     /** Below this, DEGRADED (no overlap attempt). */
     const val SERIAL_MIN_AVAIL_BYTES: Long = 400L * 1024 * 1024

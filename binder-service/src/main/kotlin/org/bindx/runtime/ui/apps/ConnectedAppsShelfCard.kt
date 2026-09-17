@@ -37,7 +37,7 @@ fun ConnectedAppsShelfCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
-            // Header Row: Title + "Manage Apps â†’" Button
+            // Header Row: Title + "Manage Apps →" Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -63,7 +63,7 @@ fun ConnectedAppsShelfCard(
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "Manage Apps â†’",
+                        text = "Manage Apps →",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF80D8FF)
@@ -189,7 +189,7 @@ fun ConnectedAppsShelfCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Tap any icon to edit permissions, or open Manage Connected Apps â†’",
+                        text = "Tap any icon to edit permissions, or open Manage Connected Apps →",
                         fontSize = 11.sp,
                         color = Color(0xFF90A4AE)
                     )

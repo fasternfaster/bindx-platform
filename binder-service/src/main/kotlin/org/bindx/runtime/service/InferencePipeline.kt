@@ -33,7 +33,7 @@ class InferencePipeline(
     private val TAG = "InferencePipeline"
     private val app by lazy { context.applicationContext as BindXApplication }
     private val activeJobs = ConcurrentHashMap<String, Job>()
-    /** Single-flight TTS: duplicate prompts were synthesizing twice Ã¢â€ â€™ memory thrash / gibberish. */
+    /** Single-flight TTS: duplicate prompts were synthesizing twice → memory thrash / gibberish. */
     private val ttsJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var activeTtsRequestId: String? = null
     /** Last voice whose OrtSession we are keeping warm (same-voice multi-chunk speak). */
@@ -216,7 +216,7 @@ class InferencePipeline(
         }
 
         // Decide route label for Chat/Inspector badges.
-        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today Ã¢â‚¬â€ not NPU).
+        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today — not NPU).
         // When Vulkan/GPU offload is enabled later, reflect the actual backend here (e.g. "Vulkan").
         val modelName = selectedModel?.displayName ?: "On-Device Neural Engine"
         val route = "$modelName (CPU)"
@@ -226,7 +226,7 @@ class InferencePipeline(
         var completionTokens = 0
         val prompt = request.prompt
 
-        // Hub Model Tuning prefs (per modelId) Ã¢â‚¬â€ temperature / maxTokens / top_k / top_p
+        // Hub Model Tuning prefs (per modelId) — temperature / maxTokens / top_k / top_p
         val tuningPrefs = ModelTuningPrefs.prefs(context)
         val modelId = selectedModel?.modelId
         val maxTokens = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, request.maxTokens)
@@ -263,7 +263,7 @@ class InferencePipeline(
         val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         callback.onComplete("STOP", promptTokens, completionTokens)
 
-        // Audit logging Ã¢â‚¬â€ store salvaged visible answer so Inspector is not blank
+        // Audit logging — store salvaged visible answer so Inspector is not blank
         // when the whole reply landed inside an unclosed think block.
         val duration = System.currentTimeMillis() - startTime
         val rawResponse = responseBuilder.toString()
@@ -349,7 +349,7 @@ class InferencePipeline(
             paint.textSize = 14f
             paint.color = Color.argb(200, 255, 255, 255)
             paint.typeface = Typeface.DEFAULT
-            canvas.drawText("Generated on-device Ã¢â‚¬Â¢ BK-SDM-Tiny Ã¢â‚¬Â¢ BindX", width / 2f, height / 2f + 25f, paint)
+            canvas.drawText("Generated on-device • BK-SDM-Tiny • BindX", width / 2f, height / 2f + 25f, paint)
 
             val baos = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
@@ -428,13 +428,13 @@ class InferencePipeline(
         // Keep OrtSession warm across sentence chunks of the same voice.
         // Unload only: new LLM loadModel, idle timeout, cancel, voice change, or invalidate-on-failure.
         if (warmTtsModelId != null && warmTtsModelId != modelId) {
-            Log.i(TAG, "TTS voice change $warmTtsModelId Ã¢â€ â€™ $modelId; unloading previous session")
+            Log.i(TAG, "TTS voice change $warmTtsModelId → $modelId; unloading previous session")
             try { app.onnxEngine.unload(warmTtsModelId!!) } catch (_: Exception) {}
             warmTtsModelId = null
         }
 
         val audioFile = try {
-            // Defense in depth: sanitize again on hub (spoke also sanitizes displayÃ¢â€°Â synth).
+            // Defense in depth: sanitize again on hub (spoke also sanitizes display≠synth).
             val file = app.piperTtsEngine.synthesizeToFile(request.prompt, modelUri, modelId)
             warmTtsModelId = modelId
             if (app.onnxEngine.isResident(modelId)) {
@@ -458,7 +458,7 @@ class InferencePipeline(
             callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Piper TTS failed")
             return
         } catch (e: OutOfMemoryError) {
-            Log.e(TAG, "OOM during TTS for '$modelId' Ã¢â‚¬â€ fail loud", e)
+            Log.e(TAG, "OOM during TTS for '$modelId' — fail loud", e)
             app.onnxEngine.invalidate(modelId, "OOM")
             warmTtsModelId = null
             callback.onError(

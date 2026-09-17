@@ -21,14 +21,14 @@ import androidx.compose.ui.unit.sp
 const val MODALITY_ANY_TO_ANY = "ANY_TO_ANY"
 
 /**
- * Hugging Faceâ€“style modality label + accent color shared by consent,
+ * Hugging Face–style modality label + accent color shared by consent,
  * Apps tab, Models tab, and the permissions editor.
  *
- * Compact list rows use short labels (e.g. STT â†’ "STT", not the long HF task name).
+ * Compact list rows use short labels (e.g. STT → "STT", not the long HF task name).
  *
  * Multi-chip convention (Models tab / tuning metadata):
  * - If sidecar lists several modalities (or comma-separated), show multiple compact chips.
- * - If tagged any-to-any / omni, show a single **"Anyâ†”Any"** chip (distinct color).
+ * - If tagged any-to-any / omni, show a single **"Any ↔ Any"** chip (distinct color).
  * - Primary [modality] still drives Hub routing; extra chips are informational until
  *   Hub supports multi-capability routing.
  */
@@ -50,7 +50,7 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "EMBEDDINGS", "FEATURE_EXTRACTION" ->
             (if (compact) "Embed" else "Feature Extraction") to Color(0xFF06B6D4)
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" ->
-            "Anyâ†”Any" to Color(0xFFE879F9)
+            "Any ↔ Any" to Color(0xFFE879F9)
         else -> modality.trim().ifBlank { "Unknown" } to Color(0xFF6B7280)
     }
 }
@@ -141,7 +141,7 @@ fun ModalityChip(
     }
 }
 
-/** One or more compact modality chips (multi-capability / Anyâ†”Any convention). */
+/** One or more compact modality chips (multi-capability / Any ↔ Any convention). */
 @Composable
 fun ModalityChipsRow(
     primaryModality: String,

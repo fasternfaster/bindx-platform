@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 
 /**
  * Per-model tuning SharedPreferences (`ai_hub_model_tuning`).
- * Keys mirror [ModelTuningSheet] â€” n_ctx / threads plus Edge Galleryâ€“class sampling.
+ * Keys mirror [ModelTuningSheet] — n_ctx / threads plus Edge Gallery–class sampling.
  */
 object ModelTuningPrefs {
     const val PREFS_NAME = "ai_hub_model_tuning"
