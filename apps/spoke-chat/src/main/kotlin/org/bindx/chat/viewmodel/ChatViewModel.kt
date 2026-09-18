@@ -107,7 +107,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun effectiveSystemPromptForRequest(): String {
-        if (!voiceCoordinator.showVoiceOverlay) return customSystemPrompt.trim()
+        if (!voiceCoordinator.showVoiceOverlay) {
+            val custom = customSystemPrompt.trim()
+            return if (custom.isNotBlank()) custom else "You are a helpful, concise AI assistant."
+        }
         // Voice: drop think-related custom lines (or replace blank) so models answer in normal text.
         val cleaned = stripThinkRelatedPromptLines(customSystemPrompt)
         return if (cleaned.isBlank()) VOICE_MODE_SYSTEM_HINT

@@ -689,11 +689,13 @@ echo  [8] Core Audio Combo: Qwen 2.5 LLM + Piper TTS Lessac
 echo  [9] Full Tri-Modal Combo: Qwen 2.5 LLM + Piper TTS + Whisper STT
 echo  [10] Manage Models Storage [Fast Wipe .ignore, Restore, Hard Delete]
 echo  [11] Enter custom path to any .gguf or .onnx file on your PC
+echo  [Q] Deploy Qwen 3.4B Snapdragon 8 Elite GenieX QAIRT (QNN NPU)
 echo  [12] Back to main menu
 echo.
 set "model_choice="
-set /p model_choice="Choose option (1-12): "
+set /p model_choice="Choose option (1-12, Q): "
 
+if /i "%model_choice%"=="q" goto push_snapdragon_qwen
 if "%model_choice%"=="1" goto push_bonsai
 if "%model_choice%"=="2" goto push_qwen
 if "%model_choice%"=="3" goto push_piper_lessac
@@ -707,6 +709,12 @@ if "%model_choice%"=="10" goto clear_models
 if "%model_choice%"=="11" goto push_custom
 if "%model_choice%"=="12" goto menu
 goto push_model
+
+:push_snapdragon_qwen
+echo.
+echo Deploying Qwen 3.4B Snapdragon 8 Elite GenieX QAIRT model...
+powershell -ExecutionPolicy Bypass -File "%~dp0pushmodels.ps1"
+goto push_done
 
 :push_bonsai
 echo.

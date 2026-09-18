@@ -33,6 +33,7 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_GRANT_APP = "org.bindx.runtime.ACTION_GRANT_APP"
         const val ACTION_TEST_TTS = "org.bindx.runtime.ACTION_TEST_TTS"
         const val ACTION_TEST_STT = "org.bindx.runtime.ACTION_TEST_STT"
+        const val ACTION_TEST_INFERENCE = "org.bindx.runtime.ACTION_TEST_INFERENCE"
         const val ACTION_CLEAR_AUDIT_LOGS = "org.bindx.runtime.ACTION_CLEAR_AUDIT_LOGS"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
@@ -344,6 +345,63 @@ class TestControlReceiver : BroadcastReceiver() {
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_STT_FAILED: ${e.message}", e)
+                    }
+                }
+            }
+            ACTION_TEST_INFERENCE -> {
+                val modelId = intent.getStringExtra("modelId")
+                val prompt = intent.getStringExtra("prompt") ?: "hi"
+                val systemPrompt = intent.getStringExtra("systemPrompt")
+                val maxTokens = intent.getIntExtra("maxTokens", 128)
+                val modality = intent.getStringExtra("modality") ?: Modality.TEXT_LLM
+                Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality")
+                scope.launch {
+                    try {
+                        val appInfo = AuthorizedApp(
+                            packageName = "org.bindx.chat",
+                            certHash = "TEST_HARNESS",
+                            appName = "Automated Test Harness",
+                            allowedModalities = "TEXT_LLM,TTS,STT",
+                            expiresAt = 0L
+                        )
+                        val request = org.bindx.core.InferenceRequest(
+                            requestId = "test-infer-${System.currentTimeMillis()}",
+                            sessionId = "automated-test-session",
+                            prompt = prompt,
+                            systemPrompt = systemPrompt,
+                            modality = modality,
+                            preferredModelId = modelId,
+                            allowCloudFallback = false,
+                            maxTokens = maxTokens
+                        )
+                        val callback = object : org.bindx.core.IInferenceCallback.Stub() {
+                            override fun onRoutingDecided(route: String?) {
+                                Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
+                            }
+                            override fun onToken(token: String?) {
+                                Log.i(TAG, "TEST_INFERENCE_TOKEN: '$token'")
+                            }
+                            override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
+                                Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='$reason' promptTokens=$promptTokens completionTokens=$completionTokens")
+                            }
+                            override fun onError(errorCode: Int, errorMessage: String?) {
+                                Log.e(TAG, "TEST_INFERENCE_ERROR: code=$errorCode message='$errorMessage'")
+                            }
+                            override fun onConsentRequired(consentIntent: Intent?) {
+                                Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
+                            }
+                        }
+                        val pipeline = InferencePipeline(context, ConsentNotificationManager(context))
+                        pipeline.executeApprovedInference(
+                            appInfo = appInfo,
+                            request = request,
+                            callback = callback,
+                            scope = scope,
+                            onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
+                            onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") }
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
                     }
                 }
             }

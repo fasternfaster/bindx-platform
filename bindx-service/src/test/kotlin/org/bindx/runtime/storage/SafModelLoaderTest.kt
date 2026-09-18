@@ -6,6 +6,7 @@ import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -253,4 +254,125 @@ class SafModelLoaderTest {
         )
         assertTrue(omni.contains("ANY_TO_ANY"))
     }
+
+    @Test
+    fun `geniex multi-part bin files aggregate into a single model with sum of sizes`() {
+        val dir = createTempDirectory("bindx-qwen-scan").toFile()
+        try {
+            val qwenSubdir = File(dir, "qwen3_4b-geniex_qairt-w4a16-qualcomm_snapdragon_8_elite")
+            qwenSubdir.mkdirs()
+
+            val p1 = File(qwenSubdir, "part1_of_4.bin").apply { writeBytes(ByteArray(1000)) }
+            val p2 = File(qwenSubdir, "part2_of_4.bin").apply { writeBytes(ByteArray(800)) }
+            val p3 = File(qwenSubdir, "part3_of_4.bin").apply { writeBytes(ByteArray(800)) }
+            val p4 = File(qwenSubdir, "part4_of_4.bin").apply { writeBytes(ByteArray(1400)) }
+
+            File(qwenSubdir, "genie_config.json").writeText(
+                """
+                {
+                    "dialog": {
+                        "context": { "size": 4096 }
+                    },
+                    "engine": {
+                        "model": {
+                            "binary": {
+                                "ctx-bins": ["part1_of_4.bin", "part2_of_4.bin", "part3_of_4.bin", "part4_of_4.bin"]
+                            }
+                        }
+                    }
+                }
+                """.trimIndent()
+            )
+            File(qwenSubdir, "metadata.json").writeText(
+                """
+                {
+                    "model_id": "qwen3_4b",
+                    "model_name": "Qwen3-4B",
+                    "runtime": "geniex_qairt",
+                    "precision": "w4a16"
+                }
+                """.trimIndent()
+            )
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val qwen = models[0]
+            assertEquals("qwen3_4b", qwen.modelId)
+            assertEquals("Qwen3-4B", qwen.displayName)
+            assertEquals(Modality.TEXT_LLM, qwen.modality)
+            assertEquals(4000L, qwen.sizeBytes) // 1000 + 800 + 800 + 1400
+            assertEquals(4096, qwen.contextWindow)
+            assertTrue(qwen.hasSidecar)
+            assertTrue(qwen.fileUriString.endsWith("part1_of_4.bin"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `gguf multi-part shards aggregate into a single model`() {
+        val dir = createTempDirectory("bindx-gguf-shards").toFile()
+        try {
+            val shard1 = File(dir, "llama-3-8b-instruct.Q4_K_M-00001-of-00002.gguf").apply { writeBytes(ByteArray(5000)) }
+            val shard2 = File(dir, "llama-3-8b-instruct.Q4_K_M-00002-of-00002.gguf").apply { writeBytes(ByteArray(4500)) }
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals("llama-3-8b-instruct.Q4_K_M-00001-of-00002", model.modelId)
+            assertEquals(9500L, model.sizeBytes)
+            assertTrue(model.fileUriString.endsWith("00001-of-00002.gguf"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `subfolder multi-part shards do not overwrite sibling standalone models`() {
+        val rootDir = createTempDirectory("bindx-mixed-models").toFile()
+        try {
+            // Sibling root models
+            File(rootDir, "gemma-4-E2B_q4_0-it.gguf").apply { writeBytes(ByteArray(1000)) }
+            File(rootDir, "Bonsai-1.7B-Q1_0.gguf").apply { writeBytes(ByteArray(1200)) }
+            File(rootDir, "Bonsai-1.7B-Q1_0.json").apply {
+                writeText("""{"id":"bonsai-1.7b","display_name":"Bonsai 1.7B","modality":"TEXT_LLM"}""")
+            }
+
+            // Subfolder with 4-part GenieX model
+            val subDir = File(rootDir, "qwen3_4b-geniex_qairt-w4a16").apply { mkdirs() }
+            File(subDir, "metadata.json").apply {
+                writeText("""{"model_id":"qwen3_4b","name":"Qwen3-4B","model_files":{"part1_of_4.bin":{},"part2_of_4.bin":{},"part3_of_4.bin":{},"part4_of_4.bin":{}}}""")
+            }
+            File(subDir, "part1_of_4.bin").apply { writeBytes(ByteArray(2000)) }
+            File(subDir, "part2_of_4.bin").apply { writeBytes(ByteArray(2000)) }
+            File(subDir, "part3_of_4.bin").apply { writeBytes(ByteArray(2000)) }
+            File(subDir, "part4_of_4.bin").apply { writeBytes(ByteArray(2000)) }
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            // Should emit 3 models: gemma, bonsai, and the aggregated qwen3_4b (8000 bytes)
+            assertEquals(3, models.size)
+
+            val gemma = models.find { it.displayName.contains("gemma", ignoreCase = true) }
+            assertNotNull(gemma)
+            assertEquals("gemma-4-E2B_q4_0-it", gemma!!.modelId)
+
+            val bonsai = models.find { it.modelId == "bonsai-1.7b" }
+            assertNotNull(bonsai)
+            assertEquals("Bonsai 1.7B", bonsai!!.displayName)
+
+            val qwen = models.find { it.modelId == "qwen3_4b" }
+            assertNotNull(qwen)
+            assertEquals("Qwen3-4B", qwen!!.displayName)
+            assertEquals(8000L, qwen.sizeBytes)
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
 }
+

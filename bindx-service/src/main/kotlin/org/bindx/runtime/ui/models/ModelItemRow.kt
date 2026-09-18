@@ -102,12 +102,22 @@ fun ModelItemRow(
                             color = Color(0xFFAAAAAA)
                         )
                     }
-                    Text(
-                        "• ${(model.sizeBytes / (1024 * 1024))} MB",
-                        fontSize = 11.sp,
-                        color = if (unclassified) Color(0xFFFFCC80) else Color(0xFFAAAAAA)
-                    )
-                }
+                        Text(
+                            "• ${(model.sizeBytes / (1024 * 1024))} MB",
+                            fontSize = 11.sp,
+                            color = if (unclassified) Color(0xFFFFCC80) else Color(0xFFAAAAAA)
+                        )
+                        val optReport = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                            modelUriOrPath = model.fileUriString,
+                            hasSidecar = model.hasSidecar,
+                            modality = model.modality
+                        )
+                        Text(
+                            "• ${optReport.badge}",
+                            fontSize = 11.sp,
+                            color = if (optReport.tier == org.bindx.runtime.engine.OptimizationTier.SUB_OPTIMAL_FALLBACK) Color(0xFFFFB74D) else Color(0xFF81C784)
+                        )
+                    }
                 if (!model.hasSidecar) {
                     Text(
                         "No sidecar JSON — open tuning for details",

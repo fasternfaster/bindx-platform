@@ -8,7 +8,7 @@
 #include <chrono>
 #include "llama.h"
 
-#define TAG "BindXNative"
+#define TAG "BindXLlama"
 
 struct ModelInstance {
     llama_model* model = nullptr;
@@ -46,7 +46,7 @@ static void unload_locked() {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_unloadModel(
+Java_org_bindx_runtime_engine_LlamaEngine_unloadModel(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -55,7 +55,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_unloadModel(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_isModelResident(
+Java_org_bindx_runtime_engine_LlamaEngine_isModelResident(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -64,7 +64,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_isModelResident(
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_getResidentSize(
+Java_org_bindx_runtime_engine_LlamaEngine_getResidentSize(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
@@ -73,7 +73,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_getResidentSize(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_setNativeLibraryDirNative(
+Java_org_bindx_runtime_engine_LlamaEngine_setNativeLibraryDirNative(
     JNIEnv* env,
     jobject /* this */,
     jstring jlib_dir
@@ -89,7 +89,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_setNativeLibraryDirNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
+Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     JNIEnv* env,
     jobject /* this */,
     jstring jpath,
@@ -123,17 +123,17 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
     mparams.check_tensors = true;
-    mparams.n_gpu_layers = 0; // Pure CPU / Hexagon backend on Android
+    mparams.n_gpu_layers = 0; // Pure CPU fallback on Android
 
     llama_model* model = nullptr;
 
-    // Route 1: Try direct file path if readable (app internal data or test runner)
+    // Route 1: Direct file path if readable (app internal data or test runner)
     if (path_readable) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "Loading llama model directly from path: %s", path_str.c_str());
         model = llama_model_load_from_file(path_str.c_str(), mparams);
     }
 
-    // Route 0 (Direct FD / mmap Ingestion): Use dup(fd) + fdopen to feed fileno(fp) to llama.cpp's internal mmap
+    // Route 0 (Direct FD / mmap Ingestion): dup(fd) + fdopen to feed fileno(fp) into llama.cpp mmap
     if (!model && fd >= 0) {
         int dup_fd = dup(fd);
         if (dup_fd >= 0) {
@@ -152,8 +152,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
         }
     }
 
-    // Deterministically close the original detached FD (from ParcelFileDescriptor.detachFd)
-    // to prevent FD leaks in the persistent daemon process.
+    // Deterministically close original detached FD (from ParcelFileDescriptor.detachFd)
     if (fd >= 0) {
         close(fd);
     }
@@ -199,17 +198,17 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelFromFd(
+Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     JNIEnv* env,
     jobject thiz,
     jint file_descriptor,
     jlong file_size
 ) {
-    return Java_org_bindx_runtime_engine_NativeLlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
+    return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
+Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     JNIEnv* env,
     jobject /* this */,
     jstring jprompt,
@@ -309,7 +308,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt prefill: %d tokens evaluated in %.1f ms (%.1f tok/s)",
                         n_tokens, prefill_ms, prefill_tps);
 
-    // Setup sampler chain — params from Hub Model Tuning (Edge Gallery–class)
+    // Setup sampler chain
     float temp = temperature;
     if (temp < 0.0f) temp = 0.0f;
     if (temp > 2.0f) temp = 2.0f;
@@ -318,8 +317,6 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
     float p = top_p;
     if (p < 0.0f) p = 0.0f;
     if (p > 1.0f) p = 1.0f;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Sampler: temp=%.2f top_k=%d top_p=%.2f max_tokens=%d",
-                        temp, (int)k, p, (int)max_tokens);
 
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler* smpl = llama_sampler_chain_init(sparams);
@@ -333,7 +330,6 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
     int n_cur = n_tokens;
     int max_steps = max_tokens > 0 ? max_tokens : 128;
 
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Starting generation (max %d tokens)...", max_steps);
     auto t_gen_start = std::chrono::steady_clock::now();
 
     for (int step = 0; step < max_steps; ++step) {
@@ -376,7 +372,7 @@ Java_org_bindx_runtime_engine_NativeLlamaEngine_generateTokens(
     double gen_ms = std::chrono::duration<double, std::milli>(t_gen_end - t_gen_start).count();
     double gen_tps = gen_ms > 0 ? (gen_tokens / (gen_ms / 1000.0)) : 0.0;
 
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Inference completed: %d tokens in %.1f ms (%.2f tok/s)",
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Llama inference completed: %d tokens in %.1f ms (%.2f tok/s)",
                         gen_tokens, gen_ms, gen_tps);
     return JNI_TRUE;
 }

@@ -8,7 +8,8 @@ import android.os.Build
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LifecycleManager
-import org.bindx.runtime.engine.NativeLlamaEngine
+import org.bindx.runtime.engine.InferenceEngine
+import org.bindx.runtime.engine.EngineProvider
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.storage.ModelModalityClassifier
 import org.bindx.runtime.privacy.AuditRetention
@@ -29,10 +30,8 @@ class BindXApplication : Application() {
     }
 
     val database by lazy { AppDatabase.getInstance(this) }
-    val nativeEngine by lazy {
-        NativeLlamaEngine().apply {
-            applicationInfo.nativeLibraryDir?.let { initEnvironment(it) }
-        }
+    val nativeEngine: InferenceEngine by lazy {
+        EngineProvider.getEngine(this)
     }
     val onnxEngine by lazy { org.bindx.runtime.engine.OnnxEngine(this) }
     val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
@@ -52,6 +51,7 @@ class BindXApplication : Application() {
      */
     suspend fun commitIndexedModels(discovered: List<LocalModelEntity>): List<LocalModelEntity> {
         val finalized = safModelLoader.applyUserOverrides(discovered)
+        android.util.Log.i("BindXApp", "commitIndexedModels: clearing localModelDao and inserting ${finalized.size} models: ${finalized.map { "${it.displayName} [${it.modelId}] (${it.sizeBytes} bytes)" }}")
         database.localModelDao().clearAll()
         if (finalized.isNotEmpty()) {
             database.localModelDao().insertModels(finalized)
@@ -60,6 +60,8 @@ class BindXApplication : Application() {
             .edit()
             .putInt(PREFS_CLASSIFICATION_SCHEMA, ModelModalityClassifier.CLASSIFICATION_SCHEMA)
             .apply()
+        val inDb = database.localModelDao().getAllModels()
+        android.util.Log.i("BindXApp", "commitIndexedModels: database verified with ${inDb.size} models: ${inDb.map { it.displayName }}")
         return finalized
     }
 

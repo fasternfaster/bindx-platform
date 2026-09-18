@@ -13,22 +13,18 @@ set(BUILD_SHARED_LIBS OFF CACHE BOOL "build shared" FORCE)
 # Ensure native inference engine is heavily optimized (-O3) regardless of APK debug variant
 add_compile_options(-O3 -DNDEBUG)
 
-# 16KB page alignment for Android 15+ (S25 Ultra, Pixel 9, â€¦).
-# Our .so files MUST use 0x4000 LOAD align or the device shows
-# "16 KB page size compatibility" and Play will reject the bundle.
-#
-# This flag covers bindx_native + llama/ggml objects in THIS cmake graph.
-# Isolated whisper is linked in whisper_jni/CMakeLists.txt (same flag).
-# Transitive prebuilts are NOT covered. NDK libomp.so is 4KB-aligned and
-# triggered the S25 "16 KB compatibility" warning â€” so OpenMP stays OFF.
-# llama.cpp uses its own thread pool; do not re-enable GGML_OPENMP unless
-# you ship a 16KB-aligned OpenMP runtime.
-# Before shipping a new native dep, check EVERY arm64 .so:
-#   llvm-readelf -l path/to/libfoo.so | findstr Align
-# LOAD Align must be 0x4000, not 0x1000. If a prebuilt is 4KB, do not package it.
+# Disable GGML_HEXAGON operator offload; pivot to full-graph QnnEngine
+set(GGML_HEXAGON OFF CACHE BOOL "Disable hexagon operator offload" FORCE)
+
+# 16KB page alignment for Android 15+ (S25 Ultra, Pixel 9, …).
 set(GGML_OPENMP OFF CACHE BOOL "NDK libomp.so is 4KB-aligned; keep off for 16KB devices" FORCE)
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
     add_link_options(-Wl,-z,max-page-size=16384)
+endif()
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    # Enable Arm KleidiAI optimized microkernels for CPU fallback
+    set(GGML_CPU_KLEIDIAI ON CACHE BOOL "enable KleidiAI" FORCE)
 endif()
 
 if(ANDROID_ABI STREQUAL "x86_64")
@@ -41,13 +37,6 @@ endif()
 
 add_subdirectory(llama.cpp)
 
-
-add_library(
-    bindx_native
-    SHARED
-    native_engine.cpp
-)
-
 find_library(
     log-lib
     log
@@ -58,15 +47,22 @@ find_library(
     dl
 )
 
+# Target 1: bindx_llama (libbindx_llama.so)
+add_library(
+    bindx_llama
+    SHARED
+    llama_engine.cpp
+)
+
 target_include_directories(
-    bindx_native
+    bindx_llama
     PRIVATE
     llama.cpp/include
     llama.cpp/ggml/include
 )
 
 target_link_libraries(
-    bindx_native
+    bindx_llama
     PRIVATE
     llama
     ggml
@@ -74,9 +70,35 @@ target_link_libraries(
     ${dl-lib}
 )
 
-# Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml â€” llama.cpp's
-# ggml is too new (missing GGML_KQ_MASK_PAD). Nested cmake so target names
-# do not collide. --parallel 1 avoids OOM alongside llama.
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+    target_link_options(bindx_llama PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
+# Target 2: bindx_qnn (libbindx_qnn.so)
+add_library(
+    bindx_qnn
+    SHARED
+    qnn/qnn_engine.cpp
+)
+
+target_include_directories(
+    bindx_qnn
+    PRIVATE
+    qnn/include
+)
+
+target_link_libraries(
+    bindx_qnn
+    PRIVATE
+    ${log-lib}
+    ${dl-lib}
+)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+    target_link_options(bindx_qnn PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
+# Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml
 set(WHISPER_JNI_SRC ${CMAKE_CURRENT_SOURCE_DIR}/whisper_jni)
 set(WHISPER_JNI_BIN ${CMAKE_BINARY_DIR}/whisper-jni-${ANDROID_ABI})
 set(WHISPER_JNI_SO ${WHISPER_JNI_BIN}/libbindx_whisper.so)
@@ -106,4 +128,5 @@ add_custom_command(
     VERBATIM
 )
 add_custom_target(bindx_whisper_so ALL DEPENDS ${WHISPER_JNI_SO})
-add_dependencies(bindx_native bindx_whisper_so)
+add_dependencies(bindx_llama bindx_whisper_so)
+add_dependencies(bindx_qnn bindx_whisper_so)

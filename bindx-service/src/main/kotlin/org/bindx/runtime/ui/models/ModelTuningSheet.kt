@@ -366,6 +366,47 @@ fun ModelTuningSheet(
                             .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        val optReport = remember(model.fileUriString, model.hasSidecar, model.modality) {
+                            org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                                modelUriOrPath = model.fileUriString,
+                                hasSidecar = model.hasSidecar,
+                                modality = model.modality
+                            )
+                        }
+                        if (optReport.tier == org.bindx.runtime.engine.OptimizationTier.SUB_OPTIMAL_FALLBACK) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2418)),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Default.Warning,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFFB74D),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = "${optReport.badge} • Compatibility Mode",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFFFCC80)
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = optReport.userMessage,
+                                            fontSize = 11.sp,
+                                            color = Color(0xFFFFE0B2)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (unclassified || !model.hasSidecar) {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2418)),

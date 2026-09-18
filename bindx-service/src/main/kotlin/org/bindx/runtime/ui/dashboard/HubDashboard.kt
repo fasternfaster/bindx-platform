@@ -83,12 +83,14 @@ fun HubDashboard(
     fun rescanModels(uris: Set<String>? = null) {
         coroutineScope.launch(Dispatchers.IO) {
             val targetUris = uris ?: app.safModelLoader.getConfiguredFolderUris()
+            Log.i("HubDashboard", "rescanModels invoked. targetUris: $targetUris")
             withContext(Dispatchers.Main) {
                 configuredFolderUris = targetUris
             }
             val detected = app.safModelLoader.scanAllAvailableModels(targetUris.map { Uri.parse(it) })
+            Log.i("HubDashboard", "scanAllAvailableModels returned ${detected.size} models: ${detected.map { it.displayName }}")
             val updated = app.commitIndexedModels(detected)
-            Log.i("HubDashboard", "RESCAN_COMPLETE: ${updated.size} models indexed across ${targetUris.size} folders")
+            Log.i("HubDashboard", "RESCAN_COMPLETE: ${updated.size} models indexed across ${targetUris.size} folders: ${updated.map { it.displayName }}")
         }
     }
 

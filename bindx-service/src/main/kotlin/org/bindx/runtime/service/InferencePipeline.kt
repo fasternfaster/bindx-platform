@@ -178,7 +178,7 @@ class InferencePipeline(
         // already resident, Piper stays warm for post-reply or overlapping sentence TTS.
         val isModelCurrent = selectedModel != null &&
             app.lifecycleManager.loadedModelId == selectedModel.modelId &&
-            app.nativeEngine.isResident()
+            app.nativeEngine.isReady()
         if (!isModelCurrent) {
             try {
                 Log.i(TAG, "Evicting ONNX before new LLM load (pressure / headroom)")
@@ -196,30 +196,55 @@ class InferencePipeline(
                 try {
                     Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId})")
                     val uri = Uri.parse(selectedModel.fileUriString)
-                    val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
-                    val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
-                    val fd = app.safModelLoader.openNativeFd(uri)
+                    val isGenieBundle = selectedModel.fileUriString.contains("genie_config.json", ignoreCase = true) ||
+                        selectedModel.fileUriString.contains("geniex", ignoreCase = true) ||
+                        selectedModel.fileUriString.contains("qwen3_4b", ignoreCase = true) ||
+                        (selectedModel.fileUriString.startsWith("file://") && java.io.File(uri.path ?: "").isDirectory)
+
+                    val fd = if (isGenieBundle) -1 else app.safModelLoader.openNativeFd(uri)
                     val tuningPrefs = ModelTuningPrefs.prefs(context)
                     val nCtx = ModelTuningPrefs.resolveNCtx(tuningPrefs, selectedModel.modelId)
                     val nThreads = ModelTuningPrefs.resolveThreads(tuningPrefs, selectedModel.modelId)
-                    Log.i(TAG, "Attempting loadModel (filePath=$filePath, fd=$fd, size=${selectedModel.sizeBytes}, nCtx=$nCtx, nThreads=$nThreads)")
-                    val loaded = app.nativeEngine.loadModel(filePath, fd, selectedModel.sizeBytes, nCtx, nThreads)
+                    val format = when {
+                        isGenieBundle -> org.bindx.runtime.engine.ModelFormat.GENIE_BUNDLE
+                        selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
+                        selectedModel.fileUriString.endsWith(".serialized.bin", ignoreCase = true) ->
+                            org.bindx.runtime.engine.ModelFormat.QNN_SERIALIZED_BIN
+                        else -> org.bindx.runtime.engine.ModelFormat.GGUF
+                    }
+                    val config = org.bindx.runtime.engine.EngineConfig(
+                        contextLength = nCtx,
+                        threadCount = nThreads,
+                        modelFormat = format,
+                        modelUri = selectedModel.fileUriString
+                    )
+                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, nCtx=$nCtx, nThreads=$nThreads)")
+                    val loaded = app.nativeEngine.loadModel(fd, selectedModel.sizeBytes, config)
                     if (loaded) {
                         app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier)
                     } else {
                         Log.e(TAG, "Native loadModel returned false for: ${selectedModel.modelId}")
+                        callback.onError(BindXError.ERROR_INTERNAL, "Failed to load model '${selectedModel.displayName}' into native engine.")
+                        return
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Error loading model via JNI: ${e.message}")
+                    Log.e(TAG, "Error loading model via JNI: ${e.message}", e)
+                    callback.onError(BindXError.ERROR_INTERNAL, "Error loading model '${selectedModel.displayName}': ${e.message}")
+                    return
                 }
             }
         }
 
-        // Decide route label for Chat/Inspector badges.
-        // native_engine.cpp sets n_gpu_layers=0 (pure llama.cpp CPU / NEON today — not NPU).
-        // When Vulkan/GPU offload is enabled later, reflect the actual backend here (e.g. "Vulkan").
+        // Decide route label using HardwareAssetMatrix
         val modelName = selectedModel?.displayName ?: "On-Device Neural Engine"
-        val route = "$modelName (CPU)"
+        val activeEngineName = (app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.activeEngineName
+        val isNpuActive = activeEngineName == "GenieX NPU (HTP)" || activeEngineName == "QNN HTP NPU"
+        val optReport = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+            modelUriOrPath = selectedModel?.fileUriString ?: "",
+            hasSidecar = selectedModel?.hasSidecar ?: false,
+            isQnnActive = isNpuActive
+        )
+        val route = optReport.formatRouteLabel(modelName)
         callback.onRoutingDecided(route)
 
         val responseBuilder = StringBuilder()
@@ -244,18 +269,42 @@ class InferencePipeline(
             }
         }
 
-        // Real on-device neural generation via llama.cpp
+        if (!app.nativeEngine.isReady()) {
+            callback.onError(BindXError.ERROR_INTERNAL, "Inference engine is not ready or resident.")
+            return
+        }
+
+        // Real on-device neural generation via active engine (QNN or Llama)
         val success = withContext(Dispatchers.IO) {
-            app.nativeEngine.generate(
-                prompt = prompt,
-                maxTokens = maxTokens,
-                temperature = temperature,
-                topK = topK,
-                topP = topP
-            ) { token ->
-                responseBuilder.append(token)
-                completionTokens++
-                batcher.offer(token)
+            var generatedAny = false
+            try {
+                val composite = app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine
+                val activeLlama = (composite?.activeEngine ?: app.nativeEngine) as? org.bindx.runtime.engine.LlamaEngine
+                if (activeLlama != null) {
+                    activeLlama.generate(
+                        prompt = prompt,
+                        maxTokens = maxTokens,
+                        temperature = temperature,
+                        topK = topK,
+                        topP = topP
+                    ) { token ->
+                        generatedAny = true
+                        responseBuilder.append(token)
+                        completionTokens++
+                        batcher.offer(token)
+                    }
+                } else {
+                    app.nativeEngine.streamInference(prompt) { token ->
+                        generatedAny = true
+                        responseBuilder.append(token)
+                        completionTokens++
+                        batcher.offer(token)
+                    }
+                    generatedAny
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Generation failed: ${e.message}", e)
+                false
             }
         }
 

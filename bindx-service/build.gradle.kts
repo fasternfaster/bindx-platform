@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "org.bindx.runtime"
-        minSdk = 26
+        minSdk = 27
         targetSdk = 35
         versionCode = 1
         versionName = "1.0.0"
@@ -64,14 +64,16 @@ android {
     packaging {
         jniLibs {
             keepDebugSymbols.add("**/libbindx_whisper.so")
-            useLegacyPackaging = false
+            useLegacyPackaging = true
             excludes += "**/libomp.so"
+            pickFirsts += "**/libQnn*.so"
+            pickFirsts += "**/libc++_shared.so"
         }
     }
 }
 
 dependencies {
-    
+    implementation("com.qualcomm.qti:geniex-android:0.3.5")
     implementation(libs.bindx.spec)
 
     implementation(libs.androidx.core.ktx)

@@ -84,6 +84,7 @@
                 <action android:name="org.bindx.runtime.ACTION_GRANT_APP" />
                 <action android:name="org.bindx.runtime.ACTION_TEST_TTS" />
                 <action android:name="org.bindx.runtime.ACTION_TEST_STT" />
+                <action android:name="org.bindx.runtime.ACTION_TEST_INFERENCE" />
             </intent-filter>
         </receiver>
 

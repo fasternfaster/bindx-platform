@@ -1,28 +1,61 @@
 package org.bindx.runtime.engine
 
+import android.content.Context
 import android.util.Log
 
-class NativeLlamaEngine {
+class LlamaEngine(private val context: Context? = null) : InferenceEngine {
 
     companion object {
-        private const val TAG = "NativeLlamaEngine"
+        private const val TAG = "LlamaEngine"
 
         init {
             try {
-                System.loadLibrary("bindx_native")
-                Log.i(TAG, "bindx_native shared library loaded successfully.")
+                System.loadLibrary("bindx_llama")
+                Log.i(TAG, "bindx_llama shared library loaded successfully.")
             } catch (e: UnsatisfiedLinkError) {
-                Log.w(TAG, "bindx_native library not found; running in host/mock mode.")
+                Log.w(TAG, "bindx_llama library not found; running in host/mock mode.")
             }
         }
     }
 
-    fun interface TokenListener {
-        fun onToken(token: String): Boolean
-    }
-
     private var mockLoaded = false
     private var mockSize = 0L
+    private var activeConfig = EngineConfig()
+
+    init {
+        context?.applicationInfo?.nativeLibraryDir?.let {
+            initEnvironment(it)
+        }
+    }
+
+    override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+        activeConfig = params
+        return loadModel(null, fd, fileSize, params.contextLength, params.threadCount)
+    }
+
+    override fun streamInference(prompt: String, callback: TokenListener) {
+        generate(
+            prompt = prompt,
+            maxTokens = 2048,
+            temperature = activeConfig.temperature,
+            topK = 40,
+            topP = activeConfig.topP,
+            listener = callback
+        )
+    }
+
+    override fun unload() {
+        try {
+            unloadModel()
+        } catch (_: UnsatisfiedLinkError) {
+            mockLoaded = false
+            mockSize = 0L
+        }
+    }
+
+    override fun isReady(): Boolean {
+        return isResident()
+    }
 
     fun loadModel(
         path: String?,
@@ -46,9 +79,6 @@ class NativeLlamaEngine {
 
     /**
      * Generate tokens with Edge Gallery–class sampling params.
-     * @param temperature 0–2 (typical 0.8)
-     * @param topK 1–100 (typical 40)
-     * @param topP 0–1 (typical 0.95)
      */
     fun generate(
         prompt: String,
@@ -66,15 +96,6 @@ class NativeLlamaEngine {
                 if (!listener.onToken("$t ")) break
             }
             true
-        }
-    }
-
-    fun unload(): Unit {
-        try {
-            unloadModel()
-        } catch (_: UnsatisfiedLinkError) {
-            mockLoaded = false
-            mockSize = 0L
         }
     }
 

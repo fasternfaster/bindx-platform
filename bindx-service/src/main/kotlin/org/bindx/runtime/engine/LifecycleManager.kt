@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * @param idleTimeoutMs default 60s (clamp 30–120s). Pref `model_idle_timeout_ms`.
  */
 class LifecycleManager(
-    private val nativeEngine: NativeLlamaEngine,
+    private val nativeEngine: InferenceEngine,
     private val onnxEngine: OnnxEngine? = null,
     private val whisperEngine: WhisperEngine? = null,
     idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS
