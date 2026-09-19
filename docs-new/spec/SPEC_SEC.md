@@ -1,0 +1,88 @@
+# Specification: Security, Authentication & Isolation (`SEC`)
+
+## 1. Zero-Internet Daemon Boundary (`SEC-01`)
+The inference engine daemon (`org.bindx.runtime` / `:bindx-service`) operates under an ironclad zero-trust network isolation model:
+*   **Manifest Hardening:** The Android manifest completely omits `android.permission.INTERNET`.
+*   **Kernel Enforcement:** Linux kernel-level sandbox controls physically block socket creation (`AF_INET`, `AF_INET6`) at the process UID level. Any attempt by native code or Java libraries to open a network socket triggers an immediate kernel fault (`EACCES` / Permission denied).
+*   **Verification Guarantee:** Auditors, security researchers, and client apps can verify daemon isolation dynamically or statically via `aapt dump permissions bindx-service.apk` or OS App Info settings.
+*   **No Dynamic Proxies or Code Loading:** The daemon cannot load external executable code, dynamic feature modules across the network, or unverified remote dex files. All compute runtimes (`.so`) are pre-compiled and packaged inside the signed APK.
+
+---
+
+## 2. Calling App Authentication & Identity Verification (`SEC-02`)
+Third-party spoke applications binding to `BindXService` must be authenticated cryptographically before any IPC transaction is processed:
+*   **UID Verification:** The daemon captures the caller UID via `Binder.getCallingUid()` on the incoming transaction thread.
+*   **Cryptographic Certificate Pinning:** `AppAuthenticator` queries `PackageManager` for the caller's signing certificates via `GET_SIGNING_CERTIFICATES` (or `GET_SIGNATURES` on API < 28), calculates the cryptographic SHA-256 fingerprint, and validates it against registered trust stores.
+*   **Replay & Impersonation Defense:** Any caller attempting package spoofing, process hijacking, or UID manipulation is immediately dropped with a `SecurityException`, and the event is recorded in the daemon's local Room security audit database (`AuditLogEntity`).
+*   **Calling Package Attribution:** Verified package names and fingerprints are bound to active IPC sessions, ensuring token quotas and modality grants cannot be accessed by unauthorized co-located apps.
+
+---
+
+## 3. Dynamic Modality Consent Escalation & Quota Management (`SEC-03`)
+Permissions to run inference are granular, modality-specific, and granted dynamically:
+*   **Modality Granularity:** Approvals are separated into explicit capability kill-switches:
+    *   `TEXT_LLM`: Conversational reasoning and text generation.
+    *   `TEXT_TO_SPEECH`: Neural voice synthesis (`Piper`).
+    *   `SPEECH_TO_TEXT`: Audio transcription (`Sherpa-ONNX` / `Whisper`).
+    *   `TEXT_TO_IMAGE`: Local diffusion image generation (`BK-SDM-Tiny LCM`).
+    *   `VISION`: Multimodal image and document evaluation (`mmproj`).
+*   **Dynamic Modality Consent Escalation:** If an application already authorized for one capability (e.g. `TEXT_LLM`) requests an unapproved modality (e.g. `TEXT_TO_IMAGE`), the daemon automatically surfaces a runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
+*   **Dual-Channel User Prompting:**
+    *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single dialog sheet).
+    *   *Heads-Up System Notification:* High-priority notification (`IMPORTANCE_HIGH`) displaying the **spoke launcher icon** (large icon) and **friendly app label** first—never leading with raw package names.
+*   **Factual Have / Need Inventory:**
+    *   For each requested modality, the consent sheet surfaces BindX's installed-model inventory:
+        *   **Ready — {model display name}** when a matching available model exists.
+        *   **Needs download — add from Models** when none is installed.
+    *   Primary Action: **Approve**. When any modality requires a download: **Approve & add missing models** (grants permission, then opens the BindX Models wishlist and BindX Manager if installed).
+*   **Actions-First Full-Width Dialog Layout:**
+    *   `Theme.BindX.Dialog` uses `android:Theme.Material.NoActionBar` with a translucent window, eliminating 320dp width restrictions and text wrapping.
+    *   Primary actions (**Deny / Approve**) sit at the **top** of the sheet directly below the app header; the modality Have/Need inventory and duration selector scroll below so primary actions are never obscured by bottom system navigation.
+*   **Granular Access Durations:**
+    *   *Always (Default):* Persistent trust recorded in the Room database until explicitly revoked.
+    *   *24 Hours:* Persisted with a timestamp; auto-revoked after 86,400 seconds.
+    *   *7 Days:* Access remains valid for one week, then prompts again.
+    *   *Current Session:* Access expires when the spoke app unbinds, dies, or after 15 minutes of inactivity.
+    *   *UI Order:* Always → 24h → 7d → Session.
+*   **Instantaneous Revocation Semantics:**
+    *   Users can revoke authorization per package name in BindX Settings ("Connected Applications").
+    *   Revocation immediately deletes the database record, terminates active POSIX streaming pipes, invalidates tokens, and rejects subsequent IPC calls with `ERROR_UNAUTHORIZED` (401).
+
+---
+
+## 4. Cloud Fallback & Gateway Isolation (`SEC-04`)
+Cloud fallback inference is completely physically isolated from the runtime daemon:
+*   **Process & Package Separation:** Cloud networking is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`).
+*   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
+*   **Prohibited Third-Party Cloud Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker fallback requests when explicitly configured by the user.
+*   **Keystore Credential Vault:** Third-party API keys (Gemini, Claude, OpenAI) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore.
+*   **Subtle Privacy Badging:** Client applications must visually display source provenance:
+    *   `🛡️ On-Device 100% Private`: Green chip (`#1B3828` background, `#81C784` text).
+    *   `☁️ Internet / Cloud`: Amber chip (`#3E2723` background, `#FFB74D` text).
+
+---
+
+## 5. Hub Modality Permission Defaults & Master Kill Switches (`SEC-05`)
+*   **Default Grant-All vs Prompt-Each:** BindX Settings provides a configuration toggle (`consent_default_grant_all`) determining whether all requested modalities are checked by default during first-time authorization, or if users must opt-in to each modality individually.
+*   **Master Hardware Kill Switches:** Users can toggle master kill switches (`ModalitySwitchesCard`) to disable entire pipelines globally (`Text LLM`, `Audio STT/TTS`, `Vision`, `Image Gen`).
+*   **Immediate Reclamation:** Disabling a modality immediately unmaps resident native model memory from RAM and causes subsequent requests for that modality to be rejected with `ERROR_MODALITY_DISABLED` (405).
+
+---
+
+## 6. Architectural Invariant: Strict Single-Hub Routing
+A core architectural law of the BindX platform:
+> *"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."*
+
+*   **Anti-Pattern (Cloud Bypass):** A spoke application embedding its own cloud API keys or network client to query external cloud LLMs directly. This evades daemon consent, bypasses token quotas, breaks audit logging, and destroys offline guarantees.
+*   **Authorized Fallback:** Cloud fallback must route through `BindXService`, which delegates to `CloudGatewayService` across signature AIDL only if user policy allows it. All prompt and route metadata are recorded in the local Room audit log (`AuditLogEntity`).
+*   **Permissible Edge Exception (<5 MB):** Ultra-compact micro-models running locally inside the spoke client process strictly for pre-IPC sensor gating (such as Silero VAD for silence suppression) are permitted without routing through the daemon.
+*   **Zero Incentive for Private Runtimes:** The client SDK and daemon APIs are designed to be as simple as cloud clients (`prompt(text)` + collect tokens) while offering full parameter overrides, eliminating any motivation for spoke developers to bundle duplicate `llama.cpp` binaries or redundant GGUF weights.
+
+---
+
+## 7. Google Play Compliance Safeguards
+To protect apps across the ecosystem from store friction and compliance penalties:
+*   **No Dynamic Code Loading (DCL):** Native shared objects (`.so`) are pre-compiled and packaged inside application APKs. Downloaded files from Hugging Face or user SAF folders are strictly static neural weights (`.gguf`, `.onnx`, `.safetensors`).
+*   **No Broad Storage Permissions:** All model discovery operates via the Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) or internal app storage (`/sdcard/Android/data/...`), completely avoiding Google Play restricted permissions such as `MANAGE_EXTERNAL_STORAGE`.
+*   **No `QUERY_ALL_PACKAGES`:** The daemon determines calling application identity dynamically via `Binder.getCallingUid()` and package manager UID resolution, requiring zero broad package visibility declarations.
+*   **Zero Background Runaway:** Workloads run within on-demand bound service lifecycles (`BIND_AUTO_CREATE`) and standard foreground services with `FOREGROUND_SERVICE_DATA_SYNC` for active model downloads.

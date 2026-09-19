@@ -1,0 +1,139 @@
+# BindX Master Architecture Specification (`SPEC_MAIN.md`)
+
+## 1. Architectural Mission & Core Topology
+BindX enables zero-cloud on-device neural inference across Android applications while enforcing strict isolation boundaries[cite: [2](#cite-2), [3](#cite-3)]. Computation and external networking are quarantined into distinct application packages to ensure that raw user prompts, audio recordings, camera frames, and document vectors cannot physically reach the network[cite: [2](#cite-2), [3](#cite-3)]:
+
+*   **Runtime Daemon (`org.bindx.runtime` / `:bindx-service`):** Contains zero network permissions (`android.permission.INTERNET` omitted)[cite: [2](#cite-2), [3](#cite-3)]. Executes native inference (`llama.cpp`, Sherpa-ONNX, Piper, BK-SDM, QNN, LiteRT)[cite: [1](#cite-1), [2](#cite-2), [7](#cite-7), [10](#cite-10)].
+*   **Manager UI (`org.bindx.manager` / `:bindx-ui`):** Possesses internet access to download weights from Hugging Face and manage cloud fallback credentials[cite: [2](#cite-2), [10](#cite-10)]. Communicates with the daemon exclusively via signature-level AIDL[cite: [2](#cite-2), [3](#cite-3)].
+*   **Action Harness (`org.bindx.harness` / `:ai-action-harness`):** Quarantines elevated capabilities (`BIND_ACCESSIBILITY_SERVICE`, `SYSTEM_ALERT_WINDOW`, `PROJECT_MEDIA`) to insulate core apps from store policy friction[cite: [2](#cite-2), [10](#cite-10)].
+*   **Spoke Applications (`org.bindx:client`):** Third-party client apps connecting via standard IPC AIDL[cite: [2](#cite-2)].
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│                          Third-Party Spoke Apps                        │
+│                   (Dependency: org.bindx:client:1.0.0)                 │
+└───────────────────────────────────┬────────────────────────────────────┘
+│ 1. AIDL (High-Speed Binder IPC)
+▼
+┌────────────────────────────────────────────────────────────────────────┐
+│                        App 1: BindX Service (Daemon)                   │
+│                      Package: org.bindx.runtime                        │
+│                    Manifest: ZERO INTERNET PERMISSION                  │
+│                                                                        │
+│ • Local Gatekeeper & App Consent Engine (SEC-01..03)                   │
+│ • 4-Lane IPC Transport (Control, Text Pipes, Ashmem, Audio) (IPC-01..04)│
+│ • Native Inference Engines (llama, Sherpa, Piper, SD, QNN) (ENG-01..06)│
+│ • Additive RAM Residency, Eviction & Schedulers (ENG-04, ENG-07)       │
+│ • Storage Access Framework (SAF) & Metadata Parser (AST-01, AST-02)    │
+└──────────────┬──────────────────────────────────────────┬──────────────┘
+│ 2. Protected Signature AIDL Bridge       │ 3. Secure Action IPC
+▼                                          ▼
+┌──────────────────────────────┐        ┌────────────────────────────────┐
+│ App 2: BindX Manager (UI)    │        │ App 3: Agentic Action Harness  │
+│ Package: org.bindx.manager   │        │ Package: org.bindx.harness     │
+│ Manifest: HAS INTERNET       │        │ Manifest: ACCESSIBILITY / ADB  │
+│                              │        │                                │
+│ • Model Catalog & Downloader │        │ • Floating Overlay Pill (Alert)│
+│ • Keystore API Vault         │        │ • Accessibility Tree Parser    │
+│ • Cloud Fallback (SEC-04)    │        │ • MediaProjection Screenshot   │
+│ • Recipe Setup (AST-04)      │        │ • Shizuku / Gesture Injection  │
+└──────────────────────────────┘        └────────────────────────────────┘
+
+[cite: [2](#cite-2), [3](#cite-3), [10](#cite-10)]
+```
+
+> **Diagram Alt-Text:**  
+> A three-app modular topology on Android. Third-party spoke applications communicate across Binder IPC to App 1 (`org.bindx.runtime`), the system daemon lacking internet permissions. App 1 performs local inference across native runtimes and coordinates with App 2 (`org.bindx.manager`) via signature-only AIDL for network model downloads. App 1 coordinates with App 3 (`org.bindx.harness`) for privileged OS automation (Accessibility and MediaProjection).
+
+---
+
+## 2. Specification Directory Structure
+The architecture is formally organized into 6 modular specifications and 2 companion operational guides:
+
+| Domain | Specification Document | Core Focus Areas |
+| :--- | :--- | :--- |
+| **Security & Isolation** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet kernel sandbox, cryptographic auth, dynamic modality consent, cloud bridge, Google Play safeguards. |
+| **IPC Transport** | [`SPEC_IPC.md`](SPEC_IPC.md) | 1MB Binder ceiling bypass, POSIX pipes, SharedMemory ashmem frames, sliding audio chunks. |
+| **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, Sherpa-ONNX STT, Piper TTS, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming TTS memory budget, 16KB alignment. |
+| **Model Assets** | [`SPEC_AST.md`](SPEC_AST.md) | SAF indexing, JSON sidecars, curated suite, declarative recipes & onboarding, structured model filtering, system prompt overrides. |
+| **Spoke UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Branching trees, context anchors, 3-level Inspector audit, full-duplex VoIP AEC barge-in, Spoke vs Hub data ownership. |
+| **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
+| **Deployment & Sideloading** | [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical device deployment, 16 KB ELF alignment verification, shared debug signing, ADB model staging, troubleshooting. |
+| **Model Acquisition** | [`MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Direct 1-click mobile starter pack downloads, installation methods A–D, sidecar JSON schemas. |
+
+---
+
+## 3. Master Requirement Registry
+
+### Domain: Security & Isolation (`SEC`)
+*   `SEC-01`: Zero-Internet Daemon Boundary (manifest exclusion of `INTERNET`, kernel-enforced socket block)[cite: [2](#cite-2), [3](#cite-3)].
+*   `SEC-02`: Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].
+*   `SEC-03`: Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
+*   `SEC-04`: Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging)[cite: [3](#cite-3), [10](#cite-10)].
+*   `SEC-05`: Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
+
+### Domain: IPC Transport Lanes (`IPC`)
+*   `IPC-01`: Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
+*   `IPC-02`: Text Streaming Lane via POSIX Pipes (`ParcelFileDescriptor.createPipe()`, length-prefixed chunks)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-03`: Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ` zero-copy 4K bitmaps)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-04`: Audio Chunk Lane (`IAudioStreamCallback`, 500ms sliding 16 kHz 16-bit mono PCM buffers)[cite: [2](#cite-2), [10](#cite-10)].
+
+### Domain: Native Engine & Lifecycle (`ENG`)
+*   `ENG-01`: Direct Virtual Memory Mapping (`mmap(MAP_PRIVATE)` from uncompressed GGUF file descriptors)[cite: [2](#cite-2), [10](#cite-10)].
+*   `ENG-02`: Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
+*   `ENG-03`: Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
+*   `ENG-04`: Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
+*   `ENG-05`: Text-to-Image Generation (BK-SDM-Tiny LCM 320MB UNet + TAESD 10.5MB VAE; progressive tokens `⚡ Init`, `🎨 Step 1/4`; Base64 data URIs)[cite: [7](#cite-7), [10](#cite-10)].
+*   `ENG-06`: Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
+*   `ENG-07`: Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30–120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
+*   `ENG-08`: Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
+*   `ENG-09`: Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
+*   `ENG-10`: Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
+*   `ENG-11`: Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
+*   `ENG-12`: Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
+*   `ENG-13`: Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
+
+### Domain: Model Catalog & Asset Management (`AST`)
+*   `AST-01`: Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
+*   `AST-02`: JSON Metadata Sidecars & Capability Manifest (stem-matched `.json` configs, SQLite indexing, `getSystemCapabilityManifest()` AIDL broadcast)[cite: [7](#cite-7), [10](#cite-10)].
+*   `AST-03`: Curated Mobile Starter Pack & Acquisition (<500MB verified suite, `install-and-run.bat` options `[14]` & `[15]`, Manager 1-tap download)[cite: [7](#cite-7), [10](#cite-10)].
+*   `AST-04`: Declarative Recipes & Seamless Onboarding (`AiRecipe` builder in SDK, `HubClient.ensureReady(recipe)`, `FULFILL_RECIPE` modal sheet, Google Play Install Referrer)[cite: [10](#cite-10)].
+*   `AST-05`: Structured Model Assignment & Filtering (`ModelAssigned` descriptors, no silent fallback, global/per-app model toggles, NPU Ready vs GGUF catalog chips with SoC recommendations)[cite: [5](#cite-5)].
+*   `AST-06`: System Prompt Override Governance (per-model and per-spoke system prompt overrides with clear precedence)[cite: [10](#cite-10)].
+
+### Domain: Spoke UX & Observability (`SPOKE`)
+*   `SPOKE-01`: Tree-Based Conversation Branching (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher)[cite: [10](#cite-10)].
+*   `SPOKE-02`: Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
+*   `SPOKE-03`: 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
+*   `SPOKE-04`: Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150–250ms ignore window, 200–300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
+*   `SPOKE-05`: Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
+*   `SPOKE-06`: Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
+*   `SPOKE-07`: Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
+*   `SPOKE-08`: Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import)[cite: [10](#cite-10)].
+
+### Domain: Agentic Action Harness (`ACT`)
+*   `ACT-01`: Quarantined Harness Architecture (`org.bindx.harness` isolated APK module, zero accessibility permissions in daemon/manager, signature AIDL bridge)[cite: [2](#cite-2), [10](#cite-10)].
+*   `ACT-02`: Floating HUD Overlay & Physical Kill Switch (`SYSTEM_ALERT_WINDOW` pill displaying state machine OBSERVING/THINKING/CONFIRMING/EXECUTING, confirmation cards, instant touch kill switch)[cite: [10](#cite-10)].
+*   `ACT-03`: Multi-Tier Screen State Ingestion (Primary: `VoiceInteractionSession` Assistant API structured nodes; Fallback: `AccessibilityNodeInfo` tree; Visual: `MediaProjection` screencast over Lane 3 SharedMemory)[cite: [10](#cite-10)].
+*   `ACT-04`: Action Execution Drivers (Driver A: `AccessibilityService.dispatchGesture()` for taps/swipes; Driver B: Local Shizuku wireless ADB shell injection)[cite: [10](#cite-10)].
+
+### Domain: Infrastructure & Hygiene (`INFRA`)
+*   `INFRA-01`: Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing via `keystore/bindx-debug.keystore`, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
+*   `INFRA-02`: Codebase Hygiene & Identifier Scrubbing (purge legacy `ai_hub` package names, SharedPreferences keys `ai_hub_prefs`, `ai_hub_model_display_names`, `ai_hub_model_classifications`)[cite: [5](#cite-5), [6](#cite-6)].
+
+---
+
+## Document Citations & Reference Traceability
+
+| Citation Key | Source Document | Primary Subject & Scope |
+| :--- | :--- | :--- |
+| <a id="cite-1" name="cite-1"></a>**`[1]`** | [`../../IN_PROGRESS.md`](../../IN_PROGRESS.md) | Active Sprint Status & Live Voice STT Architecture Pivot |
+| <a id="cite-2" name="cite-2"></a>**`[2]`** | [`SPEC_MAIN.md`](SPEC_MAIN.md) | Master Architecture, System Topology & 4-Lane IPC Strategy |
+| <a id="cite-3" name="cite-3"></a>**`[3]`** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet Daemon Boundary & Security Isolation |
+| <a id="cite-4" name="cite-4"></a>**`[4]`** | [`../TESTING.md`](../TESTING.md) | Automated Test Matrix & Verification Strategy |
+| <a id="cite-5" name="cite-5"></a>**`[5]`** | [`../../TODO-new.md`](../../TODO-new.md) | Engineering Task Queue & Implementation Priorities |
+| <a id="cite-6" name="cite-6"></a>**`[6]`** | [`../DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
+| <a id="cite-7" name="cite-7"></a>**`[7]`** | [`../MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
+| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07`](SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07) | Additive Memory Residency & Streaming TTS Budget |
+| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows) | GitHub Releases Workflows & Release Distribution |
+| <a id="cite-10" name="cite-10"></a>**`[10]`** | [`../ROADMAP.md`](../ROADMAP.md) | Engineering Backlog & Phased Milestone History |

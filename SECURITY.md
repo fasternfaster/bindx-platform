@@ -22,6 +22,6 @@ The BindX ecosystem enforces a strict security boundary by separating the infere
 If you discover a security vulnerability or IPC bypass within BindX, please do not open a public GitHub issue.
 
 Please report vulnerabilities privately via GitHub Security Advisories or by emailing:
-**security@bindx.io**
+**lev.sterkis@gmail.com** and mention "BindX Security" in the subject.
 
 We respond within 48 hours and coordinate a coordinated disclosure timeline.
