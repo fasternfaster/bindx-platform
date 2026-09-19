@@ -489,14 +489,35 @@ The long-term vision of BindX is to serve as a **multi-capable local inference e
 
 1. **`AUTO` (Default):**
    - For `.litertlm` bundles: binary is inspected for ahead-of-time (AOT) Qualcomm subgraphs (`TF_LITE_AUX`). If present, routes directly to Hexagon NPU. If absent, routes directly to Adreno GPU via OpenCL. Falls back to multi-core CPU.
-   - For `.gguf`: routes to high-efficiency NEON vector CPU.
-   - For `.serialized.bin`: routes to Qualcomm Hexagon HTP NPU.
+   - For `.gguf`: routes to high-efficiency NEON vector CPU (`LlamaEngine`).
+   - For `.serialized.bin`: routes to Qualcomm Hexagon HTP NPU (`QnnEngine`).
 2. **`PREFER_GPU`:**
-   - Targets Qualcomm Adreno GPU OpenCL compute kernels directly. Bypasses NPU. Falls back to CPU if GPU driver fails or shaders fail to compile.
+   - Targets Qualcomm Adreno GPU OpenCL compute kernels directly (`libOpenCL.so` / MLDrift). Bypasses NPU. Falls back to CPU if GPU driver fails or shaders fail to compile.
 3. **`PREFER_NPU`:**
    - Targets Qualcomm Hexagon Tensor Processor (HTP). Ideal for battery conservation and sustained execution without thermal throttling. Falls back to GPU, then CPU.
 4. **`CPU_ONLY`:**
    - Disables all accelerator delegates. Forces execution onto CPU cores via multi-threaded NEON / KleidiAI kernels.
+
+### Modular Engine Architecture & Isolation Boundary
+
+1. **`:bindx-common` (Core Abstractions):**
+   - Houses engine-agnostic contracts (`InferenceEngine`, `EngineConfig`, `AccelerationPreference`, `HardwareAssetMatrix`, `UriUtils`).
+   - Shared across `:bindx-service`, `:engine-litert`, and feature modules.
+2. **`:engine-litert` (Google LiteRT-LM Isolation):**
+   - Isolates Google's `litertlm-android` AAR and native `liblitertlm_jni.so` runtime into a dedicated submodule.
+   - Prevents experimental Kotlin 2.3.0 metadata versions from leaking into the core application runtime.
+   - Granted direct linker access to device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU.
+3. **Single-APK Architecture & Native Qualcomm FastRPC Discovery:**
+   - Evaluated and decommissioned dynamic feature split (`:feature_qnn_htp`) after verifying on-device vendor assets.
+   - `QnnEngine.resolveFastRpcSearchPaths(context)` dynamically discovers pre-installed vendor drivers (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`).
+   - Injects `ADSP_LIBRARY_PATH` strictly before `libbindx_qnn.so` initialization, enabling native Hexagon V79 NPU execution while preserving a zero-bloat, single-APK installation workflow without Play Core overhead.
+4. **Dynamic Residency Switching:**
+   - `InferencePipeline` and `LifecycleManager` monitor active `loadedAccelerationPreference`.
+   - Modifying acceleration preferences in the Model Tuning Sheet immediately evicts the active engine and re-loads the new hardware backend without waiting for the 60-second idle timer.
+5. **CEM & Background Wake Lock Protection:**
+   - `LifecycleManager` acquires an Android `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) during active inference turns.
+   - Guards multi-second token generation loops against Android Cached Execution Manager (CEM) suspension when the screen turns off or dims.
+
 
 1. **Single App / Session Multi-Modality:** A single chat session can seamlessly interweave multiple models and modalities:
    - Voice input transcribed via STT (`whisper.cpp`).
@@ -673,6 +694,8 @@ Architecture notes recorded 2026-09-14. Full checklist: **ROADMAP Phase 10**. Do
 
 ### Vendor backends (moat vs. showcase)
 Generic Vulkan/CPU runtimes alone commoditize Snapdragon/Dimensity NPUs. Ship pluggable backends (Qualcomm QNN / Hexagon, MediaTek NeuroPilot) so flagship silicon can win benchmarks Hub publishes — hardware partners champion rather than block.
+- **Qualcomm Hexagon HTP / QNN:** **Shipped.** Native `libbindx_qnn.so` runtime with zero-copy SAF mmap, dynamic `libQnnHtp.so` resolution, and automated FastRPC search path discovery (`resolveFastRpcSearchPaths()`) directly targeting the device's native V79 skel (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`).
+- **MediaTek NeuroPilot:** **Planned (Deferred).** Pending test hardware and APU toolchain integration.
 
 ### Frictionless dependency
 Canonical copy and Continue vs without-intelligence: **§6**. Keep spoke APKs tiny; engines live in Hub. Never force mainstream users through manual GitHub sideload.
