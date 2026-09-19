@@ -32,6 +32,19 @@ object ModelTuningPrefs {
     fun topKKey(modelId: String) = "top_k_$modelId"
     fun topPKey(modelId: String) = "top_p_$modelId"
     fun tempKey(modelId: String) = "temp_$modelId"
+    fun accelKey(modelId: String) = "accel_$modelId"
+
+    fun resolveAccelerationPreference(prefs: SharedPreferences, modelId: String?): org.bindx.runtime.engine.AccelerationPreference {
+        if (modelId != null && prefs.contains(accelKey(modelId))) {
+            val name = prefs.getString(accelKey(modelId), org.bindx.runtime.engine.AccelerationPreference.AUTO.name)
+            return try {
+                org.bindx.runtime.engine.AccelerationPreference.valueOf(name ?: org.bindx.runtime.engine.AccelerationPreference.AUTO.name)
+            } catch (_: IllegalArgumentException) {
+                org.bindx.runtime.engine.AccelerationPreference.AUTO
+            }
+        }
+        return org.bindx.runtime.engine.AccelerationPreference.AUTO
+    }
 
     /** Resolved max tokens: Hub prefs if saved for [modelId], else [requestMax] if >0, else default. */
     fun resolveMaxTokens(prefs: SharedPreferences, modelId: String?, requestMax: Int): Int {

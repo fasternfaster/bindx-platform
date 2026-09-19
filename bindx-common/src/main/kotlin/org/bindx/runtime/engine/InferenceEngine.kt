@@ -15,6 +15,13 @@ enum class ModelFormat {
     LITERT_BUNDLE
 }
 
+enum class AccelerationPreference {
+    AUTO,        // Default cascade: inspect model for AOT NPU -> GPU -> CPU
+    PREFER_NPU,  // Attempt Hexagon NPU first; fall back to GPU -> CPU if unsupported
+    PREFER_GPU,  // Attempt Adreno OpenCL/WebGPU directly; fall back to CPU
+    CPU_ONLY     // Force CPU execution directly (bypasses all accelerators)
+}
+
 class InferenceException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 data class EngineConfig(
@@ -24,7 +31,8 @@ data class EngineConfig(
     val topP: Float = 0.9f,
     val topK: Int = 40,
     val modelFormat: ModelFormat = ModelFormat.AUTO,
-    val modelUri: String? = null
+    val modelUri: String? = null,
+    val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO
 )
 
 fun interface TokenListener {

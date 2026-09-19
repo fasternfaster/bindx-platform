@@ -64,22 +64,43 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         }
 
         val isFlagshipSnapdragon = HardwareAssetMatrix.isSnapdragonFlagship()
-        Log.i(TAG, "Attempting to load .litertlm model from '$modelPath' (isFlagshipSnapdragon=$isFlagshipSnapdragon)")
+        val pref = params.accelerationPreference
+        Log.i(TAG, "Attempting to load .litertlm model from '$modelPath' (pref=$pref, isFlagshipSnapdragon=$isFlagshipSnapdragon)")
 
         val maxTokens = if (params.contextLength > 0) params.contextLength else null
         val cacheDir = context.cacheDir.absolutePath
 
-        val hasAuxNpu = hasTfLiteAux(modelPath)
-        Log.i(TAG, "Model inspection: hasTfLiteAux=$hasAuxNpu (isFlagshipSnapdragon=$isFlagshipSnapdragon)")
+        fun tryGpu(): Boolean {
+            try {
+                Log.i(TAG, "Attempting LiteRT-LM with Backend.GPU() (Adreno OpenCL/MLDrift)...")
+                val gpuConfig = LiteRtEngineConfig(
+                    modelPath = modelPath,
+                    backend = Backend.GPU(),
+                    maxNumTokens = maxTokens,
+                    cacheDir = cacheDir
+                )
+                val engine = Engine(gpuConfig)
+                engine.initialize()
+                activeEngine = engine
+                activeConversation = createConversationWithConfig(engine, params)
+                loadedModelPath = modelPath
+                activeBackendName = "Qualcomm Adreno GPU"
+                Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Adreno GPU!")
+                return true
+            } catch (t: Throwable) {
+                Log.w(TAG, "Backend.GPU() failed (${t.message}). Falling back...", t)
+                return false
+            }
+        }
 
-        // If the bundle has TF_LITE_AUX, prioritize NPU. Otherwise prioritize dedicated GPU (OpenCL/MLDrift).
-        val preferredTier1IsNpu = isFlagshipSnapdragon && hasAuxNpu
-
-        if (preferredTier1IsNpu) {
-            // Tier 1 (NPU preferred): Attempt Qualcomm Hexagon NPU
+        fun tryNpu(): Boolean {
+            if (!isFlagshipSnapdragon) {
+                Log.w(TAG, "Backend.NPU skipped: device is not a Qualcomm flagship SoC.")
+                return false
+            }
             try {
                 val nativeLibDir = context.applicationInfo.nativeLibraryDir
-                Log.i(TAG, "Tier 1: Initializing LiteRT-LM with Backend.NPU('$nativeLibDir')...")
+                Log.i(TAG, "Attempting LiteRT-LM with Backend.NPU('$nativeLibDir')...")
                 val npuConfig = LiteRtEngineConfig(
                     modelPath = modelPath,
                     backend = Backend.NPU(nativeLibDir),
@@ -95,77 +116,63 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
                 Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Hexagon NPU!")
                 return true
             } catch (t: Throwable) {
-                Log.w(TAG, "Tier 1 (NPU) failed (${t.message}). Falling back to GPU...", t)
+                Log.w(TAG, "Backend.NPU() failed (${t.message}). Falling back...", t)
+                return false
             }
         }
 
-        // Tier 1/2: Dedicated GPU (OpenCL / Adreno MLDrift)
-        try {
-            Log.i(TAG, "Attempting LiteRT-LM with Backend.GPU() (Adreno OpenCL/MLDrift)...")
-            val gpuConfig = LiteRtEngineConfig(
-                modelPath = modelPath,
-                backend = Backend.GPU(),
-                maxNumTokens = maxTokens,
-                cacheDir = cacheDir
-            )
-            val engine = Engine(gpuConfig)
-            engine.initialize()
-            activeEngine = engine
-            activeConversation = createConversationWithConfig(engine, params)
-            loadedModelPath = modelPath
-            activeBackendName = "Qualcomm Adreno GPU"
-            Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Adreno GPU!")
-            return true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Backend.GPU() initialization failed (${t.message}). Falling back to next tier...", t)
-        }
-
-        // Tier 2 (NPU secondary fallback if not tried first)
-        if (isFlagshipSnapdragon && !preferredTier1IsNpu) {
+        fun tryCpu(): Boolean {
             try {
-                val nativeLibDir = context.applicationInfo.nativeLibraryDir
-                Log.i(TAG, "Attempting secondary fallback to Backend.NPU('$nativeLibDir')...")
-                val npuConfig = LiteRtEngineConfig(
+                Log.i(TAG, "Initializing LiteRT-LM with Backend.CPU()...")
+                val cpuConfig = LiteRtEngineConfig(
                     modelPath = modelPath,
-                    backend = Backend.NPU(nativeLibDir),
+                    backend = Backend.CPU(if (params.threadCount > 0) params.threadCount else null),
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
-                val engine = Engine(npuConfig)
+                val engine = Engine(cpuConfig)
                 engine.initialize()
                 activeEngine = engine
                 activeConversation = createConversationWithConfig(engine, params)
                 loadedModelPath = modelPath
-                activeBackendName = "Qualcomm Hexagon NPU"
-                Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Hexagon NPU (compiler plugin)!")
+                activeBackendName = "CPU"
+                Log.i(TAG, "Successfully loaded model '$modelPath' onto CPU.")
                 return true
             } catch (t: Throwable) {
-                Log.w(TAG, "Secondary Backend.NPU() failed (${t.message}). Falling back to CPU...", t)
+                Log.e(TAG, "Backend.CPU() failed (${t.message}).", t)
+                return false
             }
         }
 
-        // Tier 3: CPU fallback
-        try {
-            Log.i(TAG, "Tier 3: Initializing LiteRT-LM with Backend.CPU()...")
-            val cpuConfig = LiteRtEngineConfig(
-                modelPath = modelPath,
-                backend = Backend.CPU(if (params.threadCount > 0) params.threadCount else null),
-                maxNumTokens = maxTokens,
-                cacheDir = cacheDir
-            )
-            val engine = Engine(cpuConfig)
-            engine.initialize()
-            activeEngine = engine
-            activeConversation = createConversationWithConfig(engine, params)
-            loadedModelPath = modelPath
-            activeBackendName = "CPU"
-            Log.i(TAG, "Successfully loaded model '$modelPath' onto CPU.")
-            return true
-        } catch (t: Throwable) {
-            val err = "LiteRtLlmEngine failed to load model '$modelPath' across all tiers (NPU, GPU, CPU): ${t.message}"
-            Log.e(TAG, err, t)
-            throw InferenceException(err, t)
+        val success = when (pref) {
+            AccelerationPreference.CPU_ONLY -> {
+                Log.i(TAG, "User preference CPU_ONLY: bypassing GPU and NPU delegates directly.")
+                tryCpu()
+            }
+            AccelerationPreference.PREFER_GPU -> {
+                Log.i(TAG, "User preference PREFER_GPU: trying GPU first -> CPU fallback.")
+                tryGpu() || tryCpu()
+            }
+            AccelerationPreference.PREFER_NPU -> {
+                Log.i(TAG, "User preference PREFER_NPU: trying NPU first -> GPU -> CPU fallback.")
+                tryNpu() || tryGpu() || tryCpu()
+            }
+            AccelerationPreference.AUTO -> {
+                val hasAuxNpu = hasTfLiteAux(modelPath)
+                Log.i(TAG, "AUTO preference heuristic: hasTfLiteAux=$hasAuxNpu, isFlagshipSnapdragon=$isFlagshipSnapdragon")
+                if (isFlagshipSnapdragon && hasAuxNpu) {
+                    tryNpu() || tryGpu() || tryCpu()
+                } else {
+                    tryGpu() || (isFlagshipSnapdragon && tryNpu()) || tryCpu()
+                }
+            }
         }
+
+        if (success) return true
+
+        val err = "LiteRtLlmEngine failed to load model '$modelPath' across attempted tiers for preference $pref."
+        Log.e(TAG, err)
+        throw InferenceException(err)
     }
 
     override fun streamInference(prompt: String, callback: TokenListener) {

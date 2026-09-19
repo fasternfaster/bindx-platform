@@ -173,11 +173,15 @@ class InferencePipeline(
         callback: IInferenceCallback,
         startTime: Long
     ) {
+        val tuningPrefs = ModelTuningPrefs.prefs(context)
+        val accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, selectedModel?.modelId)
+
         // Residency: keep last-used LLM + Piper warm when possible.
-        // Evict ONNX only when we must load a *new* GGUF (headroom / LMKD). If the LLM is
+        // Evict ONNX only when we must load a *new* GGUF or different acceleration target (headroom / LMKD). If the LLM is
         // already resident, Piper stays warm for post-reply or overlapping sentence TTS.
         val isModelCurrent = selectedModel != null &&
             app.lifecycleManager.loadedModelId == selectedModel.modelId &&
+            app.lifecycleManager.loadedAccelerationPreference == accelPref &&
             app.nativeEngine.isReady()
         if (!isModelCurrent) {
             try {
@@ -188,16 +192,15 @@ class InferencePipeline(
                 Log.w(TAG, "ONNX unload before LLM skipped: ${e.message}")
             }
         } else {
-            Log.i(TAG, "LLM already resident (${selectedModel?.modelId}); keeping warm Piper if any")
+            Log.i(TAG, "LLM already resident (${selectedModel?.modelId}, accel=$accelPref); keeping warm Piper if any")
         }
 
         if (selectedModel != null) {
             if (!isModelCurrent) {
                 try {
-                    Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId})")
+                    Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId}, accel=$accelPref)")
                     val uri = Uri.parse(selectedModel.fileUriString)
                     val fd = app.safModelLoader.openNativeFd(uri)
-                    val tuningPrefs = ModelTuningPrefs.prefs(context)
                     val nCtx = ModelTuningPrefs.resolveNCtx(tuningPrefs, selectedModel.modelId)
                     val nThreads = ModelTuningPrefs.resolveThreads(tuningPrefs, selectedModel.modelId)
                     val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, selectedModel.modelId)
@@ -219,12 +222,13 @@ class InferencePipeline(
                         topP = topP,
                         topK = topK,
                         modelFormat = format,
-                        modelUri = selectedModel.fileUriString
+                        modelUri = selectedModel.fileUriString,
+                        accelerationPreference = accelPref
                     )
-                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature)")
+                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, accel=$accelPref, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature)")
                     val loaded = app.nativeEngine.loadModel(fd, selectedModel.sizeBytes, config)
                     if (loaded) {
-                        app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier)
+                        app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier, accelPref)
                     } else {
                         Log.e(TAG, "Native loadModel returned false for: ${selectedModel.modelId}")
                         callback.onError(BindXError.ERROR_INTERNAL, "Failed to load model '${selectedModel.displayName}' into native engine.")
@@ -256,7 +260,6 @@ class InferencePipeline(
         val prompt = request.prompt
 
         // Hub Model Tuning prefs (per modelId) — temperature / maxTokens / top_k / top_p
-        val tuningPrefs = ModelTuningPrefs.prefs(context)
         val modelId = selectedModel?.modelId
         val maxTokens = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, request.maxTokens)
         val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, modelId, request.temperature)

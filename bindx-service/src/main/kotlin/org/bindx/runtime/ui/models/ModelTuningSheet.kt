@@ -287,6 +287,10 @@ fun ModelTuningSheet(
     var topK by remember { mutableFloatStateOf(savedTopK.toFloat()) }
     var topP by remember { mutableFloatStateOf(savedTopP) }
     var temperature by remember { mutableFloatStateOf(savedTemp) }
+    val savedAccel = remember(model.modelId) {
+        ModelTuningPrefs.resolveAccelerationPreference(prefs, model.modelId)
+    }
+    var selectedAccel by remember { mutableStateOf(savedAccel) }
     var advancedExpanded by remember { mutableStateOf(false) }
 
     val actManager = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -622,6 +626,92 @@ fun ModelTuningSheet(
                             )
                         }
 
+                        Column {
+                            TuningKnobLabel(
+                                title = "Hardware acceleration",
+                                valueText = when (selectedAccel) {
+                                    org.bindx.runtime.engine.AccelerationPreference.AUTO -> "Auto"
+                                    org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU -> "GPU"
+                                    org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> "NPU"
+                                    org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY -> "CPU Only"
+                                },
+                                help = "Choose execution target or let BindX pick the fastest"
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            val accelOptions = listOf(
+                                Triple(
+                                    org.bindx.runtime.engine.AccelerationPreference.AUTO,
+                                    "Auto (Recommended)",
+                                    "Adaptive cascade: selects Hexagon NPU for AOT models, Adreno GPU OpenCL for standard bundles, or CPU."
+                                ),
+                                Triple(
+                                    org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU,
+                                    "Prefer GPU (Adreno OpenCL)",
+                                    "Fastest for standard LiteRT bundles (~43 tok/s on 8 Elite). Direct OpenCL shader execution."
+                                ),
+                                Triple(
+                                    org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU,
+                                    "Prefer NPU (Qualcomm Hexagon)",
+                                    "Highest power efficiency. If model lacks AOT QNN subgraphs, LiteRT falls back to runtime compiler plugin."
+                                ),
+                                Triple(
+                                    org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY,
+                                    "CPU Only (NEON Vectorized)",
+                                    "Bypasses all GPU/NPU drivers (~32 tok/s). Highest compatibility; prevents GPU thermal throttling."
+                                )
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                accelOptions.forEach { (option, title, desc) ->
+                                    val isSelected = selectedAccel == option
+                                    Card(
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (isSelected) Color(0xFF1B2A32) else Color(0xFF252525)
+                                        ),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isSelected) Color(0xFF00B0FF) else Color(0xFF37474F)
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { selectedAccel = option }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = isSelected,
+                                                onClick = { selectedAccel = option },
+                                                colors = RadioButtonDefaults.colors(
+                                                    selectedColor = Color(0xFF00B0FF),
+                                                    unselectedColor = Color.Gray
+                                                )
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = title,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    fontSize = 13.sp,
+                                                    color = if (isSelected) Color(0xFF80D8FF) else Color.White
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = desc,
+                                                    fontSize = 11.sp,
+                                                    color = if (isSelected) Color(0xFFB0BEC5) else Color.Gray,
+                                                    lineHeight = 14.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // TEXT_LLM / VISION: max tokens primary; sampling knobs in Advanced
                         if (isTextLikeSampling) {
                             Column {
@@ -884,6 +974,7 @@ fun ModelTuningSheet(
                             val editor = prefs.edit()
                                 .putInt(ModelTuningPrefs.ctxKey(model.modelId), contextSize)
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
+                                .putString(ModelTuningPrefs.accelKey(model.modelId), selectedAccel.name)
                             if (isTextLikeSampling) {
                                 editor
                                     .putInt(ModelTuningPrefs.maxTokensKey(model.modelId), maxTokens.toInt())

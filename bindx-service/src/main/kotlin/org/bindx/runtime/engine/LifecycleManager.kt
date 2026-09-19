@@ -65,6 +65,7 @@ class LifecycleManager(
     var loadedModelId: String? = null
     var loadedModelTier: String? = null
     var loadedModelModality: String? = null
+    var loadedAccelerationPreference: AccelerationPreference? = null
 
     // Master user kill-switches
     var isTextEnabled: Boolean = true
@@ -140,6 +141,7 @@ class LifecycleManager(
                 loadedModelId = null
                 loadedModelTier = null
                 loadedModelModality = null
+                loadedAccelerationPreference = null
 
                 onIdleTimeout()
             }
@@ -168,11 +170,17 @@ class LifecycleManager(
         }
     }
 
-    fun setModelLoaded(modelId: String, modality: String, tier: String) {
+    fun setModelLoaded(
+        modelId: String,
+        modality: String,
+        tier: String,
+        accel: AccelerationPreference = AccelerationPreference.AUTO
+    ) {
         isModelLoaded.set(true)
         loadedModelId = modelId
         loadedModelModality = modality
         loadedModelTier = tier
+        loadedAccelerationPreference = accel
         idleJob?.cancel()
     }
 
@@ -186,6 +194,7 @@ class LifecycleManager(
         loadedModelId = null
         loadedModelTier = null
         loadedModelModality = null
+        loadedAccelerationPreference = null
         onIdleTimeout()
     }
 }

@@ -354,7 +354,14 @@ class TestControlReceiver : BroadcastReceiver() {
                 val systemPrompt = intent.getStringExtra("systemPrompt")
                 val maxTokens = intent.getIntExtra("maxTokens", 128)
                 val modality = intent.getStringExtra("modality") ?: Modality.TEXT_LLM
-                Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality")
+                val accelExtra = intent.getStringExtra("accel")
+                if (!accelExtra.isNullOrBlank() && !modelId.isNullOrBlank()) {
+                    org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
+                        .edit()
+                        .putString(org.bindx.runtime.ui.models.ModelTuningPrefs.accelKey(modelId), accelExtra.trim().uppercase())
+                        .apply()
+                }
+                Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra")
                 scope.launch {
                     try {
                         val appInfo = AuthorizedApp(
