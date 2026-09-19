@@ -74,3 +74,5 @@ models/
 # Audio & Test artifacts
 *.wav
 
+# Generated documentation bundles
+BINDX_ALL_DOCS.md
