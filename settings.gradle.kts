@@ -1,4 +1,4 @@
-﻿pluginManagement {
+pluginManagement {
     repositories {
         google {
             content {
@@ -28,6 +28,10 @@ includeBuild("../bindx-open") {
         substitute(module("org.bindx:client")).using(project(":sdk"))
     }
 }
+
+// Core Runtime Modules & Engines
+include(":bindx-common")
+include(":engine-litert")
 
 // Standalone Android Applications
 include(":bindx-service")

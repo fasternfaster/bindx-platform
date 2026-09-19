@@ -141,6 +141,25 @@ class BindXService : Service() {
         }
     }
 
+    companion object {
+        const val ACTION_ELEVATE_FOREGROUND = "org.bindx.runtime.action.ELEVATE_FOREGROUND"
+        const val ACTION_DROP_FOREGROUND = "org.bindx.runtime.action.DROP_FOREGROUND"
+        const val EXTRA_APP_NAME = "extra_app_name"
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_ELEVATE_FOREGROUND -> {
+                val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: lastInferenceAppName
+                incrementActiveInference(appName)
+            }
+            ACTION_DROP_FOREGROUND -> {
+                dropForeground()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
     override fun onBind(intent: Intent?): IBinder = binder
 
     private suspend fun handleInference(callingUid: Int, request: InferenceRequest, callback: IInferenceCallback) {
@@ -241,9 +260,10 @@ class BindXService : Service() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private var lastInferenceAppName: String = "Spoke"
-    private val stopForegroundRunnable = Runnable {
+    private fun dropForeground() {
         synchronized(this) {
-            if (activeInferenceCount != 0) return@Runnable
+            activeInferenceCount = 0
+            mainHandler.removeCallbacks(stopForegroundRunnable)
             try {
                 if (wakeLock?.isHeld == true) {
                     wakeLock?.release()
@@ -258,10 +278,15 @@ class BindXService : Service() {
                     @Suppress("DEPRECATION")
                     stopForeground(true)
                 }
+                Log.i("BindXService", "Dropped foreground service state cleanly on idle timeout.")
             } catch (e: Exception) {
                 Log.w("BindXService", "Could not stop foreground: ${e.message}")
             }
         }
+    }
+
+    private val stopForegroundRunnable = Runnable {
+        dropForeground()
     }
 
     private fun incrementActiveInference(appName: String) {
@@ -289,9 +314,12 @@ class BindXService : Service() {
         synchronized(this) {
             activeInferenceCount = maxOf(0, activeInferenceCount - 1)
             if (activeInferenceCount == 0) {
-                // Brief grace so sequential LLM then TTS does not flash two notifications.
-                mainHandler.removeCallbacks(stopForegroundRunnable)
-                mainHandler.postDelayed(stopForegroundRunnable, 450L)
+                if (app.lifecycleManager.isModelLoaded.get()) {
+                    postInferenceNotification(lastInferenceAppName, "Model resident (idle warm)")
+                } else {
+                    mainHandler.removeCallbacks(stopForegroundRunnable)
+                    mainHandler.postDelayed(stopForegroundRunnable, 450L)
+                }
             } else {
                 postInferenceNotification(lastInferenceAppName, "Preparing your answer…")
             }

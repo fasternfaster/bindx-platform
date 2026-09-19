@@ -61,5 +61,5 @@ dependencies {
 }
 
 
-// Shared sideload signing (debug + release). See keystore/README.md ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

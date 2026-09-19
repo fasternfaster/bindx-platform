@@ -1,7 +1,12 @@
 package org.bindx.runtime.engine
 
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import org.bindx.core.Modality
+import org.bindx.runtime.service.BindXService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,9 +21,16 @@ import java.util.concurrent.atomic.AtomicInteger
  * or until [idleTimeoutMs] after the last job finishes. Refcounts overlapping
  * TEXT_LLM + TTS so a finishing TTS chunk cannot idle-unload a live generate.
  *
+ * Hardened against Samsung Chimera (CEM) and cgroup freezer kills:
+ * - Acquires PARTIAL_WAKE_LOCK immediately on inference start.
+ * - Elevates BindXService to ForegroundService with ongoing notification.
+ * - On idle timeout, releases wake lock and drops foreground so Android reclaims
+ *   the process cleanly only when truly idle.
+ *
  * @param idleTimeoutMs default 60s (clamp 30–120s). Pref `model_idle_timeout_ms`.
  */
 class LifecycleManager(
+    private val context: Context,
     private val nativeEngine: InferenceEngine,
     private val onnxEngine: OnnxEngine? = null,
     private val whisperEngine: WhisperEngine? = null,
@@ -39,6 +51,16 @@ class LifecycleManager(
     private var idleJob: Job? = null
     private val activeInferences = AtomicInteger(0)
     val isModelLoaded = AtomicBoolean(false)
+
+    private val wakeLock: PowerManager.WakeLock? by lazy {
+        try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bindx:inference_lifecycle")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to create WakeLock: ${e.message}")
+            null
+        }
+    }
 
     var loadedModelId: String? = null
     var loadedModelTier: String? = null
@@ -62,11 +84,37 @@ class LifecycleManager(
         unloadNow()
     }
 
+    fun onInferenceStart() = onInferenceStarted()
+
     fun onInferenceStarted() {
         idleJob?.cancel()
         idleJob = null
         val n = activeInferences.incrementAndGet()
         Log.d(TAG, "inference start active=$n (idle cancelled)")
+
+        // 1. Acquire PARTIAL_WAKE_LOCK to prevent CPU throttling & cgroup freezing (do_freezer_trap)
+        try {
+            if (wakeLock?.isHeld != true) {
+                wakeLock?.acquire(180_000L) // 3 minute safety timeout
+                Log.d(TAG, "Acquired PARTIAL_WAKE_LOCK for inference lifecycle")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to acquire PARTIAL_WAKE_LOCK: ${e.message}")
+        }
+
+        // 2. Explicitly call context.startForegroundService() with ongoing notification
+        try {
+            val intent = Intent(context, BindXService::class.java).apply {
+                action = BindXService.ACTION_ELEVATE_FOREGROUND
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to startForegroundService: ${e.message}")
+        }
     }
 
     fun onInferenceFinished() {
@@ -92,7 +140,31 @@ class LifecycleManager(
                 loadedModelId = null
                 loadedModelTier = null
                 loadedModelModality = null
+
+                onIdleTimeout()
             }
+        }
+    }
+
+    fun onIdleTimeout() {
+        // Release wake lock
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+                Log.d(TAG, "Released PARTIAL_WAKE_LOCK on idle timeout")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to release PARTIAL_WAKE_LOCK: ${e.message}")
+        }
+
+        // Drop foreground so Android can reclaim process cleanly when truly idle
+        try {
+            val intent = Intent(context, BindXService::class.java).apply {
+                action = BindXService.ACTION_DROP_FOREGROUND
+            }
+            context.startService(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to dispatch ACTION_DROP_FOREGROUND: ${e.message}")
         }
     }
 
@@ -114,5 +186,6 @@ class LifecycleManager(
         loadedModelId = null
         loadedModelTier = null
         loadedModelModality = null
+        onIdleTimeout()
     }
 }

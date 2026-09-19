@@ -84,6 +84,44 @@ class HardwareAssetMatrixTest {
     }
 
     @Test
+    fun testTier1LiteRtLlmFullyAcceleratedOnSnapdragon() {
+        val report = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            isQnnActive = true
+        )
+        assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+        assertEquals("🟢 NPU (LiteRT)", report.badge)
+        assertTrue(report.userMessage.contains("LiteRT-LM"))
+    }
+
+    @Test
+    fun testTier2LiteRtLlmGpuAcceleratedOnSnapdragon() {
+        val report = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            activeBackend = "Qualcomm Adreno GPU"
+        )
+        assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+        assertEquals("🟢 GPU (LiteRT)", report.badge)
+        assertTrue(report.userMessage.contains("Adreno GPU"))
+    }
+
+    @Test
+    fun testLiteRtLlmCpuFallbackWhenNpuFails() {
+        val report = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            activeBackend = "CPU"
+        )
+        assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
+        assertEquals("🟡 CPU Fallback", report.badge)
+    }
+
+    @Test
     fun testMissingSidecarWarning() {
         val report = HardwareAssetMatrix.evaluate(
             modelUriOrPath = "content://saf/model.gguf",

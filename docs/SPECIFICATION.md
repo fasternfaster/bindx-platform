@@ -474,6 +474,30 @@ The long-term vision of BindX is to serve as a **multi-capable local inference e
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
+
+### Current Model Engine Support Matrix (Snapdragon 8 Elite / SM8750 Baseline)
+
+| Format | Engine Implementation | Runtime Module | Primary Hardware Target | Acceleration Preference | SM8750 Throughput / Latency | Supported / Tested Models |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`.litertlm`** | `LiteRtLlmEngine` (Google LiteRT-LM 0.17+) | `:engine-litert` | Qualcomm Adreno 830 GPU (`libOpenCL.so` / MLDrift) | `AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY` | **42.9 tok/s** (~23 ms/tok) on GPU; **31.7 tok/s** on CPU; **15.5 tok/s** on NPU compiler plugin | `gemma-4-E2B-it.litertlm`, `gemma-4-E4B-it.litertlm` |
+| **`.gguf`** | `LlamaEngine` (native `bindx_llama` / llama.cpp) | `:bindx-service` | Multi-core ARM CPU (NEON / KleidiAI) | `AUTO`, `CPU_ONLY` | **81.8 tok/s** (Qwen 0.5B); **28–35 tok/s** (Gemma 2B Q4_0); **45 tok/s** (Bonsai 1.7B) | `qwen2.5-0.5b-instruct-q4_k_m.gguf`, `gemma-4-E2B_q4_0-it.gguf`, `Bonsai-1.7B-Q1_0.gguf` |
+| **`.bin` / `.serialized.bin`** | `QnnEngine` (Qualcomm QNN 2.22 SDK) | `:bindx-service` | Qualcomm Hexagon HTP v79 NPU | `PREFER_NPU`, `AUTO` | Direct NPU execution (sub-15 ms latency) | Qualcomm AI Hub QNN Context Binaries (`part1_of_4.bin`...`part4_of_4.bin`) |
+| **`.onnx` (Audio TTS)** | `SherpaOnnxEngine` / Piper | `:bindx-service` | ARM CPU / NNAPI | Default | Real-time factor < 0.15 (mid-gen streaming) | `piper-en_US-lessac-low.onnx`, `en_US-ryan-medium.onnx` |
+| **`.bin` / `.onnx` (Audio STT)** | `WhisperEngine` (`whisper.cpp` / Sherpa) | `:bindx-service` | ARM CPU (NEON) | Default | Batch transcription < 1.2s per 5s audio | `whisper-tiny.en.bin` |
+
+### Acceleration Preference & Hardware Cascade
+
+1. **`AUTO` (Default):**
+   - For `.litertlm` bundles: binary is inspected for ahead-of-time (AOT) Qualcomm subgraphs (`TF_LITE_AUX`). If present, routes directly to Hexagon NPU. If absent, routes directly to Adreno GPU via OpenCL. Falls back to multi-core CPU.
+   - For `.gguf`: routes to high-efficiency NEON vector CPU.
+   - For `.serialized.bin`: routes to Qualcomm Hexagon HTP NPU.
+2. **`PREFER_GPU`:**
+   - Targets Qualcomm Adreno GPU OpenCL compute kernels directly. Bypasses NPU. Falls back to CPU if GPU driver fails or shaders fail to compile.
+3. **`PREFER_NPU`:**
+   - Targets Qualcomm Hexagon Tensor Processor (HTP). Ideal for battery conservation and sustained execution without thermal throttling. Falls back to GPU, then CPU.
+4. **`CPU_ONLY`:**
+   - Disables all accelerator delegates. Forces execution onto CPU cores via multi-threaded NEON / KleidiAI kernels.
+
 1. **Single App / Session Multi-Modality:** A single chat session can seamlessly interweave multiple models and modalities:
    - Voice input transcribed via STT (`whisper.cpp`).
    - Reasoning and conversational generation executed via quantized LLM (`llama.cpp`).

@@ -41,7 +41,7 @@ class BindXApplication : Application() {
         val timeout = LifecycleManager.clampIdleTimeoutMs(
             prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
         )
-        LifecycleManager(nativeEngine, onnxEngine, whisperEngine, idleTimeoutMs = timeout)
+        LifecycleManager(this, nativeEngine, onnxEngine, whisperEngine, idleTimeoutMs = timeout)
     }
     val safModelLoader by lazy { SafModelLoader(this) }
     val appAuthenticator by lazy { AppAuthenticator(this, database) }

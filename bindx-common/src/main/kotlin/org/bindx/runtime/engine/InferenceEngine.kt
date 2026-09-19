@@ -11,7 +11,8 @@ enum class ModelFormat {
     AUTO,
     GGUF,
     QNN_SERIALIZED_BIN,
-    GENIE_BUNDLE
+    GENIE_BUNDLE,
+    LITERT_BUNDLE
 }
 
 class InferenceException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
@@ -21,6 +22,7 @@ data class EngineConfig(
     val threadCount: Int = 4,
     val temperature: Float = 0.7f,
     val topP: Float = 0.9f,
+    val topK: Int = 40,
     val modelFormat: ModelFormat = ModelFormat.AUTO,
     val modelUri: String? = null
 )
@@ -28,4 +30,3 @@ data class EngineConfig(
 fun interface TokenListener {
     fun onToken(token: String): Boolean // Return false to cancel generation
 }
-

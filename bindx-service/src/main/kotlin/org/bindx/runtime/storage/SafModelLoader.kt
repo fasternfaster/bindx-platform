@@ -239,7 +239,8 @@ class SafModelLoader(private val context: Context) {
             !name.contains("mmproj", ignoreCase = true) && (
                 name.endsWith(".gguf", ignoreCase = true) || name.endsWith(".bin", ignoreCase = true) ||
                 name.endsWith(".task", ignoreCase = true) || name.endsWith(".onnx", ignoreCase = true) ||
-                name.endsWith(".tflite", ignoreCase = true) || name.endsWith(".safetensors", ignoreCase = true)
+                name.endsWith(".tflite", ignoreCase = true) || name.endsWith(".litertlm", ignoreCase = true) ||
+                name.endsWith(".safetensors", ignoreCase = true)
             )
         }
 
@@ -312,11 +313,15 @@ class SafModelLoader(private val context: Context) {
                 file.name.endsWith(".serialized.bin", ignoreCase = true) ||
                 sidecar?.engine?.contains("qnn", ignoreCase = true) == true
 
+            val isLiteRt = file.name.endsWith(".litertlm", ignoreCase = true) ||
+                file.name.endsWith(".tflite", ignoreCase = true)
+
             val modality = ModelModalityClassifier.resolveModality(
                 sidecarModality = sidecar?.modality,
                 fileModality = fileModality,
                 hasProjector = matchingProjector != null,
-                isGenieOrQnn = isGenieOrQnn
+                isGenieOrQnn = isGenieOrQnn,
+                isLiteRt = isLiteRt
             )
 
             val tier = sidecar?.tier ?: when {
@@ -1016,12 +1021,13 @@ internal object ModelModalityClassifier {
         sidecarModality: String?,
         fileModality: String?,
         hasProjector: Boolean,
-        isGenieOrQnn: Boolean = false
+        isGenieOrQnn: Boolean = false,
+        isLiteRt: Boolean = false
     ): String {
         sidecarModality?.takeIf { Modality.isUsable(it) }?.let { return it }
         fileModality?.takeIf { Modality.isUsable(it) }?.let { return it }
         if (hasProjector) return Modality.VISION
-        if (isGenieOrQnn) return Modality.TEXT_LLM
+        if (isGenieOrQnn || isLiteRt) return Modality.TEXT_LLM
         return Modality.UNCLASSIFIED
     }
 }

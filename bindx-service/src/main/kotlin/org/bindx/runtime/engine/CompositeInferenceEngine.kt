@@ -7,7 +7,7 @@ class CompositeInferenceEngine(
     private val context: Context,
     val llamaEngine: LlamaEngine = LlamaEngine(context),
     val qnnEngine: QnnEngine = QnnEngine(context),
-    val genieXEngine: GenieXEngine = GenieXEngine(context)
+    val liteRtLlmEngine: LiteRtLlmEngine = LiteRtLlmEngine(context)
 ) : InferenceEngine {
 
     companion object {
@@ -20,7 +20,7 @@ class CompositeInferenceEngine(
 
     val activeEngineName: String
         get() = when (activeEngine) {
-            genieXEngine -> "GenieX NPU (HTP)"
+            liteRtLlmEngine -> "LiteRT-LM (${liteRtLlmEngine.getActiveBackendName()})"
             qnnEngine -> "QNN HTP NPU"
             else -> "CPU"
         }
@@ -30,38 +30,25 @@ class CompositeInferenceEngine(
         activeEngine.unload()
 
         val isSnapdragonFlagship = HardwareAssetMatrix.isSnapdragonFlagship()
-        val isGenieBundle = params.modelFormat == ModelFormat.GENIE_BUNDLE ||
-                (params.modelUri?.contains("genie_config.json", ignoreCase = true) == true) ||
-                (params.modelUri?.contains("geniex", ignoreCase = true) == true) ||
-                (params.modelUri?.contains("qwen3_4b", ignoreCase = true) == true)
+
+        val isLiteRtBundle = params.modelFormat == ModelFormat.LITERT_BUNDLE ||
+                (params.modelUri?.endsWith(".litertlm", ignoreCase = true) == true) ||
+                (params.modelUri?.endsWith(".tflite", ignoreCase = true) == true)
+
+        if (isLiteRtBundle) {
+            Log.i(TAG, "Routing model to LiteRtLlmEngine (.litertlm bundle)")
+            val loaded = liteRtLlmEngine.loadModel(fd, fileSize, params)
+            if (loaded) {
+                activeEngine = liteRtLlmEngine
+                return true
+            }
+            Log.e(TAG, "LiteRtLlmEngine loadModel failed for .litertlm bundle.")
+            return false
+        }
 
         val isSerializedBin = params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
                 (params.modelUri?.endsWith(".bin", ignoreCase = true) == true) ||
                 (params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true)
-
-        if (isGenieBundle) {
-            if (isSnapdragonFlagship && genieXEngine.isAvailable()) {
-                Log.i(TAG, "Routing GENIE_BUNDLE to GenieXEngine (Snapdragon flagship Hexagon NPU)")
-                try {
-                    val loaded = genieXEngine.loadModel(fd, fileSize, params)
-                    if (loaded) {
-                        activeEngine = genieXEngine
-                        return true
-                    }
-                    throw InferenceException("GenieXEngine returned false for GENIE_BUNDLE. Refusing LlamaEngine fallback.")
-                } catch (e: InferenceException) {
-                    Log.e(TAG, "GenieXEngine loadModel failed: ${e.message}", e)
-                    throw e
-                } catch (e: Exception) {
-                    Log.e(TAG, "GenieXEngine loadModel threw unexpected error: ${e.message}", e)
-                    throw InferenceException("Failed to load GENIE_BUNDLE into GenieXEngine: ${e.message}", e)
-                }
-            } else {
-                val err = "GenieXEngine not available or device is not Snapdragon flagship for GENIE_BUNDLE. Refusing LlamaEngine CPU fallback."
-                Log.e(TAG, err)
-                throw InferenceException(err)
-            }
-        }
 
         if (isSerializedBin) {
             if (isSnapdragonFlagship && qnnEngine.isAvailable()) {
@@ -90,7 +77,7 @@ class CompositeInferenceEngine(
     }
 
     override fun unload() {
-        genieXEngine.unload()
+        liteRtLlmEngine.unload()
         qnnEngine.unload()
         llamaEngine.unload()
     }

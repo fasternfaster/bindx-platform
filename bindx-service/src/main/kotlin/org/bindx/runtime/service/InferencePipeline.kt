@@ -196,17 +196,17 @@ class InferencePipeline(
                 try {
                     Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId})")
                     val uri = Uri.parse(selectedModel.fileUriString)
-                    val isGenieBundle = selectedModel.fileUriString.contains("genie_config.json", ignoreCase = true) ||
-                        selectedModel.fileUriString.contains("geniex", ignoreCase = true) ||
-                        selectedModel.fileUriString.contains("qwen3_4b", ignoreCase = true) ||
-                        (selectedModel.fileUriString.startsWith("file://") && java.io.File(uri.path ?: "").isDirectory)
-
-                    val fd = if (isGenieBundle) -1 else app.safModelLoader.openNativeFd(uri)
+                    val fd = app.safModelLoader.openNativeFd(uri)
                     val tuningPrefs = ModelTuningPrefs.prefs(context)
                     val nCtx = ModelTuningPrefs.resolveNCtx(tuningPrefs, selectedModel.modelId)
                     val nThreads = ModelTuningPrefs.resolveThreads(tuningPrefs, selectedModel.modelId)
+                    val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, selectedModel.modelId)
+                    val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, selectedModel.modelId)
+                    val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, selectedModel.modelId, request.temperature)
                     val format = when {
-                        isGenieBundle -> org.bindx.runtime.engine.ModelFormat.GENIE_BUNDLE
+                        selectedModel.fileUriString.endsWith(".litertlm", ignoreCase = true) ||
+                        selectedModel.fileUriString.endsWith(".tflite", ignoreCase = true) ->
+                            org.bindx.runtime.engine.ModelFormat.LITERT_BUNDLE
                         selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
                         selectedModel.fileUriString.endsWith(".serialized.bin", ignoreCase = true) ->
                             org.bindx.runtime.engine.ModelFormat.QNN_SERIALIZED_BIN
@@ -215,10 +215,13 @@ class InferencePipeline(
                     val config = org.bindx.runtime.engine.EngineConfig(
                         contextLength = nCtx,
                         threadCount = nThreads,
+                        temperature = temperature,
+                        topP = topP,
+                        topK = topK,
                         modelFormat = format,
                         modelUri = selectedModel.fileUriString
                     )
-                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, nCtx=$nCtx, nThreads=$nThreads)")
+                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature)")
                     val loaded = app.nativeEngine.loadModel(fd, selectedModel.sizeBytes, config)
                     if (loaded) {
                         app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier)
@@ -238,11 +241,12 @@ class InferencePipeline(
         // Decide route label using HardwareAssetMatrix
         val modelName = selectedModel?.displayName ?: "On-Device Neural Engine"
         val activeEngineName = (app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.activeEngineName
-        val isNpuActive = activeEngineName == "GenieX NPU (HTP)" || activeEngineName == "QNN HTP NPU"
+        val isNpuActive = activeEngineName?.contains("NPU", ignoreCase = true) == true
         val optReport = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
             modelUriOrPath = selectedModel?.fileUriString ?: "",
             hasSidecar = selectedModel?.hasSidecar ?: false,
-            isQnnActive = isNpuActive
+            isQnnActive = isNpuActive,
+            activeBackend = activeEngineName
         )
         val route = optReport.formatRouteLabel(modelName)
         callback.onRoutingDecided(route)

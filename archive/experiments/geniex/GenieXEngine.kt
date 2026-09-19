@@ -1,4 +1,4 @@
-package org.bindx.runtime.engine
+package org.bindx.runtime.engine.archive
 
 import android.content.Context
 import android.util.Log
@@ -12,9 +12,18 @@ import com.geniex.sdk.bean.RuntimeIdValue
 import com.geniex.sdk.bean.SamplerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.bindx.runtime.engine.EngineConfig
+import org.bindx.runtime.engine.HardwareAssetMatrix
+import org.bindx.runtime.engine.InferenceEngine
+import org.bindx.runtime.engine.InferenceException
+import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.storage.SafModelLoader
 import java.io.File
 
+/**
+ * Archived legacy experiment for raw Qualcomm GenieX / QAIRT execution.
+ * Moved out of active compilation path to archive/experiments/geniex/.
+ */
 class GenieXEngine(private val context: Context) : InferenceEngine {
 
     companion object {
@@ -162,7 +171,7 @@ class GenieXEngine(private val context: Context) : InferenceEngine {
 
             val input = LlmCreateInput(
                 model_name = modelName,
-                model_path = configFile.absolutePath, // <-- Points to genie_config.json so parent_path() resolves to candidateDir
+                model_path = configFile.absolutePath,
                 tokenizer_path = tokenizerPath,
                 config = modelConfig,
                 runtime_id = RuntimeIdValue.QAIRT.value,

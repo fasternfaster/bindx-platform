@@ -49,5 +49,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

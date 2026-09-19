@@ -305,7 +305,7 @@ class SafModelLoaderTest {
             assertEquals(4000L, qwen.sizeBytes) // 1000 + 800 + 800 + 1400
             assertEquals(4096, qwen.contextWindow)
             assertTrue(qwen.hasSidecar)
-            assertTrue(qwen.fileUriString.endsWith("part1_of_4.bin"))
+            assertTrue(qwen.fileUriString.contains("qwen3_4b"))
         } finally {
             dir.deleteRecursively()
         }

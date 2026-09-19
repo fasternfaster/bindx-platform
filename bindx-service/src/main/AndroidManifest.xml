@@ -31,6 +31,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.BindX">
 
+        <!-- Allow dynamic linking to vendor OpenCL implementation for GPU samplers and LiteRT acceleration -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+
         <!-- Main Dashboard: model folder picker, connected apps, modality switches, audit log -->
         <activity
             android:name=".ui.MainActivity"

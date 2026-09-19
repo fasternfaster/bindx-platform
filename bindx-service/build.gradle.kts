@@ -60,12 +60,18 @@ android {
 
     // 16KB devices (S25): uncompressed JNI so AGP 8.5+ zip-aligns .so to 16KB.
     // Naive extract+compress made the system checker report "Unknown error"
-    // even for ELF-aligned libs. NDK libomp.so is 4KB ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â never package it.
+    // even for ELF-aligned libs. NDK libomp.so is 4KB — never package it.
     packaging {
         jniLibs {
             keepDebugSymbols.add("**/libbindx_whisper.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"
+            // Exclude legacy Hexagon HTP skels, keeping only V79 for SM8750 (Snapdragon 8 Elite) test device
+            excludes += "**/libQnnHtpV68*.so"
+            excludes += "**/libQnnHtpV69*.so"
+            excludes += "**/libQnnHtpV73*.so"
+            excludes += "**/libQnnHtpV75*.so"
+            excludes += "**/libQnnHtpV81*.so"
             pickFirsts += "**/libQnn*.so"
             pickFirsts += "**/libc++_shared.so"
         }
@@ -73,7 +79,6 @@ android {
 }
 
 dependencies {
-    implementation("com.qualcomm.qti:geniex-android:0.3.5")
     implementation(libs.bindx.spec)
 
     implementation(libs.androidx.core.ktx)
@@ -103,6 +108,10 @@ dependencies {
     // ONNX Runtime Android Engine
     implementation(libs.onnxruntime.android)
 
+    // Runtime Submodules & Engines
+    implementation(project(":bindx-common"))
+    implementation(project(":engine-litert"))
+
     // Testing
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
@@ -113,5 +122,11 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â NOT a Play upload key.
+// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
+    compilerOptions {
+        freeCompilerArgs.add("-Xskip-metadata-version-check")
+    }
+}
