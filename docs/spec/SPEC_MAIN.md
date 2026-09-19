@@ -65,6 +65,8 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 
 ## 3. Master Requirement Registry
 
+> **N-Level Hierarchical Convention:** Requirements follow an extensible tree structure (`DOMAIN-NN` root → `DOMAIN-NN.X` subsystem → `DOMAIN-NN.X.Y` leaf component). Full granular implementation status, verification tiers, and test references for all sub-requirements are tracked in [`TRACE.md`](../TRACE.md).
+
 ### Domain: Security & Isolation (`SEC`)
 *   `SEC-01`: Zero-Internet Daemon Boundary (manifest exclusion of `INTERNET`, kernel-enforced socket block)[cite: [2](#cite-2), [3](#cite-3)].
 *   `SEC-02`: Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].

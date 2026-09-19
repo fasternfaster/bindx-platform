@@ -2,18 +2,18 @@
 
 ## 1. Storage Access Framework (SAF) Multi-Directory Indexing (`AST-01`)
 BindX indexes models across internal application storage and external user-mounted document trees:
-*   **Dual-Source Storage Topology:**
+*   **Dual-Source Storage Topology (`AST-01.1`):**
     *   *Default App Storage (Internal):* `/sdcard/Android/data/org.bindx.runtime/files/models/` provides direct, high-speed `file://` access for native memory mapping without requiring runtime SAF permission dialogues. Used for developer pushes via ADB and automated scripts.
     *   *External User Storage (SAF Trees):* Arbitrary user-selected folders (e.g. `/Documents/Models/`, `/Download/AI-Models/`) attached via `ACTION_OPEN_DOCUMENT_TREE`. Read permissions (`FLAG_GRANT_READ_URI_PERMISSION`) are permanently persisted across device reboots via `takePersistableUriPermission`.
-*   **Unified Discovery & Metrics:**
+*   **Unified Discovery & Metrics (`AST-01.2`):**
     *   The model scanner parses both storage tiers concurrently, surfacing active directory counts, paths, model counts, and disk footprints (e.g. `"1 active • 3 models (705 MB)"`).
     *   Surfaces 1-tap folder addition (**Add Model Folder**) and immediate catalog rescan (**Rescan**).
-*   **Storage Deletion in Both Apps:** Users can view disk sizes and delete models via a confirmation dialog in both `bindx-service` and `bindx-ui`.
+*   **Storage Deletion in Both Apps (`AST-01.3`):** Users can view disk sizes and delete models via a confirmation dialog in both `bindx-service` and `bindx-ui`.
 
 ---
 
 ## 2. Model Metadata Sidecar Deserialization & Capability Manifest (`AST-02`)
-Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON sidecar files matching the model file stem:
+Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON sidecar files matching the model file stem (`AST-02.1`):
 
 ```json
 {
@@ -28,8 +28,12 @@ Rich model attributes, runtime engine bindings, and hardware requirements are de
 }
 ```
 
+*   **Sidecar Requirement Matrix (`AST-02.2`):**
+    *   **Piper TTS (`.onnx`) (`AST-02.2.1`):** **Strictly required** (`.onnx.json` containing phoneme mappings and sample rates).
+    *   **GGUF Models (`.gguf`) & LiteRT (`.litertlm`) (`AST-02.2.2`):** **Optional**. The engine reads internal GGUF key-value metadata and LiteRT subgraphs automatically; an adjacent sidecar is only required for custom aliases or parameter overrides.
+    *   *UI & Cache Indication:* Note in the UI that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function.
 *   **Multi-Chip Convention:** When a sidecar defines multiple modalities in `modalities[]` or comma-separated tags, the UI displays multiple compact chips. Omnimodal models render a distinct **Any↔Any** chip.
-*   **Composite Capability Broadcast (AIDL):** The daemon indexes sidecars into an internal SQLite registry (`LocalModelEntity`), broadcasting system capabilities across AIDL via `getSystemCapabilityManifest()`:
+*   **Composite Capability Broadcast (`AST-02.3`):** The daemon indexes sidecars into an internal SQLite registry (`LocalModelEntity`), broadcasting system capabilities across AIDL via `getSystemCapabilityManifest()`:
 
 ```kotlin
 override fun getSystemCapabilityManifest(): CapabilityManifest {
@@ -48,7 +52,7 @@ override fun getSystemCapabilityManifest(): CapabilityManifest {
 ---
 
 ## 3. Curated Mobile Starter Pack (<500MB Suite) (`AST-03`)
-Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total storage footprint:
+Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total storage footprint (`AST-03.1`):
 
 | Modality | Model | File Size | Format | Runtime Engine |
 | :--- | :--- | :--- | :--- | :--- |
@@ -62,14 +66,14 @@ Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total stor
 | **Text-to-Speech (TTS)** | Piper en_US Lessac Medium | 35 MB | ONNX + JSON config | `PiperTtsEngine` |
 
 ### Automated Acquisition Workflows
-*   **ADB Push Script (`install-and-run.bat`):** Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
-*   **In-App Manager (`bindx-ui`):** 1-tap download cards for the starter pack, live Hugging Face marketplace browser, and background download progress notifications.
+*   **ADB Push Script (`install-and-run.bat`) (`AST-03.2`):** Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
+*   **In-App Manager (`bindx-ui`) (`AST-03.3`):** 1-tap download cards for the starter pack, live Hugging Face marketplace browser, and background download progress notifications.
 *   *Direct Download URLs & Manual Setup:* See [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
 
 ---
 
 ## 4. Declarative Recipes & Seamless Onboarding (`AST-04`)
-Spoke applications declare model prerequisites without hardcoding filenames or forcing manual sideloading:
+Spoke applications declare model prerequisites without hardcoding filenames or forcing manual sideloading (`AST-04.1`):
 
 ```kotlin
 val summarizerRecipe = AiRecipe(
@@ -89,7 +93,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
 
 ### Passing Recipes Across Apps
-*   **Case A: BindX Manager Installed (Direct Intent):**
+*   **Case A: BindX Manager Installed (Direct Intent) (`AST-04.2`):**
     ```kotlin
     val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
         setPackage("org.bindx.manager")
@@ -100,7 +104,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
     }
     activityResultLauncher.launch(intent)
     ```
-*   **Case B: BindX Manager Not Installed (Play Store Referrer):**
+*   **Case B: BindX Manager Not Installed (Play Store Referrer) (`AST-04.3`):**
     The SDK encodes recipe parameters into the Play Store URI referrer (`market://details?id=org.bindx.manager&referrer=model%3D...`). Upon first launch, `InstallReferrerClient` triggers the setup modal automatically.
 
 ### Fulfill Recipe Modal Sheet UI
@@ -132,17 +136,27 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 ---
 
 ## 5. Model Selection Governance & UI Filtering (`AST-05`)
-*   **Structured Assignment (`ModelAssigned`):** Spoke apps specify optional filters (modality, family, min context, max size, min tier) and/or a preferred model ID. The daemon returns structured metadata (`modelId`, `displayName`, `family`, `tier`, `context`, `match=EXACT|FILTER|FALLBACK`). Silent model fallbacks are strictly prohibited.
-*   **User Model Enable / Disable Controls:** Users can mark loaded models enabled or disabled globally or per app. Disabled models never appear in `getAvailableModels` and are never assigned to inference tasks.
-*   **Hardware-Asset UI Filtering:** BindX Manager provides filter chips (`NPU Ready` vs `GGUF`) and surfaces pre-download SoC recommendations based on detected chipset capabilities.
-*   **User Model Aliasing:** Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) stored in local preferences. Technical identifiers (`modelId`) and architecture tags remain unaltered in audit records and tuning sheets.
+*   **Structured Assignment (`AST-05.1`):** Spoke apps specify optional filters (modality, family, min context, max size, min tier) and/or a preferred model ID. The daemon returns structured metadata (`modelId`, `displayName`, `family`, `tier`, `context`, `match=EXACT|FILTER|FALLBACK`). Silent model fallbacks are strictly prohibited.
+*   **User Model Enable / Disable Controls (`AST-05.2`):** Users can mark loaded models enabled or disabled globally or per app. Disabled models never appear in `getAvailableModels` and are never assigned to inference tasks.
+*   **Models Tab Redesign (Sort & Filter) (`AST-05.3`):**
+    *   **Top-Level Sort Bar (`AST-05.3.1`):** Dynamic sort controls in BindX Manager with default Modality (`TEXT_LLM` → `VISION` → `AUDIO` → `IMAGE`) → File Size (Descending). Additional options: Name (A–Z), File Size, File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
+    *   **Filter Chips Bar (`AST-05.3.2`):** Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
+*   **Modern Model Card Component (`AST-05.4`):**
+    *   Redesigns the catalog card layout to a responsive multi-line card:
+    *   *Top line:* Model display name, modality badge, format chip (`GGUF`, `LiteRT`).
+    *   *Middle line:* Context length, memory footprint, hardware target chip (`GPU OpenCL`, `CPU NEON`).
+    *   *Bottom bar:* Storage path, file size, status toggle (Enable/Disable), action buttons (Tune, Delete).
+*   **Help Text Pruning via Inline Tooltips (`?`) (`AST-05.5`):**
+    *   Replaces verbose block explanation paragraphs throughout catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap.
+*   **Hardware-Asset UI Filtering (`AST-05.6`):** BindX Manager surfaces pre-download SoC recommendations based on detected chipset capabilities.
+*   **User Model Aliasing (`AST-05.7`):** Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) stored in local preferences. Technical identifiers (`modelId`) and architecture tags remain unaltered in audit records and tuning sheets.
 
 ---
 
 ## 6. System Prompt Override Governance (`AST-06`)
-Hierarchical system prompt layering:
+Hierarchical system prompt layering (`AST-06.1`):
 1.  **Per-Model Default:** Defined in the JSON sidecar or Model Tuning sheet for that weights file.
 2.  **Per-App Override:** Configured per spoke in BindX Settings.
 3.  **Spoke Request:** Custom prompt passed dynamically in `InferenceRequest`.
 *   **Precedence Hierarchy:** Spoke Request → Per-App Override → Per-Model Default → Engine Default.
-*   **Voice Mode System Hint:** In interactive voice mode, `VOICE_MODE_SYSTEM_HINT` asks the model for answer-first, concise spoken prose (avoiding think-tag coaching).
+*   **Voice Mode System Hint (`AST-06.2`):** In interactive voice mode, `VOICE_MODE_SYSTEM_HINT` asks the model for answer-first, concise spoken prose (avoiding think-tag coaching).

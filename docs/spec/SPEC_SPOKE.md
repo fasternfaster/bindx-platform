@@ -1,18 +1,23 @@
 # Specification: Spoke UX, Observability & Voice Duplex (`SPOKE`)
 
 ## 1. Conversational UX & State Engine (`SPOKE-01`, `SPOKE-02`)
-*   **Tree-Based Branching (`SPOKE-01`):** `ConversationTree` maintains conversational turns as non-linear graphs. Every message is a `MessageNode` containing `nodeId`, `parentId`, and `childrenIds`. Editing an earlier prompt creates an alternative branch without destroying subsequent history. Branch points display an inline switcher (`< N / M >`) on assistant turns for seamless branch navigation.
-*   **Pure Kotlin Syntax Highlighter (`SPOKE-02`):** `SyntaxHighlighter` tokenizes 18+ programming languages (Kotlin, Java, Python, JavaScript, TypeScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` with `SpanStyle` styling using the VS Code Dark+ color palette. Rendered inside rounded code cards with language badges, 1-tap clipboard copy, and horizontal scrolling.
-*   **Context Speedometer & Memory Compression (`SPOKE-02`):** Displays real-time token utilization against the active context limit (`maxContextTokens`). A visual warning triggers at > 70% capacity. Tapping the gauge executes 1-tap semantic compression, distilling older turns into a condensed `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming 80%+ context headroom.
-*   **Continuous Voice HUD (`SPOKE-02`):** Full-screen dynamic sinusoidal multi-layer waveform rendered in Jetpack Compose `Canvas` reacting in real time to microphone RMS amplitude.
+*   **Tree-Based Branching (`SPOKE-01.1`):** `ConversationTree` maintains conversational turns as non-linear graphs. Every message is a `MessageNode` containing `nodeId`, `parentId`, and `childrenIds`. Editing an earlier prompt creates an alternative branch without destroying subsequent history. Branch points display an inline switcher (`< N / M >`) on assistant turns for seamless branch navigation.
+*   **Text Selection & Clipboard Action (`SPOKE-01.2`):** Message bubble specifications for both user and assistant turns mandate `SelectionContainer` (or text-selectable spans) across transcripts, code blocks, and conversation inspector entries to ensure users can highlight, select, and copy arbitrary text fragments directly.
+*   **Pure Kotlin Syntax Highlighter (`SPOKE-02.1`):** `SyntaxHighlighter` tokenizes 18+ programming languages (Kotlin, Java, Python, JavaScript, TypeScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` with `SpanStyle` styling using the VS Code Dark+ color palette. Rendered inside rounded code cards with language badges, 1-tap clipboard copy, and horizontal scrolling.
+*   **Markdown Heading Theming (`###` Dark Mode Fix) (`SPOKE-02.2`):** `MarkdownText` heading styles (`#`, `##`, `###`) must inherit `MaterialTheme.colorScheme.onSurface` (or explicitly set to `#E0E0E0` / `#FFFFFF` in dark themes) rather than defaulting to hardcoded black or un-themed colors, preventing contrast failures in dark mode.
+*   **Context Speedometer Real-Time Gauge (`SPOKE-02.3`):** Displays real-time token utilization against the active context limit (`maxContextTokens`), triggering a visual warning at > 70% capacity.
+*   **Inference-Driven Context Compaction (`SPOKE-02.4`):** Tapping the gauge executes semantic compression: replacing naive string truncation or heuristic clipping with an explicit on-device inference prompt (`prompt = "Summarize the preceding conversation into a dense memory anchor..."`). The resulting summary replaces older turns as the `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming 80%+ context headroom.
+*   **Greeting & Name Formatting (`SPOKE-02.5`):** Header greeting template logic parses the user profile display name cleanly without appending possessive apostrophes (e.g., render `"Good morning, Lev"` instead of `"Good morning, Lev's"`).
+*   **Welcome Gradient & Pulse Animation (`SPOKE-02.6`):** The idle Spoke Chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with a subtle entrance pulse animation on initial app launch. Upon dispatching the first message, it animates smoothly back to solid neutral dark/black (`#121212`).
+*   **Badge Pruning & Decluttering (`SPOKE-02.7`):** Standardizes and reduces chip clutter above the message composer. Retains only primary session state (active model chip and voice status); prunes secondary runtime metadata chips into an expandable info row.
+*   **Continuous Voice HUD (`SPOKE-02.8`):** Full-screen dynamic sinusoidal multi-layer waveform rendered in Jetpack Compose `Canvas` reacting in real time to microphone RMS amplitude.
 
 ---
 
 ## 2. 3-Level Conversation Inspector (`SPOKE-03`)
 BindX provides a chat-first 3-level audit inspection interface:
-*   **Level 1 (Application Rollup Table):** Collapsible card of connected applications sorted by recent activity (message counts, sessions, last used, granted modalities).
-*   **Level 2 (Session Browser):** Visualizes distinct conversation sessions with timestamps, active model IDs, and the **launching app's launcher icon**.
-*   **Level 3 (Chat-First Transcript):**
+*   **Level 1 & Level 2 App Rollup Table & Session Browser (`SPOKE-03.1`):** Collapsible card of connected applications sorted by recent activity (message counts, sessions, last used, granted modalities), with visual conversation sessions and the **launching app's launcher icon**.
+*   **Level 3 (Chat-First Transcript) (`SPOKE-03.2`):**
     *   `TEXT_LLM` is the primary transcript spine (user and assistant bubbles).
     *   Consecutive TTS sentence chunks attach directly to the related assistant text bubble (same `sessionId`).
     *   STT attaches as optional preceding voice metadata on user turns.
@@ -20,8 +25,10 @@ BindX provides a chat-first 3-level audit inspection interface:
     *   **Voice OFF (Default):** Hides all TTS/STT text chrome (model tags, timing panels). **Speak and replay controls remain permanently visible** on turns with attached audio.
     *   **Voice ON:** Expands all TTS/STT details (full spoken chunk text, file paths, duration, tokens/sec).
     *   **Speak Controls Always Visible:** Play, pause, and restart controls for attached audio must never be hidden by filter toggles.
-    *   **Inspector Audio Hint Regex:** STT audit entries format as `[WAV Audio: N bytes, file: /data/user/0/.../stt_audio/...wav]`. Path extraction regexes must skip the space after `file:`; otherwise, Inspector fails to locate the WAV and hides the replay button.
-    *   **Mic Exclusivity Rule:** Client apps must never open a parallel `AudioRecord` while Android's `SpeechRecognizer` is listening (competing capture steals the hardware mic and breaks recognition). Platform turns log transcripts via `HubClient.recordSpokeAudit`.
+*   **Model Loading & Swap Latency Metrics (`SPOKE-03.3`):** In Level 3 Turn Audit stats, when an inference request incurs a cold model load or engine reload (modality switch, delegate swap), report `isColdLoad = true` and display the load duration separately (e.g., `Load: 1,240 ms | Gen: 42.1 tok/s | TTFT: 310 ms`).
+*   **Selectable Inspector Transcript (`SPOKE-03.4`):** Raw prompt, token breakdown, and debug JSON views in the Inspector wrap contents in `SelectionContainer` for easy debugging copy-paste.
+*   **Inspector Audio Hint Regex (`SPOKE-03.5`):** STT audit entries format as `[WAV Audio: N bytes, file: /data/user/0/.../stt_audio/...wav]`. Path extraction regexes must skip the space after `file:`; otherwise, Inspector fails to locate the WAV and hides the replay button.
+*   **Mic Exclusivity Rule & Platform Turn Logging (`SPOKE-03.6`):** Client apps must never open a parallel `AudioRecord` while Android's `SpeechRecognizer` is listening (competing capture steals the hardware mic and breaks recognition). Platform turns log transcripts via `HubClient.recordSpokeAudit`.
 
 ---
 
@@ -40,31 +47,32 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 > **Diagram Alt-Text:**  
 > VoIP full-duplex audio loop. Speaker output from AudioTrack feeds into hardware echo canceler as reference. Microphone input is cleaned by AEC, directed to Silero VAD for barge-in detection, and streamed to Sherpa-ONNX STT while the mic remains continuously open.
 
-### Audio Initialization & Routing Protocol
+### Audio Initialization & Routing Protocol (`SPOKE-04.1`, `SPOKE-04.2`)
 1.  Set `AudioManager.mode = MODE_IN_COMMUNICATION` and enable `speakerphoneOn = true` (or route to headset).
 2.  Acquire audio focus using `USAGE_VOICE_COMMUNICATION`.
-3.  Pair `AudioRecord` and `AudioTrack` using the identical `audioSessionId`.
-4.  Attach system `AcousticEchoCanceler` and `NoiseSuppressor` directly to that shared session ID.
+3.  Pair `AudioRecord` and `AudioTrack` using the identical `audioSessionId` (`SPOKE-04.1`).
+4.  Attach system `AcousticEchoCanceler` and `NoiseSuppressor` directly to that shared session ID (`SPOKE-04.2`).
 5.  Synthesized TTS must play exclusively as raw PCM written to that `AudioTrack` (never `android.speech.tts.TextToSpeech`).
 6.  Maintain identical 16 kHz sample rates across input and output. Rebuild the audio session upon routing changes (e.g. speaker to Bluetooth).
 7.  **Never stop or restart `AudioRecord` when TTS begins playback.** Stopping capture destabilizes hardware echo cancelers.
 8.  *Software Fallback:* If hardware AEC is unavailable on budget chipsets, route the playback PCM into WebRTC AEC3.
 
-### Barge-In & State Machine Protocol
-*   **Post-AEC VAD:** Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
+### Barge-In & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
+*   **Post-AEC VAD (`SPOKE-04.3`):** Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
 *   **Transient Suppression:** Disregard audio events during the first 150–250ms of TTS playback to prevent acoustic onset false-triggers.
 *   **Sustained Energy Gate:** Require 200–300ms of continuous speech energy before asserting a barge-in event.
 *   **Interrupt Execution:** Instantly flush the `AudioTrack` buffer, cancel the native LLM token generation loop, reset STT state, and transition to `LISTENING`.
 *   **State Machine:** `IDLE -> LISTENING -> THINKING -> SPEAKING`. Single generation counter (`AtomicInteger`); stale callbacks are discarded.
-*   **Interim Strategy:** Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
+*   **Interim Strategy (`SPOKE-04.4`):** Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
 
 ---
 
 ## 4. Session Lifecycle, Diarization & Action Hooks (`SPOKE-05`..`SPOKE-08`)
-*   **Session Lifecycle & Lineage (`SPOKE-05`):** Exposes session mint, continue, and omit-id operations across AIDL, propagating parent and branch identifiers into audit tables. Mid-session model switching parses previous history into a collapsible card: `(Previous context from other model)`.
-*   **Client-Side Audio Preprocessing (`SPOKE-06`):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission, and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2").
-*   **Multimodal Voice Action Hooks (`SPOKE-07`):** Camera capture intents and SAF document pickers (`ACTION_OPEN_DOCUMENT`) can be triggered directly from the voice overlay HUD to attach context during speech.
-*   **Advanced Analytics & Retention UX (`SPOKE-08`):** Scheduled text vs media purges, persistent aggregate statistical graphs, and full audit export/import.
+*   **Session Lifecycle & Lineage (`SPOKE-05.1`):** Exposes session mint, continue, and omit-id operations across AIDL, propagating parent and branch identifiers into audit tables.
+*   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** Mid-session model switching parses previous history into a collapsible card: `(Previous context from other model)`.
+*   **Client-Side Audio Preprocessing (`SPOKE-06.1`, `SPOKE-06.2`):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission (`SPOKE-06.1`), and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2") (`SPOKE-06.2`).
+*   **Multimodal Voice Action Hooks (`SPOKE-07.1`):** Camera capture intents and SAF document pickers (`ACTION_OPEN_DOCUMENT`) can be triggered directly from the voice overlay HUD to attach context during speech.
+*   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** Scheduled text vs media purges, persistent aggregate statistical graphs, and full audit export/import.
 
 ---
 

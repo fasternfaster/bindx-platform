@@ -57,7 +57,11 @@ If you have downloaded GGUF models via LM Studio on your computer:
 
 ## 3. Creating Metadata Sidecar Files (`.json`)
 
-BindX automatically detects and indexes `.gguf` models even without sidecars. However, you can attach an adjacent `.json` file matching the model file stem to configure capabilities, context windows, and execution engines:
+> **When is a `.json` sidecar required?**
+> * **Required:** Piper ONNX voice models (`voice.onnx.json` containing phoneme mappings and sample rates).
+> * **Optional:** `.gguf` and `.litertlm` models. If missing, BindX automatically extracts architecture defaults and generates local cache data under internal app storage.
+
+BindX automatically detects and indexes `.gguf` and `.litertlm` models even without sidecars. However, you can attach an adjacent `.json` file matching the model file stem to configure capabilities, context windows, and execution engines:
 
 ### Example: `qwen2.5-0.5b-instruct-q4_k_m.json`
 ```json
