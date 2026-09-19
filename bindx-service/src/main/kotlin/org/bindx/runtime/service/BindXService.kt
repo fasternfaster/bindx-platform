@@ -33,6 +33,11 @@ class BindXService : Service() {
     private val consentManager by lazy { ConsentNotificationManager(this) }
     private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
 
+    override fun onCreate() {
+        super.onCreate()
+        Log.i(TAG, "BindXService initialized")
+    }
+
     private val binder = object : IBindXService.Stub() {
         override fun getServiceVersion(): Int {
             val callingUid = Binder.getCallingUid()
