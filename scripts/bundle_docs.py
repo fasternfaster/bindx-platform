@@ -95,16 +95,12 @@ def generate_bundled_markdown(base_dir, output_path):
         )
 
         # 2. Rewrite cross-document and local markdown links: [text](target)
-        def rewrite_link(match):
-            link_text = match.group(1)
-            target = match.group(2).strip()
+        def resolve_target(target):
+            if target.startswith(('http://', 'https://', 'mailto:', 'tel:', 'data:')):
+                return target
 
-            if target.startswith(('http://', 'https://', 'mailto:', 'tel:')):
-                return match.group(0)
-
-            # Local anchor
             if target.startswith('#'):
-                return f'[{link_text}]({target})'
+                return target
 
             # Parse target file and anchor
             if '#' in target:
@@ -118,19 +114,33 @@ def generate_bundled_markdown(base_dir, output_path):
             if target_norm in manifest_set:
                 target_doc_id = make_doc_id(target_norm)
                 if target_anchor:
-                    # Check if target anchor is a cite anchor
                     if target_anchor.startswith('cite-'):
                         c_num = target_anchor.split('-')[-1]
-                        return f'[{link_text}](#cite-{target_doc_id}-{c_num})'
+                        return f'#cite-{target_doc_id}-{c_num}'
                     else:
-                        return f'[{link_text}](#{target_anchor})'
+                        return f'#{target_anchor}'
                 else:
-                    return f'[{link_text}](#{target_doc_id})'
+                    return f'#{target_doc_id}'
 
-            # External or non-bundled target
-            return match.group(0)
+            return target
 
-        rewritten_content = re.sub(r'(?<!\!)\[([^\]]+)\]\(([^)]+)\)', rewrite_link, content)
+        # Pass 2a: Rewrite linked images: [![alt](img_url)](target)
+        def rewrite_image_link(m):
+            img_part = m.group(1)
+            target = m.group(2).strip()
+            new_target = resolve_target(target)
+            return f'[{img_part}]({new_target})'
+
+        content = re.sub(r'\[(!\[[^\]]*\]\([^)]+\))\]\(([^)]+)\)', rewrite_image_link, content)
+
+        # Pass 2b: Rewrite standard links: [text](target)
+        def rewrite_standard_link(m):
+            link_text = m.group(1)
+            target = m.group(2).strip()
+            new_target = resolve_target(target)
+            return f'[{link_text}]({new_target})'
+
+        rewritten_content = re.sub(r'(?<!\!)\[([^\]]+)\]\(([^)]+)\)', rewrite_standard_link, content)
 
         # Build chapter section with prominent navigation banner
         chapter_header = [
