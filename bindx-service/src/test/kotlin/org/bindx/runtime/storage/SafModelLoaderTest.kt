@@ -1,7 +1,9 @@
 package org.bindx.runtime.storage
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.bindx.core.Modality
+import io.mockk.every
 import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -373,6 +375,53 @@ class SafModelLoaderTest {
         } finally {
             rootDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `applyUserOverrides respects disabled models preference`() {
+        val context = mockk<Context>()
+        val namePrefs = mockk<SharedPreferences>(relaxed = true)
+        val classPrefs = mockk<SharedPreferences>(relaxed = true)
+        val disabledPrefs = mockk<SharedPreferences>()
+
+        every { context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE) } returns namePrefs
+        every { context.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE) } returns classPrefs
+        every { context.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE) } returns disabledPrefs
+
+        every { namePrefs.getString(any(), any()) } returns null
+        every { classPrefs.getString(any(), any()) } returns null
+
+        every { disabledPrefs.contains("disabled-model") } returns true
+        every { disabledPrefs.getBoolean("disabled-model", false) } returns true
+        every { disabledPrefs.contains("enabled-model") } returns false
+
+        val loader = SafModelLoader(context)
+        val input = listOf(
+            org.bindx.runtime.data.db.LocalModelEntity(
+                modelId = "disabled-model",
+                displayName = "Disabled Model",
+                modality = Modality.TEXT_LLM,
+                tier = "NANO",
+                contextWindow = 2048,
+                fileUriString = "file:///models/disabled.gguf",
+                sizeBytes = 1000L,
+                isAvailable = true
+            ),
+            org.bindx.runtime.data.db.LocalModelEntity(
+                modelId = "enabled-model",
+                displayName = "Enabled Model",
+                modality = Modality.TEXT_LLM,
+                tier = "NANO",
+                contextWindow = 2048,
+                fileUriString = "file:///models/enabled.gguf",
+                sizeBytes = 1000L,
+                isAvailable = true
+            )
+        )
+
+        val output = loader.applyUserOverrides(input)
+        assertFalse(output.first { it.modelId == "disabled-model" }.isAvailable)
+        assertTrue(output.first { it.modelId == "enabled-model" }.isAvailable)
     }
 }
 

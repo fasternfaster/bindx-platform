@@ -69,7 +69,7 @@ pushmodels.ps1
 *.litertlm
 *.tflite
 piper-*.json
-models/
+/models/
 
 # Audio & Test artifacts
 *.wav

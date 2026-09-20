@@ -5,17 +5,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.R
 
 /** Special UI tag for omni / any-to-any models (distinct chip; primary modality still routes). */
 const val MODALITY_ANY_TO_ANY = "ANY_TO_ANY"
@@ -113,31 +120,56 @@ private fun normalizeModalityTag(raw: String): String? {
     }
 }
 
+fun mapToModalityIcon(modality: String): Int {
+    val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
+    return when (key) {
+        "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
+        "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> R.drawable.ic_task_image
+        "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
+        "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> R.drawable.ic_task_tts
+        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
+        "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> R.drawable.ic_task_omni
+        else -> R.drawable.ic_task_text
+    }
+}
+
 @Composable
 fun ModalityChip(
     modality: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     fontSize: TextUnit = if (compact) 10.sp else 12.sp,
-    horizontalPadding: Dp = if (compact) 8.dp else 10.dp,
-    verticalPadding: Dp = if (compact) 3.dp else 5.dp
+    horizontalPadding: Dp = if (compact) 6.dp else 10.dp,
+    verticalPadding: Dp = if (compact) 2.dp else 5.dp
 ) {
     val (title, color) = mapToHuggingFaceTask(modality, compact = compact)
+    val iconRes = mapToModalityIcon(modality)
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         color = color.copy(alpha = 0.18f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
         modifier = modifier.wrapContentWidth()
     ) {
-        Text(
-            text = title,
-            color = color,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSize,
-            maxLines = 1,
-            softWrap = false,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)
-        )
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(if (compact) 11.dp else 14.dp)
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = title,
+                color = color,
+                fontWeight = FontWeight.Bold,
+                fontSize = fontSize,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

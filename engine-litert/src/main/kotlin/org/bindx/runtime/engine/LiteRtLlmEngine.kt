@@ -68,7 +68,8 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         Log.i(TAG, "Attempting to load .litertlm model from '$modelPath' (pref=$pref, isFlagshipSnapdragon=$isFlagshipSnapdragon)")
 
         val maxTokens = if (params.contextLength > 0) params.contextLength else null
-        val cacheDir = context.cacheDir.absolutePath
+        val litertCacheDir = java.io.File(context.cacheDir, "litert_cache").apply { mkdirs() }
+        val cacheDir = litertCacheDir.absolutePath
 
         fun tryGpu(): Boolean {
             try {

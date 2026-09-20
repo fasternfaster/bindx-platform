@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.sp
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.apps.AppPermissionsDialog
 import org.bindx.runtime.ui.dashboard.tabs.AppsTabContent
 import org.bindx.runtime.ui.dashboard.tabs.HubTab
@@ -136,7 +137,25 @@ fun HubDashboard(
         ModelTuningSheet(
             app = app,
             model = modelToTune!!,
-            onDismiss = { modelToTune = null }
+            onDismiss = { modelToTune = null },
+            onRename = { target ->
+                modelToRename = target
+            },
+            onDelete = { target ->
+                modelToDelete = target
+            },
+            onToggleEnabled = { target, isEnabled ->
+                if (modelToTune?.modelId == target.modelId) {
+                    modelToTune = target.copy(isAvailable = isEnabled)
+                }
+                coroutineScope.launch(Dispatchers.IO) {
+                    app.database.localModelDao().updateAvailability(target.modelId, isEnabled)
+                    app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(target.modelId, !isEnabled)
+                        .apply()
+                }
+            }
         )
     }
 

@@ -118,30 +118,40 @@ fun ModelsTabContent(
 
         // Models Management Section Header
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Installed Models (${models.size})",
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 16.sp
-                )
-                if (isManagerInstalled && models.isNotEmpty()) {
-                    FilledTonalButton(
-                        onClick = onOpenManager,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_model_manager),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("BindX Manager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Installed Models (${models.size})",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontSize = 16.sp
+                    )
+                    if (isManagerInstalled && models.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = onOpenManager,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_model_manager),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("BindX Manager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
+                }
+                if (models.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        "Tap for more details",
+                        fontSize = 12.sp,
+                        color = Color(0xFF888888)
+                    )
                 }
             }
         }
@@ -216,9 +226,7 @@ fun ModelsTabContent(
             items(models, key = { it.modelId }) { model ->
                 ModelItemRow(
                     model = model,
-                    onRename = { onRenameModel(it) },
-                    onTune = { onTuneModel(it) },
-                    onDelete = { onDeleteModel(it) }
+                    onClick = { onTuneModel(it) }
                 )
             }
         }

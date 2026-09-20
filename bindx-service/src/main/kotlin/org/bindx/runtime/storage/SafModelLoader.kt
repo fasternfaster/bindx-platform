@@ -585,6 +585,7 @@ class SafModelLoader(private val context: Context) {
     fun applyUserOverrides(models: List<LocalModelEntity>): List<LocalModelEntity> {
         val namePrefs = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
         val classPrefs = context.getSharedPreferences(PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
+        val disabledPrefs = context.getSharedPreferences(PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
         return models.map { model ->
             val customName = namePrefs.getString("name_${model.modelId}", null)
             val customMod = classPrefs.getString("modality_${model.modelId}", null)
@@ -592,6 +593,10 @@ class SafModelLoader(private val context: Context) {
             var out = model
             if (!customName.isNullOrBlank()) out = out.copy(displayName = customName)
             if (customMod != null) out = out.copy(modality = customMod, isAvailable = true)
+            if (disabledPrefs.contains(model.modelId)) {
+                val isDisabled = disabledPrefs.getBoolean(model.modelId, false)
+                out = out.copy(isAvailable = !isDisabled)
+            }
             out
         }
     }
@@ -665,6 +670,49 @@ class SafModelLoader(private val context: Context) {
 
     companion object {
         const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
+        const val PREFS_DISABLED_MODELS = "bindx_disabled_models"
+
+        fun getModelCacheSizeBytes(context: Context, model: LocalModelEntity): Long {
+            val clean = model.fileUriString.lowercase()
+            val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+            if (!isLiteRt) return 0L
+
+            val dirsToCheck = listOfNotNull(
+                context.cacheDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+                context.cacheDir?.takeIf { it.exists() && it.isDirectory },
+                context.filesDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.exists() && it.isDirectory },
+                context.filesDir?.takeIf { it.exists() && it.isDirectory }
+            ).distinct()
+
+            val rawFileName = decodeUri(model.fileUriString).substringAfterLast('/')
+            val baseName = rawFileName.substringBeforeLast('.')
+            val searchTokens = listOf(
+                model.modelId,
+                baseName,
+                model.displayName,
+                model.displayName.replace(" ", "_"),
+                model.displayName.replace(" ", "-"),
+                model.displayName.filter { it.isLetterOrDigit() }
+            ).filter { it.isNotBlank() && it.length >= 3 }.map { it.lowercase() }.distinct()
+
+            var totalBytes = 0L
+            val countedFiles = mutableSetOf<String>()
+
+            for (dir in dirsToCheck) {
+                val files = dir.listFiles() ?: continue
+                for (file in files) {
+                    if (file.isDirectory) continue
+                    val fname = file.name.lowercase()
+                    if (fname.endsWith(".litertlm") || fname.endsWith(".tflite")) continue
+                    if (searchTokens.any { fname.contains(it) }) {
+                        if (countedFiles.add(file.absolutePath)) {
+                            totalBytes += file.length()
+                        }
+                    }
+                }
+            }
+            return totalBytes
+        }
 
         /** JVM-safe decode (android.net.Uri.decode is null in plain unit tests). */
         fun decodeUri(s: String): String {

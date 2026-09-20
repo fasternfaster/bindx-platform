@@ -142,10 +142,11 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
     *   **Top-Level Sort Bar (`AST-05.3.1`):** Dynamic sort controls in BindX Manager with default Modality (`TEXT_LLM` → `VISION` → `AUDIO` → `IMAGE`) → File Size (Descending). Additional options: Name (A–Z), File Size, File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
     *   **Filter Chips Bar (`AST-05.3.2`):** Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
 *   **Modern Model Card Component (`AST-05.4`):**
-    *   Redesigns the catalog card layout to a responsive multi-line card:
-    *   *Top line:* Model display name, modality badge, format chip (`GGUF`, `LiteRT`).
-    *   *Middle line:* Context length, memory footprint, hardware target chip (`GPU OpenCL`, `CPU NEON`).
-    *   *Bottom bar:* Storage path, file size, status toggle (Enable/Disable), action buttons (Tune, Delete).
+    *   Responsive, scannable 2-line card without action button clutter:
+    *   *Top line:* Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), modality chip with IBM Carbon task icon, and format/library chip with vector icon (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
+    *   *Bottom line:* File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context length, tier badge with upward-filling horizontal 4-bar indicator, and compact hardware target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` → `🟢 GPU`).
+    *   *Header helper:* Subtle `"Tap for more details"` prompt under the Installed Models header.
+    *   *Tap to open details:* Tapping the card opens the details and tuning sheet, surfacing storage path, persistent enable/disable toggle, rename, and delete actions at the top alongside tuning sliders and knobs.
 *   **Help Text Pruning via Inline Tooltips (`?`) (`AST-05.5`):**
     *   Replaces verbose block explanation paragraphs throughout catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap.
 *   **Hardware-Asset UI Filtering (`AST-05.6`):** BindX Manager surfaces pre-download SoC recommendations based on detected chipset capabilities.

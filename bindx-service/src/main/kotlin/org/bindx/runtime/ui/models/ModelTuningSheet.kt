@@ -12,6 +12,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Tune
@@ -209,7 +211,10 @@ private fun expectedSidecarFileNames(fileUriString: String): List<String> {
 fun ModelTuningSheet(
     app: BindXApplication,
     model: LocalModelEntity,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRename: ((LocalModelEntity) -> Unit)? = null,
+    onDelete: ((LocalModelEntity) -> Unit)? = null,
+    onToggleEnabled: ((LocalModelEntity, Boolean) -> Unit)? = null
 ) {
     val prefs = ModelTuningPrefs.prefs(app)
     val deviceDefaultThreads = remember { defaultCpuThreads() }
@@ -224,6 +229,9 @@ fun ModelTuningSheet(
     )
     var selectedModality by remember {
         mutableStateOf(if (Modality.isUsable(model.modality)) model.modality else "")
+    }
+    var isModelEnabled by remember(model.modelId, model.isAvailable) {
+        mutableStateOf(model.isAvailable)
     }
     var modalityMenuExpanded by remember { mutableStateOf(false) }
     val unclassified = !Modality.isUsable(model.modality)
@@ -343,18 +351,87 @@ fun ModelTuningSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Model Tuning: ${model.displayName}",
+                            model.displayName,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text("Memory, speed & reply length", fontSize = 12.sp, color = Color.Gray)
+                        Text(
+                            text = SafModelLoader.formatDisplayPath(model.fileUriString),
+                            fontSize = 11.sp,
+                            color = Color(0xFF9E9E9E),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = isModelEnabled,
+                            onCheckedChange = { checked ->
+                                isModelEnabled = checked
+                                onToggleEnabled?.invoke(model, checked)
+                            }
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isModelEnabled) "Enabled" else "Disabled",
+                            fontSize = 13.sp,
+                            color = if (isModelEnabled) Color(0xFF81C784) else Color(0xFF9E9E9E),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (onRename != null) {
+                            IconButton(
+                                onClick = {
+                                    onDismiss()
+                                    onRename(model)
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Edit,
+                                    contentDescription = "Rename Model",
+                                    tint = Color(0xFF00E676),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        if (onDelete != null) {
+                            IconButton(
+                                onClick = {
+                                    onDismiss()
+                                    onDelete(model)
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = "Delete Model",
+                                    tint = Color(0xFFFF5252),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
                 HorizontalDivider(color = Color(0xFF333333))
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -983,19 +1060,31 @@ fun ModelTuningSheet(
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
                             }
                             editor.apply()
-                            if (Modality.isUsable(selectedModality)) {
-                                app.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
-                                    .edit()
-                                    .putString("modality_${model.modelId}", selectedModality)
-                                    .apply()
-                                scope.launch(Dispatchers.IO) {
+
+                            app.getSharedPreferences(SafModelLoader.PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
+                                .edit()
+                                .putBoolean(model.modelId, !isModelEnabled)
+                                .apply()
+
+                            scope.launch(Dispatchers.IO) {
+                                if (Modality.isUsable(selectedModality)) {
+                                    app.getSharedPreferences(SafModelLoader.PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
+                                        .edit()
+                                        .putString("modality_${model.modelId}", selectedModality)
+                                        .apply()
                                     app.database.localModelDao().updateModality(
                                         model.modelId,
                                         selectedModality,
-                                        available = true
+                                        available = isModelEnabled
+                                    )
+                                } else {
+                                    app.database.localModelDao().updateAvailability(
+                                        model.modelId,
+                                        available = isModelEnabled
                                     )
                                 }
                             }
+                            onToggleEnabled?.invoke(model, isModelEnabled)
                             onDismiss()
                         },
                         enabled = Modality.isUsable(selectedModality),
