@@ -9,6 +9,11 @@ BindX indexes models across internal application storage and external user-mount
     *   The model scanner parses both storage tiers concurrently, surfacing active directory counts, paths, model counts, and disk footprints (e.g. `"1 active • 3 models (705 MB)"`).
     *   Surfaces 1-tap folder addition (**Add Model Folder**) and immediate catalog rescan (**Rescan**).
 *   **Storage Deletion in Both Apps (`AST-01.3`):** Users can view disk sizes and delete models via a confirmation dialog in both `bindx-service` and `bindx-ui`.
+*   **Acceleration Mode Cache Lifecycle Governance (`AST-01.4`):**
+    *   *Accumulated Cache Reporting:* BindX currently aggregates all matching cache files across all historical backends (`SafModelLoader.getModelCacheSizeBytes`), which can report a cache size exceeding 1.5 GB when a model has run on both CPU and GPU.
+    *   *User Transparency vs. Automated Pruning Tradeoff:*
+        *   *Internal Automated Eviction:* Automatically prune dormant backend cache files (e.g. deleting `.xnnpack_cache` when switching to `PREFER_GPU`, or pruning when storage pressure thresholds are reached).
+        *   *User-Facing Transparency & Controls:* Surface a granular per-backend cache breakdown in the Model Details / Tuning sheet (e.g., `GPU Cache: 776 MB`, `CPU Cache: 788 MB`) with individual clear controls, accompanied by an informative prompt when switching acceleration modes warning the user that a new large cache artifact will be generated while leaving the previous artifact on disk.
 
 ---
 
