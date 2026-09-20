@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import org.bindx.core.AudioChunk
 import org.bindx.core.BindXError
+import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
@@ -143,6 +145,19 @@ class BindXService : Service() {
                     timestampMs = timestampMs
                 )
             }
+        }
+
+        override fun startAudioStream(request: InferenceRequest, callback: IAudioStreamCallback) {
+            // Lane 4 Audio Stream endpoint (IPC-04.1)
+            // Daemon-side STT integration with SherpaSttEngine implemented in Step 2.3
+        }
+
+        override fun streamAudioChunk(requestId: String, chunk: AudioChunk) {
+            // Ingest 16 kHz PCM chunk; wired to SherpaSttEngine in Step 2.3
+        }
+
+        override fun endAudioStream(requestId: String) {
+            // Signal audio stream endpointing; wired in Step 2.3
         }
     }
 

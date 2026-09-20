@@ -3,6 +3,8 @@ package org.bindx.manager.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import org.bindx.core.AudioChunk
+import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
@@ -54,6 +56,16 @@ class CloudGatewayService : Service() {
             timestampMs: Long
         ) {
             // Cloud gateway does not persist Hub inspector audit rows.
+        }
+
+        override fun startAudioStream(request: InferenceRequest, callback: IAudioStreamCallback) {
+            callback.onError(501, "Audio streaming not supported via Cloud Gateway")
+        }
+
+        override fun streamAudioChunk(requestId: String, chunk: AudioChunk) {
+        }
+
+        override fun endAudioStream(requestId: String) {
         }
     }
 
