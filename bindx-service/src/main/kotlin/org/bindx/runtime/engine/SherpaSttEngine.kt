@@ -1,0 +1,210 @@
+package org.bindx.runtime.engine
+
+import android.util.Log
+
+/**
+ * JNI wrapper around Sherpa-ONNX streaming STT (libbindx_stt / libsherpa-onnx-c-api).
+ * Provides low-latency streaming Speech-to-Text inference (<50ms chunk processing latency)
+ * and partial token emissions for on-device live voice loops.
+ */
+class SherpaSttEngine {
+
+    companion object {
+        private const val TAG = "SherpaSttEngine"
+
+        init {
+            try {
+                System.loadLibrary("onnxruntime")
+                Log.d(TAG, "onnxruntime loaded")
+            } catch (e: UnsatisfiedLinkError) {
+                Log.w(TAG, "onnxruntime loadLibrary: ${e.message}")
+            }
+            try {
+                System.loadLibrary("sherpa-onnx-c-api")
+                Log.d(TAG, "sherpa-onnx-c-api loaded")
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "sherpa-onnx-c-api loadLibrary failed: ${e.message}", e)
+            }
+            try {
+                System.loadLibrary("bindx_stt")
+                Log.i(TAG, "bindx_stt loaded successfully")
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "bindx_stt loadLibrary failed: ${e.message}", e)
+            }
+        }
+    }
+
+    @Volatile private var ctx: Long = 0L
+    @Volatile private var loadedKey: String? = null
+
+    fun isResident(): Boolean = ctx != 0L
+
+    @Synchronized
+    fun loadFromDir(
+        modelDir: String,
+        numThreads: Int = 2,
+        provider: String = "cpu",
+        key: String = modelDir
+    ): Boolean {
+        if (ctx != 0L && loadedKey == key) return true
+        unloadLocked()
+        ctx = try {
+            nativeInitFromDir(modelDir, numThreads, provider)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "nativeInitFromDir UnsatisfiedLinkError: ${e.message}")
+            0L
+        } catch (e: Exception) {
+            Log.e(TAG, "nativeInitFromDir failed: ${e.message}", e)
+            0L
+        }
+        loadedKey = if (ctx != 0L) key else null
+        if (ctx == 0L) {
+            Log.e(TAG, "loadFromDir failed for modelDir=$modelDir")
+            return false
+        }
+        Log.i(TAG, "SherpaSttEngine loaded successfully from dir: $modelDir (key=$key)")
+        return true
+    }
+
+    @Synchronized
+    fun loadExplicit(
+        encoder: String,
+        decoder: String,
+        joiner: String,
+        tokens: String,
+        numThreads: Int = 2,
+        provider: String = "cpu",
+        key: String = encoder
+    ): Boolean {
+        if (ctx != 0L && loadedKey == key) return true
+        unloadLocked()
+        ctx = try {
+            nativeInit(encoder, decoder, joiner, tokens, numThreads, provider)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "nativeInit UnsatisfiedLinkError: ${e.message}")
+            0L
+        } catch (e: Exception) {
+            Log.e(TAG, "nativeInit failed: ${e.message}", e)
+            0L
+        }
+        loadedKey = if (ctx != 0L) key else null
+        if (ctx == 0L) {
+            Log.e(TAG, "loadExplicit failed for encoder=$encoder")
+            return false
+        }
+        Log.i(TAG, "SherpaSttEngine loaded successfully explicit (key=$key)")
+        return true
+    }
+
+    /**
+     * Feeds 16 kHz 16-bit mono PCM float samples (-1.0f .. 1.0f) into the streaming recognizer.
+     * Returns processing latency in milliseconds, or -1 on error.
+     */
+    @Synchronized
+    fun feedPcm(samples: FloatArray): Long {
+        if (ctx == 0L || samples.isEmpty()) return 0L
+        return try {
+            nativeFeedPcm(ctx, samples)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(TAG, "nativeFeedPcm unavailable: ${e.message}")
+            -1L
+        } catch (e: Exception) {
+            Log.e(TAG, "feedPcm failed: ${e.message}")
+            -1L
+        }
+    }
+
+    /**
+     * Retrieves current intermediate or final transcript text tokens from the stream.
+     */
+    @Synchronized
+    fun getPartial(): String {
+        if (ctx == 0L) return ""
+        return try {
+            nativeGetPartial(ctx)?.trim() ?: ""
+        } catch (e: Exception) {
+            Log.e(TAG, "getPartial failed: ${e.message}")
+            ""
+        }
+    }
+
+    /**
+     * Queries whether trailing silence rules have detected the end of the user's utterance.
+     */
+    @Synchronized
+    fun isEndpoint(): Boolean {
+        if (ctx == 0L) return false
+        return try {
+            nativeIsEndpoint(ctx)
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Signals that the audio input has finished and drains remaining recognition frames.
+     */
+    @Synchronized
+    fun inputFinished() {
+        if (ctx == 0L) return
+        try {
+            nativeInputFinished(ctx)
+        } catch (e: Exception) {
+            Log.e(TAG, "inputFinished failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Resets the active stream state for the next speech turn without unloading model weights.
+     */
+    @Synchronized
+    fun reset() {
+        if (ctx == 0L) return
+        try {
+            nativeReset(ctx)
+        } catch (e: Exception) {
+            Log.e(TAG, "reset failed: ${e.message}")
+        }
+    }
+
+    @Synchronized
+    fun unload() {
+        unloadLocked()
+    }
+
+    private fun unloadLocked() {
+        if (ctx != 0L) {
+            try {
+                nativeFree(ctx)
+            } catch (_: UnsatisfiedLinkError) {
+            } catch (e: Exception) {
+                Log.w(TAG, "nativeFree exception: ${e.message}")
+            }
+            ctx = 0L
+            loadedKey = null
+            Log.i(TAG, "SherpaSttEngine unloaded")
+        }
+    }
+
+    private external fun nativeInit(
+        encoder: String,
+        decoder: String,
+        joiner: String,
+        tokens: String,
+        numThreads: Int,
+        provider: String
+    ): Long
+
+    private external fun nativeInitFromDir(
+        modelDir: String,
+        numThreads: Int,
+        provider: String
+    ): Long
+
+    private external fun nativeFeedPcm(ctx: Long, samples: FloatArray): Long
+    private external fun nativeGetPartial(ctx: Long): String?
+    private external fun nativeIsEndpoint(ctx: Long): Boolean
+    private external fun nativeInputFinished(ctx: Long)
+    private external fun nativeReset(ctx: Long)
+    private external fun nativeFree(ctx: Long)
+}

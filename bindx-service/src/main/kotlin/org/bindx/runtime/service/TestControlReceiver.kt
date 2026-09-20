@@ -33,6 +33,10 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_GRANT_APP = "org.bindx.runtime.ACTION_GRANT_APP"
         const val ACTION_TEST_TTS = "org.bindx.runtime.ACTION_TEST_TTS"
         const val ACTION_TEST_STT = "org.bindx.runtime.ACTION_TEST_STT"
+        const val ACTION_TEST_SHERPA_STT = "org.bindx.TEST_SHERPA_STT"
+        const val ACTION_TEST_SHERPA_STT_ALT = "org.bindx.runtime.ACTION_TEST_SHERPA_STT"
+        const val ACTION_TEST_AUDIO_STREAM = "org.bindx.TEST_AUDIO_STREAM"
+        const val ACTION_TEST_AUDIO_STREAM_ALT = "org.bindx.runtime.ACTION_TEST_AUDIO_STREAM"
         const val ACTION_TEST_INFERENCE = "org.bindx.runtime.ACTION_TEST_INFERENCE"
         const val ACTION_CLEAR_AUDIT_LOGS = "org.bindx.runtime.ACTION_CLEAR_AUDIT_LOGS"
         const val EXTRA_PACKAGE_NAME = "package_name"
@@ -345,6 +349,274 @@ class TestControlReceiver : BroadcastReceiver() {
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_STT_FAILED: ${e.message}", e)
+                    }
+                }
+            }
+            ACTION_TEST_SHERPA_STT, ACTION_TEST_SHERPA_STT_ALT -> {
+                val fixturePath = intent.getStringExtra("fixture")
+                val modelDirOverride = intent.getStringExtra("model_dir")
+                scope.launch {
+                    try {
+                        val modelDir = if (!modelDirOverride.isNullOrBlank()) {
+                            java.io.File(modelDirOverride)
+                        } else {
+                            val candidates = listOf(
+                                java.io.File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                                java.io.File("/sdcard/Android/data/org.bindx.runtime/files/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                                java.io.File(app.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                                java.io.File(app.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile")
+                            )
+                            candidates.find { it.isDirectory && java.io.File(it, "tokens.txt").exists() }
+                                ?: candidates.first()
+                        }
+
+                        if (!modelDir.isDirectory) {
+                            Log.e(TAG, "TEST_SHERPA_STT_FAILED: Model directory not found: ${modelDir.absolutePath}")
+                            return@launch
+                        }
+
+                        val loaded = app.sherpaSttEngine.loadFromDir(modelDir.absolutePath)
+                        if (!loaded) {
+                            Log.e(TAG, "TEST_SHERPA_STT_FAILED: Failed to initialize SherpaSttEngine from ${modelDir.absolutePath}")
+                            return@launch
+                        }
+
+                        val wavFile = if (!fixturePath.isNullOrBlank()) {
+                            java.io.File(fixturePath)
+                        } else {
+                            java.io.File(modelDir, "test_wavs/0.wav")
+                        }
+
+                        if (!wavFile.isFile || wavFile.length() < 44L) {
+                            Log.e(TAG, "TEST_SHERPA_STT_FAILED: Test audio fixture not found: ${wavFile.absolutePath}")
+                            return@launch
+                        }
+
+                        val wavBytes = wavFile.readBytes()
+                        val pcm = org.bindx.runtime.audio.WavPcm.decodeWav(wavBytes)
+                        if (pcm == null || pcm.samples.isEmpty()) {
+                            Log.e(TAG, "TEST_SHERPA_STT_FAILED: Failed to decode mono WAV: ${wavFile.absolutePath}")
+                            return@launch
+                        }
+
+                        val samples = if (pcm.sampleRate != 16000) {
+                            org.bindx.runtime.audio.WavPcm.resampleTo(pcm.samples, pcm.sampleRate, 16000)
+                        } else {
+                            pcm.samples
+                        }
+
+                        app.sherpaSttEngine.reset()
+                        val chunkSize = 1600 // 100ms chunks at 16 kHz
+                        var offset = 0
+                        val latencies = mutableListOf<Long>()
+                        val partialsEmitted = mutableListOf<String>()
+
+                        while (offset < samples.size) {
+                            val end = (offset + chunkSize).coerceAtMost(samples.size)
+                            val chunk = samples.copyOfRange(offset, end)
+                            val durMs = app.sherpaSttEngine.feedPcm(chunk)
+                            if (durMs >= 0) {
+                                latencies.add(durMs)
+                            }
+                            val partial = app.sherpaSttEngine.getPartial()
+                            if (partial.isNotBlank() && (partialsEmitted.isEmpty() || partialsEmitted.last() != partial)) {
+                                partialsEmitted.add(partial)
+                                Log.i(TAG, "TEST_SHERPA_STT_PARTIAL: '$partial' (chunk=${offset / chunkSize})")
+                            }
+                            offset = end
+                        }
+
+                        app.sherpaSttEngine.inputFinished()
+                        val finalTranscript = app.sherpaSttEngine.getPartial()
+                        val avgLatency = if (latencies.isNotEmpty()) latencies.average() else 0.0
+                        val maxLatency = if (latencies.isNotEmpty()) latencies.maxOrNull() ?: 0L else 0L
+
+                        Log.i(TAG, "TEST_SHERPA_STT_LATENCY: chunkAvgMs=${String.format("%.2f", avgLatency)} chunkMaxMs=$maxLatency chunks=${latencies.size}")
+
+                        if (finalTranscript.isBlank()) {
+                            Log.e(TAG, "TEST_SHERPA_STT_FAILED: Final transcript is empty")
+                            return@launch
+                        }
+
+                        Log.i(
+                            TAG,
+                            "TEST_SHERPA_STT_SUCCESS: samples=${samples.size} chunks=${latencies.size} " +
+                                "avgLatencyMs=${String.format("%.2f", avgLatency)} partialsCount=${partialsEmitted.size} " +
+                                "transcript='$finalTranscript'"
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "TEST_SHERPA_STT_FAILED: ${e.message}", e)
+                    }
+                }
+            }
+            ACTION_TEST_AUDIO_STREAM, ACTION_TEST_AUDIO_STREAM_ALT -> {
+                val fixturePath = intent.getStringExtra("fixture") ?: "/sdcard/Documents/LLM Models/benchmark_fixture.wav"
+                val preferredModelId = intent.getStringExtra("modelId")
+                scope.launch {
+                    try {
+                        val wavFile = java.io.File(fixturePath)
+                        if (!wavFile.isFile || wavFile.length() < 44L) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: WAV fixture missing or too small: ${wavFile.absolutePath}")
+                            return@launch
+                        }
+
+                        val wavBytes = wavFile.readBytes()
+                        val pcm = org.bindx.runtime.audio.WavPcm.decodeWav(wavBytes)
+                        if (pcm == null || pcm.samples.isEmpty()) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Failed to decode mono WAV: ${wavFile.absolutePath}")
+                            return@launch
+                        }
+
+                        val samples = if (pcm.sampleRate != 16000) {
+                            org.bindx.runtime.audio.WavPcm.resampleTo(pcm.samples, pcm.sampleRate, 16000)
+                        } else {
+                            pcm.samples
+                        }
+
+                        // Convert float samples to 16-bit linear PCM byte buffer (little-endian)
+                        val pcmBytes = ByteArray(samples.size * 2)
+                        val buffer = java.nio.ByteBuffer.wrap(pcmBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        for (s in samples) {
+                            val shortVal = (s.coerceIn(-1.0f, 1.0f) * 32767.0f).toInt().toShort()
+                            buffer.putShort(shortVal)
+                        }
+
+                        // Grant calling test app STT modality authorization
+                        val selfPkg = context.packageName
+                        val selfCert = app.appAuthenticator.getCertSha256(context.packageManager, selfPkg)
+                        app.database.authorizedAppDao().insertOrUpdate(
+                            AuthorizedApp(
+                                packageName = selfPkg,
+                                certHash = selfCert,
+                                appName = "BindX Runtime",
+                                allowedModalities = "TEXT_LLM,TTS,STT",
+                                expiresAt = 0L
+                            )
+                        )
+                        app.database.authorizedAppDao().insertOrUpdate(
+                            AuthorizedApp(
+                                packageName = "org.bindx.chat",
+                                certHash = "TEST_AUDIO_STREAM",
+                                appName = "Sample Spoke Chat",
+                                allowedModalities = "TEXT_LLM,TTS,STT",
+                                expiresAt = 0L
+                            )
+                        )
+
+                        // Retain audio voice if requested
+                        val keepVoice = intent.getBooleanExtra("keep_user_voice", true)
+                        org.bindx.runtime.privacy.AuditRetention.setKeepUserVoice(context, keepVoice)
+
+                        val requestId = "stream-test-${System.currentTimeMillis()}"
+                        val request = org.bindx.core.InferenceRequest(
+                            requestId = requestId,
+                            sessionId = "stream-test-session",
+                            prompt = "",
+                            modality = org.bindx.core.Modality.STT,
+                            preferredModelId = preferredModelId
+                        )
+
+                        val partialsEmitted = mutableListOf<String>()
+                        var finalTranscript = ""
+                        var streamError: String? = null
+                        val completionLatch = java.util.concurrent.CountDownLatch(1)
+
+                        val callback = object : org.bindx.core.IAudioStreamCallback.Stub() {
+                            override fun onPartialToken(token: String) {
+                                partialsEmitted.add(token)
+                                Log.i(TAG, "TEST_STREAM_CALLBACK_PARTIAL: '$token'")
+                            }
+
+                            override fun onFinalTranscript(transcript: String) {
+                                finalTranscript = transcript
+                                Log.i(TAG, "TEST_STREAM_CALLBACK_FINAL: '$transcript'")
+                                completionLatch.countDown()
+                            }
+
+                            override fun onError(errorCode: Int, errorMessage: String) {
+                                streamError = "[$errorCode] $errorMessage"
+                                Log.e(TAG, "TEST_STREAM_CALLBACK_ERROR: $streamError")
+                                completionLatch.countDown()
+                            }
+                        }
+
+                        val bindIntent = Intent(context, BindXService::class.java)
+                        var serviceBinder: org.bindx.core.IBindXService? = null
+                        val connLatch = java.util.concurrent.CountDownLatch(1)
+
+                        val conn = object : android.content.ServiceConnection {
+                            override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                                serviceBinder = org.bindx.core.IBindXService.Stub.asInterface(service)
+                                connLatch.countDown()
+                            }
+                            override fun onServiceDisconnected(name: android.content.ComponentName?) {
+                                serviceBinder = null
+                            }
+                        }
+
+                        val bound = app.bindService(bindIntent, conn, Context.BIND_AUTO_CREATE)
+                        if (!bound) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Could not bind to BindXService")
+                            return@launch
+                        }
+
+                        val connected = connLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        if (!connected || serviceBinder == null) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: BindXService connection timeout")
+                            app.unbindService(conn)
+                            return@launch
+                        }
+
+                        val service = serviceBinder!!
+                        service.startAudioStream(request, callback)
+
+                        // Stream chunks in 100ms sliding windows (3200 bytes per chunk at 16 kHz 16-bit mono)
+                        val chunkSize = 3200
+                        var offset = 0
+                        var seq = 0L
+                        val maxChunks = intent.getIntExtra("max_chunks", 100)
+                        val chunkIntervalMs = intent.getLongExtra("chunk_interval_ms", 20L)
+
+                        while (offset < pcmBytes.size && seq < maxChunks) {
+                            val end = (offset + chunkSize).coerceAtMost(pcmBytes.size)
+                            val chunkData = pcmBytes.copyOfRange(offset, end)
+                            val isLast = (end >= pcmBytes.size) || (seq + 1L >= maxChunks)
+                            val chunk = org.bindx.core.AudioChunk(
+                                pcmData = chunkData,
+                                isLast = isLast,
+                                sequenceNumber = seq++,
+                                timestampMs = System.currentTimeMillis()
+                            )
+                            service.streamAudioChunk(requestId, chunk)
+                            offset = end
+                            if (chunkIntervalMs > 0L) {
+                                kotlinx.coroutines.delay(chunkIntervalMs)
+                            }
+                        }
+
+                        service.endAudioStream(requestId)
+
+                        val finished = completionLatch.await(30, java.util.concurrent.TimeUnit.SECONDS)
+                        try {
+                            app.unbindService(conn)
+                        } catch (_: Exception) {}
+
+                        if (!finished) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Timeout waiting for final transcript")
+                            return@launch
+                        }
+
+                        if (streamError != null) {
+                            Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: $streamError")
+                            return@launch
+                        }
+
+                        Log.i(
+                            TAG,
+                            "TEST_AUDIO_STREAM_SUCCESS: chunks=$seq partials=${partialsEmitted.size} transcript='$finalTranscript'"
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: ${e.message}", e)
                     }
                 }
             }

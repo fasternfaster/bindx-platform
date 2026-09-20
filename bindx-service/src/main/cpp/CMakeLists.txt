@@ -98,6 +98,32 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
     target_link_options(bindx_qnn PRIVATE -Wl,-z,max-page-size=16384)
 endif()
 
+# Target 3: bindx_stt (libbindx_stt.so)
+add_library(
+    bindx_stt
+    SHARED
+    stt_jni.cpp
+)
+
+target_include_directories(
+    bindx_stt
+    PRIVATE
+    sherpa-onnx/include
+)
+
+target_link_libraries(
+    bindx_stt
+    PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so
+    ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libonnxruntime.so
+    ${log-lib}
+)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+    target_link_options(bindx_stt PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
+
 # Isolated whisper.cpp JNI (.so). Must use whisper.cpp's own ggml
 set(WHISPER_JNI_SRC ${CMAKE_CURRENT_SOURCE_DIR}/whisper_jni)
 set(WHISPER_JNI_BIN ${CMAKE_BINARY_DIR}/whisper-jni-${ANDROID_ABI})

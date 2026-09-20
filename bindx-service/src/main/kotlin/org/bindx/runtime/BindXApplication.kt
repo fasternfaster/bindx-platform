@@ -36,6 +36,7 @@ class BindXApplication : Application() {
     val onnxEngine by lazy { org.bindx.runtime.engine.OnnxEngine(this) }
     val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
     val whisperEngine by lazy { org.bindx.runtime.engine.WhisperEngine() }
+    val sherpaSttEngine by lazy { org.bindx.runtime.engine.SherpaSttEngine() }
     val lifecycleManager by lazy {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val timeout = LifecycleManager.clampIdleTimeoutMs(

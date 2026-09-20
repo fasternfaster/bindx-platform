@@ -34,6 +34,7 @@ class BindXService : Service() {
 
     private val consentManager by lazy { ConsentNotificationManager(this) }
     private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
+    private val audioStreamHandler by lazy { AudioStreamHandler(this, consentManager) }
 
     override fun onCreate() {
         super.onCreate()
@@ -120,6 +121,7 @@ class BindXService : Service() {
 
         override fun cancelInference(requestId: String) {
             inferencePipeline.cancelInference(requestId)
+            audioStreamHandler.cancelAudioStream(requestId)
             decrementActiveInference()
         }
 
@@ -148,16 +150,16 @@ class BindXService : Service() {
         }
 
         override fun startAudioStream(request: InferenceRequest, callback: IAudioStreamCallback) {
-            // Lane 4 Audio Stream endpoint (IPC-04.1)
-            // Daemon-side STT integration with SherpaSttEngine implemented in Step 2.3
+            val callingUid = Binder.getCallingUid()
+            audioStreamHandler.handleStartAudioStream(callingUid, request, callback)
         }
 
         override fun streamAudioChunk(requestId: String, chunk: AudioChunk) {
-            // Ingest 16 kHz PCM chunk; wired to SherpaSttEngine in Step 2.3
+            audioStreamHandler.handleAudioChunk(requestId, chunk)
         }
 
         override fun endAudioStream(requestId: String) {
-            // Signal audio stream endpointing; wired in Step 2.3
+            audioStreamHandler.handleEndAudioStream(requestId)
         }
     }
 

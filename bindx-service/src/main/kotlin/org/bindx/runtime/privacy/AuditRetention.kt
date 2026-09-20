@@ -113,6 +113,35 @@ object AuditRetention {
         }
     }
 
+    /**
+     * Build the streaming STT audit `promptText`: writes raw linear PCM (wrapped with 16 kHz WAV header)
+     * to `files/stt_audio/session_*.wav` when Keep user voice is on (or forceRetain), returning
+     * `[WAV Audio: N bytes, file: absPath]`. When off, returns redacted user voice notice.
+     */
+    fun retainPcmAudioForAudit(
+        context: Context,
+        pcmBytes: ByteArray,
+        requestId: String,
+        forceRetain: Boolean = false
+    ): String {
+        if (!forceRetain && !keepUserVoice(context)) {
+            return "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
+        }
+        if (pcmBytes.isEmpty()) return "[Audio Stream Input]"
+        val wavBytes = wrapPcmWithWavHeader(pcmBytes, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+        return try {
+            val dir = File(context.filesDir, STT_AUDIO_DIR).also { it.mkdirs() }
+            val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
+            val file = File(dir, "session_${safeId}_${System.currentTimeMillis()}.wav")
+            file.writeBytes(wavBytes)
+            Log.i(TAG, "Retained STT streaming audio ${wavBytes.size} bytes → ${file.absolutePath}")
+            "[WAV Audio: ${wavBytes.size} bytes, file: ${file.absolutePath}]"
+        } catch (e: Exception) {
+            Log.w(TAG, "STT streaming audio retain failed: ${e.message}")
+            "[Audio Stream Input — retention failed]"
+        }
+    }
+
     /** Decode data:audio/...;base64 payloads; wrap raw PCM as 16 kHz mono WAV when needed. */
     internal fun decodeAudioPayloadBytes(prompt: String): ByteArray? {
         if (!prompt.contains("base64,", ignoreCase = true) &&
