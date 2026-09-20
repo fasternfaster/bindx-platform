@@ -25,6 +25,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import java.util.Calendar
 
 data class SuggestionChipItem(
@@ -34,16 +42,51 @@ data class SuggestionChipItem(
 )
 
 object GreetingHelper {
-    fun getUserGreeting(context: Context): String {
-        val calendar = Calendar.getInstance()
-        val hour = calendar.get(Calendar.HOUR_OF_DAY)
-        val timeGreeting = when (hour) {
+    private const val PREFS_NAME = "spoke_chat_prefs"
+    private const val KEY_CUSTOM_USER_NAME = "custom_user_name"
+
+    fun getTimeGreeting(hour: Int): String {
+        return when (hour) {
             in 5..11 -> "Good morning"
             in 12..16 -> "Good afternoon"
             else -> "Good evening"
         }
+    }
 
-        // Try getting device / user name
+    fun formatDisplayName(rawName: String): String? {
+        val cleanTokens = rawName
+            .replace(Regex("(?i)(phone|galaxy|pixel|tablet|device|s25|ultra)"), "")
+            .trim()
+            .split(" ", "_", "-")
+            .filter { it.isNotBlank() }
+
+        val candidate = cleanTokens.firstOrNull() ?: return null
+        val stripped = candidate.replace(Regex("(?i)['’]s?$"), "").trim()
+
+        return if (stripped.length > 1) {
+            stripped.replaceFirstChar { it.uppercase() }
+        } else {
+            null
+        }
+    }
+
+    fun getPreferredName(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val custom = prefs.getString(KEY_CUSTOM_USER_NAME, null)?.trim()
+        return if (!custom.isNullOrBlank()) custom else null
+    }
+
+    fun setPreferredName(context: Context, name: String?) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val trimmed = name?.trim()
+        if (trimmed.isNullOrBlank()) {
+            prefs.edit().remove(KEY_CUSTOM_USER_NAME).apply()
+        } else {
+            prefs.edit().putString(KEY_CUSTOM_USER_NAME, trimmed).apply()
+        }
+    }
+
+    fun getDeviceUserName(context: Context): String {
         var userName = ""
         try {
             userName = Settings.Global.getString(context.contentResolver, "device_name") ?: ""
@@ -52,12 +95,22 @@ object GreetingHelper {
         if (userName.isBlank()) {
             userName = System.getProperty("user.name") ?: ""
         }
+        return userName
+    }
 
-        val cleanName = userName.replace(Regex("(?i)(phone|galaxy|pixel|tablet|device|s25|ultra)"), "")
-            .trim()
-            .split(" ", "_", "-")
-            .firstOrNull { it.isNotBlank() && it.length > 1 }
-            ?.replaceFirstChar { it.uppercase() }
+    fun getUserGreeting(context: Context, calendar: Calendar = Calendar.getInstance()): String {
+        val hour = calendar.get(Calendar.HOUR_OF_DAY)
+        val timeGreeting = getTimeGreeting(hour)
+
+        // 1. Check user-configured preferred name in Spoke Chat prefs
+        val preferred = getPreferredName(context)
+        if (!preferred.isNullOrBlank()) {
+            return "$timeGreeting, $preferred"
+        }
+
+        // 2. Fall back to sanitized device / system user name
+        val deviceName = getDeviceUserName(context)
+        val cleanName = formatDisplayName(deviceName)
 
         return if (!cleanName.isNullOrBlank()) {
             "$timeGreeting, $cleanName"
@@ -73,6 +126,12 @@ fun PersonalizedGreeting(
     onSuggestionClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var currentGreeting by remember(greetingText) { mutableStateOf(greetingText) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var nameInputText by remember { mutableStateOf("") }
+
     val suggestions = listOf(
         SuggestionChipItem(Icons.Default.Lightbulb, "Brainstorm ideas", "Give me 3 creative concepts for an on-device AI app."),
         SuggestionChipItem(Icons.Default.Code, "Write code", "Write a Python script that calculates Fibonacci numbers using memoization."),
@@ -80,13 +139,62 @@ fun PersonalizedGreeting(
         SuggestionChipItem(Icons.Default.RecordVoiceOver, "Tell a joke", "Tell me a funny, original one-liner joke about artificial intelligence.")
     )
 
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Preferred Name", fontWeight = FontWeight.Bold, color = Color.White) },
+            text = {
+                Column {
+                    Text(
+                        "What should Spoke Chat call you?",
+                        fontSize = 13.sp,
+                        color = Color(0xFFB0BEC5),
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    OutlinedTextField(
+                        value = nameInputText,
+                        onValueChange = { nameInputText = it },
+                        placeholder = { Text("Enter your name") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = nameInputText.trim()
+                        GreetingHelper.setPreferredName(context, trimmed.ifEmpty { null })
+                        currentGreeting = GreetingHelper.getUserGreeting(context)
+                        showEditDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64B5F6))
+                ) {
+                    Text("Save", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            }
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 24.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Icon(
                 Icons.Default.Hub,
                 contentDescription = "BindX Mesh",
@@ -95,11 +203,67 @@ fun PersonalizedGreeting(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = greetingText,
+                text = currentGreeting,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "Greeting Options",
+                        tint = Color(0xFF757575),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Edit name", fontSize = 13.sp) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = null,
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            nameInputText = GreetingHelper.getPreferredName(context)
+                                ?: GreetingHelper.formatDisplayName(GreetingHelper.getDeviceUserName(context))
+                                ?: ""
+                            showEditDialog = true
+                        }
+                    )
+                    if (GreetingHelper.getPreferredName(context) != null) {
+                        DropdownMenuItem(
+                            text = { Text("Reset to device name", fontSize = 13.sp) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.RestartAlt,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFFA726),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                GreetingHelper.setPreferredName(context, null)
+                                currentGreeting = GreetingHelper.getUserGreeting(context)
+                            }
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(4.dp))
