@@ -1,15 +1,15 @@
 # Specification: Model Catalog & Asset Management (`AST`)
 
-## 1. Storage Access Framework (SAF) Multi-Directory Indexing (`AST-01`)
+## 1. Storage Access Framework (SAF) Multi-Directory Indexing (`AST-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01)
 BindX indexes models across internal application storage and external user-mounted document trees:
-*   **Dual-Source Storage Topology (`AST-01.1`):**
+*   **Dual-Source Storage Topology (`AST-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-1)
     *   *Default App Storage (Internal):* `/sdcard/Android/data/org.bindx.runtime/files/models/` provides direct, high-speed `file://` access for native memory mapping without requiring runtime SAF permission dialogues. Used for developer pushes via ADB and automated scripts.
     *   *External User Storage (SAF Trees):* Arbitrary user-selected folders (e.g. `/Documents/Models/`, `/Download/AI-Models/`) attached via `ACTION_OPEN_DOCUMENT_TREE`. Read permissions (`FLAG_GRANT_READ_URI_PERMISSION`) are permanently persisted across device reboots via `takePersistableUriPermission`.
-*   **Unified Discovery & Metrics (`AST-01.2`):**
+*   **Unified Discovery & Metrics (`AST-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-2)
     *   The model scanner parses both storage tiers concurrently, surfacing active directory counts, paths, model counts, and disk footprints (e.g. `"1 active • 3 models (705 MB)"`).
     *   Surfaces 1-tap folder addition (**Add Model Folder**) and immediate catalog rescan (**Rescan**).
-*   **Storage Deletion in Both Apps (`AST-01.3`):** Users can view disk sizes and delete models via a confirmation dialog in both `bindx-service` and `bindx-ui`.
-*   **Acceleration Mode Cache Lifecycle Governance (`AST-01.4`):**
+*   **Storage Deletion in Both Apps (`AST-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3) Users can view disk sizes and delete models via a confirmation dialog in both `bindx-service` and `bindx-ui`.
+*   **Acceleration Mode Cache Lifecycle Governance (`AST-01.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4)
     *   *Accumulated Cache Reporting:* BindX currently aggregates all matching cache files across all historical backends (`SafModelLoader.getModelCacheSizeBytes`), which can report a cache size exceeding 1.5 GB when a model has run on both CPU and GPU.
     *   *User Transparency vs. Automated Pruning Tradeoff:*
         *   *Internal Automated Eviction:* Automatically prune dormant backend cache files (e.g. deleting `.xnnpack_cache` when switching to `PREFER_GPU`, or pruning when storage pressure thresholds are reached).
@@ -17,8 +17,8 @@ BindX indexes models across internal application storage and external user-mount
 
 ---
 
-## 2. Model Metadata Sidecar Deserialization & Capability Manifest (`AST-02`)
-Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON sidecar files matching the model file stem (`AST-02.1`):
+## 2. Model Metadata Sidecar Deserialization & Capability Manifest (`AST-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02)
+Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON sidecar files matching the model file stem (`AST-02.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-1)):
 
 ```json
 {
@@ -33,12 +33,12 @@ Rich model attributes, runtime engine bindings, and hardware requirements are de
 }
 ```
 
-*   **Sidecar Requirement Matrix (`AST-02.2`):**
-    *   **Piper TTS (`.onnx`) (`AST-02.2.1`):** **Strictly required** (`.onnx.json` containing phoneme mappings and sample rates).
-    *   **GGUF Models (`.gguf`) & LiteRT (`.litertlm`) (`AST-02.2.2`):** **Optional**. The engine reads internal GGUF key-value metadata and LiteRT subgraphs automatically; an adjacent sidecar is only required for custom aliases or parameter overrides.
+*   **Sidecar Requirement Matrix (`AST-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2)
+    *   **Piper TTS (`.onnx`) (`AST-02.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1) **Strictly required** (`.onnx.json` containing phoneme mappings and sample rates).
+    *   **GGUF Models (`.gguf`) & LiteRT (`.litertlm`) (`AST-02.2.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2) **Optional**. The engine reads internal GGUF key-value metadata and LiteRT subgraphs automatically; an adjacent sidecar is only required for custom aliases or parameter overrides.
     *   *UI & Cache Indication:* Note in the UI that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function.
 *   **Multi-Chip Convention:** When a sidecar defines multiple modalities in `modalities[]` or comma-separated tags, the UI displays multiple compact chips. Omnimodal models render a distinct **Any↔Any** chip.
-*   **Composite Capability Broadcast (`AST-02.3`):** The daemon indexes sidecars into an internal SQLite registry (`LocalModelEntity`), broadcasting system capabilities across AIDL via `getSystemCapabilityManifest()`:
+*   **Composite Capability Broadcast (`AST-02.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-3) The daemon indexes sidecars into an internal SQLite registry (`LocalModelEntity`), broadcasting system capabilities across AIDL via `getSystemCapabilityManifest()`:
 
 ```kotlin
 override fun getSystemCapabilityManifest(): CapabilityManifest {
@@ -56,8 +56,8 @@ override fun getSystemCapabilityManifest(): CapabilityManifest {
 
 ---
 
-## 3. Curated Mobile Starter Pack (<500MB Suite) (`AST-03`)
-Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total storage footprint (`AST-03.1`):
+## 3. Curated Mobile Starter Pack (<500MB Suite) (`AST-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03)
+Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total storage footprint (`AST-03.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-1)):
 
 | Modality | Model | File Size | Format | Runtime Engine |
 | :--- | :--- | :--- | :--- | :--- |
@@ -71,14 +71,14 @@ Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total stor
 | **Text-to-Speech (TTS)** | Piper en_US Lessac Medium | 35 MB | ONNX + JSON config | `PiperTtsEngine` |
 
 ### Automated Acquisition Workflows
-*   **ADB Push Script (`install-and-run.bat`) (`AST-03.2`):** Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
-*   **In-App Manager (`bindx-ui`) (`AST-03.3`):** 1-tap download cards for the starter pack, live Hugging Face marketplace browser, and background download progress notifications.
+*   **ADB Push Script (`install-and-run.bat`) (`AST-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
+*   **In-App Manager (`bindx-ui`) (`AST-03.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) 1-tap download cards for the starter pack, live Hugging Face marketplace browser, and background download progress notifications.
 *   *Direct Download URLs & Manual Setup:* See [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
 
 ---
 
-## 4. Declarative Recipes & Seamless Onboarding (`AST-04`)
-Spoke applications declare model prerequisites without hardcoding filenames or forcing manual sideloading (`AST-04.1`):
+## 4. Declarative Recipes & Seamless Onboarding (`AST-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04)
+Spoke applications declare model prerequisites without hardcoding filenames or forcing manual sideloading (`AST-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-1)):
 
 ```kotlin
 val summarizerRecipe = AiRecipe(
@@ -98,7 +98,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
 
 ### Passing Recipes Across Apps
-*   **Case A: BindX Manager Installed (Direct Intent) (`AST-04.2`):**
+*   **Case A: BindX Manager Installed (Direct Intent) (`AST-04.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2)):**
     ```kotlin
     val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
         setPackage("org.bindx.manager")
@@ -109,7 +109,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
     }
     activityResultLauncher.launch(intent)
     ```
-*   **Case B: BindX Manager Not Installed (Play Store Referrer) (`AST-04.3`):**
+*   **Case B: BindX Manager Not Installed (Play Store Referrer) (`AST-04.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-3)):**
     The SDK encodes recipe parameters into the Play Store URI referrer (`market://details?id=org.bindx.manager&referrer=model%3D...`). Upon first launch, `InstallReferrerClient` triggers the setup modal automatically.
 
 ### Fulfill Recipe Modal Sheet UI
@@ -140,29 +140,30 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 
 ---
 
-## 5. Model Selection Governance & UI Filtering (`AST-05`)
-*   **Structured Assignment (`AST-05.1`):** Spoke apps specify optional filters (modality, family, min context, max size, min tier) and/or a preferred model ID. The daemon returns structured metadata (`modelId`, `displayName`, `family`, `tier`, `context`, `match=EXACT|FILTER|FALLBACK`). Silent model fallbacks are strictly prohibited.
-*   **User Model Enable / Disable Controls (`AST-05.2`):** Users can mark loaded models enabled or disabled globally or per app. Disabled models never appear in `getAvailableModels` and are never assigned to inference tasks.
-*   **Models Tab Redesign (Sort & Filter) (`AST-05.3`):**
-    *   **Top-Level Sort Bar (`AST-05.3.1`):** Dynamic sort controls in BindX Manager with default Modality (`TEXT_LLM` → `VISION` → `AUDIO` → `IMAGE`) → File Size (Descending). Additional options: Name (A–Z), File Size, File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
-    *   **Filter Chips Bar (`AST-05.3.2`):** Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
-*   **Modern Model Card Component (`AST-05.4`):**
+## 5. Model Selection Governance & UI Filtering (`AST-05`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05)
+*   **Structured Assignment (`AST-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-1) Spoke apps specify optional filters (modality, family, min context, max size, min tier) and/or a preferred model ID. The daemon returns structured metadata (`modelId`, `displayName`, `family`, `tier`, `context`, `match=EXACT|FILTER|FALLBACK`). Silent model fallbacks are strictly prohibited.
+*   **User Model Enable / Disable Controls (`AST-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-2) Users can mark loaded models enabled or disabled globally or per app. Disabled models never appear in `getAvailableModels` and are never assigned to inference tasks.
+*   **Models Tab Redesign (Sort & Filter) (`AST-05.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3)
+    *   **Top-Level Sort Bar (`AST-05.3.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-1) Dynamic sort controls in BindX Manager with default Modality (`TEXT_LLM` → `VISION` → `AUDIO` → `IMAGE`) → File Size (Descending). Additional options: Name (A–Z), File Size, File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
+    *   **Filter Chips Bar (`AST-05.3.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-2) Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
+*   **Modern Model Card Component (`AST-05.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4)
     *   Responsive, scannable 2-line card without action button clutter:
     *   *Top line:* Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), modality chip with IBM Carbon task icon, and format/library chip with vector icon (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
     *   *Bottom line:* File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context length, tier badge with upward-filling horizontal 4-bar indicator, and compact hardware target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` → `🟢 GPU`).
     *   *Header helper:* Subtle `"Tap for more details"` prompt under the Installed Models header.
     *   *Tap to open details:* Tapping the card opens the details and tuning sheet, surfacing storage path, persistent enable/disable toggle, rename, and delete actions at the top alongside tuning sliders and knobs.
-*   **Help Text Pruning via Inline Tooltips (`?`) (`AST-05.5`):**
+    *   *Cache Reactivity & Invalidation Gotcha (`AST-05.4.1`):* [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-1) When the BindX service app cache is cleared (e.g. externally via Android Settings → Apps → BindX Runtime → Storage → Clear Cache, or internally), reopening or returning to the app does not update model cards to reflect the cleared 0 MB cache state. Because `cacheBytes` is evaluated inside Compose `remember(model.fileUriString, model.modelId)` without a filesystem watcher or lifecycle invalidation signal, the UI retains stale cache metrics until the process is terminated or models are rescanned. Model cards require reactive cache observation (e.g. refreshing on `Lifecycle.Event.ON_RESUME` or observing directory modification timestamps).
+*   **Help Text Pruning via Inline Tooltips (`?`) (`AST-05.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-5)
     *   Replaces verbose block explanation paragraphs throughout catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap.
-*   **Hardware-Asset UI Filtering (`AST-05.6`):** BindX Manager surfaces pre-download SoC recommendations based on detected chipset capabilities.
-*   **User Model Aliasing (`AST-05.7`):** Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) stored in local preferences. Technical identifiers (`modelId`) and architecture tags remain unaltered in audit records and tuning sheets.
+*   **Hardware-Asset UI Filtering (`AST-05.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-6) BindX Manager surfaces pre-download SoC recommendations based on detected chipset capabilities.
+*   **User Model Aliasing (`AST-05.7`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-7) Users can assign friendly display names (e.g. `"Qwen 2.5 Mini"`) stored in local preferences. Technical identifiers (`modelId`) and architecture tags remain unaltered in audit records and tuning sheets.
 
 ---
 
-## 6. System Prompt Override Governance (`AST-06`)
-Hierarchical system prompt layering (`AST-06.1`):
+## 6. System Prompt Override Governance (`AST-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
+Hierarchical system prompt layering (`AST-06.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06-1)):
 1.  **Per-Model Default:** Defined in the JSON sidecar or Model Tuning sheet for that weights file.
 2.  **Per-App Override:** Configured per spoke in BindX Settings.
 3.  **Spoke Request:** Custom prompt passed dynamically in `InferenceRequest`.
 *   **Precedence Hierarchy:** Spoke Request → Per-App Override → Per-Model Default → Engine Default.
-*   **Voice Mode System Hint (`AST-06.2`):** In interactive voice mode, `VOICE_MODE_SYSTEM_HINT` asks the model for answer-first, concise spoken prose (avoiding think-tag coaching).
+*   **Voice Mode System Hint (`AST-06.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2) In interactive voice mode, `VOICE_MODE_SYSTEM_HINT` asks the model for answer-first, concise spoken prose (avoiding think-tag coaching).

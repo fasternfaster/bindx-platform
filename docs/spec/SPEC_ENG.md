@@ -3,15 +3,15 @@
 ## 1. Engine Decoupling & Hardware Acceleration Backends (`ENG-01`, `ENG-02`)
 BindX decouples native inference runtimes across common contracts defined in `:bindx-common` (`InferenceEngine`, `EngineConfig`, `AccelerationPreference`, `HardwareAssetMatrix`):
 
-*   **Direct Virtual Memory Mapping (`ENG-01.1`):** Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction.
-*   **llama.cpp Runtime (`ENG-01.2`):** Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines.
-*   **LiteRT Engine (`ENG-02.1`):** Google LiteRT-LM runtime isolated in `:engine-litert` (preventing experimental Kotlin 2.3 metadata leakage into the base app). Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`.
-*   **Qualcomm Hexagon HTP / QNN (`ENG-02.2`):** Integrated via `QnnEngine` (`libbindx_qnn.so`). Dynamically resolves `libQnnHtp.so` and executes `resolveFastRpcSearchPaths(context)` targeting device vendor partitions (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`). Injects `ADSP_LIBRARY_PATH` strictly prior to native library initialization, enabling native Hexagon V79 NPU execution while preserving a zero-bloat, single-APK workflow (`bindx-service-debug.apk`).
-*   **MediaTek NeuroPilot (`ENG-02.3`):** Dedicated NeuroPilot runtime plugin alongside Vulkan/CPU for Dimensity APU acceleration (planned).
-*   **Hardware Acceleration Tuning Cards (`ENG-02.4`):** User-facing selection cards (`AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY`) persisted in `ModelTuningPrefs`. `LifecycleManager` dynamically reloads models on preference changes without waiting for idle timeouts.
-*   **SDK / IPC Lifecycle Event Dispatch (`ENG-02.5`):** The execution contract broadcasts state updates over the control lane via `IInferenceCallback.onStateChanged(STATE_LOADING_MODEL, details)` (or `onStatusUpdate`). This explicitly notifies the client app when a model is being loaded from disk or swapped (e.g., switching from CPU to GPU/NPU, or swapping text weights for vision/diffusion).
-*   **LiteRT-LM Runtime Caching (`ENG-02.6`):** `.litertlm` bundles compile OpenCL/NPU kernels at first run, saving cache blobs under the app's internal cache directory (`context.cacheDir/litert_cache/`). Subsequent loads bypass shader compilation, dramatically reducing warm model reload latencies.
-    *   **Multi-Backend Cache Artifact Accumulation (`ENG-02.6.1`):** Switching acceleration modes (`AUTO`, `PREFER_GPU`, `CPU_ONLY`) compiles and persists distinct, large backend-specific cache artifacts without invalidating or purging artifacts from previous modes:
+*   **Direct Virtual Memory Mapping (`ENG-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction.
+*   **llama.cpp Runtime (`ENG-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-2) Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines.
+*   **LiteRT Engine (`ENG-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1) Google LiteRT-LM runtime isolated in `:engine-litert` (preventing experimental Kotlin 2.3 metadata leakage into the base app). Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`.
+*   **Qualcomm Hexagon HTP / QNN (`ENG-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-2) Integrated via `QnnEngine` (`libbindx_qnn.so`). Dynamically resolves `libQnnHtp.so` and executes `resolveFastRpcSearchPaths(context)` targeting device vendor partitions (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`). Injects `ADSP_LIBRARY_PATH` strictly prior to native library initialization, enabling native Hexagon V79 NPU execution while preserving a zero-bloat, single-APK workflow (`bindx-service-debug.apk`).
+*   **MediaTek NeuroPilot (`ENG-02.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-3) Dedicated NeuroPilot runtime plugin alongside Vulkan/CPU for Dimensity APU acceleration (planned).
+*   **Hardware Acceleration Tuning Cards (`ENG-02.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4) User-facing selection cards (`AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY`) persisted in `ModelTuningPrefs`. `LifecycleManager` dynamically reloads models on preference changes without waiting for idle timeouts.
+*   **SDK / IPC Lifecycle Event Dispatch (`ENG-02.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-5) The execution contract broadcasts state updates over the control lane via `IInferenceCallback.onStateChanged(STATE_LOADING_MODEL, details)` (or `onStatusUpdate`). This explicitly notifies the client app when a model is being loaded from disk or swapped (e.g., switching from CPU to GPU/NPU, or swapping text weights for vision/diffusion).
+*   **LiteRT-LM Runtime Caching (`ENG-02.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-6) `.litertlm` bundles compile OpenCL/NPU kernels at first run, saving cache blobs under the app's internal cache directory (`context.cacheDir/litert_cache/`). Subsequent loads bypass shader compilation, dramatically reducing warm model reload latencies.
+    *   **Multi-Backend Cache Artifact Accumulation (`ENG-02.6.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-6-1) Switching acceleration modes (`AUTO`, `PREFER_GPU`, `CPU_ONLY`) compiles and persists distinct, large backend-specific cache artifacts without invalidating or purging artifacts from previous modes:
         *   *CPU (`XNNPACK`):* Re-packs and reorders quantized weight tensors into ARM NEON SIMD micro-kernel layouts, writing multi-hundred-megabyte `.xnnpack_cache` binaries to disk (e.g., ~788 MB for Gemma 4 E2B).
         *   *GPU (`MLDrift` / OpenCL):* Transforms weights into GPU texture memory layouts, generating `_mldrift_weight_cache.bin` files (e.g., ~776 MB for Gemma 4 E2B) along with compiled OpenCL shader binaries in `_mldrift_program_cache.bin` (~18–26 MB).
     *   **Acceleration Switching & Storage Footprint Implications:**
@@ -42,31 +42,31 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 
 ## 2. Audio Pipeline Runtimes: STT & TTS (`ENG-03`, `ENG-06`)
 
-### On-Device Streaming STT (`ENG-03`)
-*   **Batch Whisper Deprecation (`ENG-03.3`):** Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion.
-*   **Streaming STT Architecture (`ENG-03.1`):** Production interactive voice routes to streaming on-device STT (Sherpa-ONNX Zipformer / RNN-T, Moonshine, or Vosk).
-*   **Latency Budget (`ENG-03.2`):** Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Tapping mic-stop immediately finalizes transcription without background hangs.
+### On-Device Streaming STT (`ENG-03`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
+*   **Batch Whisper Deprecation (`ENG-03.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion.
+*   **Streaming STT Architecture (`ENG-03.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-1) Production interactive voice routes to streaming on-device STT (Sherpa-ONNX Zipformer / RNN-T, Moonshine, or Vosk).
+*   **Latency Budget (`ENG-03.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Tapping mic-stop immediately finalizes transcription without background hangs.
 *   **Spoke Routing:** Sets `usesHubStt=true`, fully retiring platform `SpeechRecognizer` fallbacks and eliminating external cloud privacy notices.
 
-### Neural Speech Synthesis (`ENG-06`)
-*   **Production Offline Synthesis (`ENG-06.1`):** Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody.
-*   **Warm Session Lifecycle (`ENG-06.2`):** Maintains a warm `OrtSession` across sentence chunks of the same voice, eliminating ~1s inter-chunk pauses. Streams mid-generation sentences.
-*   **Audit Audio Hints (`ENG-06.3`):** Saves audit audio under `tts_audio/` with spaces after file path hints (`[WAV Audio: N bytes, file: /data/user/0/.../tts_audio/...wav]`).
+### Neural Speech Synthesis (`ENG-06`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)
+*   **Production Offline Synthesis (`ENG-06.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-1) Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody.
+*   **Warm Session Lifecycle (`ENG-06.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2) Maintains a warm `OrtSession` across sentence chunks of the same voice, eliminating ~1s inter-chunk pauses. Streams mid-generation sentences.
+*   **Audit Audio Hints (`ENG-06.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-3) Saves audit audio under `tts_audio/` with spaces after file path hints (`[WAV Audio: N bytes, file: /data/user/0/.../tts_audio/...wav]`).
 *   **Sidecar Deserialization Gotcha:** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android SAF (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 
 ---
 
-## 3. Workload Priority Scheduler & Preemption Engine (`ENG-04`)
+## 3. Workload Priority Scheduler & Preemption Engine (`ENG-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04)
 Workloads are governed by three hard scheduling tiers:
-1.  `STREAMING_REALTIME` (`ENG-04.1`): Live STT audio chunk processing, VAD, and live vision camera frames.
-2.  `INTERACTIVE_UI` (`ENG-04.1`): Active conversational LLM token generation, syntax highlighting, and UI state.
-3.  `BATCH_BACKGROUND` (`ENG-04.1`): Offline vector indexing, background document ingestion, and image diffusion.
+1.  `STREAMING_REALTIME` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Live STT audio chunk processing, VAD, and live vision camera frames.
+2.  `INTERACTIVE_UI` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Active conversational LLM token generation, syntax highlighting, and UI state.
+3.  `BATCH_BACKGROUND` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Offline vector indexing, background document ingestion, and image diffusion.
 
 ### Scheduling & Preemption Rules
 *   **Serialization Trap Defense:** Audio at 16 kHz cannot sit in a naive FIFO queue behind a 7B parameter text job; doing so causes unrecoverable buffer lag or dropped frames.
-*   **Cooperative Preemption (`ENG-04.2`):** Long-running text inference operates in short token chunks (~4 tokens), yielding ~20ms execution slices to allow real-time STT to drain sliding PCM audio buffers.
-*   **Hardware / CPU Affinity (`ENG-04.3`):** If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
-*   **Foreground Affinity & Swipe-Away (`ENG-04.3`):** Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
+*   **Cooperative Preemption (`ENG-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-2) Long-running text inference operates in short token chunks (~4 tokens), yielding ~20ms execution slices to allow real-time STT to drain sliding PCM audio buffers.
+*   **Hardware / CPU Affinity (`ENG-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
+*   **Foreground Affinity & Swipe-Away (`ENG-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
 
 ---
 
@@ -75,13 +75,13 @@ Workloads are governed by three hard scheduling tiers:
 ### Additive RAM Formula
 $$\text{RAM}_{\text{active}} = \text{RAM}_{\text{OS}} + \sum_{m \in \text{Active}} \left( \text{Weights}_m + \text{KV\_Cache}_m + \text{ScratchBuffer}_m \right)$$
 
-BindX enforces a strict 2.5 GB mobile RAM ceiling (`ENG-07.1`):
-*   **Sequential Modality Staging (`ENG-07.2`):** High-footprint runtimes are mutually exclusive. `LifecycleManager` automatically evicts LLM context and unloads native weights before initializing diffusion models (`BK-SDM-Tiny LCM`).
+BindX enforces a strict 2.5 GB mobile RAM ceiling (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)):
+*   **Sequential Modality Staging (`ENG-07.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2) High-footprint runtimes are mutually exclusive. `LifecycleManager` automatically evicts LLM context and unloads native weights before initializing diffusion models (`BK-SDM-Tiny LCM`).
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
-*   **Idle Eviction Policy (`ENG-07.3`):** If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30–120s), both LLM and Piper runtimes are completely unloaded.
-*   **Graph Invalidation on OOM (`ENG-07.3`):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
+*   **Idle Eviction Policy (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30–120s), both LLM and Piper runtimes are completely unloaded.
+*   **Graph Invalidation on OOM (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
-### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`)
+### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
 ```
 LLM tokens (hub TEXT_LLM)
         │
@@ -141,7 +141,7 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 
 ---
 
-## 5. Android 15+ 16 KB Page Alignment (`ENG-08`)
+## 5. Android 15+ 16 KB Page Alignment (`ENG-08`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08)
 Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual memory pages. Shared libraries compiled with 4 KB page boundaries fail to load:
 *   **Linker Segment Alignment:** All compiled `.so` files must set ELF `LOAD` segment alignment to 16 KB boundaries by passing `-Wl,-z,max-page-size=16384` to CMake / linker.
 *   **Zip Entry Alignment:** Set `android.packagingOptions.jniLibs.useLegacyPackaging = false` in AGP 8.5+ so `.so` files are uncompressed and aligned via `zipalign -P 16 -v 4`.
@@ -151,25 +151,25 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
 ---
 
 ## 6. Execution Protection & Auxiliary Runtimes (`ENG-05`, `ENG-09`..`ENG-13`)
-*   **Execution Wake Locks (`ENG-09`):** Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
-*   **On-Device Image Diffusion (`ENG-05`):** 320 MB pruned Stable Diffusion UNet (`BK-SDM-Tiny LCM`) paired with 10.5 MB `TAESD` decoder (`ENG-05.1`). Emits progressive tokens (`⚡ Init`, `🎨 Step 1/4`, `🧠 Step 2/4`, `✨ Step 3/4`, `🖼️ Step 4/4`) with image delivery over AIDL via Base64 data URIs (`![alt](data:image/png;base64,...)`) (`ENG-05.2`), bypassing scoped storage cross-package permissions.
-*   **Multimodal Vision Projectors (`ENG-12.1`):** Ingests camera frames and documents using `mmproj` models (`mmproj-gemma-4-E2B-it-BF16.gguf`, SmolVLM, Moondream) to evaluate visual tokens alongside prompts.
-*   **Native Omnimodal Execution & Image Input Pipeline (`ENG-12.2`, `ENG-12.3`):** Omnimodal models (such as Gemma 4 E2B/E4B) inherently support direct image token evaluation without requiring an external `mmproj` adapter binary (`ENG-12.2`). Incoming bitmap frames transmitted via Lane 3 SharedMemory ingest directly into the Gemma 4 / LiteRT image tensor input layer for direct multi-modal inference (`ENG-12.3`). Manual substitution of external vision projectors remains an optional override configured via `ModelTuningPrefs`.
-*   **Vector Embeddings & Document Ingestion for RAG (`ENG-10.1`, `ENG-10.2`):** Supports small embedding models (`all-MiniLM-L6-v2`, `bge-micro`) for on-device vector search and prompt retrieval grounding (`ENG-10.1`). Document ingestion pipelines parse `.txt`, `.pdf`, and `.md` files via SAF into chunked text embeddings stored in a local SQLite vector table (`DocumentChunkEntity`) queried dynamically during inference (`ENG-10.2`).
-*   **Watchdog Throttling (`ENG-11`):** Monitors device thermal envelopes and battery draw, asserting throttle limits if rogue spoke apps initiate continuous inference loops.
-*   **Multi-Model Benchmark Harness (`ENG-13`):** Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
+*   **Execution Wake Locks (`ENG-09`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09) Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
+*   **On-Device Image Diffusion (`ENG-05`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05) 320 MB pruned Stable Diffusion UNet (`BK-SDM-Tiny LCM`) paired with 10.5 MB `TAESD` decoder (`ENG-05.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-1)). Emits progressive tokens (`⚡ Init`, `🎨 Step 1/4`, `🧠 Step 2/4`, `✨ Step 3/4`, `🖼️ Step 4/4`) with image delivery over AIDL via Base64 data URIs (`![alt](data:image/png;base64,...)`) (`ENG-05.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2)), bypassing scoped storage cross-package permissions.
+*   **Multimodal Vision Projectors (`ENG-12.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-1) Ingests camera frames and documents using `mmproj` models (`mmproj-gemma-4-E2B-it-BF16.gguf`, SmolVLM, Moondream) to evaluate visual tokens alongside prompts.
+*   **Native Omnimodal Execution & Image Input Pipeline (`ENG-12.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-2), `ENG-12.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-3)):** Omnimodal models (such as Gemma 4 E2B/E4B) inherently support direct image token evaluation without requiring an external `mmproj` adapter binary (`ENG-12.2`). Incoming bitmap frames transmitted via Lane 3 SharedMemory ingest directly into the Gemma 4 / LiteRT image tensor input layer for direct multi-modal inference (`ENG-12.3`). Manual substitution of external vision projectors remains an optional override configured via `ModelTuningPrefs`.
+*   **Vector Embeddings & Document Ingestion for RAG (`ENG-10.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-1), `ENG-10.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-2)):** Supports small embedding models (`all-MiniLM-L6-v2`, `bge-micro`) for on-device vector search and prompt retrieval grounding (`ENG-10.1`). Document ingestion pipelines parse `.txt`, `.pdf`, and `.md` files via SAF into chunked text embeddings stored in a local SQLite vector table (`DocumentChunkEntity`) queried dynamically during inference (`ENG-10.2`).
+*   **Watchdog Throttling (`ENG-11`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11) Monitors device thermal envelopes and battery draw, asserting throttle limits if rogue spoke apps initiate continuous inference loops.
+*   **Multi-Model Benchmark Harness (`ENG-13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13) Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
 
 ---
 
-## 7. Model Tuning & Sampling Controls (`ENG-02.7`)
-*   **UI Hierarchy & Progressive Disclosure (`ENG-02.7.1`):** Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
+## 7. Model Tuning & Sampling Controls (`ENG-02.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7)
+*   **UI Hierarchy & Progressive Disclosure (`ENG-02.7.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-1) Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
 *   **Modality-Aware Context Window:** `n_ctx` slider presets range from 512 to 32,768 for TEXT_LLM/VISION (recommended 4096 or sidecar config); 512 to 2048 for TTS/STT (recommended 512).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
-*   **Sampling Knobs & Discrete Stepping (`ENG-02.7.2`):** Sliders snap to logical step intervals (e.g., `temperature` step: `0.05`, `n_ctx` step: `512` or powers of 2, `top_p` step: `0.01`):
+*   **Sampling Knobs & Discrete Stepping (`ENG-02.7.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-2) Sliders snap to logical step intervals (e.g., `temperature` step: `0.05`, `n_ctx` step: `512` or powers of 2, `top_p` step: `0.01`):
     *   Max tokens (`n_predict`): 256–32768 (default 2048, step 256).
     *   Top K: 1–100 (default 40, step 1).
     *   Top P: 0.0–1.0 (default 0.95, step 0.01).
     *   Temperature: 0.0–2.0 (default 0.8, step 0.05).
-*   **Manual Numeric Input Dialogs (`ENG-02.7.3`):** Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
+*   **Manual Numeric Input Dialogs (`ENG-02.7.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-3) Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
 *   **Plain-English UX:** Everyday labels (*Conversation memory*, *Processing power*, *Creativity*, *Word choice variety*, *Answer focus*) with collapsed technical aliases (`temperature`, `top_k`, `top_p`).
 *   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens: *"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*.

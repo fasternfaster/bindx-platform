@@ -26,9 +26,9 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 
 ---
 
-## 2. Lane 1: Control Lane (`IPC-01`)
-*   **Synchronous AIDL Primitives (`IPC-01.1`):** Client connection lifecycle, capability queries (`getSystemCapabilityManifest`), model metadata queries, cancellation signals, and error status handshakes. Defined in `:core-aidl` and consumed via `:hub-client-sdk`. Payload constraint < 1 KB; execution latency < 5ms.
-*   **Lifecycle State Notifications (`IPC-01.2`):** Extends `IInferenceCallback.aidl` to broadcast fine-grained state updates:
+## 2. Lane 1: Control Lane (`IPC-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01)
+*   **Synchronous AIDL Primitives (`IPC-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1) Client connection lifecycle, capability queries (`getSystemCapabilityManifest`), model metadata queries, cancellation signals, and error status handshakes. Defined in `:core-aidl` and consumed via `:hub-client-sdk`. Payload constraint < 1 KB; execution latency < 5ms.
+*   **Lifecycle State Notifications (`IPC-01.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-2) Extends `IInferenceCallback.aidl` to broadcast fine-grained state updates:
     ```aidl
     void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     ```
@@ -41,19 +41,19 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 
 ---
 
-## 3. Lane 2: Text Streaming Lane (`IPC-02`)
-*   **POSIX Pipe Abstraction (`IPC-02.1`):** Large prompt submissions, multi-turn conversational history, system prompt overrides, and continuous real-time LLM token generation streaming via `ParcelFileDescriptor.createPipe()`. Reading descriptor passes across Binder as 4-byte integer descriptor; writing descriptor pumps data chunks using a 4-byte length prefix framing protocol.
-*   **Adaptive Micro-Batching (`IPC-02.2`):** Token emissions are flushed individually or in adaptive 25ms micro-batches during high-throughput generation (e.g., 80+ tok/s on Qwen 0.5B) to minimize context switching between reader and writer threads.
+## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02)
+*   **POSIX Pipe Abstraction (`IPC-02.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-1) Large prompt submissions, multi-turn conversational history, system prompt overrides, and continuous real-time LLM token generation streaming via `ParcelFileDescriptor.createPipe()`. Reading descriptor passes across Binder as 4-byte integer descriptor; writing descriptor pumps data chunks using a 4-byte length prefix framing protocol.
+*   **Adaptive Micro-Batching (`IPC-02.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-2) Token emissions are flushed individually or in adaptive 25ms micro-batches during high-throughput generation (e.g., 80+ tok/s on Qwen 0.5B) to minimize context switching between reader and writer threads.
 *   **Stress Verification:** Handles synthetic payloads exceeding 50,000 tokens (multi-megabyte prompts) without consuming Binder transaction memory.
 
 ---
 
-## 4. Lane 3: Vision Frame Lane (`IPC-03`)
-*   **Shared Memory Abstraction (`IPC-03.1`):** Bitmaps mapped into anonymous Linux shared memory via `android.os.SharedMemory.create("bindx_frame", sizeBytes)` with `PROT_READ` protection. The daemon maps shared memory directly into native space (`mmap`), allowing zero-copy 4K image and video frame ingestion without GC pressure.
-*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** `InferenceRequest` parcels can attach `SharedMemory` image frame descriptors directly to text inference calls destined for Gemma 4 LiteRT runtimes without routing to a separate vision-only engine. The daemon feeds the mapped frame directly into the model's image tensor input layer.
+## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03)
+*   **Shared Memory Abstraction (`IPC-03.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-1) Bitmaps mapped into anonymous Linux shared memory via `android.os.SharedMemory.create("bindx_frame", sizeBytes)` with `PROT_READ` protection. The daemon maps shared memory directly into native space (`mmap`), allowing zero-copy 4K image and video frame ingestion without GC pressure.
+*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-2) `InferenceRequest` parcels can attach `SharedMemory` image frame descriptors directly to text inference calls destined for Gemma 4 LiteRT runtimes without routing to a separate vision-only engine. The daemon feeds the mapped frame directly into the model's image tensor input layer.
 
 ---
 
-## 5. Lane 4: Audio Chunk Lane (`IPC-04`)
-*   **Streaming Protocol (`IPC-04.1`):** Defined via `IAudioStreamCallback` in `:core-aidl`. Audio chunked into 500ms sliding windows of raw linear PCM (16 kHz sampling rate, 16-bit signed mono, ~32 KB/sec bandwidth), occupying ~16 KB per chunk across Binder with sub-20ms transfer latency.
-*   **Edge Gating (`IPC-04.2`):** Client-side Silero VAD filters mic silence before chunks enter the IPC lane, preventing inactive audio from consuming CPU, memory, or Binder channels.
+## 5. Lane 4: Audio Chunk Lane (`IPC-04`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
+*   **Streaming Protocol (`IPC-04.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-1) Defined via `IAudioStreamCallback` in `:core-aidl`. Audio chunked into 500ms sliding windows of raw linear PCM (16 kHz sampling rate, 16-bit signed mono, ~32 KB/sec bandwidth), occupying ~16 KB per chunk across Binder with sub-20ms transfer latency.
+*   **Edge Gating (`IPC-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-04-2) Client-side Silero VAD filters mic silence before chunks enter the IPC lane, preventing inactive audio from consuming CPU, memory, or Binder channels.

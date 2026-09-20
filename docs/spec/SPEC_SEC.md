@@ -1,6 +1,6 @@
 # Specification: Security, Authentication & Isolation (`SEC`)
 
-## 1. Zero-Internet Daemon Boundary (`SEC-01`)
+## 1. Zero-Internet Daemon Boundary (`SEC-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01)
 The inference engine daemon (`org.bindx.runtime` / `:bindx-service`) operates under an ironclad zero-trust network isolation model:
 *   **Manifest Hardening:** The Android manifest completely omits `android.permission.INTERNET`.
 *   **Kernel Enforcement:** Linux kernel-level sandbox controls physically block socket creation (`AF_INET`, `AF_INET6`) at the process UID level. Any attempt by native code or Java libraries to open a network socket triggers an immediate kernel fault (`EACCES` / Permission denied).
@@ -9,7 +9,7 @@ The inference engine daemon (`org.bindx.runtime` / `:bindx-service`) operates un
 
 ---
 
-## 2. Calling App Authentication & Identity Verification (`SEC-02`)
+## 2. Calling App Authentication & Identity Verification (`SEC-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02)
 Third-party spoke applications binding to `BindXService` must be authenticated cryptographically before any IPC transaction is processed:
 *   **UID Verification:** The daemon captures the caller UID via `Binder.getCallingUid()` on the incoming transaction thread.
 *   **Cryptographic Certificate Pinning:** `AppAuthenticator` queries `PackageManager` for the caller's signing certificates via `GET_SIGNING_CERTIFICATES` (or `GET_SIGNATURES` on API < 28), calculates the cryptographic SHA-256 fingerprint, and validates it against registered trust stores.
@@ -18,7 +18,7 @@ Third-party spoke applications binding to `BindXService` must be authenticated c
 
 ---
 
-## 3. Dynamic Modality Consent Escalation & Quota Management (`SEC-03`)
+## 3. Dynamic Modality Consent Escalation & Quota Management (`SEC-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03)
 Permissions to run inference are granular, modality-specific, and granted dynamically:
 *   **Modality Granularity:** Approvals are separated into explicit capability kill-switches:
     *   `TEXT_LLM`: Conversational reasoning and text generation.
@@ -50,7 +50,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 
 ---
 
-## 4. Cloud Fallback & Gateway Isolation (`SEC-04`)
+## 4. Cloud Fallback & Gateway Isolation (`SEC-04`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04)
 Cloud fallback inference is completely physically isolated from the runtime daemon:
 *   **Process & Package Separation:** Cloud networking is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`).
 *   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
@@ -62,7 +62,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 
 ---
 
-## 5. Hub Modality Permission Defaults & Master Kill Switches (`SEC-05`)
+## 5. Hub Modality Permission Defaults & Master Kill Switches (`SEC-05`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05)
 *   **Default Grant-All vs Prompt-Each:** BindX Settings provides a configuration toggle (`consent_default_grant_all`) determining whether all requested modalities are checked by default during first-time authorization, or if users must opt-in to each modality individually.
 *   **Master Hardware Kill Switches:** Users can toggle master kill switches (`ModalitySwitchesCard`) to disable entire pipelines globally (`Text LLM`, `Audio STT/TTS`, `Vision`, `Image Gen`).
 *   **Immediate Reclamation:** Disabling a modality immediately unmaps resident native model memory from RAM and causes subsequent requests for that modality to be rejected with `ERROR_MODALITY_DISABLED` (405).

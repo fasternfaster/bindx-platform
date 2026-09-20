@@ -10,7 +10,11 @@ if hasattr(sys.stdout, 'reconfigure'):
         pass
 
 def slugify_gh(title):
-    slug = title.lower().strip()
+    # Strip markdown images and links to match GitHub anchor generation
+    clean_title = re.sub(r'\[!\[.*?\]\(.*?\)\]\(.*?\)', '', title)
+    clean_title = re.sub(r'!\[.*?\]\(.*?\)', '', clean_title)
+    clean_title = re.sub(r'\[(.*?)\]\(.*?\)', r'\1', clean_title)
+    slug = clean_title.lower().strip()
     slug = re.sub(r'[^\w\s-]', '', slug)
     slug = re.sub(r'\s', '-', slug)
     return slug
@@ -20,6 +24,16 @@ def make_doc_id(rel_path):
     return f"doc-{slug}"
 
 def generate_bundled_markdown(base_dir, output_path):
+    # Ensure badges are synchronized across TRACE and SPEC files
+    try:
+        sys.path.insert(0, os.path.dirname(__file__))
+        from sync_trace_badges import parse_trace, update_trace_file, update_spec_files
+        req_data = parse_trace()
+        update_trace_file(req_data)
+        update_spec_files(req_data)
+    except Exception as e:
+        print(f"  [Notice] Badge sync: {e}")
+
     bundle_manifest = [
         ('README.md', 'System Overview, BLUF, Architecture Topology & Component Licensing Map'),
         ('docs/spec/SPEC_MAIN.md', 'Master Architectural Specification & 32-Requirement Master Registry'),

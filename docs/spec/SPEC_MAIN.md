@@ -68,60 +68,60 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 > **N-Level Hierarchical Convention:** Requirements follow an extensible tree structure (`DOMAIN-NN` root → `DOMAIN-NN.X` subsystem → `DOMAIN-NN.X.Y` leaf component). Full granular implementation status, verification tiers, and test references for all sub-requirements are tracked in [`TRACE.md`](../TRACE.md).
 
 ### Domain: Security & Isolation (`SEC`)
-*   `SEC-01`: Zero-Internet Daemon Boundary (manifest exclusion of `INTERNET`, kernel-enforced socket block)[cite: [2](#cite-2), [3](#cite-3)].
-*   `SEC-02`: Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].
-*   `SEC-03`: Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
-*   `SEC-04`: Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging)[cite: [3](#cite-3), [10](#cite-10)].
-*   `SEC-05`: Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
+*   `SEC-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01): Zero-Internet Daemon Boundary (manifest exclusion of `INTERNET`, kernel-enforced socket block)[cite: [2](#cite-2), [3](#cite-3)].
+*   `SEC-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02): Cryptographic Calling App Verification (`Binder.getCallingUid()` and SHA-256 certificate validation)[cite: [3](#cite-3)].
+*   `SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03): Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
+*   `SEC-04` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04): Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging)[cite: [3](#cite-3), [10](#cite-10)].
+*   `SEC-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05): Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
 
 ### Domain: IPC Transport Lanes (`IPC`)
-*   `IPC-01`: Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
-*   `IPC-02`: Text Streaming Lane via POSIX Pipes (`ParcelFileDescriptor.createPipe()`, length-prefixed chunks)[cite: [2](#cite-2), [10](#cite-10)].
-*   `IPC-03`: Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ` zero-copy 4K bitmaps)[cite: [2](#cite-2), [10](#cite-10)].
-*   `IPC-04`: Audio Chunk Lane (`IAudioStreamCallback`, 500ms sliding 16 kHz 16-bit mono PCM buffers)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01): Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
+*   `IPC-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02): Text Streaming Lane via POSIX Pipes (`ParcelFileDescriptor.createPipe()`, length-prefixed chunks)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-03` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03): Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ` zero-copy 4K bitmaps)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04): Audio Chunk Lane (`IAudioStreamCallback`, 500ms sliding 16 kHz 16-bit mono PCM buffers)[cite: [2](#cite-2), [10](#cite-10)].
 
 ### Domain: Native Engine & Lifecycle (`ENG`)
-*   `ENG-01`: Direct Virtual Memory Mapping (`mmap(MAP_PRIVATE)` from uncompressed GGUF file descriptors)[cite: [2](#cite-2), [10](#cite-10)].
-*   `ENG-02`: Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
-*   `ENG-03`: Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
-*   `ENG-04`: Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
-*   `ENG-05`: Text-to-Image Generation (BK-SDM-Tiny LCM 320MB UNet + TAESD 10.5MB VAE; progressive tokens `⚡ Init`, `🎨 Step 1/4`; Base64 data URIs)[cite: [7](#cite-7), [10](#cite-10)].
-*   `ENG-06`: Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
-*   `ENG-07`: Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30–120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
-*   `ENG-08`: Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
-*   `ENG-09`: Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
-*   `ENG-10`: Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
-*   `ENG-11`: Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
-*   `ENG-12`: Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
-*   `ENG-13`: Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
+*   `ENG-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01): Direct Virtual Memory Mapping (`mmap(MAP_PRIVATE)` from uncompressed GGUF file descriptors)[cite: [2](#cite-2), [10](#cite-10)].
+*   `ENG-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02): Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
+*   `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
+*   `ENG-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
+*   `ENG-05` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05): Text-to-Image Generation (BK-SDM-Tiny LCM 320MB UNet + TAESD 10.5MB VAE; progressive tokens `⚡ Init`, `🎨 Step 1/4`; Base64 data URIs)[cite: [7](#cite-7), [10](#cite-10)].
+*   `ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
+*   `ENG-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30–120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
+*   `ENG-08` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
+*   `ENG-09` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
+*   `ENG-10` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
+*   `ENG-11` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
+*   `ENG-12` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
+*   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 
 ### Domain: Model Catalog & Asset Management (`AST`)
-*   `AST-01`: Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
-*   `AST-02`: JSON Metadata Sidecars & Capability Manifest (stem-matched `.json` configs, SQLite indexing, `getSystemCapabilityManifest()` AIDL broadcast)[cite: [7](#cite-7), [10](#cite-10)].
-*   `AST-03`: Curated Mobile Starter Pack & Acquisition (<500MB verified suite, `install-and-run.bat` options `[14]` & `[15]`, Manager 1-tap download)[cite: [7](#cite-7), [10](#cite-10)].
-*   `AST-04`: Declarative Recipes & Seamless Onboarding (`AiRecipe` builder in SDK, `HubClient.ensureReady(recipe)`, `FULFILL_RECIPE` modal sheet, Google Play Install Referrer)[cite: [10](#cite-10)].
-*   `AST-05`: Structured Model Assignment & Filtering (`ModelAssigned` descriptors, no silent fallback, global/per-app model toggles, NPU Ready vs GGUF catalog chips with SoC recommendations)[cite: [5](#cite-5)].
-*   `AST-06`: System Prompt Override Governance (per-model and per-spoke system prompt overrides with clear precedence)[cite: [10](#cite-10)].
+*   `AST-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
+*   `AST-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02): JSON Metadata Sidecars & Capability Manifest (stem-matched `.json` configs, SQLite indexing, `getSystemCapabilityManifest()` AIDL broadcast)[cite: [7](#cite-7), [10](#cite-10)].
+*   `AST-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03): Curated Mobile Starter Pack & Acquisition (<500MB verified suite, `install-and-run.bat` options `[14]` & `[15]`, Manager 1-tap download)[cite: [7](#cite-7), [10](#cite-10)].
+*   `AST-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04): Declarative Recipes & Seamless Onboarding (`AiRecipe` builder in SDK, `HubClient.ensureReady(recipe)`, `FULFILL_RECIPE` modal sheet, Google Play Install Referrer)[cite: [10](#cite-10)].
+*   `AST-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05): Structured Model Assignment & Filtering (`ModelAssigned` descriptors, no silent fallback, global/per-app model toggles, NPU Ready vs GGUF catalog chips with SoC recommendations)[cite: [5](#cite-5)].
+*   `AST-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06): System Prompt Override Governance (per-model and per-spoke system prompt overrides with clear precedence)[cite: [10](#cite-10)].
 
 ### Domain: Spoke UX & Observability (`SPOKE`)
-*   `SPOKE-01`: Tree-Based Conversation Branching & Transcripts (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher, multi-turn selectable transcripts with conversational copy attribution, session actions)[cite: [10](#cite-10)].
-*   `SPOKE-02`: Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
-*   `SPOKE-03`: 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
-*   `SPOKE-04`: Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150–250ms ignore window, 200–300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
-*   `SPOKE-05`: Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
-*   `SPOKE-06`: Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
-*   `SPOKE-07`: Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
-*   `SPOKE-08`: Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import)[cite: [10](#cite-10)].
+*   `SPOKE-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01): Tree-Based Conversation Branching & Transcripts (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher, multi-turn selectable transcripts with conversational copy attribution, session actions)[cite: [10](#cite-10)].
+*   `SPOKE-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02): Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
+*   `SPOKE-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03): 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
+*   `SPOKE-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04): Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150–250ms ignore window, 200–300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
+*   `SPOKE-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05): Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
+*   `SPOKE-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
+*   `SPOKE-07` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
+*   `SPOKE-08` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08): Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import)[cite: [10](#cite-10)].
 
 ### Domain: Agentic Action Harness (`ACT`)
-*   `ACT-01`: Quarantined Harness Architecture (`org.bindx.harness` isolated APK module, zero accessibility permissions in daemon/manager, signature AIDL bridge)[cite: [2](#cite-2), [10](#cite-10)].
-*   `ACT-02`: Floating HUD Overlay & Physical Kill Switch (`SYSTEM_ALERT_WINDOW` pill displaying state machine OBSERVING/THINKING/CONFIRMING/EXECUTING, confirmation cards, instant touch kill switch)[cite: [10](#cite-10)].
-*   `ACT-03`: Multi-Tier Screen State Ingestion (Primary: `VoiceInteractionSession` Assistant API structured nodes; Fallback: `AccessibilityNodeInfo` tree; Visual: `MediaProjection` screencast over Lane 3 SharedMemory)[cite: [10](#cite-10)].
-*   `ACT-04`: Action Execution Drivers (Driver A: `AccessibilityService.dispatchGesture()` for taps/swipes; Driver B: Local Shizuku wireless ADB shell injection)[cite: [10](#cite-10)].
+*   `ACT-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-01): Quarantined Harness Architecture (`org.bindx.harness` isolated APK module, zero accessibility permissions in daemon/manager, signature AIDL bridge)[cite: [2](#cite-2), [10](#cite-10)].
+*   `ACT-02` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-02): Floating HUD Overlay & Physical Kill Switch (`SYSTEM_ALERT_WINDOW` pill displaying state machine OBSERVING/THINKING/CONFIRMING/EXECUTING, confirmation cards, instant touch kill switch)[cite: [10](#cite-10)].
+*   `ACT-03` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-03): Multi-Tier Screen State Ingestion (Primary: `VoiceInteractionSession` Assistant API structured nodes; Fallback: `AccessibilityNodeInfo` tree; Visual: `MediaProjection` screencast over Lane 3 SharedMemory)[cite: [10](#cite-10)].
+*   `ACT-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-04): Action Execution Drivers (Driver A: `AccessibilityService.dispatchGesture()` for taps/swipes; Driver B: Local Shizuku wireless ADB shell injection)[cite: [10](#cite-10)].
 
 ### Domain: Infrastructure & Hygiene (`INFRA`)
-*   `INFRA-01`: Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing via `keystore/bindx-debug.keystore`, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
-*   `INFRA-02`: Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
+*   `INFRA-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing via `keystore/bindx-debug.keystore`, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
+*   `INFRA-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
 
 ---
 
