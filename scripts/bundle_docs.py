@@ -27,10 +27,11 @@ def generate_bundled_markdown(base_dir, output_path):
     # Ensure badges are synchronized across TRACE and SPEC files
     try:
         sys.path.insert(0, os.path.dirname(__file__))
-        from sync_trace_badges import parse_trace, update_trace_file, update_spec_files
+        from sync_trace_badges import parse_trace, update_trace_file, update_spec_files, update_sprints_file
         req_data = parse_trace()
         update_trace_file(req_data)
         update_spec_files(req_data)
+        update_sprints_file(req_data)
     except Exception as e:
         print(f"  [Notice] Badge sync: {e}")
 
