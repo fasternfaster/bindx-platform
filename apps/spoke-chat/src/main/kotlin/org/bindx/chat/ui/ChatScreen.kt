@@ -119,6 +119,28 @@ fun ChatScreen(
                     onOpenSettings = { viewModel.showSettingsSheet = true }
                 )
             },
+            bottomBar = {
+                ChatInputDock(
+                    inputText = inputText,
+                    onInputChange = { inputText = it },
+                    attachments = viewModel.pendingAttachments,
+                    onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
+                    onAttachImageClick = onAttachImageClick,
+                    onAttachFileClick = onAttachFileClick,
+                    isListening = viewModel.isListening,
+                    onMicClick = onMicClick,
+                    isGenerating = viewModel.isGenerating,
+                    onSendClick = {
+                        val prompt = inputText.trim()
+                        if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
+                            inputText = ""
+                            viewModel.sendMessage(prompt)
+                        }
+                    },
+                    onStopClick = { viewModel.stopGeneration() },
+                    modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                )
+            },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             containerColor = Color(0xFF121212)
         ) { innerPadding ->
@@ -138,19 +160,17 @@ fun ChatScreen(
                     }
                 }
 
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 ) {
                 // Nano / low-tier banner removed — Sample Chat works on Nano.
                 // Missing BindX banner or No Models banner or empty greeting state
                 if (!viewModel.isHubInstalled) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -202,8 +222,7 @@ fun ChatScreen(
                 } else if (!viewModel.isLoadingModels && viewModel.availableModels.isEmpty() && viewModel.hubClient != null) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -255,8 +274,7 @@ fun ChatScreen(
                 } else if (viewModel.displayMessages.isEmpty()) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
                         PersonalizedGreeting(
@@ -267,8 +285,7 @@ fun ChatScreen(
                 } else {
                     SelectionContainer(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                     ) {
                         Column(
                             modifier = Modifier
@@ -311,30 +328,9 @@ fun ChatScreen(
                         }
                     }
                 }
-
-                // Floating Bottom Input Dock
-                ChatInputDock(
-                    inputText = inputText,
-                    onInputChange = { inputText = it },
-                    attachments = viewModel.pendingAttachments,
-                    onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
-                    onAttachImageClick = onAttachImageClick,
-                    onAttachFileClick = onAttachFileClick,
-                    isListening = viewModel.isListening,
-                    onMicClick = onMicClick,
-                    isGenerating = viewModel.isGenerating,
-                    onSendClick = {
-                        val prompt = inputText.trim()
-                        if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                            inputText = ""
-                            viewModel.sendMessage(prompt)
-                        }
-                    },
-                    onStopClick = { viewModel.stopGeneration() }
-                )
+                }
             }
         }
-    }
 
         // Model Selector Bottom Sheet
         if (showModelSheet) {

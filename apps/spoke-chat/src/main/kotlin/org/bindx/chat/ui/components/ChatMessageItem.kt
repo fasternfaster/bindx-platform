@@ -268,6 +268,7 @@ fun ChatMessageItem(
                             bottomEnd = 16.dp
                         ),
                         color = if (node.isError) Color(0xFF2D1B1B) else Color(0xFF212121),
+                        contentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
                         border = if (node.isError) BorderStroke(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f)) else null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -275,7 +276,7 @@ fun ChatMessageItem(
                             val cleanModelName = cleanRoute.ifBlank { "Assistant" }
                             MarkdownText(
                                 markdown = node.text.trim(),
-                                baseTextColor = if (node.isError) Color(0xFFFF8A80) else Color(0xFFECEFF1),
+                                baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 bubbleId = "ai_${node.id}",
                                 speakerLabel = cleanModelName

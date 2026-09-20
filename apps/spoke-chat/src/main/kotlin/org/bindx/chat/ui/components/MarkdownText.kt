@@ -44,6 +44,15 @@ sealed class MarkdownBlock {
     data class Paragraph(val text: String) : MarkdownBlock()
 }
 
+fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> {
+    val headingBase = if (onSurface != Color.Unspecified) onSurface else Color(0xFFECEFF1)
+    return when (level) {
+        1 -> 19.sp to headingBase
+        2 -> 16.sp to Color(0xFF80D8FF)
+        else -> 14.5.sp to headingBase
+    }
+}
+
 @Composable
 fun MarkdownText(
     markdown: String,
@@ -71,13 +80,16 @@ fun MarkdownText(
         for (block in blocks) {
             when (block) {
                 is MarkdownBlock.Header -> {
-                    val (headerSize, headerColor) = when (block.level) {
-                        1 -> 19.sp to Color.White
-                        2 -> 16.sp to Color(0xFF80D8FF)
-                        else -> 14.5.sp to Color(0xFFECEFF1)
+                    val onSurface = MaterialTheme.colorScheme.onSurface
+                    val effectiveSurface = if (baseTextColor != Color(0xFFECEFF1) && baseTextColor != Color.Unspecified) {
+                        baseTextColor
+                    } else {
+                        onSurface
                     }
+                    val (headerSize, headerColor) = getHeaderStyle(block.level, effectiveSurface)
                     Text(
                         text = tagText(parseInlineMarkdown(block.text, headerColor)),
+                        color = headerColor,
                         fontSize = headerSize,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
