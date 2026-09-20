@@ -329,7 +329,7 @@ if ($uiXml -match "Audio Privacy Notice") {
     Start-Sleep -Seconds 2
     
     $hubFocus = Wait-ForFocus "org.bindx.runtime" -timeoutSec 8
-    $shot8 = Capture-Screenshot "08_upgrade_in_ai_hub_launched.png"
+    $shot8 = Capture-Screenshot "08_upgrade_in_bindx_launched.png"
     
     if ($hubFocus) {
         Write-Host "  [PASS] 'Upgrade in BindX' successfully deep-linked to BindX daemon." -ForegroundColor Green
@@ -338,7 +338,7 @@ if ($uiXml -match "Audio Privacy Notice") {
             Status = "PASS"
             Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
             Details = "Tapped 'Upgrade in BindX' in privacy dialog; successfully navigated to BindX dashboard."
-            Screenshot = "08_upgrade_in_ai_hub_launched.png"
+            Screenshot = "08_upgrade_in_bindx_launched.png"
         }
     } else {
         Write-Host "  [FAIL] Failed to transition to BindX daemon!" -ForegroundColor Red
@@ -347,7 +347,7 @@ if ($uiXml -match "Audio Privacy Notice") {
             Status = "FAIL"
             Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
             Details = "BindX daemon activity failed to enter foreground after tapping upgrade."
-            Screenshot = "08_upgrade_in_ai_hub_launched.png"
+            Screenshot = "08_upgrade_in_bindx_launched.png"
         }
     }
 } else {
@@ -357,7 +357,7 @@ if ($uiXml -match "Audio Privacy Notice") {
         Status = "FAIL"
         Duration = "$([math]::Round($sc4Start.Elapsed.TotalSeconds, 1))s"
         Details = "Privacy dialog did not appear upon mic tap."
-        Screenshot = "08_upgrade_in_ai_hub_launched.png"
+        Screenshot = "08_upgrade_in_bindx_launched.png"
     }
 }
 
@@ -610,7 +610,7 @@ Verifies model weights residency, prompt prefill evaluation, and token streaming
 Verifies that the "Upgrade in BindX" button in the privacy degradation dialog deep-links cleanly into the BindX daemon for downloading/configuring local models.
 
 - **BindX Daemon Launched**:
-  ![Upgrade in BindX Launched](08_upgrade_in_ai_hub_launched.png)
+  ![Upgrade in BindX Launched](08_upgrade_in_bindx_launched.png)
 
 ---
 

@@ -9,7 +9,7 @@ import android.content.Context
  * -1 = Always, 0 = Current Session (~15 min), >0 = hours until expiry.
  */
 object ConsentPrefs {
-    const val PREFS = "ai_hub_prefs"
+    const val PREFS = "bindx_prefs"
     const val KEY_DEFAULT_DURATION_HOURS = "consent_default_duration_hours"
 
     /** Always (persistent until revoked). */

@@ -28,7 +28,7 @@ abstract class AppDatabase : RoomDatabase() {
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "ai_hub.db"
+                    "bindx.db"
                 ).fallbackToDestructiveMigration().build()
                 INSTANCE = instance
                 instance

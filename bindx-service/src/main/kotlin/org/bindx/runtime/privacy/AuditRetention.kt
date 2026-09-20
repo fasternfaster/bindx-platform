@@ -17,7 +17,7 @@ import java.io.File
  */
 object AuditRetention {
     private const val TAG = "AuditRetention"
-    const val PREFS = "ai_hub_prefs"
+    const val PREFS = "bindx_prefs"
     const val KEY_RETENTION_DAYS = "audit_retention_days"
     const val KEY_KEEP_USER_VOICE = "audit_keep_user_voice"
 

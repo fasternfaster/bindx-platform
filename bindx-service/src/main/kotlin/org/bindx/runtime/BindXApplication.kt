@@ -22,8 +22,8 @@ import kotlinx.coroutines.launch
 class BindXApplication : Application() {
 
     companion object {
-        const val INFERENCE_CHANNEL_ID = "ai_hub_inference_channel"
-        const val AUTH_CHANNEL_ID = "ai_hub_auth_channel"
+        const val INFERENCE_CHANNEL_ID = "bindx_inference_channel"
+        const val AUTH_CHANNEL_ID = "bindx_auth_channel"
         const val PREFS_CLASSIFICATION_SCHEMA = "model_classification_schema"
         lateinit var instance: BindXApplication
             private set
@@ -37,7 +37,7 @@ class BindXApplication : Application() {
     val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
     val whisperEngine by lazy { org.bindx.runtime.engine.WhisperEngine() }
     val lifecycleManager by lazy {
-        val prefs = getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val timeout = LifecycleManager.clampIdleTimeoutMs(
             prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
         )
@@ -56,7 +56,7 @@ class BindXApplication : Application() {
         if (finalized.isNotEmpty()) {
             database.localModelDao().insertModels(finalized)
         }
-        getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
             .edit()
             .putInt(PREFS_CLASSIFICATION_SCHEMA, ModelModalityClassifier.CLASSIFICATION_SCHEMA)
             .apply()
@@ -71,7 +71,7 @@ class BindXApplication : Application() {
      */
     suspend fun syncIndexedModels(): List<LocalModelEntity> {
         val dao = database.localModelDao()
-        val prefs = getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val schema = prefs.getInt(PREFS_CLASSIFICATION_SCHEMA, 0)
         val indexed = dao.getAllIndexedModels()
         if (indexed.isEmpty() || schema < ModelModalityClassifier.CLASSIFICATION_SCHEMA) {

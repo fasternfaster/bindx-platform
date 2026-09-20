@@ -52,6 +52,20 @@ BindX delivers local, privacy-first neural inference to Android applications by 
 > **Alt-Text:**  
 > A three-app modular topology on Android. Third-party spoke applications communicate across Binder IPC to App 1 (`org.bindx.runtime`), the system daemon lacking internet permissions[cite: [2](#cite-2)]. App 1 performs local inference across native runtimes and coordinates with App 2 (`org.bindx.manager`) via signature-only AIDL for network model downloads[cite: [2](#cite-2), [3](#cite-3)]. App 1 coordinates with App 3 (`org.bindx.harness`) for privileged OS automation (Accessibility and MediaProjection)[cite: [2](#cite-2)].
 
+```mermaid
+flowchart TD
+    spoke["<b>Third-Party Spoke Apps</b><br/>(Dependency: org.bindx:client:1.0.0)"]
+
+    service["<b>App 1: BindX Service (Daemon)</b><br/>Package: org.bindx.runtime<br/>Manifest: ZERO INTERNET PERMISSION<br/><br/>• Local Gatekeeper & App Consent Engine<br/>• Modality Kill-Switches (Text, Audio, Vision, Tool)<br/>• Storage Access Framework (SAF) Folder Parser<br/>• Native Execution Engine (llama.cpp / whisper.cpp via mmap)<br/>• OOM & Idle Cache Lifecycle Manager (Additive RAM Formula)"]
+
+    manager["<b>App 2: BindX Manager (UI)</b><br/>Package: org.bindx.manager<br/>Manifest: HAS INTERNET<br/><br/>• Model Catalog & Downloader<br/>• Keystore API Vault<br/>• Cloud Inference Fallback<br/>• SAF Storage Writer"]
+
+    harness["<b>App 3: Agentic Action Harness</b><br/>Package: org.bindx.harness<br/>Manifest: ACCESSIBILITY / ADB<br/><br/>• Floating Overlay Pill (Alert)<br/>• Accessibility Tree Parser<br/>• MediaProjection Screenshot<br/>• ADB / Shizuku Touch/Key Inject"]
+
+    spoke -->|"1. AIDL (High-Speed Binder IPC)"| service
+    service -->|"2. Protected Signature AIDL Bridge"| manager
+    service -->|"3. Secure Action IPC"| harness
+```
 ---
 
 ### Ecosystem Component & Licensing Map

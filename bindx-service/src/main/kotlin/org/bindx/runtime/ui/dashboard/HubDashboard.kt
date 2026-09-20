@@ -54,7 +54,7 @@ fun HubDashboard(
     val models by app.database.localModelDao().getAllModelsFlow().collectAsState(initial = emptyList())
     val auditLogs by app.database.inferenceAuditDao().getRecentLogsFlow().collectAsState(initial = emptyList())
 
-    val prefs = remember { app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE) }
+    val prefs = remember { app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE) }
     var auditRetentionDays by remember {
         mutableIntStateOf(AuditRetention.retentionDays(app))
     }

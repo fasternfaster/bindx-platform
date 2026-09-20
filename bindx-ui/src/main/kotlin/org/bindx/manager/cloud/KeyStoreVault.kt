@@ -12,7 +12,7 @@ class KeyStoreVault(context: Context) {
 
     private val prefs = EncryptedSharedPreferences.create(
         context,
-        "ai_hub_vault",
+        "bindx_vault",
         masterKey,
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM

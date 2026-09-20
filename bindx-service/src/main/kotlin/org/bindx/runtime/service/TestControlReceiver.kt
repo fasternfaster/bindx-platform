@@ -46,7 +46,7 @@ class TestControlReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_FAST_WIPE_MODELS -> {
                 scope.launch {
-                    val prefs = app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+                    val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                     val savedTreeUri = prefs.getString("selected_folder_uri", null)
                     val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
                     val combinedUris = (savedSet + listOfNotNull(savedTreeUri)).ifEmpty {
@@ -73,7 +73,7 @@ class TestControlReceiver : BroadcastReceiver() {
             }
             ACTION_RESTORE_MODELS -> {
                 scope.launch {
-                    val prefs = app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+                    val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                     val savedTreeUri = prefs.getString("selected_folder_uri", null)
                     val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
                     val combinedUris = (savedSet + listOfNotNull(savedTreeUri)).ifEmpty {
@@ -103,7 +103,7 @@ class TestControlReceiver : BroadcastReceiver() {
             }
             ACTION_ACTUAL_WIPE_MODELS -> {
                 scope.launch {
-                    val prefs = app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+                    val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                     val savedTreeUri = prefs.getString("selected_folder_uri", null)
                     val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
                     val combinedUris = (savedSet + listOfNotNull(savedTreeUri)).ifEmpty {
@@ -129,7 +129,7 @@ class TestControlReceiver : BroadcastReceiver() {
                 val rawUri = intent.getStringExtra(EXTRA_FOLDER_URI) ?: "file:///sdcard/Documents/LLM Models"
                 val uriStr = if (!rawUri.contains("://")) "file://$rawUri" else rawUri
                 scope.launch {
-                    val prefs = app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+                    val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                     val existing = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
                     val updated = existing + uriStr
                     prefs.edit()
@@ -180,7 +180,7 @@ class TestControlReceiver : BroadcastReceiver() {
             }
             ACTION_RESCAN_MODELS -> {
                 scope.launch {
-                    val prefs = app.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+                    val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
                     val savedTreeUri = prefs.getString("selected_folder_uri", null)
                     val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
                     val combinedUris = if (savedTreeUri != null && !savedSet.contains(savedTreeUri)) {

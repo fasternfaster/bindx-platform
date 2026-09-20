@@ -36,7 +36,7 @@ class ModelDownloadWorker(
         const val KEY_SAF_URI = "KEY_SAF_URI"
         const val KEY_SIDECAR_JSON = "KEY_SIDECAR_JSON"
         const val KEY_PROGRESS = "KEY_PROGRESS"
-        const val CHANNEL_ID = "ai_hub_downloads"
+        const val CHANNEL_ID = "bindx_downloads"
         const val NOTIFICATION_ID = 2001
     }
 

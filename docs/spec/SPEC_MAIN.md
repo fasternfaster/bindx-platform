@@ -121,7 +121,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 
 ### Domain: Infrastructure & Hygiene (`INFRA`)
 *   `INFRA-01`: Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing via `keystore/bindx-debug.keystore`, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
-*   `INFRA-02`: Codebase Hygiene & Identifier Scrubbing (purge legacy `ai_hub` package names, SharedPreferences keys `ai_hub_prefs`, `ai_hub_model_display_names`, `ai_hub_model_classifications`)[cite: [5](#cite-5), [6](#cite-6)].
+*   `INFRA-02`: Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
 
 ---
 

@@ -583,7 +583,7 @@ class SafModelLoader(private val context: Context) {
     }
 
     fun applyUserOverrides(models: List<LocalModelEntity>): List<LocalModelEntity> {
-        val namePrefs = context.getSharedPreferences("ai_hub_model_display_names", Context.MODE_PRIVATE)
+        val namePrefs = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
         val classPrefs = context.getSharedPreferences(PREFS_MODEL_CLASSIFICATIONS, Context.MODE_PRIVATE)
         return models.map { model ->
             val customName = namePrefs.getString("name_${model.modelId}", null)
@@ -597,7 +597,7 @@ class SafModelLoader(private val context: Context) {
     }
 
     fun getConfiguredFolderUris(): Set<String> {
-        val prefs = context.getSharedPreferences("ai_hub_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val singleFolderUri = prefs.getString("selected_folder_uri", null)
         val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
         val combined = if (!singleFolderUri.isNullOrBlank() && !savedSet.contains(singleFolderUri)) {
@@ -664,7 +664,7 @@ class SafModelLoader(private val context: Context) {
     }
 
     companion object {
-        const val PREFS_MODEL_CLASSIFICATIONS = "ai_hub_model_classifications"
+        const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
 
         /** JVM-safe decode (android.net.Uri.decode is null in plain unit tests). */
         fun decodeUri(s: String): String {
