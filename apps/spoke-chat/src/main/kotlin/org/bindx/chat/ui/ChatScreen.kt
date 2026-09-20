@@ -5,7 +5,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -17,12 +19,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
 import org.bindx.chat.ui.components.*
+import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.viewmodel.ChatViewModel
 import kotlinx.coroutines.launch
 
@@ -47,6 +51,11 @@ fun ChatScreen(
     var editingText by remember { mutableStateOf("") }
     var inputText by remember { mutableStateOf("") }
 
+    val currentClipboard = LocalClipboardManager.current
+    val conversationalClipboard = remember(currentClipboard) {
+        ConversationalClipboardManager(currentClipboard)
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState,
         gesturesEnabled = !viewModel.showVoiceOverlay,
@@ -67,6 +76,9 @@ fun ChatScreen(
                 },
                 onDeleteSession = { sessionId ->
                     viewModel.deleteSession(sessionId)
+                },
+                onCopySessionText = { sessionId ->
+                    viewModel.copySessionText(sessionId, context)
                 },
                 onOpenBindX = onOpenBindXApp,
                 onOpenSettings = {
@@ -110,27 +122,28 @@ fun ChatScreen(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             containerColor = Color(0xFF121212)
         ) { innerPadding ->
-            val listState = rememberLazyListState()
+            CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
+                val scrollState = rememberScrollState()
 
-            LaunchedEffect(viewModel.displayMessages.size) {
-                if (viewModel.displayMessages.isNotEmpty()) {
-                    listState.animateScrollToItem(viewModel.displayMessages.lastIndex)
+                LaunchedEffect(viewModel.displayMessages.size) {
+                    if (viewModel.displayMessages.isNotEmpty()) {
+                        scrollState.animateScrollTo(scrollState.maxValue)
+                    }
                 }
-            }
 
-            val imeInsets = WindowInsets.ime
-            LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
-                if (viewModel.displayMessages.isNotEmpty()) {
-                    listState.animateScrollToItem(viewModel.displayMessages.lastIndex)
+                val imeInsets = WindowInsets.ime
+                LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
+                    if (viewModel.displayMessages.isNotEmpty()) {
+                        scrollState.animateScrollTo(scrollState.maxValue)
+                    }
                 }
-            }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                ) {
                 // Nano / low-tier banner removed — Sample Chat works on Nano.
                 // Missing BindX banner or No Models banner or empty greeting state
                 if (!viewModel.isHubInstalled) {
@@ -252,43 +265,49 @@ fun ChatScreen(
                         )
                     }
                 } else {
-                    LazyColumn(
-                        state = listState,
+                    SelectionContainer(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
-                        items(viewModel.displayMessages, key = { it.node.id }) { msg ->
-                            ChatMessageItem(
-                                item = msg,
-                                onEditPrompt = { nodeId, text ->
-                                    editingNodeId = nodeId
-                                    editingText = text
-                                    showEditDialog = true
-                                },
-                                onSelectBranch = { parentId, index ->
-                                    viewModel.selectBranch(parentId, index)
-                                },
-                                onSpeakToggle = { nodeId, text ->
-                                    viewModel.toggleSpeakMessage(nodeId, text)
-                                },
-                                onSpeakRestart = { nodeId, text ->
-                                    viewModel.restartSpeakMessage(nodeId, text)
-                                },
-                                ttsPlaybackState = viewModel.ttsPlaybackState,
-                                ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
-                                onRetry = { aiNodeId ->
-                                    viewModel.retryResponse(aiNodeId)
-                                },
-                                onRequestModality = { modality ->
-                                    viewModel.requestModalityFromHub(modality, context)
-                                },
-                                showMetrics = viewModel.showMetrics,
-                                initiallyExpandedThinking = viewModel.thinkingExpandedByDefault
-                            )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(scrollState)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (msg in viewModel.displayMessages) {
+                                key(msg.node.id) {
+                                    ChatMessageItem(
+                                        item = msg,
+                                        onEditPrompt = { nodeId, text ->
+                                            editingNodeId = nodeId
+                                            editingText = text
+                                            showEditDialog = true
+                                        },
+                                        onSelectBranch = { parentId, index ->
+                                            viewModel.selectBranch(parentId, index)
+                                        },
+                                        onSpeakToggle = { nodeId, text ->
+                                            viewModel.toggleSpeakMessage(nodeId, text)
+                                        },
+                                        onSpeakRestart = { nodeId, text ->
+                                            viewModel.restartSpeakMessage(nodeId, text)
+                                        },
+                                        ttsPlaybackState = viewModel.ttsPlaybackState,
+                                        ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
+                                        onRetry = { aiNodeId ->
+                                            viewModel.retryResponse(aiNodeId)
+                                        },
+                                        onRequestModality = { modality ->
+                                            viewModel.requestModalityFromHub(modality, context)
+                                        },
+                                        showMetrics = viewModel.showMetrics,
+                                        initiallyExpandedThinking = viewModel.thinkingExpandedByDefault
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -315,6 +334,7 @@ fun ChatScreen(
                 )
             }
         }
+    }
 
         // Model Selector Bottom Sheet
         if (showModelSheet) {

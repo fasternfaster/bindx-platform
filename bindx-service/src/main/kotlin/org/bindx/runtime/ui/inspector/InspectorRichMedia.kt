@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -37,8 +39,28 @@ import java.util.Locale
 fun InspectorRichMediaContent(
     text: String,
     modality: String,
-    baseTextColor: Color = Color(0xFFE8F5E9)
+    baseTextColor: Color = Color(0xFFE8F5E9),
+    bubbleId: String? = null,
+    speakerLabel: String? = null,
+    sessionId: String? = null,
+    sessionHeader: String? = null
 ) {
+    fun tagContent(raw: CharSequence): androidx.compose.ui.text.AnnotatedString {
+        return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = bubbleId,
+                speakerLabel = speakerLabel,
+                sessionId = sessionId,
+                sessionHeader = sessionHeader,
+                text = raw
+            )
+        } else if (raw is androidx.compose.ui.text.AnnotatedString) {
+            raw
+        } else {
+            androidx.compose.ui.text.AnnotatedString(raw.toString())
+        }
+    }
+
     if (text.isBlank()) {
         Text(
             text = "(No content recorded)",
@@ -60,7 +82,7 @@ fun InspectorRichMediaContent(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (textWithoutImage.isNotBlank()) {
                 Text(
-                    text = textWithoutImage,
+                    text = tagContent(textWithoutImage),
                     fontSize = 12.sp,
                     color = baseTextColor,
                     lineHeight = 17.sp
@@ -94,37 +116,39 @@ fun InspectorRichMediaContent(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xFF1B232D),
-                border = BorderStroke(1.dp, Color(0xFF2C3949)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(10.dp)) {
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap!!.asImageBitmap(),
-                            contentDescription = altText.ifBlank { "Generated Image" },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 240.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFFB0BEC5)
-                        )
+            DisableSelection {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF1B232D),
+                    border = BorderStroke(1.dp, Color(0xFF2C3949)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap!!.asImageBitmap(),
+                                contentDescription = altText.ifBlank { "Generated Image" },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 240.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Fit
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFB0BEC5)
+                            )
+                        }
                     }
                 }
             }
@@ -144,20 +168,22 @@ fun InspectorRichMediaContent(
             val displayText = if (text.startsWith("data:audio/")) "(Synthesized audio payload)" else text
             if (displayText.isNotBlank() && !displayText.startsWith("data:audio/")) {
                 Text(
-                    text = displayText,
+                    text = tagContent(displayText),
                     fontSize = 12.sp,
                     color = baseTextColor,
                     lineHeight = 17.sp
                 )
             }
-            InspectorAudioPlayerCard(modality = modality, audioText = text)
+            DisableSelection {
+                InspectorAudioPlayerCard(modality = modality, audioText = text)
+            }
         }
         return
     }
 
     // Default: Plain text with clean formatting
     Text(
-        text = text,
+        text = tagContent(text),
         fontSize = 12.sp,
         color = baseTextColor,
         lineHeight = 17.sp
@@ -470,57 +496,59 @@ fun InspectorSpeakBar(
     }
 
     val activeTint = if (uiState != SpeakUiState.Idle) accent else idleTint
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clickable(enabled = files.isNotEmpty()) {
-                    when (uiState) {
-                        SpeakUiState.Playing -> {
-                            try { mediaPlayer?.pause() } catch (_: Exception) {}
-                            uiState = SpeakUiState.Paused
+    DisableSelection {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clickable(enabled = files.isNotEmpty()) {
+                        when (uiState) {
+                            SpeakUiState.Playing -> {
+                                try { mediaPlayer?.pause() } catch (_: Exception) {}
+                                uiState = SpeakUiState.Paused
+                            }
+                            SpeakUiState.Paused -> {
+                                try { mediaPlayer?.start() } catch (_: Exception) {}
+                                uiState = SpeakUiState.Playing
+                            }
+                            SpeakUiState.Idle -> startChunk(0)
                         }
-                        SpeakUiState.Paused -> {
-                            try { mediaPlayer?.start() } catch (_: Exception) {}
-                            uiState = SpeakUiState.Playing
-                        }
-                        SpeakUiState.Idle -> startChunk(0)
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = when (uiState) {
-                    SpeakUiState.Playing -> Icons.Default.Pause
-                    SpeakUiState.Paused -> Icons.Default.PlayArrow
-                    SpeakUiState.Idle -> Icons.Default.VolumeUp
-                },
-                contentDescription = when (uiState) {
-                    SpeakUiState.Playing -> "Pause"
-                    SpeakUiState.Paused -> "Resume"
-                    SpeakUiState.Idle -> "Play"
-                },
-                tint = if (files.isEmpty()) Color.Gray else activeTint,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clickable(enabled = files.isNotEmpty()) { startChunk(0) },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Replay,
-                contentDescription = "Restart from beginning",
-                tint = if (files.isEmpty()) Color.Gray else activeTint,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        if (files.isEmpty() && audioHints.isNotEmpty()) {
-            Text("Audio expired", fontSize = 10.sp, color = Color(0xFF78909C))
-        } else if (files.size > 1 && uiState != SpeakUiState.Idle) {
-            Text("${chunkIndex + 1}/${files.size}", fontSize = 10.sp, color = Color(0xFF78909C))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when (uiState) {
+                        SpeakUiState.Playing -> Icons.Default.Pause
+                        SpeakUiState.Paused -> Icons.Default.PlayArrow
+                        SpeakUiState.Idle -> Icons.Default.VolumeUp
+                    },
+                    contentDescription = when (uiState) {
+                        SpeakUiState.Playing -> "Pause"
+                        SpeakUiState.Paused -> "Resume"
+                        SpeakUiState.Idle -> "Play"
+                    },
+                    tint = if (files.isEmpty()) Color.Gray else activeTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clickable(enabled = files.isNotEmpty()) { startChunk(0) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Default.Replay,
+                    contentDescription = "Restart from beginning",
+                    tint = if (files.isEmpty()) Color.Gray else activeTint,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            if (files.isEmpty() && audioHints.isNotEmpty()) {
+                Text("Audio expired", fontSize = 10.sp, color = Color(0xFF78909C))
+            } else if (files.size > 1 && uiState != SpeakUiState.Idle) {
+                Text("${chunkIndex + 1}/${files.size}", fontSize = 10.sp, color = Color(0xFF78909C))
+            }
         }
     }
 }
@@ -536,40 +564,44 @@ fun InspectorVoiceDetailsDropdown(
         shape = RoundedCornerShape(6.dp),
         color = Color(0xFF141C22),
         border = BorderStroke(1.dp, Color(0xFF263644)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { expanded = !expanded }
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90CAF9))
-                Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = Color(0xFF78909C),
-                    modifier = Modifier.size(16.dp)
-                )
+            DisableSelection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90CAF9))
+                    Icon(
+                        if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = Color(0xFF78909C),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
             AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .padding(top = 6.dp)
-                        .heightIn(max = 280.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    lines.filter { it.isNotBlank() }.forEach { line ->
-                        Text(
-                            text = line,
-                            fontSize = 10.sp,
-                            color = Color(0xFFB0BEC5),
-                            lineHeight = 14.sp,
-                            softWrap = true
-                        )
+                SelectionContainer {
+                    Column(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        lines.filter { it.isNotBlank() }.forEach { line ->
+                            Text(
+                                text = line,
+                                fontSize = 10.sp,
+                                color = Color(0xFFB0BEC5),
+                                lineHeight = 14.sp,
+                                softWrap = true
+                            )
+                        }
                     }
                 }
             }
@@ -591,22 +623,26 @@ fun InspectorVoiceDetailsPanel(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent)
-            Column(
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                lines.filter { it.isNotBlank() }.forEach { line ->
-                    Text(
-                        text = line,
-                        fontSize = 10.sp,
-                        color = Color(0xFFB0BEC5),
-                        lineHeight = 14.sp,
-                        softWrap = true
-                    )
+            DisableSelection {
+                Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = accent)
+            }
+            SelectionContainer {
+                Column(
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    lines.filter { it.isNotBlank() }.forEach { line ->
+                        Text(
+                            text = line,
+                            fontSize = 10.sp,
+                            color = Color(0xFFB0BEC5),
+                            lineHeight = 14.sp,
+                            softWrap = true
+                        )
+                    }
                 }
             }
         }

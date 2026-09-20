@@ -29,12 +29,14 @@ fun ChatDrawerContent(
     onSelectSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
+    onCopySessionText: (String) -> Unit,
     onOpenBindX: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var sessionToRename by remember { mutableStateOf<SessionSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
+    var menuExpandedSessionId by remember { mutableStateOf<String?>(null) }
 
     val targetToRename = sessionToRename
     if (targetToRename != null) {
@@ -144,22 +146,69 @@ fun ChatDrawerContent(
                                 )
                             }
 
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box {
                                 IconButton(
-                                    onClick = {
-                                        sessionToRename = s
-                                        renameInputText = s.title
-                                    },
+                                    onClick = { menuExpandedSessionId = s.id },
                                     modifier = Modifier.size(24.dp)
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Rename", tint = Color(0xFF757575), modifier = Modifier.size(14.dp))
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = "Session Actions",
+                                        tint = if (isSelected) Color(0xFFB0BEC5) else Color(0xFF757575),
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
-                                Spacer(modifier = Modifier.width(2.dp))
-                                IconButton(
-                                    onClick = { onDeleteSession(s.id) },
-                                    modifier = Modifier.size(24.dp)
+
+                                DropdownMenu(
+                                    expanded = menuExpandedSessionId == s.id,
+                                    onDismissRequest = { menuExpandedSessionId = null }
                                 ) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = Color(0xFF616161), modifier = Modifier.size(15.dp))
+                                    DropdownMenuItem(
+                                        text = { Text("Copy all text", fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.ContentCopy,
+                                                contentDescription = null,
+                                                tint = Color(0xFF80D8FF),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpandedSessionId = null
+                                            onCopySessionText(s.id)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Rename", fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = null,
+                                                tint = Color(0xFFB0BEC5),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpandedSessionId = null
+                                            sessionToRename = s
+                                            renameInputText = s.title
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete", fontSize = 13.sp, color = Color(0xFFFF5252)) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFF5252),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpandedSessionId = null
+                                            onDeleteSession(s.id)
+                                        }
+                                    )
                                 }
                             }
                         }

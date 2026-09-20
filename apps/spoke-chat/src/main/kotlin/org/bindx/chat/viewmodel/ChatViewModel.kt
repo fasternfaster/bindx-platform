@@ -2,6 +2,8 @@ package org.bindx.chat.viewmodel
 
 import android.app.ActivityManager
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
@@ -359,6 +361,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (conversationTree.sessionId == sessionId) {
             startNewChat()
         }
+    }
+
+    fun copySessionText(sessionId: String, context: Context) {
+        val tree = if (conversationTree.sessionId == sessionId) {
+            conversationTree
+        } else {
+            sessionManager.loadSessionTree(sessionId)
+        } ?: return
+
+        val displayThread = tree.getActiveDisplayThread()
+        if (displayThread.isEmpty()) {
+            Toast.makeText(context, "No messages in conversation", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val formatted = buildString {
+            for ((index, item) in displayThread.withIndex()) {
+                val node = item.node
+                val speaker = if (node.sender == "USER") {
+                    "User"
+                } else {
+                    val rawRoute = node.route ?: "Assistant"
+                    rawRoute
+                        .replace("(Local CPU)", "")
+                        .replace("(Local NPU)", "")
+                        .replace("(Local)", "")
+                        .replace("Local ", "")
+                        .trim()
+                        .ifBlank { "Assistant" }
+                }
+                if (index > 0) append("\n\n")
+                append("$speaker:\n${node.text.trim()}")
+            }
+        }
+
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = ClipData.newPlainText(tree.title.ifBlank { "Conversation" }, formatted)
+        clipboard?.setPrimaryClip(clip)
+        Toast.makeText(context, "Full conversation copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
     fun selectBranch(parentId: String?, branchIndex: Int) {

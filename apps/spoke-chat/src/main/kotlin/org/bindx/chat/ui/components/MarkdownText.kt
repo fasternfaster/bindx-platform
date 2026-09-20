@@ -13,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Image
@@ -32,6 +34,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+import org.bindx.chat.ui.selection.ConversationalClipboardManager
+
 sealed class MarkdownBlock {
     data class Header(val level: Int, val text: String) : MarkdownBlock()
     data class CodeBlock(val language: String, val code: String) : MarkdownBlock()
@@ -45,10 +49,20 @@ fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
     baseTextColor: Color = Color(0xFFECEFF1),
-    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp
+    fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
+    bubbleId: String? = null,
+    speakerLabel: String? = null
 ) {
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+
+    fun tagText(annotated: AnnotatedString): AnnotatedString {
+        return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+            ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
+        } else {
+            annotated
+        }
+    }
 
     Column(
         modifier = modifier,
@@ -63,19 +77,25 @@ fun MarkdownText(
                         else -> 14.5.sp to Color(0xFFECEFF1)
                     }
                     Text(
-                        text = parseInlineMarkdown(block.text, headerColor),
+                        text = tagText(parseInlineMarkdown(block.text, headerColor)),
                         fontSize = headerSize,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
                     )
                 }
                 is MarkdownBlock.CodeBlock -> {
-                    CodeBlockCard(language = block.language, code = block.code, onCopy = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
-                        clipboard?.setPrimaryClip(clip)
-                        Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
-                    })
+                    CodeBlockCard(
+                        language = block.language,
+                        code = block.code,
+                        onCopy = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
+                            clipboard?.setPrimaryClip(clip)
+                            Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
+                        },
+                        bubbleId = bubbleId,
+                        speakerLabel = speakerLabel
+                    )
                 }
                 is MarkdownBlock.BulletItem -> {
                     Row(
@@ -85,14 +105,14 @@ fun MarkdownText(
                         verticalAlignment = Alignment.Top
                     ) {
                         Text(
-                            text = block.bullet,
+                            text = tagText(AnnotatedString(block.bullet)),
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize,
                             modifier = Modifier.padding(end = 6.dp)
                         )
                         Text(
-                            text = parseInlineMarkdown(block.text, baseTextColor),
+                            text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                             color = baseTextColor,
                             fontSize = fontSize,
                             lineHeight = (fontSize.value * 1.45f).sp
@@ -101,14 +121,16 @@ fun MarkdownText(
                 }
                 is MarkdownBlock.Paragraph -> {
                     Text(
-                        text = parseInlineMarkdown(block.text, baseTextColor),
+                        text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                         color = baseTextColor,
                         fontSize = fontSize,
                         lineHeight = (fontSize.value * 1.45f).sp
                     )
                 }
                 is MarkdownBlock.ImageBlock -> {
-                    ImagePreviewCard(alt = block.alt, url = block.url)
+                    DisableSelection {
+                        ImagePreviewCard(alt = block.alt, url = block.url)
+                    }
                 }
             }
         }
@@ -119,7 +141,9 @@ fun MarkdownText(
 fun CodeBlockCard(
     language: String,
     code: String,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
+    bubbleId: String? = null,
+    speakerLabel: String? = null
 ) {
     val langLabel = if (language.isNotBlank()) language.uppercase() else "CODE"
 
@@ -132,40 +156,49 @@ fun CodeBlockCard(
     ) {
         Column {
             // Header Bar with Language and Copy button
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF1F1F1F))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = langLabel,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF9E9E9E),
-                    fontFamily = FontFamily.Monospace
-                )
-                TextButton(
-                    onClick = onCopy,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
+            DisableSelection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF1F1F1F))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy",
-                        tint = Color(0xFF80D8FF),
-                        modifier = Modifier.size(13.dp)
+                    Text(
+                        text = langLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF9E9E9E),
+                        fontFamily = FontFamily.Monospace
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy", fontSize = 11.sp, color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
+                    TextButton(
+                        onClick = onCopy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy",
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Copy", fontSize = 11.sp, color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
 
             // Code Content with syntax highlighting and horizontal scroll
             val highlightedCode = remember(code, language) {
                 SyntaxHighlighter.highlight(code, language)
+            }
+            val finalCode = remember(highlightedCode, bubbleId, speakerLabel) {
+                if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+                    ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, highlightedCode)
+                } else {
+                    highlightedCode
+                }
             }
             Box(
                 modifier = Modifier
@@ -174,7 +207,7 @@ fun CodeBlockCard(
                     .horizontalScroll(rememberScrollState())
             ) {
                 Text(
-                    text = highlightedCode,
+                    text = finalCode,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.5.sp,
                     lineHeight = 18.sp

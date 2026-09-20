@@ -21,7 +21,8 @@ data class SessionAuditRollup(
     val messageCount: Int,
     val promptPreview: String,
     val totalTokens: Long,
-    val logs: List<InferenceAuditLog>
+    val logs: List<InferenceAuditLog>,
+    val sessionTitle: String = promptPreview
 )
 
 sealed class InspectorNav {

@@ -104,7 +104,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 *   `AST-06`: System Prompt Override Governance (per-model and per-spoke system prompt overrides with clear precedence)[cite: [10](#cite-10)].
 
 ### Domain: Spoke UX & Observability (`SPOKE`)
-*   `SPOKE-01`: Tree-Based Conversation Branching (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher)[cite: [10](#cite-10)].
+*   `SPOKE-01`: Tree-Based Conversation Branching & Transcripts (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher, multi-turn selectable transcripts with conversational copy attribution, session actions)[cite: [10](#cite-10)].
 *   `SPOKE-02`: Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
 *   `SPOKE-03`: 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
 *   `SPOKE-04`: Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150–250ms ignore window, 200–300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].

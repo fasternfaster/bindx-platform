@@ -12,6 +12,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
+import org.bindx.chat.ui.selection.ConversationalClipboardManager
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -69,32 +72,41 @@ fun ChatMessageItem(
                 Column(modifier = Modifier.padding(12.dp)) {
                     // Attachments preview inside bubble
                     if (node.attachments.isNotEmpty()) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        ) {
-                            for (att in node.attachments) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .background(Color(0xFF122238), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Icon(
-                                        if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
-                                        contentDescription = null,
-                                        tint = Color(0xFF80D8FF),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                        DisableSelection {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            ) {
+                                for (att in node.attachments) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .background(Color(0xFF122238), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
+                                            contentDescription = null,
+                                            tint = Color(0xFF80D8FF),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                                    }
                                 }
                             }
                         }
                     }
 
+                    val taggedUserText = remember(node.id, node.text) {
+                        ConversationalClipboardManager.tagBubbleText(
+                            bubbleId = "user_${node.id}",
+                            speakerLabel = "User",
+                            text = node.text
+                        )
+                    }
                     Text(
-                        text = node.text,
+                        text = taggedUserText,
                         color = Color.White,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
@@ -103,67 +115,69 @@ fun ChatMessageItem(
             }
 
             // User Message Toolbar: Branch Navigator `< 1/2 >` and Edit Button `[✏️]`
-            Row(
-                modifier = Modifier.padding(top = 2.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (item.branchTotal > 1) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (item.branchIndex > 1) {
-                                    onSelectBranch(item.parentId, item.branchIndex - 2)
-                                }
-                            },
-                            enabled = item.branchIndex > 1,
-                            modifier = Modifier.size(24.dp)
+            DisableSelection {
+                Row(
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.branchTotal > 1) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(end = 6.dp)
                         ) {
-                            Icon(
-                                Icons.Default.ChevronLeft,
-                                contentDescription = "Previous Branch",
-                                tint = if (item.branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
+                            IconButton(
+                                onClick = {
+                                    if (item.branchIndex > 1) {
+                                        onSelectBranch(item.parentId, item.branchIndex - 2)
+                                    }
+                                },
+                                enabled = item.branchIndex > 1,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ChevronLeft,
+                                    contentDescription = "Previous Branch",
+                                    tint = if (item.branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
 
-                        Text(
-                            text = "${item.branchIndex}/${item.branchTotal}",
-                            fontSize = 11.sp,
-                            color = Color(0xFF9E9E9E)
-                        )
-
-                        IconButton(
-                            onClick = {
-                                if (item.branchIndex < item.branchTotal) {
-                                    onSelectBranch(item.parentId, item.branchIndex)
-                                }
-                            },
-                            enabled = item.branchIndex < item.branchTotal,
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.ChevronRight,
-                                contentDescription = "Next Branch",
-                                tint = if (item.branchIndex < item.branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                modifier = Modifier.size(16.dp)
+                            Text(
+                                text = "${item.branchIndex}/${item.branchTotal}",
+                                fontSize = 11.sp,
+                                color = Color(0xFF9E9E9E)
                             )
+
+                            IconButton(
+                                onClick = {
+                                    if (item.branchIndex < item.branchTotal) {
+                                        onSelectBranch(item.parentId, item.branchIndex)
+                                    }
+                                },
+                                enabled = item.branchIndex < item.branchTotal,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ChevronRight,
+                                    contentDescription = "Next Branch",
+                                    tint = if (item.branchIndex < item.branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
-                }
 
-                IconButton(
-                    onClick = { onEditPrompt(node.id, node.text) },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = "Edit Prompt to Branch",
-                        tint = Color(0xFF9E9E9E),
-                        modifier = Modifier.size(14.dp)
-                    )
+                    IconButton(
+                        onClick = { onEditPrompt(node.id, node.text) },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Edit,
+                            contentDescription = "Edit Prompt to Branch",
+                            tint = Color(0xFF9E9E9E),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
         } else {
@@ -186,47 +200,49 @@ fun ChatMessageItem(
                     .padding(end = 24.dp)
             ) {
                 // Header with subtle privacy badge & route
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                        modifier = Modifier.size(20.dp)
+                DisableSelection {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 4.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Hub,
-                                contentDescription = null,
-                                tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
-                                modifier = Modifier.size(12.dp)
-                            )
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
+                            modifier = Modifier.size(20.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Hub,
+                                    contentDescription = null,
+                                    tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                         }
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = cleanRoute,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFF90A4AE),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                        modifier = Modifier.size(18.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                if (isCloud) Icons.Default.Cloud else Icons.Default.Shield,
-                                contentDescription = if (isCloud) "Cloud" else "On-Device",
-                                tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
-                                modifier = Modifier.size(11.dp)
-                            )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = cleanRoute,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF90A4AE),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
+                            modifier = Modifier.size(18.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    if (isCloud) Icons.Default.Cloud else Icons.Default.Shield,
+                                    contentDescription = if (isCloud) "Cloud" else "On-Device",
+                                    tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
+                                    modifier = Modifier.size(11.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -236,7 +252,9 @@ fun ChatMessageItem(
                     ThinkingBubble(
                         thinkingText = node.thinkingText!!,
                         initiallyExpanded = initiallyExpandedThinking,
-                        isStillThinking = node.isGenerating && node.text.isBlank()
+                        isStillThinking = node.isGenerating && node.text.isBlank(),
+                        bubbleId = "think_${node.id}",
+                        speakerLabel = "Thinking Process"
                     )
                 }
 
@@ -254,28 +272,33 @@ fun ChatMessageItem(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
+                            val cleanModelName = cleanRoute.ifBlank { "Assistant" }
                             MarkdownText(
                                 markdown = node.text.trim(),
                                 baseTextColor = if (node.isError) Color(0xFFFF8A80) else Color(0xFFECEFF1),
-                                fontSize = 14.sp
+                                fontSize = 14.sp,
+                                bubbleId = "ai_${node.id}",
+                                speakerLabel = cleanModelName
                             )
                         }
                     }
 
                     // Optional Performance Metrics Pill (controlled by Settings toggle)
                     if (showMetrics && node.latencyMs > 0L) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(top = 4.dp, start = 2.dp)
-                        ) {
-                            val seconds = node.latencyMs / 1000.0
-                            val tpsStr = if (node.tokensPerSec > 0f) " • ⚡ %.1f t/s".format(node.tokensPerSec) else ""
-                            Text(
-                                text = "⏱️ %.2fs%s".format(seconds, tpsStr),
-                                fontSize = 11.sp,
-                                color = Color(0xFF78909C),
-                                fontWeight = FontWeight.Normal
-                            )
+                        DisableSelection {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                            ) {
+                                val seconds = node.latencyMs / 1000.0
+                                val tpsStr = if (node.tokensPerSec > 0f) " • ⚡ %.1f t/s".format(node.tokensPerSec) else ""
+                                Text(
+                                    text = "⏱️ %.2fs%s".format(seconds, tpsStr),
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF78909C),
+                                    fontWeight = FontWeight.Normal
+                                )
+                            }
                         }
                     }
                 } else if (node.isGenerating && node.thinkingText.isNullOrBlank()) {
@@ -283,105 +306,109 @@ fun ChatMessageItem(
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
                             cleanRoute.contains("diffusion", ignoreCase = true) ||
                             cleanRoute.contains("sdm", ignoreCase = true)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(14.dp),
-                            strokeWidth = 2.dp,
-                            color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        EngagingStatusText(
-                            isImage = isImage,
-                            fontSize = 12.sp,
-                            color = Color(0xFFB0BEC5),
-                            fontWeight = FontWeight.Medium
-                        )
+                    DisableSelection {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp,
+                                color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            EngagingStatusText(
+                                isImage = isImage,
+                                fontSize = 12.sp,
+                                color = Color(0xFFB0BEC5),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
 
                 // Action Bar below AI response (Copy, Speak, Retry)
                 if (!node.isGenerating && node.text.isNotBlank()) {
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        IconButton(
-                            onClick = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                val clip = ClipData.newPlainText("AI Response", node.text)
-                                clipboard.setPrimaryClip(clip)
-                                Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(28.dp)
+                    DisableSelection {
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
-                        }
+                            IconButton(
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    val clip = ClipData.newPlainText("AI Response", node.text)
+                                    clipboard.setPrimaryClip(clip)
+                                    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
+                            }
 
-                        val isThisPlayback = ttsPlayingNodeId == node.id
-                        val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
-                        val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
-                        val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
-                        val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
-                            Color(0xFF29B6F6)
-                        } else {
-                            Color(0xFF9E9E9E)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .combinedClickable(
-                                    onClick = { onSpeakToggle(node.id, node.text) },
-                                    onLongClick = { onSpeakRestart(node.id, node.text) }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                isLoadingThis -> CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    strokeWidth = 2.dp,
-                                    color = speakTint
-                                )
-                                isPlayingThis -> Icon(
-                                    Icons.Default.Pause,
-                                    contentDescription = "Pause playback",
-                                    tint = speakTint,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                isPausedThis -> Icon(
-                                    Icons.Default.PlayArrow,
-                                    contentDescription = "Resume playback",
-                                    tint = speakTint,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                else -> Icon(
-                                    Icons.Default.VolumeUp,
-                                    contentDescription = "Read aloud",
+                            val isThisPlayback = ttsPlayingNodeId == node.id
+                            val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
+                            val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
+                            val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
+                            val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
+                                Color(0xFF29B6F6)
+                            } else {
+                                Color(0xFF9E9E9E)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .combinedClickable(
+                                        onClick = { onSpeakToggle(node.id, node.text) },
+                                        onLongClick = { onSpeakRestart(node.id, node.text) }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                when {
+                                    isLoadingThis -> CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = speakTint
+                                    )
+                                    isPlayingThis -> Icon(
+                                        Icons.Default.Pause,
+                                        contentDescription = "Pause playback",
+                                        tint = speakTint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    isPausedThis -> Icon(
+                                        Icons.Default.PlayArrow,
+                                        contentDescription = "Resume playback",
+                                        tint = speakTint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    else -> Icon(
+                                        Icons.Default.VolumeUp,
+                                        contentDescription = "Read aloud",
+                                        tint = speakTint,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onSpeakRestart(node.id, node.text) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Replay,
+                                    contentDescription = "Restart from beginning",
                                     tint = speakTint,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = { onSpeakRestart(node.id, node.text) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Replay,
-                                contentDescription = "Restart from beginning",
-                                tint = speakTint,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
 
-                        IconButton(
-                            onClick = { onRetry(node.id) },
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                            IconButton(
+                                onClick = { onRetry(node.id) },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                            }
                         }
                     }
                 }

@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -37,7 +39,10 @@ fun NormalChatTurnItem(
     ttsChunks: List<InferenceAuditLog> = emptyList(),
     precedingStt: InferenceAuditLog? = null,
     /** Voice filter: expanded model/meta/transcript panel only. */
-    showVoiceDetails: Boolean = false
+    showVoiceDetails: Boolean = false,
+    sessionId: String? = null,
+    sessionHeader: String? = null,
+    isSystemPromptSameAsPrevious: Boolean = false
 ) {
     // 1. Separate System Prompt from User Prompt
     var showHiddenSystem by remember { mutableStateOf(false) }
@@ -70,22 +75,24 @@ fun NormalChatTurnItem(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // A. Optional System Prompt (if present)
-        if (!systemText.isNullOrBlank()) {
+        // A. Optional System Prompt (if present and not identical to previous turn in session)
+        if (!systemText.isNullOrBlank() && !isSystemPromptSameAsPrevious) {
             if (hideSystemPrompts && !showHiddenSystem) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1C2530),
-                    border = BorderStroke(1.dp, Color(0xFF2C394A)),
-                    modifier = Modifier.clickable { showHiddenSystem = true }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                DisableSelection {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF1C2530),
+                        border = BorderStroke(1.dp, Color(0xFF2C394A)),
+                        modifier = Modifier.clickable { showHiddenSystem = true }
                     ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(12.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("System Instructions (${systemText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFF80D8FF))
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("System Instructions (${systemText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFF80D8FF))
+                        }
                     }
                 }
             } else {
@@ -93,27 +100,38 @@ fun NormalChatTurnItem(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFF1B2633),
                     border = BorderStroke(1.dp, Color(0xFF334458)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { if (hideSystemPrompts) showHiddenSystem = false }
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(13.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("System Prompt", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFF80D8FF))
-                            }
-                            if (hideSystemPrompts) {
-                                Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
+                        DisableSelection {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { if (hideSystemPrompts) showHiddenSystem = false },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(13.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("System Prompt", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFF80D8FF))
+                                }
+                                if (hideSystemPrompts) {
+                                    Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
-                        Text(systemText, fontSize = 11.sp, color = Color(0xFFCFD8DC))
+                        val taggedSystem = remember(log.id, systemText, sessionId) {
+                            ConversationalClipboardManager.tagBubbleText(
+                                bubbleId = "sys_${log.id}",
+                                speakerLabel = "System Prompt",
+                                sessionId = sessionId,
+                                sessionHeader = sessionHeader,
+                                text = systemText
+                            )
+                        }
+                        Text(taggedSystem, fontSize = 11.sp, color = Color(0xFFCFD8DC))
                     }
                 }
             }
@@ -125,57 +143,67 @@ fun NormalChatTurnItem(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFF131D28),
                 border = BorderStroke(1.dp, Color(0xFF223244)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isPreviousContextExpanded = !isPreviousContextExpanded }
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    DisableSelection {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { isPreviousContextExpanded = !isPreviousContextExpanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF1B2836),
+                                    modifier = Modifier.size(16.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            Icons.Default.History,
+                                            contentDescription = null,
+                                            tint = Color(0xFF80D8FF),
+                                            modifier = Modifier.size(10.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Previous Context (${previousContext.length} chars)",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF80D8FF),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Icon(
-                                Icons.Default.History,
+                                if (isPreviousContextExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = null,
-                                tint = Color(0xFF90CAF9),
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "(Previous context from other model)",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
-                                color = Color(0xFF90CAF9)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (isPreviousContextExpanded) "Tap to collapse" else "Tap to expand",
-                                fontSize = 10.sp,
-                                color = Color(0xFF78909C)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                imageVector = if (isPreviousContextExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                tint = Color(0xFF78909C),
+                                tint = Color(0xFF80D8FF),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
                     if (isPreviousContextExpanded) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        HorizontalDivider(color = Color(0xFF223244))
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val taggedContext = remember(log.id, previousContext, sessionId) {
+                            ConversationalClipboardManager.tagBubbleText(
+                                bubbleId = "ctx_${log.id}",
+                                speakerLabel = "Previous Context",
+                                sessionId = sessionId,
+                                sessionHeader = sessionHeader,
+                                text = previousContext
+                            )
+                        }
                         Text(
-                            text = previousContext,
+                            text = taggedContext,
                             fontSize = 11.sp,
                             color = Color(0xFFCFD8DC),
                             lineHeight = 16.sp
@@ -197,26 +225,34 @@ fun NormalChatTurnItem(
                 modifier = Modifier.widthIn(max = 280.dp)
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
-                    Text(
-                        text = "User",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF80D8FF),
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
+                    DisableSelection {
+                        Text(
+                            text = "User",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF80D8FF),
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
+                    }
                     InspectorRichMediaContent(
                         text = currentPrompt.ifBlank { "(No prompt text recorded)" },
                         modality = log.modality,
-                        baseTextColor = Color.White
+                        baseTextColor = Color.White,
+                        bubbleId = "user_${log.id}",
+                        speakerLabel = "User",
+                        sessionId = sessionId,
+                        sessionHeader = sessionHeader
                     )
                     // User-turn STT: always attach chrome when coalesce found a preceding STT row.
                     // Speak bar when mic WAV exists; otherwise show retention hint (Keep user voice).
                     if (precedingStt != null) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        SttVoiceChrome(
-                            stt = precedingStt,
-                            showDetails = showVoiceDetails
-                        )
+                        DisableSelection {
+                            SttVoiceChrome(
+                                stt = precedingStt,
+                                showDetails = showVoiceDetails
+                            )
+                        }
                     }
                 }
             }
@@ -234,64 +270,68 @@ fun NormalChatTurnItem(
                 val isCloud = log.routeUsed.contains("Cloud", ignoreCase = true) ||
                         log.routeUsed.contains("Internet", ignoreCase = true) ||
                         log.routeUsed.contains("Gateway", ignoreCase = true)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                DisableSelection {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = if (isCloud) Color(0xFF3E2723) else Color(0xFF203828),
-                            modifier = Modifier.size(16.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.Hub,
-                                    contentDescription = null,
-                                    tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
-                                    modifier = Modifier.size(10.dp)
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (isCloud) Color(0xFF3E2723) else Color(0xFF203828),
+                                modifier = Modifier.size(16.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Hub,
+                                        contentDescription = null,
+                                        tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
                             }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCloud) log.routeUsed else log.routeUsed.replace("Local ", ""),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = if (isCloud) log.routeUsed else log.routeUsed.replace("Local ", ""),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
+                            fontSize = 10.sp,
+                            color = Color(0xFF78909C)
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
-                        fontSize = 10.sp,
-                        color = Color(0xFF78909C)
-                    )
                 }
 
                 // Optional Thinking Trace
                 if (!thinkingText.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     if (hideThinkingTraces && !showHiddenThinking) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF1E2830),
-                            border = BorderStroke(1.dp, Color(0xFF2C3946)),
-                            modifier = Modifier.clickable { showHiddenThinking = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        DisableSelection {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF1E2830),
+                                border = BorderStroke(1.dp, Color(0xFF2C3946)),
+                                modifier = Modifier.clickable { showHiddenThinking = true }
                             ) {
-                                Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Thinking Process (${thinkingText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFFFFD54F))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Thinking Process (${thinkingText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFFFFD54F))
+                                }
                             }
                         }
                     } else {
@@ -299,27 +339,38 @@ fun NormalChatTurnItem(
                             shape = RoundedCornerShape(6.dp),
                             color = Color(0xFF141C22),
                             border = BorderStroke(1.dp, Color(0xFF263644)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { if (hideThinkingTraces) showHiddenThinking = false }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Thinking Process", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFFFFD54F))
-                                    }
-                                    if (hideThinkingTraces) {
-                                        Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
+                                DisableSelection {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { if (hideThinkingTraces) showHiddenThinking = false },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Thinking Process", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFFFFD54F))
+                                        }
+                                        if (hideThinkingTraces) {
+                                            Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(thinkingText, fontSize = 11.sp, color = Color(0xFFB0BEC5), lineHeight = 15.sp)
+                                val taggedThinking = remember(log.id, thinkingText, sessionId) {
+                                    ConversationalClipboardManager.tagBubbleText(
+                                        bubbleId = "think_${log.id}",
+                                        speakerLabel = "Thinking Process",
+                                        sessionId = sessionId,
+                                        sessionHeader = sessionHeader,
+                                        text = thinkingText
+                                    )
+                                }
+                                Text(taggedThinking, fontSize = 11.sp, color = Color(0xFFB0BEC5), lineHeight = 15.sp)
                             }
                         }
                     }
@@ -327,10 +378,15 @@ fun NormalChatTurnItem(
 
                 // Main AI Response Content (With Rich Media Support for Images & Audio)
                 Spacer(modifier = Modifier.height(6.dp))
+                val cleanModel = log.routeUsed.replace("Local ", "").trim().ifBlank { "Assistant" }
                 InspectorRichMediaContent(
                     text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
                     modality = log.modality,
-                    baseTextColor = Color(0xFFE8F5E9)
+                    baseTextColor = Color(0xFFE8F5E9),
+                    bubbleId = "ai_${log.id}",
+                    speakerLabel = cleanModel,
+                    sessionId = sessionId,
+                    sessionHeader = sessionHeader
                 )
 
                 // Footer metrics: duration, speed, token counts
@@ -342,21 +398,23 @@ fun NormalChatTurnItem(
                     String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
                 } else null
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "⏱️ ${log.durationMs}ms" + (if (tokensPerSec != null) " • ⚡ $tokensPerSec" else ""),
-                        fontSize = 10.sp,
-                        color = Color(0xFF81C784)
-                    )
-                    Text(
-                        text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
-                        fontSize = 10.sp,
-                        color = Color(0xFF78909C)
-                    )
+                DisableSelection {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "⏱️ ${log.durationMs}ms" + (if (tokensPerSec != null) " • ⚡ $tokensPerSec" else ""),
+                            fontSize = 10.sp,
+                            color = Color(0xFF81C784)
+                        )
+                        Text(
+                            text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
+                            fontSize = 10.sp,
+                            color = Color(0xFF78909C)
+                        )
+                    }
                 }
 
                 // Speak bar always when TTS/STT attached; Voice filter only toggles details.
@@ -364,11 +422,13 @@ fun NormalChatTurnItem(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider(color = Color(0xFF1E3024))
                     Spacer(modifier = Modifier.height(6.dp))
-                    VoiceChromeRow(
-                        ttsChunks = ttsChunks,
-                        precedingStt = null,
-                        showDetails = showVoiceDetails
-                    )
+                    DisableSelection {
+                        VoiceChromeRow(
+                            ttsChunks = ttsChunks,
+                            precedingStt = null,
+                            showDetails = showVoiceDetails
+                        )
+                    }
                 }
             }
         }
@@ -384,7 +444,9 @@ fun NormalChatTurnItem(
 @Composable
 fun CompactVoiceTurnItem(
     chunks: List<InferenceAuditLog>,
-    showVoiceDetails: Boolean = true
+    showVoiceDetails: Boolean = true,
+    sessionId: String? = null,
+    sessionHeader: String? = null
 ) {
     if (chunks.isEmpty()) return
     val primary = chunks.first()
@@ -412,50 +474,55 @@ fun CompactVoiceTurnItem(
             modifier = Modifier.widthIn(max = 340.dp)
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                if (spokenText.isNotBlank()) {
-                    Text(
-                        text = spokenText,
-                        fontSize = 13.sp,
-                        color = if (isTts) Color(0xFFE8F5E9) else Color.White,
-                        lineHeight = 18.sp
-                    )
-                } else {
-                    Text(
-                        text = if (isTts) "(Spoken audio)" else "(Voice input)",
-                        fontSize = 12.sp,
-                        color = Color.Gray
+                val voiceSpeaker = if (isTts) primary.routeUsed.replace("Local ", "").trim().ifBlank { "TTS" } else "User Voice"
+                val displayText = if (spokenText.isNotBlank()) spokenText else (if (isTts) "(Spoken audio)" else "(Voice input)")
+                val taggedVoice = remember(primary.id, displayText, sessionId) {
+                    ConversationalClipboardManager.tagBubbleText(
+                        bubbleId = "voice_${primary.id}",
+                        speakerLabel = voiceSpeaker,
+                        sessionId = sessionId,
+                        sessionHeader = sessionHeader,
+                        text = displayText
                     )
                 }
+                Text(
+                    text = taggedVoice,
+                    fontSize = if (spokenText.isNotBlank()) 13.sp else 12.sp,
+                    color = if (spokenText.isNotBlank()) (if (isTts) Color(0xFFE8F5E9) else Color.White) else Color.Gray,
+                    lineHeight = 18.sp
+                )
 
-                if (!isTts) {
-                    val sttHint = primary.promptText.orEmpty()
-                    if (extractAudioPathHints(sttHint).isNotEmpty() || sttHint.contains("data:audio")) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        InspectorAudioPlayerCard(modality = "STT", audioText = sttHint)
+                DisableSelection {
+                    if (!isTts) {
+                        val sttHint = primary.promptText.orEmpty()
+                        if (extractAudioPathHints(sttHint).isNotEmpty() || sttHint.contains("data:audio")) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            InspectorAudioPlayerCard(modality = "STT", audioText = sttHint)
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(6.dp))
-                if (isTts) {
-                    VoiceChromeRow(
-                        ttsChunks = chunks,
-                        precedingStt = null,
-                        showDetails = showVoiceDetails
-                    )
-                } else {
-                    VoiceChromeRow(
-                        ttsChunks = emptyList(),
-                        precedingStt = primary,
-                        showDetails = showVoiceDetails
-                    )
-                }
-                if (!showVoiceDetails) {
-                    Text(
-                        timeLabel,
-                        fontSize = 10.sp,
-                        color = Color(0xFF78909C),
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (isTts) {
+                        VoiceChromeRow(
+                            ttsChunks = chunks,
+                            precedingStt = null,
+                            showDetails = showVoiceDetails
+                        )
+                    } else {
+                        VoiceChromeRow(
+                            ttsChunks = emptyList(),
+                            precedingStt = primary,
+                            showDetails = showVoiceDetails
+                        )
+                    }
+                    if (!showVoiceDetails) {
+                        Text(
+                            timeLabel,
+                            fontSize = 10.sp,
+                            color = Color(0xFF78909C),
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
                 }
             }
         }

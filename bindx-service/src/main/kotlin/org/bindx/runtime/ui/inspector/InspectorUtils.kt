@@ -94,9 +94,12 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
             } else rawPrompt
 
             val (_, cleanTurnPrompt) = parsePromptContext(cleanPrompt)
-            val preview = cleanTurnPrompt.replace("\n", " ").trim()
+            val fullPrompt = cleanTurnPrompt.replace("\n", " ").trim()
                 .let { if (it.startsWith("data:audio", ignoreCase = true)) "" else it }
-            val truncatedPreview = if (preview.length > 60) preview.take(57) + "..." else preview
+            val truncatedPreview = if (fullPrompt.length > 45) fullPrompt.take(42) + "..." else fullPrompt
+
+            val title = fullPrompt.ifBlank { "Session ${sId.take(8)}" }
+            val preview = truncatedPreview.ifBlank { "Session ${sId.take(8)}" }
 
             SessionAuditRollup(
                 sessionId = sId,
@@ -105,9 +108,10 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                 startTimestamp = firstLog.timestamp,
                 lastTimestamp = lastLog.timestamp,
                 messageCount = sLogs.size,
-                promptPreview = truncatedPreview.ifBlank { "Session ${sId.take(8)}" },
+                promptPreview = preview,
                 totalTokens = sLogs.sumOf { (it.promptTokens + it.completionTokens).toLong() },
-                logs = sLogs
+                logs = sLogs,
+                sessionTitle = title
             )
         }.sortedByDescending { it.lastTimestamp }
 
@@ -234,6 +238,98 @@ fun coalesceSessionLogsForChat(
         if (!hideVoiceChrome) out.add(ChatDisplayTurn.VoiceTurn(listOf(stt)))
     }
     return out
+}
+
+fun formatInspectorTranscript(
+    logs: List<InferenceAuditLog>,
+    sessionTitle: String? = null,
+    sessionId: String? = null,
+    startTimestamp: Long? = null
+): String {
+    if (logs.isEmpty()) return ""
+    val turns = coalesceSessionLogsForChat(logs, hideVoiceChrome = false)
+    if (turns.isEmpty()) return ""
+
+    val firstLog = logs.first()
+    val sId = sessionId?.ifBlank { null } ?: firstLog.sessionId.ifBlank { "Session" }
+    val sTime = formatDateTime(startTimestamp ?: firstLog.timestamp)
+    val sTitle = sessionTitle?.ifBlank { null } ?: run {
+        val rawPrompt = firstLog.promptText.orEmpty()
+        val cleanPrompt = if (rawPrompt.startsWith("System: ")) rawPrompt.substringAfter("\n\n").trim() else rawPrompt
+        val (_, curr) = parsePromptContext(cleanPrompt)
+        curr.replace("\n", " ").trim().ifBlank { "Session ${sId.take(8)}" }
+    }
+    val sessionHeader = "Session: $sTitle (ID: ${sId.take(8)}, $sTime)"
+
+    return buildString {
+        append(sessionHeader)
+        append("\n\n")
+
+        var first = true
+        for (turn in turns) {
+            when (turn) {
+                is ChatDisplayTurn.TextTurn -> {
+                    val rawPrompt = turn.log.promptText.orEmpty()
+                    val hasSystemInPrompt = rawPrompt.startsWith("System: ")
+                    val rawUserPrompt = if (hasSystemInPrompt && rawPrompt.contains("\n\n")) {
+                        rawPrompt.substringAfter("\n\n").trim()
+                    } else rawPrompt
+                    val (_, currentPrompt) = parsePromptContext(rawUserPrompt)
+                    val prompt = currentPrompt.trim()
+
+                    val rawResponse = turn.log.responseText.orEmpty()
+                    val (_, cleanResponse) = splitThinkingTrace(rawResponse)
+                    val response = cleanResponse.trim()
+
+                    val modelSpeaker = turn.log.routeUsed
+                        .replace("(Local CPU)", "")
+                        .replace("(Local NPU)", "")
+                        .replace("(Local)", "")
+                        .replace("Local ", "")
+                        .trim()
+                        .ifBlank { "Assistant" }
+
+                    if (prompt.isNotBlank()) {
+                        if (!first) append("\n\n")
+                        append("User:\n$prompt")
+                        first = false
+                    }
+                    if (response.isNotBlank()) {
+                        if (!first) append("\n\n")
+                        append("$modelSpeaker:\n$response")
+                        first = false
+                    }
+                }
+                is ChatDisplayTurn.VoiceTurn -> {
+                    val primary = turn.chunks.firstOrNull() ?: continue
+                    val isTts = primary.modality.trim().equals("TTS", ignoreCase = true)
+                    val speaker = if (isTts) {
+                        primary.routeUsed
+                            .replace("(Local CPU)", "")
+                            .replace("(Local NPU)", "")
+                            .replace("(Local)", "")
+                            .replace("Local ", "")
+                            .trim()
+                            .ifBlank { "TTS" }
+                    } else {
+                        "User Voice"
+                    }
+                    val spokenText = if (isTts) {
+                        turn.chunks.mapNotNull { it.promptText?.trim()?.takeIf { t -> t.isNotEmpty() } }.joinToString(" ")
+                    } else {
+                        (primary.responseText ?: primary.promptText ?: "").trim()
+                            .takeIf { !it.startsWith("[WAV", ignoreCase = true) && !it.startsWith("data:audio", ignoreCase = true) }
+                            ?: (primary.promptText ?: "").trim()
+                    }
+                    if (spokenText.isNotBlank()) {
+                        if (!first) append("\n\n")
+                        append("$speaker:\n$spokenText")
+                        first = false
+                    }
+                }
+            }
+        }
+    }
 }
 
 fun shortModelTag(routeUsed: String): String {

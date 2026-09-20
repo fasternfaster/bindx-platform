@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -21,6 +23,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.bindx.chat.ui.selection.ConversationalClipboardManager
 
 @Composable
 fun EngagingStatusText(
@@ -81,7 +84,9 @@ fun ThinkingBubble(
     thinkingText: String,
     initiallyExpanded: Boolean = true,
     isStillThinking: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    bubbleId: String? = null,
+    speakerLabel: String? = null
 ) {
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
 
@@ -94,53 +99,55 @@ fun ThinkingBubble(
             .padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.Psychology,
-                        contentDescription = "Thinking",
-                        tint = Color(0xFFB388FF),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    if (isStillThinking) {
-                        EngagingStatusText(
-                            isImage = false,
-                            fontSize = 12.sp,
-                            color = Color(0xFFD1C4E9),
-                            fontWeight = FontWeight.SemiBold
+            DisableSelection {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { isExpanded = !isExpanded },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Psychology,
+                            contentDescription = "Thinking",
+                            tint = Color(0xFFB388FF),
+                            modifier = Modifier.size(18.dp)
                         )
-                    } else {
-                        Text(
-                            text = "Thinking Process",
-                            color = Color(0xFFD1C4E9),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        if (isStillThinking) {
+                            EngagingStatusText(
+                                isImage = false,
+                                fontSize = 12.sp,
+                                color = Color(0xFFD1C4E9),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else {
+                            Text(
+                                text = "Thinking Process",
+                                color = Color(0xFFD1C4E9),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
-                }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isStillThinking) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(12.dp),
-                            strokeWidth = 1.5.dp,
-                            color = Color(0xFFB388FF)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isStillThinking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 1.5.dp,
+                                color = Color(0xFFB388FF)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Icon(
+                            if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (isExpanded) "Collapse" else "Expand",
+                            tint = Color(0xFF9E9E9E),
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
                     }
-                    Icon(
-                        if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        tint = Color(0xFF9E9E9E),
-                        modifier = Modifier.size(18.dp)
-                    )
                 }
             }
 
@@ -155,8 +162,16 @@ fun ThinkingBubble(
                         color = Color(0xFF38334C),
                         thickness = 0.5.dp
                     )
+                    val taggedThinking = remember(thinkingText, bubbleId, speakerLabel) {
+                        val trimmed = thinkingText.trim()
+                        if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+                            ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, trimmed)
+                        } else {
+                            androidx.compose.ui.text.AnnotatedString(trimmed)
+                        }
+                    }
                     Text(
-                        text = thinkingText.trim(),
+                        text = taggedThinking,
                         color = Color(0xFFB0BEC5),
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
