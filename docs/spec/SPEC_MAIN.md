@@ -122,6 +122,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 ### Domain: Infrastructure & Hygiene (`INFRA`)
 *   `INFRA-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing via `keystore/bindx-debug.keystore`, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
 *   `INFRA-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
+*   `INFRA-03` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files)
 
 ---
 

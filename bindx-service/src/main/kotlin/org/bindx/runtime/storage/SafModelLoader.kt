@@ -230,6 +230,79 @@ class SafModelLoader(private val context: Context) {
             }
         }
 
+        // Pass 1.5: Sherpa-ONNX transducer packs - one catalog model per folder (AST-01.5)
+        // Structural co-presence of encoder/decoder/joiner ONNX + tokens; not filename→modality.
+        data class SherpaPackInfo(
+            val dirKey: String,
+            val parentDirName: String?,
+            val directoryUri: String,
+            val totalSize: Long,
+            val complete: Boolean,
+            val missing: List<String>,
+            val componentUris: Set<String>
+        )
+
+        fun isSherpaEncoder(name: String) =
+            name.endsWith(".onnx", ignoreCase = true) && name.contains("encoder", ignoreCase = true)
+        fun isSherpaDecoder(name: String) =
+            name.endsWith(".onnx", ignoreCase = true) && name.contains("decoder", ignoreCase = true)
+        fun isSherpaJoiner(name: String) =
+            name.endsWith(".onnx", ignoreCase = true) && name.contains("joiner", ignoreCase = true)
+        fun isSherpaTokens(name: String): Boolean {
+            val lower = name.lowercase()
+            return lower == "tokens.txt" ||
+                (lower.startsWith("tokens") && !lower.endsWith(".onnx") && !lower.endsWith(".json"))
+        }
+        fun isSherpaComponent(name: String) =
+            isSherpaEncoder(name) || isSherpaDecoder(name) || isSherpaJoiner(name) || isSherpaTokens(name)
+
+        val sherpaPacksByDir = mutableMapOf<String, SherpaPackInfo>()
+        scannedFiles.groupBy { it.dirKey }.forEach { (dirKey, filesInDir) ->
+            if (dirKey.isBlank()) return@forEach
+            val enc = filesInDir.filter { isSherpaEncoder(it.name) }
+            val dec = filesInDir.filter { isSherpaDecoder(it.name) }
+            val joi = filesInDir.filter { isSherpaJoiner(it.name) }
+            val tok = filesInDir.filter { isSherpaTokens(it.name) }
+            val roleCount = listOf(enc.isNotEmpty(), dec.isNotEmpty(), joi.isNotEmpty()).count { it }
+            val hasTok = tok.isNotEmpty()
+            // Pack attempt: >=2 transducer roles, or any role + tokens, or all three roles
+            val isPackAttempt = roleCount >= 2 || (roleCount >= 1 && hasTok)
+            if (!isPackAttempt) return@forEach
+
+            val missing = mutableListOf<String>()
+            if (enc.isEmpty()) missing += "encoder*.onnx"
+            if (dec.isEmpty()) missing += "decoder*.onnx"
+            if (joi.isEmpty()) missing += "joiner*.onnx"
+            if (!hasTok) missing += "tokens.txt"
+            val complete = missing.isEmpty()
+
+            val components = enc + dec + joi + tok
+            val anchor = components.firstOrNull() ?: return@forEach
+            val directoryUri = when {
+                anchor.uriString.contains("://") && anchor.uriString.contains("/") ->
+                    anchor.uriString.substringBeforeLast('/')
+                else ->
+                    anchor.uriString.substringBeforeLast('\\').substringBeforeLast('/')
+            }
+            val totalSize = components.sumOf { it.length }
+            val info = SherpaPackInfo(
+                dirKey = dirKey,
+                parentDirName = anchor.parentDirName,
+                directoryUri = directoryUri,
+                totalSize = totalSize,
+                complete = complete,
+                missing = missing,
+                componentUris = components.map { it.uriString }.toSet()
+            )
+            sherpaPacksByDir[dirKey] = info
+            anchor.parentDirName?.let { sherpaPacksByDir.putIfAbsent(it, info) }
+            android.util.Log.i(
+                "SafModelLoader",
+                "Sherpa pack dirKey=$dirKey complete=$complete missing=$missing size=$totalSize uri=$directoryUri"
+            )
+        }
+        val sherpaComponentUris = sherpaPacksByDir.values.flatMap { it.componentUris }.toSet()
+
         // Pass 2: Separate auxiliary multimodal projectors (mmproj) from base models
         val mmprojFiles = scannedFiles.filter { it.name.contains("mmproj", ignoreCase = true) }
 
@@ -254,6 +327,14 @@ class SafModelLoader(private val context: Context) {
                 // All .bin files inside a Genie bundle folder are shards of the unified GENIE_BUNDLE model
                 secondaryShardUris.add(file.uriString)
                 android.util.Log.i("SafModelLoader", "Suppressing Genie child shard: ${file.name} in dirKey=${file.dirKey}")
+                continue
+            }
+            val isInsideSherpaPack = file.uriString in sherpaComponentUris ||
+                file.dirKey in sherpaPacksByDir ||
+                (file.parentDirName != null && file.parentDirName in sherpaPacksByDir)
+            if (isInsideSherpaPack && isSherpaComponent(file.name)) {
+                secondaryShardUris.add(file.uriString)
+                android.util.Log.i("SafModelLoader", "Suppressing Sherpa pack component: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
 
@@ -393,6 +474,54 @@ class SafModelLoader(private val context: Context) {
             )
             models.add(entity)
             android.util.Log.i("SafModelLoader", "EMITTING UNIFIED GENIE_BUNDLE MODEL: id=${entity.modelId}, name=${entity.displayName}, size=${entity.sizeBytes}, uri=${entity.fileUriString}")
+        }
+
+
+        // Pass 4c: Emit unified Sherpa STT pack entities (AST-01.5 / ENG-03.4)
+        for (pack in sherpaPacksByDir.values.distinctBy { it.dirKey }) {
+            val parentDirName = pack.parentDirName ?: pack.dirKey.substringAfterLast('/').substringAfterLast('\\').ifBlank { "sherpa-stt" }
+            val dirMetadataSidecar = sidecarMap["${pack.dirKey}:metadata"]
+                ?: sidecarMap["$parentDirName:metadata"]
+                ?: sidecarMap["${pack.dirKey}:$parentDirName"]
+                ?: lookupSidecar(sidecarMap, "$parentDirName.json", pack.dirKey)
+
+            val resolvedModelId = dirMetadataSidecar?.id?.takeIf { it.isNotBlank() }
+                ?: parentDirName.lowercase().replace(" ", "_")
+            val baseDisplay = dirMetadataSidecar?.displayName?.takeIf { it.isNotBlank() }
+                ?: parentDirName.replace("-", " ").replace("_", " ")
+            val resolvedDisplayName = if (pack.complete) {
+                baseDisplay
+            } else {
+                "$baseDisplay (missing ${pack.missing.joinToString(", ")})"
+            }
+
+            val modality = if (pack.complete) Modality.STT else Modality.UNCLASSIFIED
+            // STT packs are tens–hundreds of MB; use tighter bands than LLM GGUF thresholds.
+            val tier = dirMetadataSidecar?.tier?.takeIf { it.isNotBlank() } ?: when {
+                pack.totalSize < 100_000_000L -> ModelTier.NANO   // ~33-80 MB mobile Zipformer
+                pack.totalSize < 350_000_000L -> ModelTier.SMALL  // ~200-313 MB packs
+                pack.totalSize < 700_000_000L -> ModelTier.MEDIUM
+                else -> ModelTier.LARGE
+            }
+
+            val entity = LocalModelEntity(
+                modelId = resolvedModelId,
+                displayName = resolvedDisplayName,
+                modality = modality,
+                tier = tier,
+                contextWindow = dirMetadataSidecar?.contextWindow?.takeIf { it > 0 } ?: 0,
+                fileUriString = pack.directoryUri,
+                sizeBytes = pack.totalSize,
+                isAvailable = pack.complete && Modality.isUsable(modality),
+                hasSidecar = dirMetadataSidecar != null,
+                modalitiesCsv = if (pack.complete) Modality.STT else ""
+            )
+            models.add(entity)
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING UNIFIED SHERPA_STT PACK: id=${entity.modelId}, name=${entity.displayName}, " +
+                    "complete=${pack.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}"
+            )
         }
 
         android.util.Log.i("SafModelLoader", ">>> processScannedFiles() DONE. Emitted ${models.size} models: ${models.map { "${it.displayName} [${it.modelId}]" }}")
@@ -989,7 +1118,7 @@ internal object ModelModalityClassifier {
 
     /**
      * Prefer explicit context_window, then context_length / n_ctx (GGUF/HF sidecars).
-     * Returns 2048 only when none are present (weak default — UI must not treat it as a hard max).
+     * Returns 2048 only when none are present (weak default - UI must not treat it as a hard max).
      */
     fun parseContextWindow(json: JSONObject): Int {
         val candidates = listOf(

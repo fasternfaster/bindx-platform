@@ -69,8 +69,8 @@ fun ModelItemRow(
         formatCompactHardwareTarget(optReport)
     }
 
-    val formatLabel = remember(model.fileUriString) {
-        detectModelFormat(model.fileUriString)
+    val formatLabel = remember(model.fileUriString, model.modality) {
+        detectModelFormat(model.fileUriString, model.modality)
     }
 
     val cacheBytes = remember(model.fileUriString, model.modelId) {
@@ -298,12 +298,27 @@ fun ModelItemRow(
     )
 }
 
-internal fun detectModelFormat(fileUriString: String): String {
-    val clean = fileUriString.lowercase()
+internal fun detectModelFormat(fileUriString: String, modality: String? = null): String {
+    val clean = fileUriString.lowercase().trimEnd('/')
+    val leaf = clean.substringAfterLast('/').substringAfterLast('\\')
+    val hasKnownWeightExt = listOf(
+        ".gguf", ".litertlm", ".tflite", ".onnx", ".bin", ".ggml", ".safetensors", ".task"
+    ).any { leaf.endsWith(it) }
+    // Sherpa STT packs use a directory URI (no weight extension) — treat as ONNX (AST-01.5).
+    val looksLikeSherpaPackDir = !hasKnownWeightExt && (
+        modality.equals(Modality.STT, ignoreCase = true) ||
+            clean.contains("sherpa") ||
+            clean.contains("zipformer") ||
+            clean.contains("conformer") ||
+            (clean.contains("nemo") && clean.contains("streaming"))
+        )
     return when {
+        looksLikeSherpaPackDir -> "ONNX"
         clean.endsWith(".gguf") -> "GGUF"
         clean.endsWith(".litertlm") || clean.endsWith(".tflite") -> "LiteRT"
         clean.endsWith(".onnx") -> "ONNX"
+        modality.equals(Modality.STT, ignoreCase = true) &&
+            !clean.contains("whisper") -> "ONNX"
         clean.contains("whisper") && (clean.endsWith(".bin") || clean.endsWith(".ggml")) -> "GGML"
         clean.endsWith(".safetensors") -> "Safetensors"
         clean.endsWith(".serialized.bin") || clean.contains("qairt") || clean.contains("geniex") -> "QNN"

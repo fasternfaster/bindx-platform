@@ -22,6 +22,26 @@ class ModelItemFormatTest {
     }
 
     @Test
+    fun `detectModelFormat treats Sherpa pack directories as ONNX`() {
+        assertEquals(
+            "ONNX",
+            detectModelFormat(
+                "file:///storage/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile",
+                "STT"
+            )
+        )
+        assertEquals(
+            "ONNX",
+            detectModelFormat(
+                "content://com.android.externalstorage.documents/tree/primary%3AModels/document/primary%3AModels%2Fsherpa-pack"
+            )
+        )
+        // Whisper batch .bin stays GGML
+        assertEquals("GGML", detectModelFormat("file:///storage/models/whisper-tiny.bin", "STT"))
+    }
+
+
+    @Test
     fun `mapFormatToIcon maps formats to vector drawables`() {
         assertEquals(R.drawable.ic_fmt_gguf, mapFormatToIcon("GGUF"))
         assertEquals(R.drawable.ic_fmt_litert, mapFormatToIcon("LiteRT"))

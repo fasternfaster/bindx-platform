@@ -16,6 +16,7 @@ Every model in this suite is curated to execute reliably on devices with **2.5 G
 | **Image VAE Decoder** | **TAESD (Tiny AutoEncoder)** | 10.5 MB | [Download TAESD VAE](https://huggingface.co/madebyollin/taesd/resolve/main/diffusion_pytorch_model.safetensors) | Safetensors | Native VAE |
 | **Speech-to-Text (Batch)** | **Whisper Tiny English** | 75 MB | [Download Whisper Tiny](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin) | GGML / GGUF | `whisper.cpp` |
 | **Speech-to-Text (Batch Q5)**| **Whisper Tiny Q5_1** | 39 MB | [Download Whisper Tiny Q5](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin) | GGML (`Q5_1`) | `whisper.cpp` |
+| **Speech-to-Text (Streaming)** | **Sherpa-ONNX Zipformer (pack)** | ~65 MB | See §4 Sherpa pack layout (encoder+decoder+joiner+tokens) | ONNX pack | `SherpaSttEngine` |
 | **Text-to-Speech (TTS)** | **Piper en_US Lessac Medium** | 35 MB | [Download Piper Lessac Model](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx) | ONNX | `PiperTtsEngine` |
 | **TTS Voice Config** | **Piper en_US Config** | 5 KB | [Download Piper Lessac JSON](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json) | JSON Sidecar | `PiperTtsEngine` |
 
@@ -60,6 +61,7 @@ If you have downloaded GGUF models via LM Studio on your computer:
 > **When is a `.json` sidecar required?**
 > * **Required:** Piper ONNX voice models (`voice.onnx.json` containing phoneme mappings and sample rates).
 > * **Optional:** `.gguf` and `.litertlm` models. If missing, BindX automatically extracts architecture defaults and generates local cache data under internal app storage.
+> * **Sherpa STT packs:** No Piper-style mandatory `.onnx.json`. Keep the pack folder complete (`AST-01.5`); an optional BindX JSON may set display name / tier only (`AST-02.2.3`).
 
 BindX automatically detects and indexes `.gguf` and `.litertlm` models even without sidecars. However, you can attach an adjacent `.json` file matching the model file stem to configure capabilities, context windows, and execution engines:
 
@@ -97,3 +99,29 @@ BindX automatically detects and indexes `.gguf` and `.litertlm` models even with
 *   **Physical Deployment & Sideloading:** [`DEVICE_DEPLOY.md`](DEVICE_DEPLOY.md)
 *   **Asset Management Specification:** [`spec/SPEC_AST.md`](spec/SPEC_AST.md)
 *   **Master Architectural Specification:** [`spec/SPEC_MAIN.md`](spec/SPEC_MAIN.md)
+
+
+---
+
+## 4. Sherpa-ONNX Streaming STT Pack Layout (`AST-01.5`, `ENG-03.4`)
+
+Sherpa Zipformer / transducer models are **multi-file packs**. BindX indexes **one Models-tab row per pack folder**, not one row per `.onnx` component.
+
+### Required files in one folder
+```text
+my-sherpa-en/
+  encoder.onnx          # or encoder-epoch-*.onnx
+  decoder.onnx          # or decoder-epoch-*.onnx
+  joiner.onnx           # or joiner-epoch-*.onnx
+  tokens.txt
+```
+
+### Catalog behavior
+* **One model:** display name derived from the folder (or optional BindX sidecar).
+* **Hidden components:** encoder / decoder / joiner / tokens never appear as separate Needs Setup clones.
+* **Ready:** all four components present → usable `STT` for `SherpaSttEngine.loadFromDir`.
+* **Needs Setup:** incomplete pack → single STT row listing missing parts.
+* **Not Piper:** a lone `.onnx` next to `.onnx.json` remains the Piper TTS path (`AST-02.2.1`).
+
+Place packs under app models storage or any SAF folder, then **Rescan**.
+
