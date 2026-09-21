@@ -1,4 +1,4 @@
-package org.bindx.runtime.engine
+﻿package org.bindx.runtime.engine
 
 import android.content.Context
 import android.net.Uri
@@ -6,18 +6,31 @@ import android.util.Log
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.io.File
-import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * High-performance on-device ONNX Runtime session manager.
  * Hosts local neural execution graphs (Piper TTS, Whisper STT, Moonshine, Silero VAD)
  * with zero network usage and hardware-accelerated CPU/NNAPI scheduling.
+ *
+ * Native pairing note: jniLibs libonnxruntime.so must export the same symbol version
+ * that onnxruntime-android's libonnxruntime4j_jni.so needs (currently VERS_1.28.0).
+ * Sherpa's prebuilt c-api is patched to the same VERS so STT and Piper share one ORT.
  */
 class OnnxEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "OnnxEngine"
+
+        init {
+            // Load core ORT before Java JNI binds OrtGetApiBase (avoids ambiguous pickFirst races).
+            try {
+                System.loadLibrary("onnxruntime")
+                Log.i(TAG, "Preloaded libonnxruntime")
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to preload libonnxruntime: ${t.message}", t)
+            }
+        }
     }
 
     private val env: OrtEnvironment by lazy {
@@ -56,8 +69,9 @@ class OnnxEngine(private val context: Context) {
             activeSessions[modelId] = session
             Log.i(TAG, "Successfully loaded ONNX session '$modelId' from path: $path")
             session
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load ONNX model from $path: ${e.message}", e)
+        } catch (t: Throwable) {
+            // UnsatisfiedLinkError is an Error, not Exception — must not kill the runtime process.
+            Log.e(TAG, "Failed to load ONNX model from $path: ${t.message}", t)
             null
         }
     }
@@ -73,8 +87,8 @@ class OnnxEngine(private val context: Context) {
             activeSessions[modelId] = session
             Log.i(TAG, "Successfully loaded ONNX session '$modelId' (${bytes.size} bytes)")
             session
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to load ONNX model bytes for '$modelId': ${e.message}", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to load ONNX model bytes for '$modelId': ${t.message}", t)
             null
         }
     }
@@ -98,8 +112,8 @@ class OnnxEngine(private val context: Context) {
                 Log.e(TAG, "Could not read input stream from URI: $uri")
                 null
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error loading ONNX session from URI $uri: ${e.message}", e)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Error loading ONNX session from URI $uri: ${t.message}", t)
             null
         }
     }
@@ -132,4 +146,3 @@ class OnnxEngine(private val context: Context) {
         unload(modelId)
     }
 }
-

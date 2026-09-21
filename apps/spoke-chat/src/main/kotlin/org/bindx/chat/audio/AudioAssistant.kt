@@ -7,6 +7,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
@@ -22,6 +23,8 @@ import android.util.Base64
 import android.util.Log
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
@@ -51,6 +54,8 @@ class AudioAssistant(
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
+    /** Live-voice VoIP AEC session (SPOKE-04.1/04.2); null when idle / platform STT owns mic. */
+    private var voipSession: VoipAudioSession? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var ttsJob: Job? = null
     /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
@@ -318,6 +323,33 @@ class AudioAssistant(
         if (player == null) return
         // Full volume while speaking — speak-over/duck deferred with duplex.
         try { player.setVolume(1f, 1f) } catch (_: Exception) {}
+    }
+
+
+    /** Open paired Record/Track + AEC for live neural TTS (SPOKE-04.1/04.2). */
+    private fun ensureVoipSession(): VoipAudioSession? {
+        voipSession?.let { if (it.isOpen) return it }
+        return try {
+            VoipAudioSession(context).also {
+                val st = it.open(enableAec = true)
+                voipSession = it
+                Log.i(
+                    TAG,
+                    "VoIP session ready sessionId=${st.audioSessionId} aec=${st.aecEnabled} " +
+                        "(avail=${st.aecAvailable})"
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "VoIP session open failed (will fall back to MediaPlayer): ${e.message}")
+            voipSession = null
+            null
+        }
+    }
+
+    /** Release VoIP mic so platform SpeechRecognizer can own AudioRecord (until Step 2.6). */
+    private fun releaseVoipSession() {
+        try { voipSession?.close() } catch (_: Exception) {}
+        voipSession = null
     }
 
     private fun onTtsPlaybackStarted() {
@@ -607,6 +639,9 @@ class AudioAssistant(
         preferHubStt() && hubClientProvider?.invoke()?.hasCapability(Modality.STT) == true
 
     private fun startPlatformListening() {
+        // Platform SpeechRecognizer needs exclusive mic until Hub STT (Step 2.6).
+        releaseVoipSession()
+
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError?.invoke("Speech recognition is not available on this device.")
             return
@@ -1069,8 +1104,69 @@ class AudioAssistant(
         }
     }
 
+
+    /**
+     * Play a WAV file through the VoIP [AudioTrack] (SPOKE-04.1). Returns false to fall back to MediaPlayer.
+     */
+    private suspend fun playWavViaVoipTrack(file: File, generation: Long): Boolean {
+        if (generation != ttsGeneration) return true
+        // Transcript speaker-icon replay must stay on MediaPlayer (SPOKE-04 replay isolation).
+        if (!isContinuousMode) return false
+        val bytes = try { file.readBytes() } catch (e: Exception) {
+            Log.w(TAG, "read WAV failed: ${e.message}")
+            return false
+        }
+        val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes) ?: return false
+        val (rawPcm, rate) = decoded
+        val pcm = if (rate == VoipAudioSession.SAMPLE_RATE) {
+            rawPcm
+        } else {
+            Log.i(TAG, "Resampling TTS WAV $rate Hz -> ${VoipAudioSession.SAMPLE_RATE} Hz for VoIP AudioTrack")
+            VoipAudioSession.resamplePcm16Mono(rawPcm, rate)
+        }
+        val session = try {
+            ensureVoipSession()
+        } catch (e: Exception) {
+            Log.w(TAG, "ensureVoipSession threw: ${e.message}")
+            null
+        } ?: return false
+        return withContext(Dispatchers.IO) {
+            try {
+                requestTtsAudioFocus()
+                isTtsPlaying = true
+                isTtsPaused = false
+                notifyPlayback(TtsPlaybackState.PLAYING)
+                onTtsPlaybackStarted()
+                Log.i(TAG, "Playing neural TTS via VoIP AudioTrack (${pcm.size} bytes PCM)")
+                val written = session.writePcm16(pcm)
+                if (written <= 0) {
+                    Log.w(TAG, "AudioTrack write failed ($written)")
+                    return@withContext false
+                }
+                // Brief settle so the last buffer drains
+                kotlinx.coroutines.delay(40)
+                true
+            } catch (e: Exception) {
+                Log.w(TAG, "VoIP AudioTrack play failed: ${e.message}")
+                false
+            }
+        }
+    }
+
     private suspend fun playWavAndAwait(file: File, onDone: (() -> Unit)?, generation: Long) {
         if (generation != ttsGeneration) return
+        if (playWavViaVoipTrack(file, generation)) {
+            // Mid-utterance chunks: keep isTtsPlaying; final onDone tears down.
+            if (onDone != null) {
+                isTtsPlaying = false
+                isTtsPaused = false
+                abandonTtsAudioFocus()
+                notifyPlayback(TtsPlaybackState.IDLE)
+                onDone.invoke()
+                if (isContinuousMode) startListeningAfterDelay()
+            }
+            return
+        }
         suspendCancellableCoroutine { cont ->
             try {
                 mediaPlayer?.release()
@@ -1777,6 +1873,8 @@ class AudioAssistant(
     }
 
     fun release() {
+        releaseVoipSession()
+
         hubSttTranscribeJob?.cancel()
         discardHubSttRecord()
         pause()

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <queries>
@@ -8,6 +8,7 @@
 
     <uses-permission android:name="org.bindx.runtime.permission.BIND_AI_SERVICE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application
         android:allowBackup="true"
@@ -26,5 +27,15 @@
             </intent-filter>
         </activity>
 
+            <receiver
+            android:name=".audio.AecEchoIsolationReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="org.bindx.chat.TEST_AEC_ECHO_ISOLATION" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>
+

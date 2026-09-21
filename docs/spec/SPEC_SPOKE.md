@@ -5,7 +5,7 @@
 *   **Text Selection & Clipboard Action (`SPOKE-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2) Message bubble specifications for both user and assistant turns mandate selectable spans across transcripts, code blocks, and conversation inspector entries to ensure users can highlight, select, and copy arbitrary text fragments directly.
     *   **Invisible Multi-Bubble Conversational Attribution & Gated Selection (`SPOKE-01.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-1) Chat bubble UI must never display "User:" or model attribution labels on screen. When text selection spans across multiple distinct bubbles, clipboard serialization automatically injects `"User:"` or `"<model name>:"` line headers before each turn chunk (separated by `\n\n`). When selecting within a single bubble, text is copied raw without any injected attribution. Collapsed secondary content (such as thinking traces or voice chips) is gated inside `DisableSelection` to prevent accidental inclusion in drag selections, while expanded details remain selectable.
     *   **Full Conversation Scrolled Selection Retention (`SPOKE-01.2.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-2) Transcript rendering maintains active turns in composition (via scrollable column layout) so that selection ranges and handles persist without being cleared or dropped when scrolled off-screen, enabling full-conversation drag or "Select All" actions. The bottom action bar (`ChatInputDock`) is anchored via `Scaffold(bottomBar = { ... })` with IME and navigation bar insets, ensuring persistent docking that cannot be displaced by transcript expansion or scrolling.
-*   **Drawer Session Actions (Ellipsis Menu & Full Transcript Copy) (`SPOKE-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-3) In the Spoke Chat session drawer, individual Edit and Delete action buttons are consolidated into an overflow ellipsis (`⋮`) popup menu offering **"Copy all text"**, **"Rename"**, and **"Delete"**. Tapping "Copy all text" extracts the full active conversation branch, formats each turn with speaker attribution (`User:` / `<model name>:`), and copies it to the system clipboard with toast confirmation.
+*   **Drawer Session Actions (Ellipsis Menu & Full Transcript Copy) (`SPOKE-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-3) In the Spoke Chat session drawer, individual Edit and Delete action buttons are consolidated into an overflow ellipsis (`â‹®`) popup menu offering **"Copy all text"**, **"Rename"**, and **"Delete"**. Tapping "Copy all text" extracts the full active conversation branch, formats each turn with speaker attribution (`User:` / `<model name>:`), and copies it to the system clipboard with toast confirmation.
 *   **Pure Kotlin Syntax Highlighter (`SPOKE-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-1) `SyntaxHighlighter` tokenizes 18+ programming languages (Kotlin, Java, Python, JavaScript, TypeScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` with `SpanStyle` styling using the VS Code Dark+ color palette. Rendered inside rounded code cards with language badges, 1-tap clipboard copy, and horizontal scrolling.
 *   **Markdown Heading Theming (`###` Dark Mode Fix) (`SPOKE-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-2) `MarkdownText` heading styles (`#`, `##`, `###`) must inherit `MaterialTheme.colorScheme.onSurface` (or explicitly set to `#E0E0E0` / `#FFFFFF` in dark themes) rather than defaulting to hardcoded black or un-themed colors, preventing contrast failures in dark mode.
 *   **Context Speedometer Real-Time Gauge (`SPOKE-02.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-3) Displays real-time token utilization against the active context limit (`maxContextTokens`), triggering a visual warning at > 70% capacity.
@@ -38,7 +38,7 @@ BindX provides a chat-first 3-level audit inspection interface:
 
 ---
 
-## 3. Full-Duplex VoIP Audio Architecture & Barge-In (`SPOKE-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04)
+## 3. Full-Duplex VoIP Audio Architecture & Barge-In (`SPOKE-04`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)
 Standard Android `TextToSpeech` and `SpeechRecognizer` hide the internal audio pipeline, making reliable acoustic echo cancellation (AEC) and barge-in impossible. BindX models interactive voice as a real-time VoIP connection to an on-device brain:
 
 ```
@@ -56,8 +56,8 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 ### Audio Initialization & Routing Protocol (`SPOKE-04.1`, `SPOKE-04.2`)
 1.  Set `AudioManager.mode = MODE_IN_COMMUNICATION` and enable `speakerphoneOn = true` (or route to headset).
 2.  Acquire audio focus using `USAGE_VOICE_COMMUNICATION`.
-3.  Pair `AudioRecord` and `AudioTrack` using the identical `audioSessionId` (`SPOKE-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04-1)).
-4.  Attach system `AcousticEchoCanceler` and `NoiseSuppressor` directly to that shared session ID (`SPOKE-04.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04-2)).
+3.  Pair `AudioRecord` and `AudioTrack` using the identical `audioSessionId` (`SPOKE-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1)).
+4.  Attach system `AcousticEchoCanceler` and `NoiseSuppressor` directly to that shared session ID (`SPOKE-04.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-2)).
 5.  Synthesized TTS must play exclusively as raw PCM written to that `AudioTrack` (never `android.speech.tts.TextToSpeech`).
 6.  Maintain identical 16 kHz sample rates across input and output. Rebuild the audio session upon routing changes (e.g. speaker to Bluetooth).
 7.  **Never stop or restart `AudioRecord` when TTS begins playback.** Stopping capture destabilizes hardware echo cancelers.
@@ -65,11 +65,12 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 9.  *Architectural Dependency (`ENG-03`, `IPC-04`):* The VoIP AEC pipeline is tightly coupled to the streaming STT loop (Sprint 2) to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
 10. *Transcript Text Replay Isolation:* Clicking the speaker icon on a chat transcript message card performs one-shot audio playback. It is fully isolated from the interactive VoIP duplex session state machine (mic is closed, no duplex state entered).
 11. *Physical Hardware Verification Requirement:* Hardware AEC acoustic isolation ($\ge 15\text{ dB}$ attenuation) requires physical hardware DSP support and must be validated on a physical device. Emulators lack physical acoustic coupling and typically report `AcousticEchoCanceler.isAvailable() == false`, requiring graceful fallback testing on emulator and acoustic isolation verification on physical hardware.
+12. *Deferred numeric gate (non-blocker):* TEST_AEC_ECHO_ISOLATION attach path is verified on SM-S938U; measured `deltaDb>=15` remains open (capture returned silence floor) and is scheduled with Step 2.5.
 
 ### Barge-In & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
 *   **Post-AEC VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
-*   **Transient Suppression:** Disregard audio events during the first 150–250ms of TTS playback to prevent acoustic onset false-triggers.
-*   **Sustained Energy Gate:** Require 200–300ms of continuous speech energy before asserting a barge-in event.
+*   **Transient Suppression:** Disregard audio events during the first 150â€“250ms of TTS playback to prevent acoustic onset false-triggers.
+*   **Sustained Energy Gate:** Require 200â€“300ms of continuous speech energy before asserting a barge-in event.
 *   **Interrupt Execution:** Instantly flush the `AudioTrack` buffer, cancel the native LLM token generation loop, reset STT state, and transition to `LISTENING`.
 *   **State Machine:** `IDLE -> LISTENING -> THINKING -> SPEAKING`. Single generation counter (`AtomicInteger`); stale callbacks are discarded.
 *   **Interim Strategy (`SPOKE-04.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-4) Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
