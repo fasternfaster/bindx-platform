@@ -1,4 +1,4 @@
-# Isolated whisper.cpp JNI .so â€” own CMake so ggml targets do not collide with llama.cpp.
+# Isolated whisper.cpp JNI .so  own CMake so ggml targets do not collide with llama.cpp.
 cmake_minimum_required(VERSION 3.22.1)
 project(bindx_whisper C CXX)
 
@@ -48,7 +48,7 @@ find_library(log-lib log)
 target_compile_options(bindx_whisper PRIVATE -O3)
 target_link_options(bindx_whisper PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL)
 
-# 16KB pages â€” see parent cpp/CMakeLists.txt. Do not drop this when adding sources.
+# 16KB pages  see parent cpp/CMakeLists.txt. Do not drop this when adding sources.
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
     target_link_options(bindx_whisper PRIVATE -Wl,-z,max-page-size=16384)
 endif()

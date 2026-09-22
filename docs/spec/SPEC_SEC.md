@@ -29,11 +29,11 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 *   **Dynamic Modality Consent Escalation:** If an application already authorized for one capability (e.g. `TEXT_LLM`) requests an unapproved modality (e.g. `TEXT_TO_IMAGE`), the daemon automatically surfaces a runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
 *   **Dual-Channel User Prompting:**
     *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single dialog sheet).
-    *   *Heads-Up System Notification:* High-priority notification (`IMPORTANCE_HIGH`) displaying the **spoke launcher icon** (large icon) and **friendly app label** first—never leading with raw package names.
+    *   *Heads-Up System Notification:* High-priority notification (`IMPORTANCE_HIGH`) displaying the **spoke launcher icon** (large icon) and **friendly app label** first--never leading with raw package names.
 *   **Factual Have / Need Inventory:**
     *   For each requested modality, the consent sheet surfaces BindX's installed-model inventory:
-        *   **Ready — {model display name}** when a matching available model exists.
-        *   **Needs download — add from Models** when none is installed.
+        *   **Ready -- {model display name}** when a matching available model exists.
+        *   **Needs download -- add from Models** when none is installed.
     *   Primary Action: **Approve**. When any modality requires a download: **Approve & add missing models** (grants permission, then opens the BindX Models wishlist and BindX Manager if installed).
 *   **Actions-First Full-Width Dialog Layout:**
     *   `Theme.BindX.Dialog` uses `android:Theme.Material.NoActionBar` with a translucent window, eliminating 320dp width restrictions and text wrapping.
@@ -43,7 +43,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     *   *24 Hours:* Persisted with a timestamp; auto-revoked after 86,400 seconds.
     *   *7 Days:* Access remains valid for one week, then prompts again.
     *   *Current Session:* Access expires when the spoke app unbinds, dies, or after 15 minutes of inactivity.
-    *   *UI Order:* Always → 24h → 7d → Session.
+    *   *UI Order:* Always -> 24h -> 7d -> Session.
 *   **Instantaneous Revocation Semantics:**
     *   Users can revoke authorization per package name in BindX Settings ("Connected Applications").
     *   Revocation immediately deletes the database record, terminates active POSIX streaming pipes, invalidates tokens, and rejects subsequent IPC calls with `ERROR_UNAUTHORIZED` (401).

@@ -44,7 +44,7 @@ Every model in this suite is curated to execute reliably on devices with **2.5 G
 2. Open **BindX**.
 3. In the **Model Storage Directories** section, tap **[ + Add Folder ]**.
 4. Select your `Downloads` directory (or custom models folder) and tap **Allow Access**.
-5. Tap **[ ↻ Rescan ]** — the newly placed model will appear immediately in the models list.
+5. Tap **[ ↻ Rescan ]** -- the newly placed model will appear immediately in the models list.
 
 ---
 
@@ -119,8 +119,8 @@ my-sherpa-en/
 ### Catalog behavior
 * **One model:** display name derived from the folder (or optional BindX sidecar).
 * **Hidden components:** encoder / decoder / joiner / tokens never appear as separate Needs Setup clones.
-* **Ready:** all four components present → usable `STT` for `SherpaSttEngine.loadFromDir`.
-* **Needs Setup:** incomplete pack → single STT row listing missing parts.
+* **Ready:** all four components present -> usable `STT` for `SherpaSttEngine.loadFromDir`.
+* **Needs Setup:** incomplete pack -> single STT row listing missing parts.
 * **Not Piper:** a lone `.onnx` next to `.onnx.json` remains the Piper TTS path (`AST-02.2.1`).
 
 Place packs under app models storage or any SAF folder, then **Rescan**.

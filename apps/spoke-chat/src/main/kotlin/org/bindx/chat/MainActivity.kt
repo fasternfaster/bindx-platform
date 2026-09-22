@@ -1,4 +1,4 @@
-package org.bindx.chat
+﻿package org.bindx.chat
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -44,6 +44,21 @@ class MainActivity : ComponentActivity() {
                     Log.i("SpokeChat", "Received TEST_PLATFORM_STT_FALLBACK intent with text: $phrase")
                     viewModel.testPlatformSttFallback(phrase)
                 }
+                "org.bindx.chat.TEST_STREAM_FIXTURE" -> {
+                    val path = intent.getStringExtra("fixture")
+                    Log.i("SpokeChat", "Received TEST_STREAM_FIXTURE path=$path")
+                    viewModel.injectStreamingSpeechFixture(path)
+                }
+                "org.bindx.chat.TEST_VOICE_CAPTURE" -> {
+                    val enable = intent.getBooleanExtra("enable", true)
+                    Log.i("SpokeChat", "Received TEST_VOICE_CAPTURE enable=$enable")
+                    org.bindx.chat.audio.VoiceCapture.setEnabled(this@MainActivity, enable)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (enable) "Voice capture ON" else "Voice capture OFF",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 "org.bindx.chat.TEST_TTS_SPEAK" -> {
                     val text = intent.getStringExtra("text") ?: "BindX neural speech synthesis is operational."
                     val userPrompt = intent.getStringExtra("user_prompt")
@@ -80,6 +95,8 @@ class MainActivity : ComponentActivity() {
             addAction("org.bindx.chat.TEST_VOICE_TURN")
             addAction("org.bindx.chat.TEST_HUB_STT")
             addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
+            addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
+            addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
             addAction("org.bindx.chat.TEST_TTS_SPEAK")
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

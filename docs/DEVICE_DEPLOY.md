@@ -6,8 +6,8 @@ Deploy BindX and spoke client applications to physical Android devices via USB, 
 
 ## 1. Prerequisites & USB Debugging Setup
 
-1.  **Enable Developer Options:** Settings → About phone → Software information → Tap **Build number** 7 times until developer mode is confirmed.
-2.  **Enable USB Debugging:** Settings → Developer options → USB debugging → **ON**.
+1.  **Enable Developer Options:** Settings -> About phone -> Software information -> Tap **Build number** 7 times until developer mode is confirmed.
+2.  **Enable USB Debugging:** Settings -> Developer options -> USB debugging -> **ON**.
 3.  **Authorize Workstation:** When prompted on the phone display, tap **Allow** (check *"Always allow from this computer"*).
 4.  **Verify Target Connectivity:**
     ```bash
@@ -84,10 +84,10 @@ Once uninstalled, reinstall the Alpha or local debug APKs. Subsequent `-r` updat
 ## 5. GitHub Releases & Distribution Workflows
 
 ### Alpha Releases (Rolling)
-*   **Trigger:** Automatically on merge to `master`, or manual trigger via **Actions → Release Alpha APKs → Run workflow**.
+*   **Trigger:** Automatically on merge to `master`, or manual trigger via **Actions -> Release Alpha APKs -> Run workflow**.
 *   **Asset Names (Soft-Replaced Prerelease):**
-    1.  `bindx-service-alpha-debug.apk` — BindX Daemon (`org.bindx.runtime`)
-    2.  `sample-spoke-chat-alpha-debug.apk` — Sample Spoke Chat (`org.bindx.chat`)
+    1.  `bindx-service-alpha-debug.apk` -- BindX Daemon (`org.bindx.runtime`)
+    2.  `sample-spoke-chat-alpha-debug.apk` -- Sample Spoke Chat (`org.bindx.chat`)
 *   *Note:* BindX Manager and Smart Notes are temporarily excluded from Alpha builds during core engine stabilization.
 
 ### Stable Releases (Versioned)
@@ -100,7 +100,7 @@ Once uninstalled, reinstall the Alpha or local debug APKs. Subsequent `-r` updat
 
 ### Sideloading via Phone Browser
 1.  On device, open GitHub in a browser while logged in.
-2.  Navigate to **Releases** → select **Alpha (rolling)** or **Stable vX.Y.Z**.
+2.  Navigate to **Releases** -> select **Alpha (rolling)** or **Stable vX.Y.Z**.
 3.  Download and install `bindx-service` first, then `sample-spoke-chat`.
 4.  Launch **BindX** once before starting Spoke Chat.
 
@@ -139,7 +139,7 @@ adb -s <SERIAL> push en_US-ryan-medium.onnx.json \
 | Device Tier | Device Examples | RAM | Max Model Size | Recommended Models |
 | :--- | :--- | :--- | :--- | :--- |
 | **Flagship** | Samsung Galaxy S25 Ultra, Pixel 9 Pro | 12+ GB | ~4 GB | Qwen 2.5 0.5B (`Q4_K_M`), Gemma 4 E2B LiteRT / GGUF |
-| **Mid-Range** | Galaxy A54, Pixel 7a | 6–8 GB | ~1.5 GB | Qwen 2.5 0.5B (`Q4_K_M`), BK-SDM-Tiny LCM |
+| **Mid-Range** | Galaxy A54, Pixel 7a | 6-8 GB | ~1.5 GB | Qwen 2.5 0.5B (`Q4_K_M`), BK-SDM-Tiny LCM |
 | **Budget** | Devices with 4 GB RAM | 4 GB | ~500 MB | SmolLM2 360M (`Q4_K_M`), Bonsai 1.7B (`Q1_0`) |
 
 *For direct 1-click model download links and sidecar schemas, see [`MODEL_GUIDE.md`](MODEL_GUIDE.md).*
@@ -185,7 +185,7 @@ adb logcat -s SpokeAudioAssistant:I StreamingTtsBudget:I InferencePipeline:I Onn
 ## 10. Troubleshooting Guide
 
 *   **Device Not Detected:** Ensure USB cable supports data transfer (not charge-only). Reset the ADB server: `adb kill-server && adb start-server`.
-*   **"Unauthorized" Status:** Unlock device display and tap "Allow" on the USB debugging authorization modal. If persistent: Settings → Developer options → Revoke USB debugging authorizations, then reconnect cable.
+*   **"Unauthorized" Status:** Unlock device display and tap "Allow" on the USB debugging authorization modal. If persistent: Settings -> Developer options -> Revoke USB debugging authorizations, then reconnect cable.
 *   **Model Not Recognized:** Verify `.gguf` file exists in `/sdcard/Android/data/org.bindx.runtime/files/models/`. Open BindX and tap **[ ↻ Rescan ]**.
-*   **Samsung File Transfer Mode:** On Samsung devices, set USB mode to "File Transfer / MTP" in Developer options → Default USB configuration.
+*   **Samsung File Transfer Mode:** On Samsung devices, set USB mode to "File Transfer / MTP" in Developer options -> Default USB configuration.
 *   **No Sound on TTS Playback:** Confirm that both `.onnx` and `.onnx.json` exist with matching filenames in the models folder.

@@ -107,9 +107,28 @@ class BindXService : Service() {
                     put("tier", m.tier)
                     put("sizeBytes", m.sizeBytes)
                     put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
+                    if (m.modality == Modality.STT) {
+                        put("sttMode", resolveSttMode(m))
+                    }
                 })
             }
             return array.toString()
+        }
+
+        /** Classify STT catalog rows for Spoke Chat (streaming Sherpa vs batch Whisper). */
+        private fun resolveSttMode(m: org.bindx.runtime.data.db.LocalModelEntity): String {
+            val name = "${m.modelId} ${m.displayName}".lowercase()
+            val uri = m.fileUriString.lowercase()
+            val leaf = uri.substringAfterLast('/').substringAfterLast('%')
+            return when {
+                "sherpa" in name || "zipformer" in name || "nemo-streaming" in name ||
+                    "transducer" in name || "streaming" in name -> "streaming"
+                "whisper" in name -> "batch"
+                leaf.endsWith(".bin") || leaf.endsWith(".ggml") || leaf.endsWith(".pt") -> "batch"
+                // Unified Sherpa packs use a directory / tree URI (AST-01.5).
+                uri.contains("/tree/") || !leaf.contains('.') -> "streaming"
+                else -> "batch"
+            }
         }
 
         override fun streamInference(request: InferenceRequest, callback: IInferenceCallback) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
 import org.bindx.chat.audio.AudioAssistant
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -38,6 +39,7 @@ class VoiceCoordinator(private val context: Context) {
         hubClientProvider: (() -> BindXClient?)? = null,
         sessionIdProvider: (() -> String?)? = null,
         hubSttEnabled: () -> Boolean = { true },
+        hubSttMode: () -> HubSttMode = { HubSttMode.NONE },
         onPromptCaptured: (String) -> Unit
     ) {
         this.sessionIdProvider = sessionIdProvider
@@ -55,6 +57,10 @@ class VoiceCoordinator(private val context: Context) {
                 }
             },
             onSpeechPartial = { partial ->
+                if (partial.isNotBlank() && aiVoiceTranscript.isNotBlank()) {
+                    // New user speech — clear prior AI line from the live overlay.
+                    aiVoiceTranscript = ""
+                }
                 userVoiceTranscript = partial
             },
             onRmsChanged = { rmsdB ->
@@ -86,6 +92,7 @@ class VoiceCoordinator(private val context: Context) {
             }
         }
         audioAssistant?.preferHubStt = hubSttEnabled
+        audioAssistant?.preferHubSttMode = hubSttMode
     }
 
     /** Optional host hook (e.g. clear message-level TTS playing id). */
@@ -152,19 +159,16 @@ class VoiceCoordinator(private val context: Context) {
     }
 
     fun stopVoiceMode() {
-        if (audioAssistant?.isHubSttBusy == true) {
-            audioAssistant?.endHubUtterance()
-            isListening = false
-            voiceState = LiveVoiceState.THINKING
-            startTranscribeTick()
-            return
-        }
+        // Stop always leaves voice mode (do not stall on Hub STT busy — that made Stop a no-op
+        // while hubStreamJob was collecting Lane 4 audio).
         stopTranscribeTick()
         audioAssistant?.isContinuousMode = false
         audioAssistant?.stopSpeaking()
+        audioAssistant?.forceStopHubVoice()
         isListening = false
         showVoiceOverlay = false
         workingHint = ""
+        voiceState = LiveVoiceState.LISTENING
         audioAssistant?.stopListening()
         android.util.Log.i("SpokeChat", "TEST_CHAT_VOICE_CLOSED")
     }
@@ -203,6 +207,10 @@ class VoiceCoordinator(private val context: Context) {
         }
     }
 
+    fun injectStreamingSpeechFixture(wavPath: String? = null) {
+        audioAssistant?.injectStreamingSpeechFixture(wavPath)
+    }
+
     fun simulateVoiceTurn(prompt: String, isHubInstalled: Boolean) {
         startVoiceMode(isHubInstalled)
         audioAssistant?.simulateVoiceTurn(prompt)
@@ -232,12 +240,13 @@ class VoiceCoordinator(private val context: Context) {
     /** After answer TTS: re-arm listen in live voice; tests close the overlay. */
     fun onAnswerSpeakFinished() {
         if (showVoiceOverlay && audioAssistant?.isContinuousMode == true) {
+            // AudioAssistant already re-arms mic via startListeningAfterDelay — do not
+            // call startListening again (that double-opened Lane 4 and raced STT).
+            // Keep aiVoiceTranscript visible until the user starts speaking again.
             stopTranscribeTick()
             workingHint = ""
-            aiVoiceTranscript = ""
             voiceState = LiveVoiceState.LISTENING
             isListening = true
-            audioAssistant?.startListening()
         } else {
             stopVoiceMode()
         }

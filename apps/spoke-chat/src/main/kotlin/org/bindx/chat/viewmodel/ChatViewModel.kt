@@ -19,6 +19,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
 import org.bindx.chat.audio.AudioAssistant
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
@@ -151,18 +152,25 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val hasLocalTts: Boolean get() = hubClient?.hasCapability(Modality.TTS) == true
 
     /**
-     * Live Chat voice STT. Sprint 2 listening loop stays on platform SpeechRecognizer
-     * until streaming Hub STT (Sherpa) is wired in Step 2.6 — not Whisper batch.
+     * Force platform SpeechRecognizer (privacy / degraded tests). Does not delete Hub STT paths.
      */
     var forcePlatformStt: Boolean = false
         private set
 
-    val usesHubStt: Boolean get() = false
+    /** Installed Hub STT flavor: streaming Sherpa preferred over batch Whisper. */
+    val hubSttMode: HubSttMode
+        get() {
+            if (forcePlatformStt) return HubSttMode.NONE
+            return hubClient?.preferredSttMode() ?: HubSttMode.NONE
+        }
+
+    /** True when Chat routes live voice STT through Hub (streaming or batch Whisper fallback). */
+    val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
 
     /** Alias for privacy / badge consumers: on-device STT only if Chat uses Hub STT. */
     val hasLocalStt: Boolean get() = usesHubStt
 
-    /** Hub may have Whisper installed even though Chat is not using it yet. */
+    /** Hub reports any STT model (may include Whisper while Chat prefers Sherpa). */
     val hubHasSttCapability: Boolean get() = hubClient?.hasCapability(Modality.STT) == true
 
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
@@ -178,12 +186,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.initialize(
             hubClientProvider = { hubClient },
             sessionIdProvider = { conversationTree.sessionId },
-            hubSttEnabled = { usesHubStt }
+            hubSttEnabled = { usesHubStt },
+            hubSttMode = { hubSttMode }
         ) { capturedText ->
             sendMessage(capturedText)
         }
         voiceCoordinator.onBargeIn = {
             ttsPlayingNodeId = null
+            stopGeneration()
         }
 
         sessionsList.addAll(sessionManager.getSessions())
@@ -568,6 +578,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleVoiceMic() {
         voiceCoordinator.toggleMic()
+    }
+
+    fun injectStreamingSpeechFixture(wavPath: String? = null) {
+        voiceCoordinator.injectStreamingSpeechFixture(wavPath)
     }
 
     fun simulateVoiceTurn(prompt: String) {

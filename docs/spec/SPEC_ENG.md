@@ -13,9 +13,9 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 *   **LiteRT-LM Runtime Caching (`ENG-02.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-6) `.litertlm` bundles compile OpenCL/NPU kernels at first run, saving cache blobs under the app's internal cache directory (`context.cacheDir/litert_cache/`). Subsequent loads bypass shader compilation, dramatically reducing warm model reload latencies.
     *   **Multi-Backend Cache Artifact Accumulation (`ENG-02.6.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-6-1) Switching acceleration modes (`AUTO`, `PREFER_GPU`, `CPU_ONLY`) compiles and persists distinct, large backend-specific cache artifacts without invalidating or purging artifacts from previous modes:
         *   *CPU (`XNNPACK`):* Re-packs and reorders quantized weight tensors into ARM NEON SIMD micro-kernel layouts, writing multi-hundred-megabyte `.xnnpack_cache` binaries to disk (e.g., ~788 MB for Gemma 4 E2B).
-        *   *GPU (`MLDrift` / OpenCL):* Transforms weights into GPU texture memory layouts, generating `_mldrift_weight_cache.bin` files (e.g., ~776 MB for Gemma 4 E2B) along with compiled OpenCL shader binaries in `_mldrift_program_cache.bin` (~18–26 MB).
+        *   *GPU (`MLDrift` / OpenCL):* Transforms weights into GPU texture memory layouts, generating `_mldrift_weight_cache.bin` files (e.g., ~776 MB for Gemma 4 E2B) along with compiled OpenCL shader binaries in `_mldrift_program_cache.bin` (~18-26 MB).
     *   **Acceleration Switching & Storage Footprint Implications:**
-        *   *Dormant Cache Duplication:* Changing the acceleration preference causes the runtime to compile a brand-new cache artifact on the first inference pass. Switching *away* from a mode leaves massive, dormant cache files on disk. For example, Gemma 4 E2B accumulated ~1.52 GB across both backends (788 MB CPU + 776 MB GPU + 26 MB shaders), bringing its total disk footprint to ~3.98 GB—effectively exceeding the heavier Gemma 4 E4B model (~3.52 GB).
+        *   *Dormant Cache Duplication:* Changing the acceleration preference causes the runtime to compile a brand-new cache artifact on the first inference pass. Switching *away* from a mode leaves massive, dormant cache files on disk. For example, Gemma 4 E2B accumulated ~1.52 GB across both backends (788 MB CPU + 776 MB GPU + 26 MB shaders), bringing its total disk footprint to ~3.98 GB--effectively exceeding the heavier Gemma 4 E4B model (~3.52 GB).
         *   *Warm-Up Latency & Disk Overhead:* Initial cache generation requires noticeable CPU/GPU compute time and consumes significant non-volatile app storage.
         *   *Governance Dilemma:* The system must balance internal automated eviction (pruning dormant backend caches on mode switch or storage pressure at the cost of re-compilation latency if switched back) against user transparency (surfacing per-backend breakdowns, warnings on mode switch, and manual cache purging).
 
@@ -33,7 +33,7 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 | Format | Engine Implementation | Runtime Module | Primary Hardware Target | Acceleration Preference | SM8750 Throughput / Latency | Tested Models |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`.litertlm`** | `LiteRtLlmEngine` (LiteRT-LM 0.17+) | `:engine-litert` | Qualcomm Adreno 830 GPU (`libOpenCL.so`) | `AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY` | **42.9 tok/s** (~23 ms/tok) on GPU; **31.7 tok/s** on CPU; **15.5 tok/s** on NPU compiler plugin | `gemma-4-E2B-it.litertlm`, `gemma-4-E4B-it.litertlm` |
-| **`.gguf`** | `LlamaEngine` (native `bindx_llama`) | `:bindx-service` | Multi-core ARM CPU (NEON / KleidiAI) | `AUTO`, `CPU_ONLY` | **81.8 tok/s** (Qwen 0.5B); **28–35 tok/s** (Gemma 2B Q4_0); **45 tok/s** (Bonsai 1.7B) | `qwen2.5-0.5b-instruct-q4_k_m.gguf`, `gemma-4-E2B_q4_0-it.gguf`, `Bonsai-1.7B-Q1_0.gguf` |
+| **`.gguf`** | `LlamaEngine` (native `bindx_llama`) | `:bindx-service` | Multi-core ARM CPU (NEON / KleidiAI) | `AUTO`, `CPU_ONLY` | **81.8 tok/s** (Qwen 0.5B); **28-35 tok/s** (Gemma 2B Q4_0); **45 tok/s** (Bonsai 1.7B) | `qwen2.5-0.5b-instruct-q4_k_m.gguf`, `gemma-4-E2B_q4_0-it.gguf`, `Bonsai-1.7B-Q1_0.gguf` |
 | **`.serialized.bin`** | `QnnEngine` (QNN 2.22 SDK) | `:bindx-service` | Qualcomm Hexagon HTP v79 NPU | `PREFER_NPU`, `AUTO` | Direct NPU execution (< 15 ms latency) | Qualcomm AI Hub QNN Context Binaries |
 | **`.onnx` (TTS)** | `PiperTtsEngine` (ONNX Runtime) | `:bindx-service` | ARM CPU / NNAPI | Default | Real-time factor < 0.15 (mid-gen streaming) | `piper-en_US-lessac-low.onnx`, `en_US-ryan-medium.onnx` |
 | **`.bin` (STT)** | `WhisperEngine` (`whisper.cpp`) | `:bindx-service` | ARM CPU (NEON) | Default | Batch transcription < 1.2s per 5s audio | `whisper-tiny.en.bin` |
@@ -79,7 +79,7 @@ $$\text{RAM}_{\text{active}} = \text{RAM}_{\text{OS}} + \sum_{m \in \text{Active
 BindX enforces a strict 2.5 GB mobile RAM ceiling (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)):
 *   **Sequential Modality Staging (`ENG-07.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2) High-footprint runtimes are mutually exclusive. `LifecycleManager` automatically evicts LLM context and unloads native weights before initializing diffusion models (`BK-SDM-Tiny LCM`).
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
-*   **Idle Eviction Policy (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30–120s), both LLM and Piper runtimes are completely unloaded.
+*   **Idle Eviction Policy (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded.
 *   **Graph Invalidation on OOM (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
 ### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
@@ -119,10 +119,10 @@ StreamingTtsBudget.decide()   ◄── OVERLAP | SERIAL | DEGRADED
 
 #### Decision Rules
 1.  Override file / pref wins (`overlap` | `serial` | `degraded`).
-2.  `lowMemory == true` → **SERIAL** (logs low memory state).
-3.  `availMem < SERIAL_MIN_AVAIL_BYTES` → **DEGRADED**.
-4.  `availMem >= OVERLAP_MIN_AVAIL_BYTES` AND `0 < llmSize <= OVERLAP_MAX_LLM_BYTES` → **OVERLAP**.
-5.  Else → **SERIAL** (shipping default for ~3 GB models).
+2.  `lowMemory == true` -> **SERIAL** (logs low memory state).
+3.  `availMem < SERIAL_MIN_AVAIL_BYTES` -> **DEGRADED**.
+4.  `availMem >= OVERLAP_MIN_AVAIL_BYTES` AND `0 < llmSize <= OVERLAP_MAX_LLM_BYTES` -> **OVERLAP**.
+5.  Else -> **SERIAL** (shipping default for ~3 GB models).
 
 #### Warm OrtSession & Prefetch Rules
 1.  Keep Piper `OrtSession` warm across multi-chunk playback of the same voice.
@@ -138,7 +138,7 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 ```
 
 #### G2P Pause Timing (Intra-WAV)
-`EnglishG2P` maps punctuation to prosody pad tokens: commas insert ~150–300ms pauses, periods insert ~400–600ms pauses. Inter-sentence dead air must not come from model reload.
+`EnglishG2P` maps punctuation to prosody pad tokens: commas insert ~150-300ms pauses, periods insert ~400-600ms pauses. Inter-sentence dead air must not come from model reload.
 
 ---
 
@@ -167,10 +167,10 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
 *   **Modality-Aware Context Window:** `n_ctx` slider presets range from 512 to 32,768 for TEXT_LLM/VISION (recommended 4096 or sidecar config); 512 to 2048 for TTS/STT (recommended 512).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
 *   **Sampling Knobs & Discrete Stepping (`ENG-02.7.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-2) Sliders snap to logical step intervals (e.g., `temperature` step: `0.05`, `n_ctx` step: `512` or powers of 2, `top_p` step: `0.01`):
-    *   Max tokens (`n_predict`): 256–32768 (default 2048, step 256).
-    *   Top K: 1–100 (default 40, step 1).
-    *   Top P: 0.0–1.0 (default 0.95, step 0.01).
-    *   Temperature: 0.0–2.0 (default 0.8, step 0.05).
+    *   Max tokens (`n_predict`): 256-32768 (default 2048, step 256).
+    *   Top K: 1-100 (default 40, step 1).
+    *   Top P: 0.0-1.0 (default 0.95, step 0.01).
+    *   Temperature: 0.0-2.0 (default 0.8, step 0.05).
 *   **Manual Numeric Input Dialogs (`ENG-02.7.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-3) Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
 *   **Plain-English UX:** Everyday labels (*Conversation memory*, *Processing power*, *Creativity*, *Word choice variety*, *Answer focus*) with collapsed technical aliases (`temperature`, `top_k`, `top_p`).
 *   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens: *"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*.

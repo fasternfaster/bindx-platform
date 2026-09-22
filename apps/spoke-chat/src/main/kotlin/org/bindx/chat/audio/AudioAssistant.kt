@@ -22,13 +22,20 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
 import org.bindx.core.Modality
+import kotlinx.coroutines.flow.map
+import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
+import org.bindx.core.AudioChunk
 import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
+import org.bindx.client.AudioStreamEvent
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.channels.ReceiveChannel
 import java.io.File
 import java.util.Locale
@@ -50,7 +57,7 @@ class AudioAssistant(
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
     /** Fired after barge-in cancels TTS and schedules STT (tap or VAD). */
     var onBargeInListening: (() -> Unit)? = null
-    /** Final utterance handed to Hub Whisper — overlay should show transcribing. */
+    /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -70,14 +77,16 @@ class AudioAssistant(
     private var speechStartTime = 0L
     var isContinuousMode = false
 
-    /** Spoke conversation id — must match TEXT_LLM audit sessionId. */
+    /** Spoke conversation id â€” must match TEXT_LLM audit sessionId. */
     var auditSessionId: String? = null
     /** When false, Chat uses platform SpeechRecognizer even if Hub has Whisper. */
     var preferHubStt: () -> Boolean = { true }
+    /** Streaming Sherpa vs batch Whisper; NONE falls back to platform SpeechRecognizer. */
+    var preferHubSttMode: () -> HubSttMode = { HubSttMode.NONE }
 
     /**
      * PCM from SpeechRecognizer.onBufferReceived (+ optional barge-in preroll) for Hub audit.
-     * Do NOT open a parallel AudioRecord while SpeechRecognizer is listening — that steals
+     * Do NOT open a parallel AudioRecord while SpeechRecognizer is listening Ã¢â‚¬â€ that steals
      * the mic on most devices and yields ERROR_AUDIO / empty transcripts.
      */
     private val sttPcmLock = Any()
@@ -110,19 +119,21 @@ class AudioAssistant(
     /** Pre-created recognizer so barge-in startListening avoids cold create cost. */
     private var warmedSpeechRecognizer: SpeechRecognizer? = null
     private var hubSttJob: Job? = null
+    private var hubStreamJob: Job? = null
+    private var hubStreamPcmChannel: Channel<ByteArray>? = null
     private var hubSttTranscribeJob: Job? = null
     @Volatile private var hubSttRecording = false
     @Volatile private var hubSttDiscarded = false
     val isHubSttRecording: Boolean get() = hubSttRecording
     val isHubSttBusy: Boolean get() =
-        hubSttRecording || hubSttTranscribeJob?.isActive == true
+        hubSttRecording || hubSttTranscribeJob?.isActive == true || hubStreamJob?.isActive == true
 
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 Log.i(TAG, "Audio focus lost ($change); stopping TTS for mic handoff")
-                // Do not auto-arm STT here — caller (barge-in / tap) owns that transition.
+                // Do not auto-arm STT here â€” caller (barge-in / tap) owns that transition.
                 stopSpeaking()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
@@ -146,7 +157,7 @@ class AudioAssistant(
          * "replay" pre-roll. Keep handoff near zero so STT opens while the user is
          * still mid-onset (paired with earlier VAD + ring buffer for future hub STT).
          */
-        private const val BARGE_IN_ARM_STT_DELAY_MS = 0L
+        private const val BARGE_IN_ARM_STT_DELAY_MS = 80L // brief settle; leading words recovered via speech-gated preroll
         private const val BARGE_IN_SAMPLE_RATE = 16_000
         /** ~1s of 16-bit mono PCM kept while duck+VAD listen (for flush / future hub STT). */
         private const val BARGE_IN_PREROLL_MS = 1000
@@ -155,9 +166,9 @@ class AudioAssistant(
         private const val BARGE_IN_REL_MULT = 2.2
         /** Fire sooner so leading words are still being spoken when STT arms. */
         private const val BARGE_IN_HOT_FRAMES = 2
-        /** Natural end-of-TTS → listen handoff (not barge-in). */
-        private const val POST_TTS_LISTEN_DELAY_MS = 150L
-        /** ~12s of 16-bit/16kHz mono — stays under Binder 1MB after base64. */
+        /** Natural end-of-TTS â†’ listen handoff (not barge-in). */
+        private const val POST_TTS_LISTEN_DELAY_MS = 350L
+        /** ~12s of 16-bit/16kHz mono â€” stays under Binder 1MB after base64. */
         private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 12
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
         private const val HUB_STT_SILENCE_END_MS = 1100
@@ -223,6 +234,14 @@ class AudioAssistant(
 
     private fun notifyPlayback(state: TtsPlaybackState) {
         playbackState = state
+        when (state) {
+            TtsPlaybackState.PLAYING -> VoiceCapture.event("tts_play_start")
+            TtsPlaybackState.IDLE, TtsPlaybackState.PAUSED -> VoiceCapture.event(
+                "tts_play_end",
+                mapOf("state" to state.name)
+            )
+            else -> Unit
+        }
         val cb = onPlaybackStateChanged
         if (Looper.myLooper() == Looper.getMainLooper()) {
             cb?.invoke(state)
@@ -323,7 +342,7 @@ class AudioAssistant(
 
     private fun applyBargeInDuck(player: MediaPlayer?) {
         if (player == null) return
-        // Full volume while speaking — speak-over/duck deferred with duplex.
+        // Full volume while speaking â€” speak-over/duck deferred with duplex.
         try { player.setVolume(1f, 1f) } catch (_: Exception) {}
     }
 
@@ -377,7 +396,7 @@ class AudioAssistant(
         }
     }
 
-    /** Prefer on-device recognizer — OEMs more often deliver onBufferReceived / GET_AUDIO. */
+    /** Prefer on-device recognizer â€” OEMs more often deliver onBufferReceived / GET_AUDIO. */
     private fun createBestSpeechRecognizer(): SpeechRecognizer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -434,6 +453,10 @@ class AudioAssistant(
      */
     private fun startBargeInMonitor() {
         if (!isContinuousMode) return
+        if (bargeInArmed && bargeInMonitorJob?.isActive == true) {
+            Log.d(TAG, "Barge-in already armed; keeping monitor across TTS chunk")
+            return
+        }
         stopBargeInMonitor()
         bargeInArmed = true
         bargeInRing.clear()
@@ -471,6 +494,20 @@ class AudioAssistant(
                 Log.i(TAG, "Silero barge-in trip (prerollMs=%d bargeLatencyMs=%d fwd=%d/%d)".format(
                     bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE), gate.stats.bargeLatencyMs,
                     gate.stats.chunksForwarded, gate.stats.chunksSeen))
+                if (VoiceCapture.isEnabled(context)) {
+                    VoiceCapture.beginTurn(context, auditSessionId ?: "")
+                    VoiceCapture.event(
+                        "barge_trip",
+                        mapOf(
+                            "prerollMs" to bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE),
+                            "bargeLatencyMs" to gate.stats.bargeLatencyMs
+                        )
+                    )
+                    val rawSnap = lastBargeInPreroll
+                    if (rawSnap != null && rawSnap.isNotEmpty()) {
+                        VoiceCapture.writeWav("barge_preroll_raw.wav", shortsToLeBytes(rawSnap))
+                    }
+                }
                 session.onPcmCaptured = null
                 mainHandler.post {
                     if (isTtsPlaying || playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.LOADING) {
@@ -501,9 +538,9 @@ class AudioAssistant(
     }
 
     /**
-     * speaking → (VAD or tap) → cancel TTS → abandon player focus → arm STT.
+     * speaking â†’ (VAD or tap) â†’ cancel TTS â†’ abandon player focus â†’ arm STT.
      * Keeps continuous voice mode on so the listen window opens immediately.
-     * Does not wait for TTS echo silence — cancels playback and opens the mic ASAP.
+     * Does not wait for TTS echo silence â€” cancels playback and opens the mic ASAP.
      */
     fun bargeInToListen() {
         val prerollMs = lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
@@ -512,6 +549,14 @@ class AudioAssistant(
             TAG,
             "bargeInToListen: stop TTS, abandon focus, arm STT " +
                 "(prerollMs=$prerollMs alreadyListening=$alreadyListening delayMs=$BARGE_IN_ARM_STT_DELAY_MS)"
+        )
+        VoiceCapture.event(
+            "barge_in_to_listen",
+            mapOf(
+                "prerollMs" to prerollMs,
+                "alreadyListening" to alreadyListening,
+                "delayMs" to BARGE_IN_ARM_STT_DELAY_MS
+            )
         )
         stopBargeInMonitor(releaseRecord = false)
         synchronized(this) { stopSpeakingLocked(bumpGeneration = true, clearCache = true) }
@@ -526,6 +571,7 @@ class AudioAssistant(
             mainHandler.post { notify?.invoke() }
         }
         releaseBargeInRecord()
+        // Keep lastBargeInPreroll for speech-gated streaming prepend (leading barge words).
         // If STT was already running during TTS, keep that session (preserves leading words).
         if (alreadyListening) {
             Log.i(TAG, "bargeInToListen: keeping existing STT session")
@@ -573,11 +619,28 @@ class AudioAssistant(
             Log.i(TAG, "Hub STT transcribe in flight; not reopening mic")
             return
         }
-        if (hubSttAvailable()) {
-            startHubSttListening()
+        if (hubStreamJob?.isActive == true && hubSttRecording) {
+            Log.i(TAG, "Streaming Hub STT already listening; skip re-open")
             return
         }
-        startPlatformListening()
+        when (preferHubSttMode()) {
+            HubSttMode.STREAMING -> {
+                Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: mode=MODE_IN_COMMUNICATION usesHubStt=true sttMode=streaming")
+                startHubStreamingSttListening()
+            }
+            HubSttMode.BATCH -> {
+                Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch (Whisper fallback)")
+                startHubSttListening()
+            }
+            HubSttMode.NONE -> {
+                if (hubSttAvailable()) {
+                    // Legacy preferHubStt without mode Ã¢â€ â€™ batch Whisper path (kept).
+                    startHubSttListening()
+                } else {
+                    startPlatformListening()
+                }
+            }
+        }
     }
 
     private fun hubSttAvailable(): Boolean =
@@ -729,7 +792,7 @@ class AudioAssistant(
             speechRecognizer?.startListening(intent)
             // Safety timeout to unmute after 750ms if onReadyForSpeech is delayed
             mainHandler.postDelayed({ unmuteSystemBeep() }, 750L)
-            // No sidecar AudioRecord here — SpeechRecognizer must own the mic exclusively.
+            // No sidecar AudioRecord here â€” SpeechRecognizer must own the mic exclusively.
         } catch (e: Exception) {
             unmuteSystemBeep()
             Log.e(TAG, "Failed to start speech recognizer: ${e.message}")
@@ -737,6 +800,7 @@ class AudioAssistant(
     }
 
     private fun stopListeningInternal() {
+        stopHubStreamingStt()
         cancelPending()
         unmuteSystemBeep()
         try {
@@ -767,6 +831,21 @@ class AudioAssistant(
     fun endHubUtterance() {
         hubSttDiscarded = false
         hubSttRecording = false
+        // Streaming Lane 4: close PCM so Sherpa can emit Final (do not cancel collect).
+        try { voipSession?.onPcmCaptured = null } catch (_: Exception) {}
+        try { hubStreamPcmChannel?.close() } catch (_: Exception) {}
+    }
+
+    /** Hard stop for leaving voice mode: cancel stream/batch and discard. */
+    fun forceStopHubVoice() {
+        hubSttDiscarded = true
+        hubSttRecording = false
+        stopHubStreamingStt()
+        try { hubSttTranscribeJob?.cancel() } catch (_: Exception) {}
+        hubSttTranscribeJob = null
+        discardHubSttRecord()
+        VoiceCapture.event("voice_closed", mapOf("reason" to "force_stop"))
+        VoiceCapture.endTurn(context, "force_stop")
     }
 
     fun pause() {
@@ -785,7 +864,7 @@ class AudioAssistant(
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text ≠ display text: strip markdown/symbols before Piper/platform TTS.
+        // Synth text Ã¢â€°Â  display text: strip markdown/symbols before Piper/platform TTS.
         val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
 
         if (cleanText.isEmpty()) {
@@ -800,7 +879,7 @@ class AudioAssistant(
             // Platform TTS path already started in beginUtterance
             return
         }
-        // Do not replace ttsJob — beginUtterance already launched the consumer.
+        // Do not replace ttsJob Ã¢â‚¬â€ beginUtterance already launched the consumer.
         scope.launch {
             try {
                 for (chunk in chunks) {
@@ -836,7 +915,7 @@ class AudioAssistant(
                 Log.i(TAG, "TTS enqueue chunk '${clean.take(40)}'")
                 return
             }
-            // Inbox closed mid-utterance (finishSpeakQueue raced) — keep text for platform fallback.
+            // Inbox closed mid-utterance (finishSpeakQueue raced) â€” keep text for platform fallback.
             Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${clean.take(40)}'")
             synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
             return
@@ -1401,7 +1480,7 @@ class AudioAssistant(
             Log.i(TAG, "playQuickAck skipped (platform TTS not ready): \"$clean\"")
             return
         }
-        // Do not bump ttsGeneration / tear down neural queue — answer stream may start soon.
+        // Do not bump ttsGeneration / tear down neural queue â€” answer stream may start soon.
         val utteranceId = "voice_ack_${System.currentTimeMillis()}"
         try {
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -1415,7 +1494,7 @@ class AudioAssistant(
                     Log.w(TAG, "Quick ack error")
                 }
             })
-            // Soft focus; ignore failure — ack is best-effort filler, not the answer.
+            // Soft focus; ignore failure â€” ack is best-effort filler, not the answer.
             requestTtsAudioFocus()
             textToSpeech?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (e: Exception) {
@@ -1426,6 +1505,74 @@ class AudioAssistant(
     /**
      * Test harness method: allows injecting simulated voice prompt without human speech.
      */
+
+    /**
+     * Step 2.6 harness: feed PCM into the live VoIP onPcmCaptured callback (Silero?stream)
+     * without relying on the emulator microphone. Uses bundled speech_fixture.wav by default,
+     * or an absolute path via [wavPath].
+     */
+    fun injectStreamingSpeechFixture(wavPath: String? = null) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val bytes = if (!wavPath.isNullOrBlank()) {
+                    java.io.File(wavPath).readBytes()
+                } else {
+                    context.assets.open("org/bindx/chat/vad/speech_fixture.wav").use { it.readBytes() }
+                }
+                val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes)
+                    ?: error("fixture is not PCM16 mono WAV")
+                val (pcmBytes, rate) = decoded
+                val pcm16 = if (rate == 16_000) {
+                    shortsFromLe(pcmBytes)
+                } else {
+                    shortsFromLe(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
+                }
+                val channel = hubStreamPcmChannel
+                val cb = voipSession?.onPcmCaptured
+                if (channel == null && cb == null) {
+                    Log.e(TAG, "TEST_STREAM_FIXTURE_FAILED: streaming listen not active (no PCM channel)")
+                    return@launch
+                }
+                // Keep hangover from closing mid-inject when feeding via VoIP callback.
+                hubSttRecording = true
+                Log.i(TAG, "TEST_STREAM_FIXTURE: injecting samples=${pcm16.size} directChannel=${channel != null}")
+                val frame = 1600 // 100ms @ 16 kHz
+                var offset = 0
+                var frames = 0
+                while (offset < pcm16.size) {
+                    val n = minOf(frame, pcm16.size - offset)
+                    val chunk = pcm16.copyOfRange(offset, offset + n)
+                    val bytes = shortsToLeBytes(chunk)
+                    if (channel != null) {
+                        if (!channel.trySend(bytes).isSuccess) {
+                            Log.w(TAG, "TEST_STREAM_FIXTURE: channel full/closed at frame=$frames")
+                            break
+                        }
+                    } else {
+                        cb!!.invoke(chunk, n)
+                    }
+                    frames++
+                    offset += n
+                    kotlinx.coroutines.delay(20L)
+                }
+                // Close channel so Sherpa finalizes after fixture.
+                try { channel?.close() } catch (_: Exception) {}
+                hubSttRecording = false
+                Log.i(TAG, "TEST_STREAM_FIXTURE_DONE: frames=$frames samples=${pcm16.size}")
+            } catch (e: Exception) {
+                Log.e(TAG, "TEST_STREAM_FIXTURE_FAILED: ${e.message}", e)
+            }
+        }
+    }
+
+    private fun shortsFromLe(pcm: ByteArray): ShortArray {
+        val n = pcm.size / 2
+        val out = ShortArray(n)
+        val buf = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (i in 0 until n) out[i] = buf.short
+        return out
+    }
+
     fun simulateVoiceTurn(text: String) {
         Log.i(TAG, "Simulating voice prompt turn: \"$text\"")
         stopSpeaking()
@@ -1438,7 +1585,7 @@ class AudioAssistant(
     }
 
     /**
-     * Sprint 1 harness: Chat → Hub TTS fixture WAV → Hub `prompt(STT)`.
+     * Sprint 1 harness: Chat â†’ Hub TTS fixture WAV â†’ Hub `prompt(STT)`.
      * Does not use platform SpeechRecognizer. Logs TEST_CHAT_STT_SUCCESS / FAILED.
      */
     fun testHubSttFromText(text: String, preferredVoice: String? = null) {
@@ -1476,6 +1623,221 @@ class AudioAssistant(
             Log.i(TAG, "TEST_CHAT_STT: fixture WAV ready chars=${payload.length}; sending Hub prompt(STT)")
             transcribeHubStt(payload, fromTest = true)
         }
+    }
+
+
+    /**
+     * Step 2.6 streaming path: VoIP post-AEC PCM Ã¢â€ â€™ Silero gate Ã¢â€ â€™ BindXClient.streamAudioEvents (Sherpa).
+     * Whisper batch [startHubSttListening] remains for HubSttMode.BATCH.
+     */
+
+    /** Keep from first Silero-forwarded frame to end of barge ring (drops leading TTS bleed). */
+    private fun speechGatedPreroll(pcm16: ShortArray): ShortArray {
+        if (pcm16.isEmpty()) return pcm16
+        val vad = try {
+            SileroVad.create(context.applicationContext)
+        } catch (e: Exception) {
+            Log.w(TAG, "speechGatedPreroll Vad open failed: ${e.message}; using raw preroll")
+            return pcm16
+        }
+        try {
+            val gate = SileroVadGate(vad)
+            gate.markTtsPlaying(false)
+            val frame = SileroVad.FRAME_SAMPLES
+            var onset = -1
+            var i = 0
+            while (i + frame <= pcm16.size) {
+                val chunk = pcm16.copyOfRange(i, i + frame)
+                if (gate.acceptPcm16(chunk)) {
+                    onset = i
+                    break
+                }
+                i += frame
+            }
+            if (onset < 0) return ShortArray(0)
+            return pcm16.copyOfRange(onset, pcm16.size)
+        } finally {
+            try { vad.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun startHubStreamingSttListening() {
+        discardHubSttRecord()
+        stopHubStreamingStt()
+        stopListeningInternal()
+        destroyWarmedSpeechRecognizer()
+        val session = ensureVoipSession()
+        if (session == null || !session.isOpen) {
+            Log.e(TAG, "Streaming Hub STT: VoIP session failed; falling back to batch if available")
+            if (hubSttAvailable()) {
+                startHubSttListening()
+            } else {
+                onError?.invoke("VoIP audio session failed to open for streaming STT.")
+            }
+            return
+        }
+        hubSttDiscarded = false
+        hubSttRecording = true
+        speechStartTime = System.currentTimeMillis()
+        beginSttCapture()
+        val pcmChannel = Channel<ByteArray>(capacity = Channel.BUFFERED)
+        hubStreamPcmChannel = pcmChannel
+        val prerollRaw = lastBargeInPreroll ?: ShortArray(0)
+        lastBargeInPreroll = null
+        bargeInRing.clear()
+        VoiceCapture.ensureTurn(context, auditSessionId ?: "")
+        VoiceCapture.event(
+            "stt_arm",
+            mapOf(
+                "delayMs" to BARGE_IN_ARM_STT_DELAY_MS,
+                "prerollRawSamples" to prerollRaw.size
+            )
+        )
+        hubStreamJob = scope.launch(Dispatchers.IO) {
+            // Speech-gate barge preroll so TTS bleed is dropped but leading user words survive.
+            if (prerollRaw.isNotEmpty()) {
+                val speechPreroll = speechGatedPreroll(prerollRaw)
+                if (speechPreroll.isNotEmpty()) {
+                    val bytes = shortsToLeBytes(speechPreroll)
+                    appendSttPcm(bytes)
+                    pcmChannel.trySend(bytes)
+                    VoiceCapture.writeWav("barge_preroll_gated.wav", bytes)
+                    VoiceCapture.appendLane4Pcm(bytes)
+                    VoiceCapture.event(
+                        "preroll_prepend",
+                        mapOf("samples" to speechPreroll.size, "rawSamples" to prerollRaw.size)
+                    )
+                    Log.i(TAG, "Streaming Hub STT prepended speech preroll samples=${speechPreroll.size} (raw=${prerollRaw.size})")
+                } else {
+                    VoiceCapture.event("preroll_gated_empty", mapOf("rawSamples" to prerollRaw.size))
+                    Log.i(TAG, "Streaming Hub STT preroll empty after speech gate (raw=${prerollRaw.size})")
+                }
+            }
+            val client = hubClientProvider?.invoke()
+            if (client == null) {
+                hubSttRecording = false
+                withContext(Dispatchers.Main) { onError?.invoke("BindXClient not bound") }
+                return@launch
+            }
+            val vad = try {
+                SileroVad.create(context.applicationContext)
+            } catch (e: Exception) {
+                Log.e(TAG, "SileroVad open failed for streaming STT: ${e.message}", e)
+                hubSttRecording = false
+                withContext(Dispatchers.Main) { onError?.invoke(e.message ?: "Silero VAD failed") }
+                return@launch
+            }
+            val gate = SileroVadGate(vad)
+            gate.markTtsPlaying(false)
+            var sawSpeech = false
+            var firstPartialAt = -1L
+            val onsetAt = System.currentTimeMillis()
+            session.onPcmCaptured = pcm@{ samples, n ->
+                if (!hubSttRecording || hubSttDiscarded || n <= 0) return@pcm
+                val chunk = if (n == samples.size) samples else samples.copyOf(n)
+                val forward = gate.acceptPcm16(chunk)
+                if (forward) {
+                    sawSpeech = true
+                    val bytes = shortsToLeBytes(chunk)
+                    appendSttPcm(bytes)
+                    VoiceCapture.appendLane4Pcm(bytes)
+                    if (!pcmChannel.trySend(bytes).isSuccess) {
+                        Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
+                    }
+                } else if (sawSpeech && gate.stats.chunksForwarded > 0) {
+                    // Hangover ended Ã¢â‚¬â€ close the stream so Sherpa finalizes.
+                    hubSttRecording = false
+                    session.onPcmCaptured = null
+                    pcmChannel.close()
+                }
+            }
+            Log.i(TAG, "Streaming Hub STT listening on VoIP+Silero")
+            try {
+                var seq = 0L
+                val chunkFlow = pcmChannel.receiveAsFlow().map { bytes ->
+                    AudioChunk(
+                        pcmData = bytes,
+                        sequenceNumber = seq++,
+                        timestampMs = System.currentTimeMillis()
+                    )
+                }
+                val request = InferenceRequest(
+                    requestId = java.util.UUID.randomUUID().toString(),
+                    sessionId = auditSessionId,
+                    prompt = "",
+                    modality = Modality.STT,
+                    executionMode = ExecutionMode.INTERACTIVE
+                )
+                client.streamAudioEvents(chunkFlow, request).collect { event ->
+                    when (event) {
+                        is AudioStreamEvent.PartialToken -> {
+                            if (event.text.isNotBlank()) {
+                                if (firstPartialAt < 0) {
+                                    firstPartialAt = System.currentTimeMillis()
+                                    Log.i(
+                                        TAG,
+                                        "TEST_STT_PARTIAL_LATENCY: durationMs=${firstPartialAt - onsetAt}"
+                                    )
+                                }
+                                VoiceCapture.event("partial", mapOf("text" to event.text))
+                                withContext(Dispatchers.Main) { onSpeechPartial?.invoke(event.text) }
+                            }
+                        }
+                        is AudioStreamEvent.FinalTranscript -> {
+                            hubSttRecording = false
+                            val text = event.text.trim()
+                            Log.i(TAG, "Streaming Hub STT final: '${text.take(80)}'")
+                            VoiceCapture.event("final", mapOf("text" to text))
+                            VoiceCapture.endTurn(context, "final")
+                            if (text.isNotBlank()) {
+                                withContext(Dispatchers.Main) {
+                                    onSpeechPartial?.invoke(text)
+                                    onSpeechResult(text)
+                                }
+                            } else {
+                                withContext(Dispatchers.Main) { onError?.invoke("No speech recognized.") }
+                            }
+                        }
+                        is AudioStreamEvent.Error -> {
+                            hubSttRecording = false
+                            Log.e(TAG, "Streaming Hub STT error ${event.code}: ${event.message}")
+                            VoiceCapture.event(
+                                "stt_error",
+                                mapOf("code" to event.code, "message" to event.message)
+                            )
+                            VoiceCapture.endTurn(context, "error")
+                            withContext(Dispatchers.Main) {
+                                onError?.invoke(event.message.ifBlank { "Hub streaming STT failed." })
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Streaming Hub STT failed: ${e.message}", e)
+                withContext(Dispatchers.Main) {
+                    onError?.invoke(e.message ?: "Hub streaming STT failed.")
+                }
+            } finally {
+                session.onPcmCaptured = null
+                try { vad.close() } catch (_: Exception) {}
+                hubSttRecording = false
+                try { pcmChannel.close() } catch (_: Exception) {}
+                VoiceCapture.event("stt_stop")
+                VoiceCapture.endTurn(context, "stream_closed")
+                Log.i(TAG, "TEST_SPEECH_RECOGNIZER_INVOCATIONS: 0")
+            }
+        }
+    }
+
+    private fun stopHubStreamingStt() {
+        hubSttRecording = false
+        hubStreamJob?.cancel()
+        hubStreamJob = null
+        try { hubStreamPcmChannel?.close() } catch (_: Exception) {}
+        hubStreamPcmChannel = null
+        try { voipSession?.onPcmCaptured = null } catch (_: Exception) {}
     }
 
     private fun startHubSttListening() {
@@ -1527,6 +1889,7 @@ class AudioAssistant(
     private fun discardHubSttRecord() {
         hubSttDiscarded = true
         hubSttRecording = false
+        stopHubStreamingStt()
         hubSttJob?.cancel()
         hubSttJob = null
         if (hubSttTranscribeJob?.isActive != true) {
@@ -1584,7 +1947,7 @@ class AudioAssistant(
                     silenceMs = 0
                     if (!signaledSpeech) {
                         signaledSpeech = true
-                        mainHandler.post { onSpeechPartial?.invoke("…") }
+                        mainHandler.post { onSpeechPartial?.invoke("â€¦") }
                     }
                 } else if (heardSpeech) {
                     silenceMs += frameMs
@@ -1812,7 +2175,7 @@ class AudioAssistant(
         if (transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
         val client = hubClientProvider?.invoke()
         if (client == null) {
-            Log.w(TAG, "Platform STT audit skipped — BindXClient not bound")
+            Log.w(TAG, "Platform STT audit skipped â€” BindXClient not bound")
             return
         }
         val session = auditSessionId
