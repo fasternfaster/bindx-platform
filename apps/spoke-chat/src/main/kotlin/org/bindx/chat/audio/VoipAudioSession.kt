@@ -1,4 +1,4 @@
-﻿package org.bindx.chat.audio
+package org.bindx.chat.audio
 
 import android.content.Context
 import android.media.AudioAttributes
@@ -43,6 +43,9 @@ class VoipAudioSession(private val context: Context) {
     @Volatile private var previousSpeakerphone: Boolean = false
     @Volatile private var sessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
     private val drainRunning = AtomicBoolean(false)
+
+    /** Post-AEC mic frames (shorts, length). Called on drain thread. */
+    @Volatile var onPcmCaptured: ((ShortArray, Int) -> Unit)? = null
     @Volatile private var drainThread: Thread? = null
 
     val isOpen: Boolean get() = audioTrack != null && audioRecord != null
@@ -343,6 +346,7 @@ class VoipAudioSession(private val context: Context) {
                 try {
                     val n = record.read(buf, 0, buf.size)
                     if (n < 0) break
+                    if (n > 0) { try { onPcmCaptured?.invoke(buf, n) } catch (e: Exception) { Log.w(TAG, "onPcmCaptured error: ${e.message}") } }
                 } catch (_: Exception) {
                     break
                 }

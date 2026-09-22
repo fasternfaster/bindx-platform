@@ -23,6 +23,8 @@ import android.util.Base64
 import android.util.Log
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
+import org.bindx.client.vad.SileroVad
+import org.bindx.client.vad.SileroVadGate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.*
@@ -354,10 +356,8 @@ class AudioAssistant(
 
     private fun onTtsPlaybackStarted() {
         ttsPlayStartedAtMs = System.currentTimeMillis()
-        // Interim product rule: no speak-over while Piper plays.
-        // Smooth duplex needs AEC + continuous ASR; until then tap-to-stop only
-        // (bargeInToListen / overlay tap). Avoids STT hearing TTS echo.
-        stopBargeInMonitor()
+        // Step 2.5: Silero v5 (with context window) on VoIP post-AEC PCM.
+        startBargeInMonitor()
         try { mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
     }
 
@@ -396,6 +396,7 @@ class AudioAssistant(
         bargeInArmed = false
         bargeInMonitorJob?.cancel()
         bargeInMonitorJob = null
+        try { voipSession?.onPcmCaptured = null } catch (_: Exception) {}
         if (releaseRecord) releaseBargeInRecord()
     }
 
@@ -428,11 +429,8 @@ class AudioAssistant(
     }
 
     /**
-     * Low-latency energy VAD while TTS plays. MediaPlayer (AudioTrack) and AudioRecord can
-     * coexist; SpeechRecognizer is started only after we release the player + abandon focus.
-     * Keeps a ~1s PCM ring buffer during duck+VAD so leading onset audio is retained (for
-     * logging / future hub STT). Platform SpeechRecognizer still starts with an empty buffer,
-     * so we fire VAD earlier and arm STT with ~0ms delay to minimize dropped leading words.
+     * Silero VAD on VoIP post-AEC PCM while TTS plays (SPOKE-04.3 / SPOKE-06.1).
+     * No second AudioRecord: shares VoipAudioSession mic drain via onPcmCaptured.
      */
     private fun startBargeInMonitor() {
         if (!isContinuousMode) return
@@ -441,107 +439,54 @@ class AudioAssistant(
         bargeInRing.clear()
         lastBargeInPreroll = null
         if (!hubSttAvailable()) warmSpeechRecognizerIfNeeded()
+        val session = voipSession
+        if (session == null || !session.isOpen) {
+            Log.w(TAG, "Barge-in Silero: no open VoIP session; tap-to-stop only")
+            return
+        }
         bargeInMonitorJob = scope.launch(Dispatchers.IO) {
-            val channelConfig = AudioFormat.CHANNEL_IN_MONO
-            val encoding = AudioFormat.ENCODING_PCM_16BIT
-            val minBuf = AudioRecord.getMinBufferSize(BARGE_IN_SAMPLE_RATE, channelConfig, encoding)
-            if (minBuf <= 0) {
-                Log.w(TAG, "Barge-in AudioRecord minBuf invalid: $minBuf")
-                return@launch
-            }
-            val record = try {
-                AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    BARGE_IN_SAMPLE_RATE,
-                    channelConfig,
-                    encoding,
-                    minBuf * 2
-                )
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Barge-in AudioRecord permission denied: ${e.message}")
-                return@launch
+            val vad = try {
+                SileroVad.create(context.applicationContext)
             } catch (e: Exception) {
-                Log.w(TAG, "Barge-in AudioRecord create failed: ${e.message}")
+                Log.e(TAG, "SileroVad open failed: ${e.message}", e)
                 return@launch
             }
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                Log.w(TAG, "Barge-in AudioRecord not initialized")
-                try { record.release() } catch (_: Exception) {}
-                return@launch
-            }
-            synchronized(bargeInRecordLock) {
-                if (!bargeInArmed) {
-                    try { record.release() } catch (_: Exception) {}
-                    return@launch
-                }
-                bargeInRecord = record
-            }
-            val buf = ShortArray((minBuf / 2).coerceAtLeast(320))
-            var noiseFloor = 400.0
-            var hot = 0
+            val gate = SileroVadGate(vad)
+            gate.markTtsPlaying(true)
+            val graceDeadline = System.currentTimeMillis() + BARGE_IN_GRACE_MS
+            val tripLock = Any()
             var triggered = false
-            try {
-                // Grace: calibrate noise/echo floor while TTS is audible but do not fire yet.
-                // Still fill the ring so post-grace onset has continuity.
-                record.startRecording()
-                val graceDeadline = System.currentTimeMillis() + BARGE_IN_GRACE_MS
-                while (isActive && bargeInArmed && isTtsPlaying && System.currentTimeMillis() < graceDeadline) {
-                    val n = record.read(buf, 0, buf.size)
-                    if (n > 0) {
-                        bargeInRing.push(buf, n)
-                        val rms = pcmRms(buf, n)
-                        noiseFloor = (noiseFloor * 0.85) + (rms * 0.15)
-                    }
+            session.onPcmCaptured = pcm@{ samples, n ->
+                if (!bargeInArmed || !isTtsPlaying || triggered || n <= 0) return@pcm
+                bargeInRing.push(samples, n)
+                if (System.currentTimeMillis() < graceDeadline) return@pcm
+                val chunk = if (n == samples.size) samples else samples.copyOf(n)
+                gate.acceptPcm16(chunk)
+                if (!gate.stats.bargeTriggered) return@pcm
+                synchronized(tripLock) {
+                    if (triggered) return@pcm
+                    triggered = true
                 }
-                Log.i(TAG, "Barge-in VAD armed (noiseFloor=%.0f prerollMs=%d)".format(
-                    noiseFloor, bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE)
-                ))
-                while (isActive && bargeInArmed && isTtsPlaying) {
-                    val n = record.read(buf, 0, buf.size)
-                    if (n <= 0) continue
-                    bargeInRing.push(buf, n)
-                    val rms = pcmRms(buf, n)
-                    noiseFloor = (noiseFloor * 0.98) + (rms * 0.02)
-                    val threshold = maxOf(BARGE_IN_ABS_RMS, noiseFloor * BARGE_IN_REL_MULT)
-                    if (rms >= threshold) {
-                        hot++
-                        if (hot >= BARGE_IN_HOT_FRAMES) {
-                            lastBargeInPreroll = bargeInRing.snapshot()
-                            val prerollMs = bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE)
-                            Log.i(
-                                TAG,
-                                "Barge-in VAD speech detected rms=%.0f thr=%.0f prerollMs=%d".format(
-                                    rms, threshold, prerollMs
-                                )
-                            )
-                            triggered = true
-                            bargeInArmed = false
-                            break
-                        }
-                    } else {
-                        hot = 0
+                lastBargeInPreroll = bargeInRing.snapshot()
+                Log.i(TAG, "Silero barge-in trip (prerollMs=%d bargeLatencyMs=%d fwd=%d/%d)".format(
+                    bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE), gate.stats.bargeLatencyMs,
+                    gate.stats.chunksForwarded, gate.stats.chunksSeen))
+                session.onPcmCaptured = null
+                mainHandler.post {
+                    if (isTtsPlaying || playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.LOADING) {
+                        try { session.flushPlayback() } catch (_: Exception) {}
+                        bargeInToListen()
                     }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Barge-in VAD loop error: ${e.message}")
-            } finally {
-                // Keep AudioRecord alive until bargeInToListen frees the mic for STT —
-                // avoids a dead gap between VAD trip and recognizer start.
-                if (!triggered) {
-                    releaseBargeInRecord()
                 }
             }
-            if (triggered) {
-                withContext(Dispatchers.Main) {
-                    // Player may still be marked playing; hand off to STT.
-                    if (isTtsPlaying || playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.LOADING) {
-                        bargeInToListen()
-                    } else {
-                        releaseBargeInRecord()
-                    }
-                }
+            Log.i(TAG, "Barge-in Silero VAD armed on VoIP post-AEC PCM")
+            try {
+                while (isActive && bargeInArmed && isTtsPlaying && !triggered) delay(50)
+            } finally {
+                session.onPcmCaptured = null
+                try { vad.close() } catch (_: Exception) {}
+                Log.i(TAG, "Barge-in Silero stop (triggered=%s fwd=%d/%d firstFwdMs=%d)".format(
+                    triggered, gate.stats.chunksForwarded, gate.stats.chunksSeen, gate.stats.firstForwardLatencyMs))
             }
         }
     }
@@ -696,15 +641,24 @@ class AudioAssistant(
                         stopListeningInternal()
                         // While TTS is playing, NO_MATCH/TIMEOUT are common (ducked speech);
                         // keep continuous mode and retry listen instead of killing voice mode.
-                        if (isContinuousMode && isTtsPlaying &&
-                            (error == SpeechRecognizer.ERROR_NO_MATCH ||
-                                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-                        ) {
-                            mainHandler.postDelayed({
-                                if (isContinuousMode && isTtsPlaying && speechRecognizer == null) {
-                                    startListening()
-                                }
-                            }, 200L)
+                        // Soft errors while TTS is up, or recognizer disconnect (11): keep voice mode.
+                        val soft = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                            error == 11 // ERROR_SERVER_DISCONNECTED
+                        if (isContinuousMode && soft) {
+                            if (isTtsPlaying) {
+                                mainHandler.postDelayed({
+                                    if (isContinuousMode && isTtsPlaying && speechRecognizer == null) {
+                                        startListening()
+                                    }
+                                }, 200L)
+                            } else {
+                                mainHandler.postDelayed({
+                                    if (isContinuousMode && !isTtsPlaying && speechRecognizer == null) {
+                                        startListening()
+                                    }
+                                }, 250L)
+                            }
                             return
                         }
                         // Other errors: stop continuous to prevent endless mic chirping loops
@@ -1005,13 +959,29 @@ class AudioAssistant(
                     if (myGeneration != ttsGeneration) return@launch
                     index++
                     Log.i(TAG, "TTS chunk $index synth: '${chunk.take(40)}...'")
-                    val payload = synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
+                    val payload = try {
+                        synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Binder/onError used to escape as an uncaught Main coroutine crash.
+                        Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; degrading to platform TTS")
+                        val rest = StringBuilder(chunk)
+                        while (true) {
+                            val next = chunks.tryReceive().getOrNull() ?: break
+                            rest.append(' ').append(next)
+                        }
+                        wavQueue.close()
+                        if (myGeneration == ttsGeneration) {
+                            speakWithPlatformTts(rest.toString(), onDone)
+                        }
+                        return@launch
+                    }
                     if (myGeneration != ttsGeneration) return@launch
                     if (payload != null) {
                         wavQueue.send(payload)
                     } else {
                         Log.w(TAG, "No audio payload for chunk $index; degrading remainder to platform TTS")
-                        // Drain remaining inbox text so later enqueueSpeakChunk is not dropped.
                         val rest = StringBuilder(chunk)
                         while (true) {
                             val next = chunks.tryReceive().getOrNull() ?: break
@@ -1024,6 +994,10 @@ class AudioAssistant(
                         return@launch
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "TTS producer failed: ${e.message}")
             } finally {
                 wavQueue.close()
             }

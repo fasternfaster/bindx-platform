@@ -36,6 +36,15 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".audio.VadBargeInReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="org.bindx.chat.TEST_VAD_BARGE_IN" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>
 

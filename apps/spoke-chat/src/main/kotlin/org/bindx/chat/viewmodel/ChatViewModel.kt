@@ -151,9 +151,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val hasLocalTts: Boolean get() = hubClient?.hasCapability(Modality.TTS) == true
 
     /**
-     * Live Chat voice STT. Sprint 1 Whisper.cpp `prompt(STT)` is **not** used for
-     * the listening loop (batch encoder, no partials, unusable on phone). Stay on
-     * platform SpeechRecognizer + privacy until Sprint 2 streaming STT.
+     * Live Chat voice STT. Sprint 2 listening loop stays on platform SpeechRecognizer
+     * until streaming Hub STT (Sherpa) is wired in Step 2.6 — not Whisper batch.
      */
     var forcePlatformStt: Boolean = false
         private set

@@ -68,7 +68,7 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 12. *Deferred numeric gate (non-blocker):* TEST_AEC_ECHO_ISOLATION attach path is verified on SM-S938U; measured `deltaDb>=15` remains open (capture returned silence floor) and is scheduled with Step 2.5.
 
 ### Barge-In & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
-*   **Post-AEC VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
+*   **Post-AEC VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
 *   **Transient Suppression:** Disregard audio events during the first 150â€“250ms of TTS playback to prevent acoustic onset false-triggers.
 *   **Sustained Energy Gate:** Require 200â€“300ms of continuous speech energy before asserting a barge-in event.
 *   **Interrupt Execution:** Instantly flush the `AudioTrack` buffer, cancel the native LLM token generation loop, reset STT state, and transition to `LISTENING`.
@@ -80,7 +80,7 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 ## 4. Session Lifecycle, Diarization & Action Hooks (`SPOKE-05`..`SPOKE-08`)
 *   **Session Lifecycle & Lineage (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint, continue, and omit-id operations across AIDL, propagating parent and branch identifiers into audit tables.
 *   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Mid-session model switching parses previous history into a collapsible card: `(Previous context from other model)`.
-*   **Client-Side Audio Preprocessing (`SPOKE-06.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-1), `SPOKE-06.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission (`SPOKE-06.1`), and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2") (`SPOKE-06.2`).
+*   **Client-Side Audio Preprocessing (`SPOKE-06.1` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1), `SPOKE-06.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission (`SPOKE-06.1`), and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2") (`SPOKE-06.2`).
 *   **Multimodal Voice Action Hooks (`SPOKE-07.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1) Camera capture intents and SAF document pickers (`ACTION_OPEN_DOCUMENT`) can be triggered directly from the voice overlay HUD to attach context during speech.
 *   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) Scheduled text vs media purges, persistent aggregate statistical graphs, and full audit export/import.
 
