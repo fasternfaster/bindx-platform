@@ -1,0 +1,71 @@
+package org.bindx.manager.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.work.WorkInfo
+import org.bindx.manager.downloader.ModelDownloadWorker
+
+@Composable
+fun ActiveDownloadsCard(
+    activeDownloads: List<WorkInfo>
+) {
+    if (activeDownloads.isEmpty()) return
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF162534)),
+        border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Color(0xFF00B0FF)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Active Downloads (${activeDownloads.size})",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 14.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            activeDownloads.forEach { workInfo ->
+                val progress = workInfo.progress.getInt(ModelDownloadWorker.KEY_PROGRESS, 0)
+                val modelTag = workInfo.tags.firstOrNull { it != "model_download" && !it.startsWith("com.") && !it.contains(":") } ?: "Model"
+                Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(modelTag, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (progress > 0) "$progress%" else "Starting...",
+                            fontSize = 11.sp,
+                            color = Color(0xFF00B0FF),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { if (progress > 0) progress / 100f else 0.05f },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = Color(0xFF00B0FF),
+                        trackColor = Color(0xFF333333)
+                    )
+                }
+            }
+        }
+    }
+}
