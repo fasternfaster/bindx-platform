@@ -1,0 +1,117 @@
+package org.bindx.chat.viewmodel.coordinators
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.data.ChatSessionManager
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.DisplayMessage
+import org.bindx.chat.data.SessionSummary
+
+class SessionCoordinator(
+    private val context: Context,
+    private val sessionManager: ChatSessionManager
+) {
+    var conversationTree: ConversationTree by mutableStateOf(ConversationTree())
+        private set
+    val displayMessages: SnapshotStateList<DisplayMessage> = mutableStateListOf()
+    val sessionsList: SnapshotStateList<SessionSummary> = mutableStateListOf()
+    val pendingAttachments: SnapshotStateList<AttachmentItem> = mutableStateListOf()
+
+    init {
+        sessionsList.addAll(sessionManager.getSessions())
+    }
+
+    fun startNewChat() {
+        conversationTree = ConversationTree()
+        pendingAttachments.clear()
+        refreshDisplayMessages()
+    }
+
+    fun loadSession(sessionId: String) {
+        val loaded: ConversationTree? = sessionManager.loadSessionTree(sessionId)
+        // Safety: clear any stale generating flags from aborted/crashed sessions
+        // This fixes the spinner/thinking stuck bug when reloading current conversation after stop
+        loaded?.nodes?.values?.forEach { node ->
+            if (node.isGenerating) {
+                node.isGenerating = false
+                if (node.text.isBlank() && node.thinkingText.isNullOrBlank()) {
+                    node.text = "(Generation stopped)"
+                }
+            }
+        }
+        conversationTree = loaded ?: ConversationTree(sessionId = sessionId, title = "Conversation")
+        refreshDisplayMessages()
+    }
+
+    fun renameSession(sessionId: String, newTitle: String) {
+        sessionManager.renameSession(sessionId, newTitle)
+        if (conversationTree.sessionId == sessionId) {
+            conversationTree.title = newTitle
+        }
+        refreshSessions()
+    }
+
+    fun deleteSession(sessionId: String, onDeletedCurrent: () -> Unit) {
+        sessionManager.deleteSession(sessionId)
+        sessionsList.removeAll { it.id == sessionId }
+        if (conversationTree.sessionId == sessionId) {
+            onDeletedCurrent()
+        }
+    }
+
+    fun copySessionText(sessionId: String) {
+        val tree: ConversationTree = if (conversationTree.sessionId == sessionId) conversationTree else sessionManager.loadSessionTree(sessionId) ?: return
+        val displayThread = tree.getActiveDisplayThread()
+        if (displayThread.isEmpty()) {
+            Toast.makeText(context, "No messages in conversation", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val formatted: String = buildString {
+            for ((index, item) in displayThread.withIndex()) {
+                val node = item.node
+                val speaker: String = if (node.sender == "USER") "User" else {
+                    node.route?.replace("(Local CPU)", "")?.replace("(Local NPU)", "")?.replace("(Local)", "")?.replace("Local ", "")?.trim()?.ifBlank { "Assistant" } ?: "Assistant"
+                }
+                if (index > 0) append("\n\n")
+                append("$speaker:\n${node.text.trim()}")
+            }
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(tree.title.ifBlank { "Conversation" }, formatted))
+        Toast.makeText(context, "Full conversation copied to clipboard", Toast.LENGTH_SHORT).show()
+    }
+
+    fun selectBranch(parentId: String?, branchIndex: Int) {
+        conversationTree.selectBranch(parentId, branchIndex)
+        refreshDisplayMessages()
+    }
+
+    fun refreshDisplayMessages() {
+        displayMessages.clear()
+        displayMessages.addAll(conversationTree.getActiveDisplayThread())
+    }
+
+    fun compressActiveContext() {
+        conversationTree.compressContext()
+        sessionManager.saveSession(conversationTree)
+        refreshDisplayMessages()
+    }
+
+    fun refreshSessions() {
+        sessionsList.clear()
+        sessionsList.addAll(sessionManager.getSessions())
+    }
+
+    fun saveCurrentSession() {
+        sessionManager.saveSession(conversationTree)
+        refreshSessions()
+    }
+}

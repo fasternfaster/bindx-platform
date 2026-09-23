@@ -1,0 +1,226 @@
+package org.bindx.chat.viewmodel.coordinators
+
+import android.app.ActivityManager
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import android.widget.Toast
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import kotlinx.coroutines.CoroutineScope
+import org.bindx.client.BindXClient
+import org.bindx.chat.audio.StreamingSentenceBuffer
+import org.bindx.chat.audio.StreamingTtsBudget
+import org.bindx.chat.audio.StreamingTtsMode
+import org.bindx.chat.audio.StreamingTtsSnapshot
+import org.bindx.chat.audio.VoiceAnswerGate
+import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.routing.ModalityIntentRouter
+import org.bindx.chat.routing.RoutingDecision
+import org.bindx.chat.ui.components.LiveVoiceState
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.viewmodel.InferenceCoordinator
+import org.bindx.chat.viewmodel.VoiceCoordinator
+import java.io.File
+
+class InferenceOrchestrator(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val inferenceCoordinator: InferenceCoordinator,
+    private val voiceCoordinator: VoiceCoordinator,
+    private val promptProvider: () -> String,
+    private val currentModelNameProvider: () -> String,
+    private val availableModelsProvider: () -> List<ModelOption>,
+    private val hasLocalTtsProvider: () -> Boolean,
+    private val ttsStreamOverrideReader: (SharedPreferences) -> String?,
+    private val prefs: SharedPreferences,
+    private val onDisplayRefresh: () -> Unit,
+    private val onSessionSave: () -> Unit,
+    private val onGenerationStateChanged: (Boolean) -> Unit
+) {
+    private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
+    private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
+    private var activeStreamingMode: StreamingTtsMode = StreamingTtsMode.SERIAL
+
+    fun currentTtsSnapshot(): StreamingTtsSnapshot {
+        val am: ActivityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi: ActivityManager.MemoryInfo = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        val llm: ModelOption? = availableModelsProvider().find { it.name == currentModelNameProvider() || it.id == currentModelNameProvider() }
+        return StreamingTtsSnapshot(
+            availMemBytes = mi.availMem,
+            totalMemBytes = mi.totalMem,
+            lowMemory = mi.lowMemory,
+            loadedLlmSizeBytes = llm?.sizeBytes ?: 0L,
+            override = ttsStreamOverrideReader(prefs)
+        )
+    }
+
+    fun sendMessage(
+        rawPrompt: String,
+        pendingAttachments: SnapshotStateList<AttachmentItem>,
+        conversationTree: ConversationTree,
+        hubClient: BindXClient?,
+        isHubInstalled: Boolean,
+        onMissingCapability: (String, String) -> Unit,
+        onRequireHub: () -> Unit,
+        onRequireModels: () -> Unit,
+        onTtsPlayingNodeChanged: (String?) -> Unit
+    ) {
+        if (!isHubInstalled) {
+            Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
+            BindXClient.openInstallPage(context)
+            return
+        }
+        if (hubClient == null) {
+            Toast.makeText(context, "Connecting to BindX daemon...", Toast.LENGTH_SHORT).show()
+            onRequireHub()
+            return
+        }
+        if (availableModelsProvider().isEmpty()) {
+            Toast.makeText(context, "No models installed in BindX. Opening BindX...", Toast.LENGTH_LONG).show()
+            BindXClient.openBindX(context)
+            return
+        }
+
+        val decision = ModalityIntentRouter.analyze(rawPrompt, pendingAttachments.any { it.mimeType.startsWith("image/") }, hubClient)
+        if (decision is RoutingDecision.MissingCapability) {
+            onMissingCapability(decision.requiredModality, decision.reason)
+            return
+        }
+
+        val promptBuilder: StringBuilder = StringBuilder()
+        for (att in pendingAttachments) {
+            if (!att.extractedText.isNullOrBlank()) {
+                promptBuilder.append("[Attached Document: ${att.name}]\n").append(att.extractedText).append("\n\n")
+            }
+        }
+        promptBuilder.append(rawPrompt)
+        val finalPrompt: String = promptBuilder.toString()
+        val attachmentsList: List<AttachmentItem> = pendingAttachments.toList()
+        pendingAttachments.clear()
+
+        Log.i("ChatViewModel", "TEST_CHAT_USER_MSG: session=${conversationTree.sessionId} text='${rawPrompt.take(80)}'")
+
+        val lastNode = conversationTree.findLastNode()
+        val userNode = if (lastNode == null) conversationTree.addRootMessage("USER", rawPrompt)
+        else conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+
+        if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
+            conversationTree.title = rawPrompt.take(28)
+        }
+
+        val aiNode = conversationTree.appendChild(userNode.id, "AI", "")
+        aiNode.isGenerating = true
+
+        onSessionSave()
+        onDisplayRefresh()
+
+        streamingSentenceBuffer.reset()
+        voiceAnswerGate.reset()
+        val voiceMode: Boolean = voiceCoordinator.showVoiceOverlay
+        val ttsDecision = StreamingTtsBudget.decide(currentTtsSnapshot())
+        activeStreamingMode = if (hasLocalTtsProvider()) ttsDecision.mode else StreamingTtsMode.SERIAL
+        val voiceAnswerStream: Boolean = voiceMode
+
+        Log.i(StreamingTtsBudget.TAG, "mode=$activeStreamingMode reason=${ttsDecision.reason} hasLocalTts=${hasLocalTtsProvider()} voiceAnswerStream=$voiceAnswerStream")
+
+        if (voiceMode && voiceCoordinator.voiceState != LiveVoiceState.THINKING) {
+            voiceCoordinator.enterThinkingWithAck()
+        }
+
+        inferenceCoordinator.streamInference(
+            scope = scope,
+            client = hubClient,
+            conversationTree = conversationTree,
+            aiNodeId = aiNode.id,
+            prompt = finalPrompt,
+            currentModelName = currentModelNameProvider(),
+            availableModels = availableModelsProvider(),
+            customSystemPrompt = promptProvider(),
+            onDisplayRefresh = onDisplayRefresh,
+            onVoiceTranscriptUpdated = { text: String ->
+                if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text
+            },
+            onVisibleTextDelta = { delta: String, _: String ->
+                val streamNow: Boolean = voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay)
+                if (!streamNow) return@streamInference
+                val sentences: List<String> = streamingSentenceBuffer.append(delta)
+                for (raw in sentences) {
+                    val toSpeak: List<String> = if (voiceMode) voiceAnswerGate.accept(raw) else listOf(raw)
+                    for (s in toSpeak) enqueueVoiceAnswerSentence(aiNode.id, s, onTtsPlayingNodeChanged)
+                }
+            },
+            onThinkingActiveChanged = { active: Boolean ->
+                if (!voiceCoordinator.showVoiceOverlay) return@streamInference
+                if (active) voiceCoordinator.updateWorkingHint("Thinking… (answer next)")
+                else voiceCoordinator.updateWorkingHint("Almost ready…")
+            },
+            onInferenceCompleted = { completedAiNode, fullText: String ->
+                onSessionSave()
+                if (voiceCoordinator.showVoiceOverlay && fullText.isNotBlank()) {
+                    val tail: String = streamingSentenceBuffer.flush()
+                    if (voiceCoordinator.isStreamingSpeak || tail.isNotBlank() || voiceAnswerGate.answerStarted) {
+                        onTtsPlayingNodeChanged(completedAiNode.id)
+                        if (!voiceCoordinator.isStreamingSpeak) {
+                            voiceCoordinator.voiceState = LiveVoiceState.SPEAKING
+                            voiceCoordinator.beginStreamingSpeak(null) {
+                                onTtsPlayingNodeChanged(null)
+                                voiceCoordinator.onAnswerSpeakFinished()
+                            }
+                        }
+                        if (tail.isNotBlank()) voiceCoordinator.enqueueSpeak(tail)
+                        voiceCoordinator.endStreamingSpeak()
+                    } else {
+                        voiceCoordinator.voiceState = LiveVoiceState.SPEAKING
+                        onTtsPlayingNodeChanged(completedAiNode.id)
+                        voiceCoordinator.speak(fullText, null) {
+                            onTtsPlayingNodeChanged(null)
+                            voiceCoordinator.onAnswerSpeakFinished()
+                        }
+                    }
+                }
+            },
+            onInferenceRetrying = { _, _, message: String ->
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.voiceState = LiveVoiceState.THINKING
+                    voiceCoordinator.updateWorkingHint(message)
+                    voiceCoordinator.aiVoiceTranscript = message
+                }
+            },
+            onInferenceFailed = { _, message: String ->
+                onSessionSave()
+                if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
+            },
+            onGenerationStateChanged = onGenerationStateChanged
+        )
+    }
+
+    private fun enqueueVoiceAnswerSentence(aiNodeId: String, sentence: String, onTtsPlayingNodeChanged: (String?) -> Unit) {
+        if (sentence.isBlank()) return
+        if (!voiceCoordinator.isStreamingSpeak) {
+            onTtsPlayingNodeChanged(aiNodeId)
+            voiceCoordinator.voiceState = LiveVoiceState.SPEAKING
+            voiceCoordinator.beginStreamingSpeak(null) {
+                onTtsPlayingNodeChanged(null)
+                voiceCoordinator.onAnswerSpeakFinished()
+            }
+        }
+        voiceCoordinator.enqueueSpeak(sentence)
+    }
+
+    fun cancel() {
+        inferenceCoordinator.cancelActiveJob()
+    }
+
+    companion object {
+        fun readTtsStreamOverrideStatic(context: Context, prefs: SharedPreferences): String? {
+            val pref: String? = prefs.getString("tts_stream_mode", null)?.trim()?.takeIf { it.isNotEmpty() && it != "auto" }
+            if (pref != null) return pref
+            return try {
+                val f: File = File(context.getExternalFilesDir(null), "tts_stream_mode")
+                if (f.exists()) f.readText().trim().takeIf { it.isNotEmpty() && it != "auto" } else null
+            } catch (_: Exception) { null }
+        }
+    }
+}
