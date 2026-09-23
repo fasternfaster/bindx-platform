@@ -56,8 +56,8 @@ class AudioAssistant(
     /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
-    /** Live-voice VoIP AEC session (SPOKE-04.1/04.2); null when idle / platform STT owns mic. */
-    private var voipSession: VoipAudioSession? = null
+    /** Live VoIP session. [VoipSessionHolder.ensure] opens it; [VoipSessionHolder.release] closes it. */
+    private val voip = VoipSessionHolder(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val ttsHost: TtsPlayback.Host = object : TtsPlayback.Host {
         override val lock: Any get() = this@AudioAssistant
@@ -143,7 +143,7 @@ class AudioAssistant(
                 try { tts.mediaPlayer?.setVolume(gain, gain) } catch (_: Exception) {}
             }
             override fun setVoipVolume(gain: Float) {
-                try { voipSession?.setPlaybackVolume(gain) } catch (_: Exception) {}
+                try { voip.current?.setPlaybackVolume(gain) } catch (_: Exception) {}
             }
         },
     )
@@ -159,7 +159,7 @@ class AudioAssistant(
                 playbackState == TtsPlaybackState.LOADING
         override val auditSessionId: String?
             get() = this@AudioAssistant.auditSessionId
-        override fun voipSession(): VoipAudioSession? = voipSession
+        override fun voipSession(): VoipAudioSession? = voip.current
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun warmSpeechRecognizerIfNeeded() {
             platform.warm()
@@ -207,7 +207,7 @@ class AudioAssistant(
         override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
         override fun destroyWarmedSpeechRecognizer() { platform.destroyWarmed() }
         override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
-        override fun voipSession(): VoipAudioSession? = this@AudioAssistant.voipSession
+        override fun voipSession(): VoipAudioSession? = voip.current
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun startBatchListening() { this@AudioAssistant.hubBatch.start() }
         override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
@@ -360,31 +360,11 @@ class AudioAssistant(
 
 
 
-    /** Open paired Record/Track + AEC for live neural TTS (SPOKE-04.1/04.2). */
-    private fun ensureVoipSession(): VoipAudioSession? {
-        voipSession?.let { if (it.isOpen) return it }
-        return try {
-            VoipAudioSession(context).also {
-                val st = it.open(enableAec = true)
-                voipSession = it
-                Log.i(
-                    TAG,
-                    "VoIP session ready sessionId=${st.audioSessionId} aec=${st.aecEnabled} " +
-                        "(avail=${st.aecAvailable})"
-                )
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "VoIP session open failed (will fall back to MediaPlayer): ${e.message}")
-            voipSession = null
-            null
-        }
-    }
+    /** Open the VoIP session, or return the one that is already open. */
+    private fun ensureVoipSession(): VoipAudioSession? = voip.ensure()
 
-    /** Release VoIP mic so platform SpeechRecognizer can own AudioRecord (until Step 2.6). */
-    private fun releaseVoipSession() {
-        try { voipSession?.close() } catch (_: Exception) {}
-        voipSession = null
-    }
+    /** Close the VoIP session so the device recognizer can own the microphone. */
+    private fun releaseVoipSession() = voip.release()
 
     private fun onTtsPlaybackStarted() {
         ttsPlayStartedAtMs = System.currentTimeMillis()
@@ -517,7 +497,7 @@ class AudioAssistant(
         hubSttDiscarded = false
         hubSttRecording = false
         // Streaming Lane 4: close PCM so Sherpa can emit Final (do not cancel collect).
-        try { voipSession?.onPcmCaptured = null } catch (_: Exception) {}
+        try { voip.current?.onPcmCaptured = null } catch (_: Exception) {}
         try { stream.pcmChannel?.close() } catch (_: Exception) {}
     }
 
@@ -659,7 +639,7 @@ class AudioAssistant(
                     shortsFromLe(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
                 }
                 val channel = stream.pcmChannel
-                val cb = voipSession?.onPcmCaptured
+                val cb = voip.current?.onPcmCaptured
                 if (channel == null && cb == null) {
                     Log.e(TAG, "TEST_STREAM_FIXTURE_FAILED: streaming listen not active (no PCM channel)")
                     return@launch

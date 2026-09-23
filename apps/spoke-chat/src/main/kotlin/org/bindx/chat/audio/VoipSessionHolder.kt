@@ -1,0 +1,44 @@
+package org.bindx.chat.audio
+
+import android.content.Context
+import android.util.Log
+
+/**
+ * One live VoIP session: paired mic/speaker plus acoustic echo cancellation.
+ * [ensure] opens it, or returns the session that is already open.
+ * [release] closes it so the device SpeechRecognizer can own the microphone.
+ * [current] is the session while it is held, including after a failed open (null).
+ * Log tag stays SpokeAudioAssistant so existing logcat filters keep matching.
+ */
+internal class VoipSessionHolder(private val context: Context) {
+    private val TAG = "SpokeAudioAssistant"
+
+    var current: VoipAudioSession? = null
+        private set
+
+    /** Open paired Record/Track + AEC for live neural TTS (SPOKE-04.1/04.2). */
+    fun ensure(): VoipAudioSession? {
+        current?.let { if (it.isOpen) return it }
+        return try {
+            VoipAudioSession(context).also {
+                val st = it.open(enableAec = true)
+                current = it
+                Log.i(
+                    TAG,
+                    "VoIP session ready sessionId=${st.audioSessionId} aec=${st.aecEnabled} " +
+                        "(avail=${st.aecAvailable})"
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "VoIP session open failed (will fall back to MediaPlayer): ${e.message}")
+            current = null
+            null
+        }
+    }
+
+    /** Close the session and drop it. Safe when nothing is open. */
+    fun release() {
+        try { current?.close() } catch (_: Exception) {}
+        current = null
+    }
+}
