@@ -182,13 +182,11 @@ class AudioAssistant(
     )
     /** Pre-created recognizer so barge-in startListening avoids cold create cost. */
     private var warmedSpeechRecognizer: SpeechRecognizer? = null
-    private var hubSttJob: Job? = null
-    private var hubSttTranscribeJob: Job? = null
     @Volatile private var hubSttRecording = false
     @Volatile private var hubSttDiscarded = false
     val isHubSttRecording: Boolean get() = hubSttRecording
     val isHubSttBusy: Boolean get() =
-        hubSttRecording || hubSttTranscribeJob?.isActive == true || stream.streamJob?.isActive == true
+        hubSttRecording || hubBatch.transcribeJob?.isActive == true || stream.streamJob?.isActive == true
     private val streamHost: HubStreamingStt.Host = object : HubStreamingStt.Host {
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
         override var hubRecording: Boolean
@@ -216,7 +214,7 @@ class AudioAssistant(
         override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
         override fun voipSession(): VoipAudioSession? = this@AudioAssistant.voipSession
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
-        override fun startBatchListening() { this@AudioAssistant.startHubSttListening() }
+        override fun startBatchListening() { this@AudioAssistant.hubBatch.start() }
         override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
         override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
     }
@@ -228,6 +226,41 @@ class AudioAssistant(
     )
 
 
+    private val batchHost: HubBatchStt.Host = object : HubBatchStt.Host {
+        override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
+        override var hubRecording: Boolean
+            get() = hubSttRecording
+            set(value) { hubSttRecording = value }
+        override var hubDiscarded: Boolean
+            get() = hubSttDiscarded
+            set(value) { hubSttDiscarded = value }
+        override var speechStartTime: Long
+            get() = this@AudioAssistant.speechStartTime
+            set(value) { this@AudioAssistant.speechStartTime = value }
+        override var bargePreroll: ShortArray?
+            get() = barge.lastBargeInPreroll
+            set(value) { barge.lastBargeInPreroll = value }
+        override fun bargeRingSnapshot(): ShortArray = barge.bargeInRing.snapshot()
+        override fun clearBargeRing() { barge.bargeInRing.clear() }
+        override fun releaseBargeRecord() { barge.releaseBargeInRecord() }
+        override fun onError(message: String) { onError?.invoke(message) }
+        override fun onSpeechPartial(text: String) { this@AudioAssistant.onSpeechPartial?.invoke(text) }
+        override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
+        override fun onTranscribing() { this@AudioAssistant.onTranscribing?.invoke() }
+        override fun onRms(level: Float) { this@AudioAssistant.onRmsChanged?.invoke(level) }
+        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
+        override fun discardHubSttRecord() { this@AudioAssistant.discardHubSttRecord() }
+        override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
+        override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
+        override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
+        override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
+        override fun captureHasPcm(): Boolean = synchronized(sttPcmLock) { sttPcmChunks.isNotEmpty() }
+    }
+    private val hubBatch: HubBatchStt = HubBatchStt(
+        scope = scope,
+        hubClientProvider = hubClientProvider,
+        host = batchHost,
+    )
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
@@ -265,7 +298,7 @@ class AudioAssistant(
         /** ~12s of 16-bit/16kHz mono â€” stays under Binder 1MB after base64. */
         private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 12
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
-        private const val HUB_STT_SILENCE_END_MS = 1500
+        internal const val HUB_STT_SILENCE_END_MS = 1500
         /** Silence PCM appended before isLast so Sherpa can finish last words. */
         internal const val HUB_STT_LEADING_PAD_MS = 400
         internal const val HUB_STT_TRAILING_PAD_MS = 400
@@ -273,8 +306,8 @@ class AudioAssistant(
         internal const val HUB_STT_ONSET_LOOKBACK_MS = 600
         /** Energy silence can end utterance even if Silero stays open on noise. */
         internal const val HUB_STT_ENERGY_END_MS = 3200
-        private const val HUB_STT_NO_SPEECH_MS = 8_000
-        private const val HUB_STT_MAX_MS = 12_000
+        internal const val HUB_STT_NO_SPEECH_MS = 8_000
+        internal const val HUB_STT_MAX_MS = 12_000
         internal const val HUB_STT_SPEECH_RMS = 700.0
         private const val PLATFORM_STT_GET_AUDIO = "android.speech.extra.GET_AUDIO"
         private const val PLATFORM_STT_GET_AUDIO_FORMAT = "android.speech.extra.GET_AUDIO_FORMAT"
@@ -528,7 +561,7 @@ class AudioAssistant(
 
     fun startListening() {
         cancelPending()
-        if (hubSttTranscribeJob?.isActive == true) {
+        if (hubBatch.transcribeJob?.isActive == true) {
             Log.i(TAG, "Hub STT transcribe in flight; not reopening mic")
             return
         }
@@ -543,12 +576,12 @@ class AudioAssistant(
             }
             HubSttMode.BATCH -> {
                 Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch (Whisper fallback)")
-                startHubSttListening()
+                hubBatch.start()
             }
             HubSttMode.NONE -> {
                 if (hubSttAvailable()) {
                     // Legacy preferHubStt without mode Ã¢â€ â€™ batch Whisper path (kept).
-                    startHubSttListening()
+                    hubBatch.start()
                 } else {
                     startPlatformListening()
                 }
@@ -741,7 +774,7 @@ class AudioAssistant(
 
     /**
      * Mic-stop / silence: keep captured PCM and let Whisper finish.
-     * Do not cancel [hubSttTranscribeJob].
+     * Do not cancel [hubBatch.transcribeJob].
      */
     fun endHubUtterance() {
         hubSttDiscarded = false
@@ -756,8 +789,8 @@ class AudioAssistant(
         hubSttDiscarded = true
         hubSttRecording = false
         stream.stop()
-        try { hubSttTranscribeJob?.cancel() } catch (_: Exception) {}
-        hubSttTranscribeJob = null
+        try { hubBatch.transcribeJob?.cancel() } catch (_: Exception) {}
+        hubBatch.transcribeJob = null
         discardHubSttRecord()
         barge.stopBargeInMonitor(releaseRecord = true)
         releaseVoipSession()
@@ -778,7 +811,7 @@ class AudioAssistant(
         barge.stopBargeInMonitor(releaseRecord = true)
         setNominatingDuck(false)
         val activeStream = stream.streamJob
-        val batch = hubSttTranscribeJob
+        val batch = hubBatch.transcribeJob
         scope.launch(Dispatchers.IO) {
             try {
                 withTimeout(2500L) {
@@ -982,7 +1015,7 @@ class AudioAssistant(
                 return@launch
             }
             Log.i(TAG, "TEST_CHAT_STT: fixture WAV ready chars=${payload.length}; sending Hub prompt(STT)")
-            transcribeHubStt(payload, fromTest = true)
+            hubBatch.transcribe(payload, fromTest = true)
         }
     }
 
@@ -992,194 +1025,20 @@ class AudioAssistant(
 
 
 
-    private fun startHubSttListening() {
-        discardHubSttRecord()
-        stopListeningInternal()
-        val preroll = barge.lastBargeInPreroll ?: barge.bargeInRing.snapshot()
-        barge.lastBargeInPreroll = null
-        barge.bargeInRing.clear()
-        barge.releaseBargeInRecord()
-        beginSttCapture()
-        if (preroll.isNotEmpty()) {
-            appendSttPcm(shortsToLeBytes(preroll))
-            Log.i(TAG, "Hub STT prepended preroll ${preroll.size} samples")
-        }
-        hubSttDiscarded = false
-        hubSttRecording = true
-        speechStartTime = System.currentTimeMillis()
-        hubSttJob = scope.launch(Dispatchers.IO) {
-            try {
-                val heard = recordHubUtterance()
-                if (hubSttDiscarded || !isActive) return@launch
-                val wav = finalizeSttCaptureWav()
-                hubSttRecording = false
-                if (wav == null || wav.size <= 44) {
-                    Log.w(TAG, "Hub STT captured empty WAV (heard=$heard)")
-                    withContext(Dispatchers.Main) {
-                        onError?.invoke("No speech recognized.")
-                    }
-                    return@launch
-                }
-                val payload = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
-                withContext(Dispatchers.Main) { onTranscribing?.invoke() }
-                hubSttTranscribeJob = scope.launch(Dispatchers.IO) {
-                    transcribeHubStt(payload, fromTest = false, partialOnly = false)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                hubSttRecording = false
-                Log.e(TAG, "Hub STT listen failed: ${e.message}")
-                withContext(Dispatchers.Main) {
-                    onError?.invoke(e.message ?: "Hub speech recognition failed.")
-                }
-            }
-        }
-    }
 
     /** Stop the recorder only. Never cancel an in-flight final Whisper job. */
     private fun discardHubSttRecord() {
         hubSttDiscarded = true
         hubSttRecording = false
         stream.stop()
-        hubSttJob?.cancel()
-        hubSttJob = null
-        if (hubSttTranscribeJob?.isActive != true) {
+        hubBatch.listenJob?.cancel()
+        hubBatch.listenJob = null
+        if (hubBatch.transcribeJob?.isActive != true) {
             synchronized(sttPcmLock) { sttPcmChunks.clear() }
         }
     }
 
-    private fun recordHubUtterance(): Boolean {
-        val channelConfig = AudioFormat.CHANNEL_IN_MONO
-        val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minBuf = AudioRecord.getMinBufferSize(BARGE_IN_SAMPLE_RATE, channelConfig, encoding)
-        if (minBuf <= 0) {
-            Log.w(TAG, "Hub STT AudioRecord minBuf invalid: $minBuf")
-            return false
-        }
-        val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                BARGE_IN_SAMPLE_RATE,
-                channelConfig,
-                encoding,
-                minBuf * 2
-            )
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Hub STT AudioRecord permission denied: ${e.message}")
-            return false
-        } catch (e: Exception) {
-            Log.w(TAG, "Hub STT AudioRecord create failed: ${e.message}")
-            return false
-        }
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            Log.w(TAG, "Hub STT AudioRecord not initialized")
-            try { record.release() } catch (_: Exception) {}
-            return false
-        }
-        val buf = ShortArray((minBuf / 2).coerceAtLeast(320))
-        var heardSpeech = synchronized(sttPcmLock) { sttPcmChunks.isNotEmpty() }
-        var signaledSpeech = heardSpeech
-        var silenceMs = 0
-        val started = System.currentTimeMillis()
-        try {
-            record.startRecording()
-            Log.i(TAG, "Hub STT AudioRecord listening")
-            while (hubSttRecording && !Thread.currentThread().isInterrupted) {
-                val n = record.read(buf, 0, buf.size)
-                if (n <= 0) continue
-                appendSttPcm(shortsToLeBytes(buf.copyOf(n)))
-                val rms = pcmRms(buf, n)
-                val rmsUi = ((rms / 2000.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
-                mainHandler.post { onRmsChanged?.invoke(rmsUi) }
-                val frameMs = n * 1000 / BARGE_IN_SAMPLE_RATE
-                val elapsed = System.currentTimeMillis() - started
-                if (rms >= HUB_STT_SPEECH_RMS) {
-                    heardSpeech = true
-                    silenceMs = 0
-                    if (!signaledSpeech) {
-                        signaledSpeech = true
-                        mainHandler.post { onSpeechPartial?.invoke("â€¦") }
-                    }
-                } else if (heardSpeech) {
-                    silenceMs += frameMs
-                    if (silenceMs >= HUB_STT_SILENCE_END_MS) {
-                        Log.i(TAG, "Hub STT silence endpoint after ${elapsed}ms")
-                        break
-                    }
-                } else if (elapsed >= HUB_STT_NO_SPEECH_MS) {
-                    Log.i(TAG, "Hub STT no-speech timeout ${elapsed}ms")
-                    break
-                }
-                if (elapsed >= HUB_STT_MAX_MS) {
-                    Log.i(TAG, "Hub STT max utterance ${elapsed}ms")
-                    break
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Hub STT record loop: ${e.message}")
-        } finally {
-            try { record.stop() } catch (_: Exception) {}
-            try { record.release() } catch (_: Exception) {}
-        }
-        return heardSpeech
-    }
 
-    private suspend fun transcribeHubStt(dataUri: String, fromTest: Boolean, partialOnly: Boolean = false) {
-        val client = hubClientProvider?.invoke()
-        if (client == null) {
-            if (partialOnly) return
-            val msg = "BindXClient not bound"
-            Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
-            withContext(Dispatchers.Main) { onError?.invoke(msg) }
-            return
-        }
-        val session = auditSessionId
-        val t0 = System.currentTimeMillis()
-        val buf = StringBuilder()
-        try {
-            client.prompt(
-                dataUri,
-                modality = Modality.STT,
-                sessionId = session
-            ).collect { token -> buf.append(token) }
-        } catch (e: CancellationException) {
-            if (partialOnly) return
-            throw e
-        } catch (e: Exception) {
-            if (partialOnly) return
-            val msg = e.message ?: "Hub STT failed"
-            if (msg.contains("cancelled", ignoreCase = true)) {
-                Log.w(TAG, "Hub STT collect cancelled: $msg")
-                return
-            }
-            Log.e(TAG, if (fromTest) "TEST_CHAT_STT_FAILED: $msg" else "Hub STT failed: $msg")
-            withContext(Dispatchers.Main) { onError?.invoke(msg) }
-            return
-        }
-        val transcript = buf.toString().trim()
-        val dur = System.currentTimeMillis() - t0
-        if (transcript.isBlank()) {
-            if (partialOnly) return
-            val msg = "empty transcript after ${dur}ms"
-            Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
-            withContext(Dispatchers.Main) { onError?.invoke("No speech recognized.") }
-            return
-        }
-        if (partialOnly) {
-            Log.i(TAG, "Hub STT partial (${dur}ms): '$transcript'")
-            withContext(Dispatchers.Main) { onSpeechPartial?.invoke(transcript) }
-            return
-        }
-        Log.i(
-            TAG,
-            "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'"
-        )
-        withContext(Dispatchers.Main) {
-            onSpeechPartial?.invoke(transcript)
-            onSpeechResult(transcript)
-        }
-    }
 
     private fun beginSttCapture() {
         synchronized(sttPcmLock) { sttPcmChunks.clear() }
@@ -1314,7 +1173,7 @@ class AudioAssistant(
     fun release() {
         releaseVoipSession()
 
-        hubSttTranscribeJob?.cancel()
+        hubBatch.transcribeJob?.cancel()
         discardHubSttRecord()
         pause()
         destroyWarmedSpeechRecognizer()

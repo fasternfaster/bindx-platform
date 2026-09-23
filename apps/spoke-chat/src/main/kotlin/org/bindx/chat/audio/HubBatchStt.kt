@@ -1,0 +1,245 @@
+package org.bindx.chat.audio
+
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.util.Base64
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.bindx.client.BindXClient
+import org.bindx.core.Modality
+
+/**
+ * Batch Hub STT: record one utterance, then Whisper `prompt(STT)`.
+ * Streaming Sherpa lives in [HubStreamingStt]. Extracted from [AudioAssistant] for INFRA-03.
+ * Log tag stays SpokeAudioAssistant so existing logcat filters keep matching.
+ */
+internal class HubBatchStt(
+    private val scope: CoroutineScope,
+    private val hubClientProvider: (() -> BindXClient?)?,
+    private val host: Host,
+) {
+    interface Host {
+        val auditSessionId: String?
+        var hubRecording: Boolean
+        var hubDiscarded: Boolean
+        var speechStartTime: Long
+        var bargePreroll: ShortArray?
+        fun bargeRingSnapshot(): ShortArray
+        fun clearBargeRing()
+        fun releaseBargeRecord()
+        fun onError(message: String)
+        fun onSpeechPartial(text: String)
+        fun onSpeechResult(text: String)
+        fun onTranscribing()
+        fun onRms(level: Float)
+        fun postToMain(block: () -> Unit)
+        fun discardHubSttRecord()
+        fun stopListeningInternal()
+        fun beginSttCapture()
+        fun appendSttPcm(bytes: ByteArray)
+        fun finalizeSttCaptureWav(): ByteArray?
+        fun captureHasPcm(): Boolean
+    }
+
+    private val TAG = "SpokeAudioAssistant"
+    /** In-flight mic capture. [discardHubSttRecord] cancels this and leaves a running Whisper job alone. */
+    internal var listenJob: Job? = null
+    /** In-flight Whisper `prompt(STT)`. Not cancelled when the mic stops. */
+    internal var transcribeJob: Job? = null
+
+    /**
+     * Record a full utterance on a private AudioRecord, then transcribe it.
+     * [HubStreamingStt.start] is the live Sherpa path; this is the Whisper fallback.
+     */
+    fun start() {
+        host.discardHubSttRecord()
+        host.stopListeningInternal()
+        val preroll = host.bargePreroll ?: host.bargeRingSnapshot()
+        host.bargePreroll = null
+        host.clearBargeRing()
+        host.releaseBargeRecord()
+        host.beginSttCapture()
+        if (preroll.isNotEmpty()) {
+            host.appendSttPcm(shortsToLeBytes(preroll))
+            Log.i(TAG, "Hub STT prepended preroll ${preroll.size} samples")
+        }
+        host.hubDiscarded = false
+        host.hubRecording = true
+        host.speechStartTime = System.currentTimeMillis()
+        listenJob = scope.launch(Dispatchers.IO) {
+            try {
+                val heard = recordHubUtterance()
+                if (host.hubDiscarded || !isActive) return@launch
+                val wav = host.finalizeSttCaptureWav()
+                host.hubRecording = false
+                if (wav == null || wav.size <= 44) {
+                    Log.w(TAG, "Hub STT captured empty WAV (heard=$heard)")
+                    withContext(Dispatchers.Main) {
+                        host.onError("No speech recognized.")
+                    }
+                    return@launch
+                }
+                val payload = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
+                withContext(Dispatchers.Main) { host.onTranscribing() }
+                transcribeJob = scope.launch(Dispatchers.IO) {
+                    transcribe(payload, fromTest = false, partialOnly = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                host.hubRecording = false
+                Log.e(TAG, "Hub STT listen failed: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    host.onError(e.message ?: "Hub speech recognition failed.")
+                }
+            }
+        }
+    }
+
+    private fun recordHubUtterance(): Boolean {
+        val channelConfig = AudioFormat.CHANNEL_IN_MONO
+        val encoding = AudioFormat.ENCODING_PCM_16BIT
+        val minBuf = AudioRecord.getMinBufferSize(BARGE_IN_SAMPLE_RATE, channelConfig, encoding)
+        if (minBuf <= 0) {
+            Log.w(TAG, "Hub STT AudioRecord minBuf invalid: $minBuf")
+            return false
+        }
+        val record = try {
+            AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                BARGE_IN_SAMPLE_RATE,
+                channelConfig,
+                encoding,
+                minBuf * 2
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Hub STT AudioRecord permission denied: ${e.message}")
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "Hub STT AudioRecord create failed: ${e.message}")
+            return false
+        }
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            Log.w(TAG, "Hub STT AudioRecord not initialized")
+            try { record.release() } catch (_: Exception) {}
+            return false
+        }
+        val buf = ShortArray((minBuf / 2).coerceAtLeast(320))
+        var heardSpeech = host.captureHasPcm()
+        var signaledSpeech = heardSpeech
+        var silenceMs = 0
+        val started = System.currentTimeMillis()
+        try {
+            record.startRecording()
+            Log.i(TAG, "Hub STT AudioRecord listening")
+            while (host.hubRecording && !Thread.currentThread().isInterrupted) {
+                val n = record.read(buf, 0, buf.size)
+                if (n <= 0) continue
+                host.appendSttPcm(shortsToLeBytes(buf.copyOf(n)))
+                val rms = pcmRms(buf, n)
+                val rmsUi = ((rms / 2000.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
+                host.postToMain { host.onRms(rmsUi) }
+                val frameMs = n * 1000 / BARGE_IN_SAMPLE_RATE
+                val elapsed = System.currentTimeMillis() - started
+                if (rms >= HUB_STT_SPEECH_RMS) {
+                    heardSpeech = true
+                    silenceMs = 0
+                    if (!signaledSpeech) {
+                        signaledSpeech = true
+                        host.postToMain { host.onSpeechPartial("â€¦") }
+                    }
+                } else if (heardSpeech) {
+                    silenceMs += frameMs
+                    if (silenceMs >= HUB_STT_SILENCE_END_MS) {
+                        Log.i(TAG, "Hub STT silence endpoint after ${elapsed}ms")
+                        break
+                    }
+                } else if (elapsed >= HUB_STT_NO_SPEECH_MS) {
+                    Log.i(TAG, "Hub STT no-speech timeout ${elapsed}ms")
+                    break
+                }
+                if (elapsed >= HUB_STT_MAX_MS) {
+                    Log.i(TAG, "Hub STT max utterance ${elapsed}ms")
+                    break
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Hub STT record loop: ${e.message}")
+        } finally {
+            try { record.stop() } catch (_: Exception) {}
+            try { record.release() } catch (_: Exception) {}
+        }
+        return heardSpeech
+    }
+
+    suspend fun transcribe(dataUri: String, fromTest: Boolean, partialOnly: Boolean = false) {
+        val client = hubClientProvider?.invoke()
+        if (client == null) {
+            if (partialOnly) return
+            val msg = "BindXClient not bound"
+            Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
+            withContext(Dispatchers.Main) { host.onError(msg) }
+            return
+        }
+        val session = host.auditSessionId
+        val t0 = System.currentTimeMillis()
+        val buf = StringBuilder()
+        try {
+            client.prompt(
+                dataUri,
+                modality = Modality.STT,
+                sessionId = session
+            ).collect { token -> buf.append(token) }
+        } catch (e: CancellationException) {
+            if (partialOnly) return
+            throw e
+        } catch (e: Exception) {
+            if (partialOnly) return
+            val msg = e.message ?: "Hub STT failed"
+            if (msg.contains("cancelled", ignoreCase = true)) {
+                Log.w(TAG, "Hub STT collect cancelled: $msg")
+                return
+            }
+            Log.e(TAG, if (fromTest) "TEST_CHAT_STT_FAILED: $msg" else "Hub STT failed: $msg")
+            withContext(Dispatchers.Main) { host.onError(msg) }
+            return
+        }
+        val transcript = buf.toString().trim()
+        val dur = System.currentTimeMillis() - t0
+        if (transcript.isBlank()) {
+            if (partialOnly) return
+            val msg = "empty transcript after ${dur}ms"
+            Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
+            withContext(Dispatchers.Main) { host.onError("No speech recognized.") }
+            return
+        }
+        if (partialOnly) {
+            Log.i(TAG, "Hub STT partial (${dur}ms): '$transcript'")
+            withContext(Dispatchers.Main) { host.onSpeechPartial(transcript) }
+            return
+        }
+        Log.i(
+            TAG,
+            "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'"
+        )
+        withContext(Dispatchers.Main) {
+            host.onSpeechPartial(transcript)
+            host.onSpeechResult(transcript)
+        }
+    }
+
+    private companion object {
+        private const val BARGE_IN_SAMPLE_RATE = AudioAssistant.BARGE_IN_SAMPLE_RATE
+        private const val HUB_STT_SPEECH_RMS = AudioAssistant.HUB_STT_SPEECH_RMS
+        private const val HUB_STT_SILENCE_END_MS = AudioAssistant.HUB_STT_SILENCE_END_MS
+        private const val HUB_STT_NO_SPEECH_MS = AudioAssistant.HUB_STT_NO_SPEECH_MS
+        private const val HUB_STT_MAX_MS = AudioAssistant.HUB_STT_MAX_MS
+    }
+}
