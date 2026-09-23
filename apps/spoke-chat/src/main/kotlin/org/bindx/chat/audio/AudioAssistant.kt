@@ -59,7 +59,6 @@ class AudioAssistant(
     /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
-    private var speechRecognizer: SpeechRecognizer? = null
     /** Live-voice VoIP AEC session (SPOKE-04.1/04.2); null when idle / platform STT owns mic. */
     private var voipSession: VoipAudioSession? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -147,7 +146,6 @@ class AudioAssistant(
     private var pendingRunnable: Runnable? = null
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private var isSystemMuted = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
     private var ttsPlayStartedAtMs = 0L
@@ -165,7 +163,7 @@ class AudioAssistant(
         override fun voipSession(): VoipAudioSession? = voipSession
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun warmSpeechRecognizerIfNeeded() {
-            this@AudioAssistant.warmSpeechRecognizerIfNeeded()
+            platform.warm()
         }
         override fun setNominatingDuck(active: Boolean) {
             this@AudioAssistant.setNominatingDuck(active)
@@ -180,8 +178,6 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = bargeHost,
     )
-    /** Pre-created recognizer so barge-in startListening avoids cold create cost. */
-    private var warmedSpeechRecognizer: SpeechRecognizer? = null
     @Volatile private var hubSttRecording = false
     @Volatile private var hubSttDiscarded = false
     val isHubSttRecording: Boolean get() = hubSttRecording
@@ -210,7 +206,7 @@ class AudioAssistant(
         override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
         override fun discardHubSttRecord() { this@AudioAssistant.discardHubSttRecord() }
         override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
-        override fun destroyWarmedSpeechRecognizer() { this@AudioAssistant.destroyWarmedSpeechRecognizer() }
+        override fun destroyWarmedSpeechRecognizer() { platform.destroyWarmed() }
         override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
         override fun voipSession(): VoipAudioSession? = this@AudioAssistant.voipSession
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
@@ -261,6 +257,54 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = batchHost,
     )
+    private val platformHost: PlatformSpeechRecognizer.Host = object : PlatformSpeechRecognizer.Host {
+        override val lock: Any get() = this@AudioAssistant
+        override var isContinuousMode: Boolean
+            get() = this@AudioAssistant.isContinuousMode
+            set(value) { this@AudioAssistant.isContinuousMode = value }
+        override var speechStartTime: Long
+            get() = this@AudioAssistant.speechStartTime
+            set(value) { this@AudioAssistant.speechStartTime = value }
+        override var lastResultAudioUri: android.net.Uri?
+            get() = this@AudioAssistant.lastResultAudioUri
+            set(value) { this@AudioAssistant.lastResultAudioUri = value }
+        override var bargePreroll: ShortArray?
+            get() = barge.lastBargeInPreroll
+            set(value) { barge.lastBargeInPreroll = value }
+        override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
+        override val ttsPlaying: Boolean get() = tts.isTtsPlaying
+        override val ttsEngineSpeaking: Boolean get() = tts.platformSpeaking
+        override fun onError(message: String) { onError?.invoke(message) }
+        override fun onSpeechPartial(text: String) { this@AudioAssistant.onSpeechPartial?.invoke(text) }
+        override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
+        override fun onRms(level: Float) { this@AudioAssistant.onRmsChanged?.invoke(level) }
+        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
+        override fun postDelayed(block: () -> Unit, delayMs: Long) { mainHandler.postDelayed(block, delayMs) }
+        override fun cancelPending() { this@AudioAssistant.cancelPending() }
+        override fun releaseVoipSession() { this@AudioAssistant.releaseVoipSession() }
+        override fun releaseBargeRecord() { barge.releaseBargeInRecord() }
+        override fun stopBargeMonitor() { barge.stopBargeInMonitor() }
+        override fun stopSpeakingLockedForBarge() {
+            synchronized(this@AudioAssistant) {
+                tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true)
+            }
+        }
+        override fun abandonAudioFocus() { this@AudioAssistant.abandonTtsAudioFocus() }
+        override fun notifyPlaybackIdle() { tts.notifyPlayback(TtsPlaybackState.IDLE) }
+        override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
+        override fun clearBargeRing() { barge.bargeInRing.clear() }
+        override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
+        override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
+        override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
+        override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
+        override fun startListening() { this@AudioAssistant.startListening() }
+    }
+    private val platform: PlatformSpeechRecognizer = PlatformSpeechRecognizer(
+        context = context,
+        scope = scope,
+        hubClientProvider = hubClientProvider,
+        host = platformHost,
+    )
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
@@ -309,9 +353,6 @@ class AudioAssistant(
         internal const val HUB_STT_NO_SPEECH_MS = 8_000
         internal const val HUB_STT_MAX_MS = 12_000
         internal const val HUB_STT_SPEECH_RMS = 700.0
-        private const val PLATFORM_STT_GET_AUDIO = "android.speech.extra.GET_AUDIO"
-        private const val PLATFORM_STT_GET_AUDIO_FORMAT = "android.speech.extra.GET_AUDIO_FORMAT"
-        private const val PLATFORM_STT_AUDIO_RESULT = "android.speech.extra.AUDIO"
     }
 
 
@@ -322,37 +363,7 @@ class AudioAssistant(
 
 
 
-    private fun muteSystemBeep() {
-        try {
-            if (!isSystemMuted && audioManager != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
-                } else {
-                    @Suppress("DEPRECATION")
-                    audioManager.setStreamMute(AudioManager.STREAM_SYSTEM, true)
-                }
-                isSystemMuted = true
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "Mute system earcon skipped: ${e.message}")
-        }
-    }
 
-    private fun unmuteSystemBeep() {
-        try {
-            if (isSystemMuted && audioManager != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    audioManager.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0)
-                } else {
-                    @Suppress("DEPRECATION")
-                    audioManager.setStreamMute(AudioManager.STREAM_SYSTEM, false)
-                }
-                isSystemMuted = false
-            }
-        } catch (e: Exception) {
-            Log.d(TAG, "Unmute system earcon skipped: ${e.message}")
-        }
-    }
 
     private fun requestTtsAudioFocus(): Boolean {
         val am = audioManager ?: return true
@@ -460,49 +471,10 @@ class AudioAssistant(
     }
 
 
-    /** Prefer on-device recognizer â€” OEMs more often deliver onBufferReceived / GET_AUDIO. */
-    private fun createBestSpeechRecognizer(): SpeechRecognizer {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-                    Log.i(TAG, "Using on-device SpeechRecognizer")
-                    return SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "on-device SpeechRecognizer unavailable: ${e.message}")
-            }
-        }
-        return SpeechRecognizer.createSpeechRecognizer(context)
-    }
 
 
-    private fun warmSpeechRecognizerIfNeeded() {
-        if (warmedSpeechRecognizer != null) return
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
-        val create = Runnable {
-            if (warmedSpeechRecognizer != null) return@Runnable
-            try {
-                warmedSpeechRecognizer = createBestSpeechRecognizer()
-                Log.i(TAG, "Pre-warmed SpeechRecognizer for barge-in handoff")
-            } catch (e: Exception) {
-                Log.w(TAG, "SpeechRecognizer pre-warm failed: ${e.message}")
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) create.run() else mainHandler.post(create)
-    }
 
-    private fun takeWarmedSpeechRecognizer(): SpeechRecognizer? {
-        val warmed = warmedSpeechRecognizer
-        warmedSpeechRecognizer = null
-        return warmed
-    }
 
-    private fun destroyWarmedSpeechRecognizer() {
-        try {
-            warmedSpeechRecognizer?.destroy()
-        } catch (_: Exception) {}
-        warmedSpeechRecognizer = null
-    }
 
 
 
@@ -513,7 +485,7 @@ class AudioAssistant(
      */
     fun bargeInToListen() {
         val prerollMs = barge.lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
-        val alreadyListening = speechRecognizer != null || hubSttRecording
+        val alreadyListening = platform.hasSession || hubSttRecording
         Log.i(
             TAG,
             "bargeInToListen: stop TTS, abandon focus, arm STT " +
@@ -583,7 +555,7 @@ class AudioAssistant(
                     // Legacy preferHubStt without mode Ã¢â€ â€™ batch Whisper path (kept).
                     hubBatch.start()
                 } else {
-                    startPlatformListening()
+                    platform.start()
                 }
             }
         }
@@ -592,169 +564,11 @@ class AudioAssistant(
     private fun hubSttAvailable(): Boolean =
         preferHubStt() && hubClientProvider?.invoke()?.hasCapability(Modality.STT) == true
 
-    private fun startPlatformListening() {
-        // Platform SpeechRecognizer needs exclusive mic until Hub STT (Step 2.6).
-        releaseVoipSession()
-
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onError?.invoke("Speech recognition is not available on this device.")
-            return
-        }
-
-        // Ensure VAD mic is gone before SpeechRecognizer opens AudioRecord.
-        barge.releaseBargeInRecord()
-        stopListeningInternal()
-
-        try {
-            val recognizer = takeWarmedSpeechRecognizer()
-                ?: createBestSpeechRecognizer()
-            speechRecognizer = recognizer.apply {
-                setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        speechStartTime = System.currentTimeMillis()
-                        unmuteSystemBeep()
-                        Log.i(TAG, "Microphone ready for speech.")
-                    }
-
-                    override fun onBeginningOfSpeech() {
-                        Log.d(TAG, "Beginning of acoustic speech detected.")
-                    }
-
-                    override fun onRmsChanged(rmsdB: Float) {
-                        onRmsChanged?.invoke(rmsdB)
-                    }
-
-                    override fun onBufferReceived(buffer: ByteArray?) {
-                        if (buffer != null && buffer.isNotEmpty()) appendSttPcm(buffer)
-                    }
-
-                    override fun onEndOfSpeech() {
-                        val duration = System.currentTimeMillis() - speechStartTime
-                        Log.i(TAG, "Speech ended after ${duration}ms.")
-                    }
-
-                    override fun onError(error: Int) {
-                        unmuteSystemBeep()
-                        cancelPending()
-
-                        val message = when (error) {
-                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized."
-                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Speech timed out."
-                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-                            SpeechRecognizer.ERROR_CLIENT -> "Client audio error."
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy."
-                            else -> "Speech recognition error: $error"
-                        }
-                        Log.w(TAG, "$message (error code $error). Pausing listener.")
-
-                        stopListeningInternal()
-                        // While TTS is playing, NO_MATCH/TIMEOUT are common (ducked speech);
-                        // keep continuous mode and retry listen instead of killing voice mode.
-                        // Soft errors while TTS is up, or recognizer disconnect (11): keep voice mode.
-                        val soft = error == SpeechRecognizer.ERROR_NO_MATCH ||
-                            error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
-                            error == 11 // ERROR_SERVER_DISCONNECTED
-                        if (isContinuousMode && soft) {
-                            if (tts.isTtsPlaying) {
-                                mainHandler.postDelayed({
-                                    if (isContinuousMode && tts.isTtsPlaying && speechRecognizer == null) {
-                                        startListening()
-                                    }
-                                }, 200L)
-                            } else {
-                                mainHandler.postDelayed({
-                                    if (isContinuousMode && !tts.isTtsPlaying && speechRecognizer == null) {
-                                        startListening()
-                                    }
-                                }, 250L)
-                            }
-                            return
-                        }
-                        // Other errors: stop continuous to prevent endless mic chirping loops
-                        isContinuousMode = false
-                        onError?.invoke(message)
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        unmuteSystemBeep()
-                        cancelPending()
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull() ?: ""
-                        val duration = System.currentTimeMillis() - speechStartTime
-                        lastResultAudioUri = readRecognizerAudioUri(results)
-                        Log.i(TAG, "Speech-to-Text completed in ${duration}ms: \"$text\"")
-
-                        // Stop listening while model processes and generates response
-                        val wav = finalizeSttCaptureWav()
-                        barge.lastBargeInPreroll = null
-                        barge.bargeInRing.clear()
-                        stopListeningInternal()
-                        stopSpeaking()
-
-                        if (wav == null || wav.size <= 44) {
-                            Log.w(TAG, "STT audit WAV empty (onBufferReceived/GET_AUDIO/preroll all missed)")
-                        }
-                        submitPlatformSttAudit(text, duration, wav)
-                        if (text.isNotBlank()) {
-                            onSpeechResult(text)
-                        }
-                    }
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull() ?: ""
-                        if (text.isNotBlank()) {
-                            // Instant barge-in when user speaks actual words (STT already owns mic)
-                            if (tts.isTtsPlaying || tts.platformSpeaking) {
-                                Log.i(TAG, "Barge-in words detected: \"$text\"! Interrupting TTS.")
-                                barge.stopBargeInMonitor()
-                                synchronized(this@AudioAssistant) {
-                                    tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true)
-                                }
-                                abandonTtsAudioFocus()
-                                tts.notifyPlayback(TtsPlaybackState.IDLE)
-                                // Keep current SpeechRecognizer session capturing.
-                            }
-                            onSpeechPartial?.invoke(text)
-                        }
-                    }
-
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                // Best-effort: some recognizers return a URI we can replay in Inspector.
-                putExtra(PLATFORM_STT_GET_AUDIO, true)
-                // Prefer WAV when the engine supports it; AMR still accepted in finalize.
-                putExtra(PLATFORM_STT_GET_AUDIO_FORMAT, "audio/wav")
-            }
-
-            muteSystemBeep()
-            beginSttCapture()
-            speechRecognizer?.startListening(intent)
-            // Safety timeout to unmute after 750ms if onReadyForSpeech is delayed
-            mainHandler.postDelayed({ unmuteSystemBeep() }, 750L)
-            // No sidecar AudioRecord here â€” SpeechRecognizer must own the mic exclusively.
-        } catch (e: Exception) {
-            unmuteSystemBeep()
-            Log.e(TAG, "Failed to start speech recognizer: ${e.message}")
-        }
-    }
 
     private fun stopListeningInternal() {
         stream.stop()
         cancelPending()
-        unmuteSystemBeep()
-        try {
-            speechRecognizer?.stopListening()
-            speechRecognizer?.destroy()
-        } catch (_: Exception) {}
-        speechRecognizer = null
-        // Keep warmed instance unless fully pausing voice mode.
+        platform.stop()
     }
 
     fun stopListening() {
@@ -765,7 +579,7 @@ class AudioAssistant(
             discardHubSttRecord()
         }
         stopListeningInternal()
-        destroyWarmedSpeechRecognizer()
+        platform.destroyWarmed()
         barge.lastBargeInPreroll = null
         barge.bargeInRing.clear()
         releaseVoipSession()
@@ -858,7 +672,7 @@ class AudioAssistant(
         isContinuousMode = false
         discardHubSttRecord()
         stopListeningInternal()
-        destroyWarmedSpeechRecognizer()
+        platform.destroyWarmed()
         stopSpeaking()
         barge.lastBargeInPreroll = null
         barge.bargeInRing.clear()
@@ -879,7 +693,7 @@ class AudioAssistant(
 
     private fun startListeningAfterDelay() {
         cancelPending()
-        if (!hubSttAvailable()) warmSpeechRecognizerIfNeeded()
+        if (!hubSttAvailable()) platform.warm()
         pendingRunnable = Runnable {
             if (isContinuousMode && !tts.isTtsPlaying) {
                 startListening()
@@ -972,7 +786,7 @@ class AudioAssistant(
         stopSpeaking()
         isContinuousMode = false
         stopListening()
-        submitPlatformSttAudit(text, 0L, null)
+        platform.submitAudit(text, 0L, null)
         onSpeechPartial?.invoke(text)
         onSpeechResult(text)
         Log.i(TAG, "TEST_PLATFORM_STT_SUCCESS: session=$auditSessionId transcript='${text.take(80)}'")
@@ -1055,33 +869,6 @@ class AudioAssistant(
         }
     }
 
-    private fun readRecognizerAudioUri(results: Bundle?): android.net.Uri? {
-        if (results == null) return null
-        val keys = listOf(
-            PLATFORM_STT_AUDIO_RESULT,
-            "android.speech.extra.AUDIO_URI",
-            "audio_uri",
-            "android.speech.extras.AUDIO_RESULT"
-        )
-        for (key in keys) {
-            try {
-                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    results.getParcelable(key, android.net.Uri::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    results.getParcelable(key) as? android.net.Uri
-                }
-                if (uri != null) return uri
-            } catch (_: Exception) {}
-            try {
-                val asString = results.getString(key)
-                if (!asString.isNullOrBlank()) {
-                    return android.net.Uri.parse(asString)
-                }
-            } catch (_: Exception) {}
-        }
-        return null
-    }
 
     private fun finalizeSttCaptureWav(): ByteArray? {
         // Prefer recognizer-provided audio URI; else onBufferReceived PCM + barge-in preroll.
@@ -1128,47 +915,6 @@ class AudioAssistant(
         }
     }
 
-    /**
-     * Platform SpeechRecognizer never hits Hub STT. Push an STT-shaped audit row
-     * (transcript + optional WAV) so Inspector can show user voice for new turns.
-     */
-    private fun submitPlatformSttAudit(transcript: String, durationMs: Long, wavBytes: ByteArray?) {
-        if (transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
-        val client = hubClientProvider?.invoke()
-        if (client == null) {
-            Log.w(TAG, "Platform STT audit skipped â€” BindXClient not bound")
-            return
-        }
-        val session = auditSessionId
-        val spokenAt = if (speechStartTime > 0L) speechStartTime else System.currentTimeMillis()
-        scope.launch(Dispatchers.IO) {
-            try {
-                val prompt = if (wavBytes != null && wavBytes.size > 44) {
-                    "data:audio/wav;base64," + Base64.encodeToString(wavBytes, Base64.NO_WRAP)
-                } else {
-                    ""
-                }
-                val tokens = (transcript.length / 4).coerceAtLeast(if (transcript.isBlank()) 0 else 1)
-                client.recordSpokeAudit(
-                    prompt = prompt,
-                    responseText = transcript,
-                    modality = Modality.STT,
-                    sessionId = session,
-                    routeUsed = "Platform SpeechRecognizer",
-                    durationMs = durationMs,
-                    promptTokens = 0,
-                    completionTokens = tokens,
-                    timestampMs = spokenAt
-                )
-                Log.i(
-                    TAG,
-                    "Submitted platform STT audit session=$session wav=${wavBytes?.size ?: 0}B transcript='${transcript.take(40)}'"
-                )
-            } catch (e: Exception) {
-                Log.w(TAG, "submitPlatformSttAudit failed: ${e.message}")
-            }
-        }
-    }
 
     fun release() {
         releaseVoipSession()
@@ -1176,7 +922,7 @@ class AudioAssistant(
         hubBatch.transcribeJob?.cancel()
         discardHubSttRecord()
         pause()
-        destroyWarmedSpeechRecognizer()
+        platform.destroyWarmed()
         barge.releaseBargeInRecord()
         tts.release()
     }
