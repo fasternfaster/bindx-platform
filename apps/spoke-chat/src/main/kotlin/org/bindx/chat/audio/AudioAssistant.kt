@@ -29,7 +29,6 @@ import org.bindx.client.AudioStreamEvent
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -304,6 +303,33 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = platformHost,
     )
+    private val voiceStopHost: VoiceModeStop.Host = object : VoiceModeStop.Host {
+        override var continuous: Boolean
+            get() = isContinuousMode
+            set(value) { isContinuousMode = value }
+        override var recording: Boolean
+            get() = hubSttRecording
+            set(value) { hubSttRecording = value }
+        override var discarded: Boolean
+            get() = hubSttDiscarded
+            set(value) { hubSttDiscarded = value }
+        override fun discardRecord() { discardHubSttRecord() }
+        override fun stopSession() { stopListeningInternal() }
+        override fun abandonFocus() { abandonTtsAudioFocus() }
+        override fun clearNomination() { setNominatingDuck(false) }
+        override fun onPartial(text: String) { onSpeechPartial?.invoke(text) }
+        override fun onResult(text: String) { onSpeechResult(text) }
+    }
+    private val voiceStop: VoiceModeStop = VoiceModeStop(
+        context = context,
+        scope = scope,
+        stream = stream,
+        hubBatch = hubBatch,
+        voip = voip,
+        barge = barge,
+        platform = platform,
+        host = voiceStopHost,
+    )
     companion object {
         /**
          * Platform SpeechRecognizer cannot ingest prepended PCM, so we cannot truly
@@ -474,97 +500,26 @@ class AudioAssistant(
         platform.stop()
     }
 
-    fun stopListening() {
-        isContinuousMode = false
-        if (hubSttRecording) {
-            endHubUtterance()
-        } else {
-            discardHubSttRecord()
-        }
-        stopListeningInternal()
-        platform.destroyWarmed()
-        barge.lastBargeInPreroll = null
-        barge.bargeInRing.clear()
-        releaseVoipSession()
-        abandonTtsAudioFocus()
-    }
+    /**
+     * Stop the microphone and leave continuous mode.
+     * An open Hub utterance is finished with [endHubUtterance]. Otherwise the buffer is discarded.
+     */
+    fun stopListening() = voiceStop.stopListening()
 
     /**
-     * Mic-stop / silence: keep captured PCM and let Whisper finish.
-     * Do not cancel [hubBatch.transcribeJob].
+     * Close the live PCM stream and keep the audio so Sherpa or Whisper can finish.
+     * Does not cancel an in-flight Whisper job.
      */
-    fun endHubUtterance() {
-        hubSttDiscarded = false
-        hubSttRecording = false
-        // Streaming Lane 4: close PCM so Sherpa can emit Final (do not cancel collect).
-        try { voip.current?.onPcmCaptured = null } catch (_: Exception) {}
-        try { stream.pcmChannel?.close() } catch (_: Exception) {}
-    }
+    fun endHubUtterance() = voiceStop.endUtterance()
 
-    /** Hard stop for leaving voice mode: cancel stream/batch and discard. */
-    fun forceStopHubVoice() {
-        hubSttDiscarded = true
-        hubSttRecording = false
-        stream.stop()
-        try { hubBatch.transcribeJob?.cancel() } catch (_: Exception) {}
-        hubBatch.transcribeJob = null
-        discardHubSttRecord()
-        barge.stopBargeInMonitor(releaseRecord = true)
-        releaseVoipSession()
-        abandonTtsAudioFocus()
-        setNominatingDuck(false)
-        barge.lastBargeConfirmText = null
-        VoiceCapture.event("voice_closed", mapOf("reason" to "force_stop"))
-        VoiceCapture.endTurn(context, "force_stop")
-    }
+    /** Leave voice mode and throw away audio that has not been transcribed. */
+    fun forceStopHubVoice() = voiceStop.forceStop()
 
     /**
-     * Leaving voice while Lane 4 is active: close PCM so Sherpa emits Final (history save),
-     * then tear down. Does not discard — barge turns must land in chat.
+     * Leave voice mode but wait for the transcript.
+     * If it never arrives, barge-confirm or partial text is still written into chat.
      */
-    fun softEndHubVoiceForHistory() {
-        hubSttDiscarded = false
-        endHubUtterance()
-        barge.stopBargeInMonitor(releaseRecord = true)
-        setNominatingDuck(false)
-        val activeStream = stream.streamJob
-        val batch = hubBatch.transcribeJob
-        scope.launch(Dispatchers.IO) {
-            try {
-                withTimeout(2500L) {
-                    activeStream?.join()
-                    batch?.join()
-                }
-            } catch (_: Exception) {
-                try { activeStream?.cancel() } catch (_: Exception) {}
-                try { batch?.cancel() } catch (_: Exception) {}
-            } finally {
-                withContext(Dispatchers.Main) {
-                    // If Final never arrived, still persist barge-confirm text into chat.
-                    val seed = barge.lastBargeConfirmText?.trim().orEmpty()
-                    val partial = stream.lastPartial?.trim().orEmpty()
-                    val flush = when {
-                        partial.isEmpty() -> seed
-                        seed.isEmpty() -> partial
-                        partial.length >= seed.length -> partial
-                        else -> seed
-                    }
-                    if (!stream.utteranceDelivered && flush.isNotEmpty()) {
-                        Log.i(TAG, "softEndHubVoice: flushing into chat '$flush' (partial='${partial.take(40)}' seed='${seed.take(40)}')")
-                        barge.lastBargeConfirmText = null
-                        stream.lastPartial = null
-                        stream.utteranceDelivered = true
-                        onSpeechPartial?.invoke(flush)
-                        onSpeechResult(flush)
-                    }
-                    releaseVoipSession()
-                    abandonTtsAudioFocus()
-                    VoiceCapture.event("voice_closed", mapOf("reason" to "soft_end"))
-                    VoiceCapture.endTurn(context, "soft_end")
-                }
-            }
-        }
-    }
+    fun softEndHubVoiceForHistory() = voiceStop.softEndForHistory()
 
     fun pause() {
         cancelPending()

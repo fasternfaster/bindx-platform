@@ -167,6 +167,7 @@ class VoiceCoordinator(private val context: Context) {
         audioAssistant?.stopSpeaking()
         val sttBusy = audioAssistant?.isHubSttBusy == true || audioAssistant?.isHubSttRecording == true
         if (sttBusy) {
+            // Wait for the transcript and keep the turn. forceStop would throw that audio away.
             audioAssistant?.softEndHubVoiceForHistory()
         } else {
             audioAssistant?.forceStopHubVoice()
@@ -193,6 +194,7 @@ class VoiceCoordinator(private val context: Context) {
         syncAuditSessionId()
         when {
             audioAssistant?.isHubSttRecording == true || isListening -> {
+                // Close the live stream and keep the audio so the transcript can finish.
                 audioAssistant?.endHubUtterance()
                 isListening = false
                 voiceState = LiveVoiceState.THINKING
