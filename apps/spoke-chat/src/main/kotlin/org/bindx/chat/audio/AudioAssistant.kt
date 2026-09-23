@@ -108,22 +108,36 @@ class AudioAssistant(
     private var isSystemMuted = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
-    private var bargeInMonitorJob: Job? = null
-    private var bargeInRecord: AudioRecord? = null
-    private val bargeInRecordLock = Any()
-    @Volatile private var bargeInArmed = false
     private var ttsPlayStartedAtMs = 0L
-    private val bargeInRing = PcmRingBuffer(BARGE_IN_SAMPLE_RATE * BARGE_IN_PREROLL_MS / 1000)
-    /** Last VAD pre-roll snapshot (PCM shorts); retained for logging / future hub STT flush. */
-    @Volatile private var lastBargeInPreroll: ShortArray? = null
-    @Volatile private var lastBargeConfirmText: String? = null
-    /** PCM captured during barge-confirm while TTS still plays (fills trip to listen gap). */
-    private val bargeConfirmBridgeLock = Any()
-    private val bargeConfirmBridge = ArrayList<Short>()
-    @Volatile private var bargeConfirmInFlight = false
-    /** Silero-forwarded PCM since nomination started (real user speech, not raw mic ring). */
-    private val nominationSpeechLock = Any()
-    private val nominationSpeech = ArrayList<Short>()
+    private val bargeHost = object : BargeInMonitor.Host {
+        override val isContinuousMode: Boolean
+            get() = this@AudioAssistant.isContinuousMode
+        override val isTtsPlaying: Boolean
+            get() = this@AudioAssistant.isTtsPlaying
+        override val ttsOrLoading: Boolean
+            get() = isTtsPlaying ||
+                playbackState == TtsPlaybackState.PLAYING ||
+                playbackState == TtsPlaybackState.LOADING
+        override val auditSessionId: String?
+            get() = this@AudioAssistant.auditSessionId
+        override fun voipSession(): VoipAudioSession? = voipSession
+        override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
+        override fun warmSpeechRecognizerIfNeeded() {
+            this@AudioAssistant.warmSpeechRecognizerIfNeeded()
+        }
+        override fun setNominatingDuck(active: Boolean) {
+            this@AudioAssistant.setNominatingDuck(active)
+        }
+        override fun bargeInToListen() {
+            this@AudioAssistant.bargeInToListen()
+        }
+    }
+    private val barge = BargeInMonitor(
+        context = context,
+        scope = scope,
+        hubClientProvider = hubClientProvider,
+        host = bargeHost,
+    )
     /** Pre-created recognizer so barge-in startListening avoids cold create cost. */
     private var warmedSpeechRecognizer: SpeechRecognizer? = null
     private var hubSttJob: Job? = null
@@ -161,22 +175,13 @@ class AudioAssistant(
 
     companion object {
         private const val BARGE_IN_DUCK_VOLUME = 0.32f
-        private const val BARGE_IN_GRACE_MS = 350L
         /**
          * Platform SpeechRecognizer cannot ingest prepended PCM, so we cannot truly
          * "replay" pre-roll. Keep handoff near zero so STT opens while the user is
          * still mid-onset (paired with earlier VAD + ring buffer for future hub STT).
          */
         private const val BARGE_IN_ARM_STT_DELAY_MS = 80L // brief settle; leading words recovered via speech-gated preroll
-        private const val BARGE_IN_SAMPLE_RATE = 16_000
-        /** ~1s of 16-bit mono PCM kept while duck+VAD listen (for flush / future hub STT). */
-        private const val BARGE_IN_PREROLL_MS = 3000
-    /** After Silero trip, keep capturing this long before confirm STT (1-2 words). */
-    private const val BARGE_CONFIRM_EXTRA_MS = 700L
-        /** Min Silero-forwarded speech before trip (captures phrase head like "what about the"). */
-        private const val BARGE_MIN_NOMINATION_MS = 700L
-        /** Confirm STT must yield at least this many letter-words (rejects bleed hallucinations). */
-        private const val BARGE_MIN_CONFIRM_WORDS = 2
+        internal const val BARGE_IN_SAMPLE_RATE = 16_000
         /** Absolute PCM RMS floor (16-bit) after ducking; relative check uses noise floor. */
         private const val BARGE_IN_ABS_RMS = 700.0
         private const val BARGE_IN_REL_MULT = 2.2
@@ -189,7 +194,7 @@ class AudioAssistant(
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
         private const val HUB_STT_SILENCE_END_MS = 1500
         /** Silence PCM appended before isLast so Sherpa can finish last words. */
-        private const val HUB_STT_LEADING_PAD_MS = 400
+        internal const val HUB_STT_LEADING_PAD_MS = 400
         private const val HUB_STT_TRAILING_PAD_MS = 400
         /** Raw lookback prepended on first Silero forward so onset words are not dropped. */
         private const val HUB_STT_ONSET_LOOKBACK_MS = 600
@@ -228,7 +233,7 @@ class AudioAssistant(
     }
 
     private fun finishPlayback(onDone: (() -> Unit)?) {
-        stopBargeInMonitor()
+        barge.stopBargeInMonitor()
         isTtsPlaying = false
         isTtsPaused = false
         abandonTtsAudioFocus()
@@ -369,25 +374,10 @@ class AudioAssistant(
     private fun onTtsPlaybackStarted() {
         ttsPlayStartedAtMs = System.currentTimeMillis()
         // Step 2.5: Silero v5 (with context window) on VoIP post-AEC PCM.
-        startBargeInMonitor()
+        barge.startBargeInMonitor()
         try { mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
     }
 
-    private fun releaseBargeInRecord() {
-        // Keep leading onset PCM for Inspector Keep-user-voice audit when onBufferReceived is empty.
-        if (lastBargeInPreroll == null || lastBargeInPreroll?.isEmpty() == true) {
-            val snap = bargeInRing.snapshot()
-            if (snap.isNotEmpty()) lastBargeInPreroll = snap
-        }
-        synchronized(bargeInRecordLock) {
-            val record = bargeInRecord
-            bargeInRecord = null
-            if (record != null) {
-                try { record.stop() } catch (_: Exception) {}
-                try { record.release() } catch (_: Exception) {}
-            }
-        }
-    }
 
     /** Prefer on-device recognizer â€” OEMs more often deliver onBufferReceived / GET_AUDIO. */
     private fun createBestSpeechRecognizer(): SpeechRecognizer {
@@ -404,13 +394,6 @@ class AudioAssistant(
         return SpeechRecognizer.createSpeechRecognizer(context)
     }
 
-    private fun stopBargeInMonitor(releaseRecord: Boolean = true) {
-        bargeInArmed = false
-        bargeInMonitorJob?.cancel()
-        bargeInMonitorJob = null
-        try { voipSession?.onPcmCaptured = null } catch (_: Exception) {}
-        if (releaseRecord) releaseBargeInRecord()
-    }
 
     private fun warmSpeechRecognizerIfNeeded() {
         if (warmedSpeechRecognizer != null) return
@@ -440,196 +423,6 @@ class AudioAssistant(
         warmedSpeechRecognizer = null
     }
 
-    /**
-     * Silero VAD on VoIP post-AEC PCM while TTS plays (SPOKE-04.3 / SPOKE-06.1).
-     * No second AudioRecord: shares VoipAudioSession mic drain via onPcmCaptured.
-     */
-    private fun startBargeInMonitor() {
-        if (!isContinuousMode) return
-        if (bargeInArmed && bargeInMonitorJob?.isActive == true) {
-            Log.d(TAG, "Barge-in already armed; keeping monitor across TTS chunk")
-            return
-        }
-        stopBargeInMonitor()
-        bargeInArmed = true
-        bargeInRing.clear()
-        lastBargeInPreroll = null
-        if (!hubSttAvailable()) warmSpeechRecognizerIfNeeded()
-        val session = voipSession
-        if (session == null || !session.isOpen) {
-            Log.w(TAG, "Barge-in Silero: no open VoIP session; tap-to-stop only")
-            return
-        }
-        bargeInMonitorJob = scope.launch(Dispatchers.IO) {
-            val vad = try {
-                SileroVad.create(context.applicationContext)
-            } catch (e: Exception) {
-                Log.e(TAG, "SileroVad open failed: ${e.message}", e)
-                return@launch
-            }
-            // Nominate easily for duck + speech buffer; trip only after enough nominated speech.
-            val gate = SileroVadGate(
-                vad,
-                speechThreshold = 0.35f,
-                bargeSustainMs = 280L,
-                ttsOnsetIgnoreMs = 150L,
-            )
-            gate.markTtsPlaying(true)
-            val graceDeadline = System.currentTimeMillis() + BARGE_IN_GRACE_MS
-            val tripLock = Any()
-            var triggered = false
-            synchronized(nominationSpeechLock) { nominationSpeech.clear() }
-            var nominationQuietMs = 0
-            session.onPcmCaptured = pcm@{ samples, n ->
-                if (!bargeInArmed || !isTtsPlaying || triggered || n <= 0) return@pcm
-                bargeInRing.push(samples, n)
-                if (System.currentTimeMillis() < graceDeadline) return@pcm
-                val chunk = if (n == samples.size) samples else samples.copyOf(n)
-                val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
-                val forwarded = gate.acceptPcm16(chunk)
-                if (forwarded) {
-                    nominationQuietMs = 0
-                    synchronized(nominationSpeechLock) {
-                        // First speech: seed with ring lookback so phrase head survives Silero lag.
-                        if (nominationSpeech.isEmpty()) {
-                            val snap = bargeInRing.snapshot()
-                            val lead = (BARGE_IN_SAMPLE_RATE * 800 / 1000).coerceAtMost(snap.size)
-                            val start = snap.size - lead
-                            for (i in start until snap.size) nominationSpeech.add(snap[i])
-                        } else {
-                            for (i in 0 until chunk.size) nominationSpeech.add(chunk[i])
-                        }
-                    }
-                } else {
-                    nominationQuietMs += frameMs
-                    // Only wipe after sustained quiet — brief dips were killing barge entirely.
-                    if (nominationQuietMs >= 600) {
-                        synchronized(nominationSpeechLock) { nominationSpeech.clear() }
-                        nominationQuietMs = 0
-                    }
-                }
-                if (!bargeConfirmInFlight) {
-                    val nominating = gate.stats.speechRunMs >= 80L
-                    if (nominating) setNominatingDuck(true)
-                    else setNominatingDuck(false)
-                }
-                if (!gate.stats.bargeTriggered) return@pcm
-                // Trip on real Silero speech run — NOT ring-seed length (seed is TTS-heavy).
-                val speechRunMs = gate.stats.speechRunMs
-                if (speechRunMs < BARGE_MIN_NOMINATION_MS) return@pcm
-                synchronized(tripLock) {
-                    if (triggered) return@pcm
-                    triggered = true
-                }
-                val nomSnap = synchronized(nominationSpeechLock) {
-                    nominationSpeech.toShortArray().also { nominationSpeech.clear() }
-                }
-                lastBargeInPreroll = nomSnap
-                Log.i(
-                    TAG,
-                    "Silero barge-in trip (speechRunMs=%d nominationBufMs=%d ringMs=%d bargeLatencyMs=%d fwd=%d/%d)".format(
-                        speechRunMs,
-                        nomSnap.size * 1000L / BARGE_IN_SAMPLE_RATE,
-                        bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE),
-                        gate.stats.bargeLatencyMs,
-                        gate.stats.chunksForwarded,
-                        gate.stats.chunksSeen
-                    )
-                )
-                if (VoiceCapture.isEnabled(context)) {
-                    VoiceCapture.beginTurn(context, auditSessionId ?: "")
-                    VoiceCapture.event(
-                        "barge_trip",
-                        mapOf(
-                            "speechRunMs" to speechRunMs,
-                            "nominationBufMs" to nomSnap.size * 1000L / BARGE_IN_SAMPLE_RATE,
-                            "bargeLatencyMs" to gate.stats.bargeLatencyMs
-                        )
-                    )
-                    if (nomSnap.isNotEmpty()) {
-                        VoiceCapture.writeWav("barge_nomination.wav", shortsToLeBytes(nomSnap))
-                    }
-                }
-                // Do NOT cut TTS yet. Confirm nominated speech via STT test inference.
-                bargeConfirmInFlight = true
-                synchronized(bargeConfirmBridgeLock) { bargeConfirmBridge.clear() }
-                // Keep Silero alive: bridge only user-speech frames (not TTS bleed).
-                session.onPcmCaptured = bridge@{ samples, n ->
-                    if (n <= 0 || !bargeConfirmInFlight) return@bridge
-                    val chunk = if (n == samples.size) samples else samples.copyOf(n)
-                    if (!gate.acceptPcm16(chunk)) return@bridge
-                    synchronized(bargeConfirmBridgeLock) {
-                        for (i in 0 until chunk.size) bargeConfirmBridge.add(chunk[i])
-                    }
-                }
-                scope.launch(Dispatchers.IO) {
-                    delay(BARGE_CONFIRM_EXTRA_MS)
-                    val trip = lastBargeInPreroll ?: ShortArray(0)
-                    val bridgeNow = synchronized(bargeConfirmBridgeLock) {
-                        bargeConfirmBridge.toShortArray()
-                    }
-                    val confirmPcm = if (bridgeNow.isEmpty()) trip else trip + bridgeNow
-                    Log.i(
-                        TAG,
-                        "Barge confirm audio tripSamples=${trip.size} bridgeSamples=${bridgeNow.size} totalMs=${confirmPcm.size * 1000L / BARGE_IN_SAMPLE_RATE}"
-                    )
-                    val confirmed = confirmBargePrerollWords(confirmPcm)
-                    withContext(Dispatchers.Main) {
-                        val bridgeSnap = synchronized(bargeConfirmBridgeLock) {
-                            bargeConfirmBridge.toShortArray().also { bargeConfirmBridge.clear() }
-                        }
-                        bargeConfirmInFlight = false
-                        if (confirmed != null &&
-                            (isTtsPlaying || playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.LOADING)
-                        ) {
-                            Log.i(
-                                TAG,
-                                "Barge confirm PASS words='${confirmed.take(80)}' bridgeSamples=${bridgeSnap.size} — stopping TTS"
-                            )
-                            VoiceCapture.event(
-                                "barge_confirm_pass",
-                                mapOf("text" to confirmed, "bridgeSamples" to bridgeSnap.size)
-                            )
-                            lastBargeConfirmText = confirmed
-                            val trip = lastBargeInPreroll ?: ShortArray(0)
-                            lastBargeInPreroll = if (bridgeSnap.isEmpty()) trip else trip + bridgeSnap
-                            try { session.flushPlayback() } catch (_: Exception) {}
-                            bargeInToListen()
-                        } else {
-                            Log.i(TAG, "Barge confirm REJECT (silence/bleed) — TTS continues")
-                            VoiceCapture.event("barge_confirm_reject")
-                            lastBargeInPreroll = null
-                            setNominatingDuck(false)
-                            session.onPcmCaptured = null
-                            if (isTtsPlaying || playbackState == TtsPlaybackState.PLAYING || playbackState == TtsPlaybackState.LOADING) {
-                                bargeInArmed = false
-                                startBargeInMonitor()
-                            }
-                        }
-                    }
-                }
-            }
-            Log.i(TAG, "Barge-in Silero VAD armed on VoIP post-AEC PCM")
-            try {
-                while (isActive && bargeInArmed && isTtsPlaying && !triggered) delay(50)
-                // Confirm bridge still uses this Silero gate — wait for PASS/REJECT before close.
-                if (triggered && bargeConfirmInFlight) {
-                    try {
-                        withTimeout(3_500L) {
-                            while (bargeConfirmInFlight && isActive) delay(40)
-                        }
-                    } catch (_: Exception) {
-                        Log.w(TAG, "Barge confirm wait timed out; closing Silero")
-                    }
-                }
-            } finally {
-                session.onPcmCaptured = null
-                try { vad.close() } catch (_: Exception) {}
-                Log.i(TAG, "Barge-in Silero stop (triggered=%s fwd=%d/%d firstFwdMs=%d)".format(
-                    triggered, gate.stats.chunksForwarded, gate.stats.chunksSeen, gate.stats.firstForwardLatencyMs))
-            }
-        }
-    }
 
 
     /**
@@ -638,7 +431,7 @@ class AudioAssistant(
      * Does not wait for TTS echo silence â€” cancels playback and opens the mic ASAP.
      */
     fun bargeInToListen() {
-        val prerollMs = lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
+        val prerollMs = barge.lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
         val alreadyListening = speechRecognizer != null || hubSttRecording
         Log.i(
             TAG,
@@ -653,7 +446,7 @@ class AudioAssistant(
                 "delayMs" to BARGE_IN_ARM_STT_DELAY_MS
             )
         )
-        stopBargeInMonitor(releaseRecord = false)
+        barge.stopBargeInMonitor(releaseRecord = false)
         synchronized(this) { stopSpeakingLocked(bumpGeneration = true, clearCache = true) }
         abandonTtsAudioFocus()
         notifyPlayback(TtsPlaybackState.IDLE)
@@ -665,7 +458,7 @@ class AudioAssistant(
         } else {
             mainHandler.post { notify?.invoke() }
         }
-        releaseBargeInRecord()
+        barge.releaseBargeInRecord()
         // Keep lastBargeInPreroll for speech-gated streaming prepend (leading barge words).
         // If STT was already running during TTS, keep that session (preserves leading words).
         if (alreadyListening) {
@@ -751,7 +544,7 @@ class AudioAssistant(
         }
 
         // Ensure VAD mic is gone before SpeechRecognizer opens AudioRecord.
-        releaseBargeInRecord()
+        barge.releaseBargeInRecord()
         stopListeningInternal()
 
         try {
@@ -835,8 +628,8 @@ class AudioAssistant(
 
                         // Stop listening while model processes and generates response
                         val wav = finalizeSttCaptureWav()
-                        lastBargeInPreroll = null
-                        bargeInRing.clear()
+                        barge.lastBargeInPreroll = null
+                        barge.bargeInRing.clear()
                         stopListeningInternal()
                         stopSpeaking()
 
@@ -856,7 +649,7 @@ class AudioAssistant(
                             // Instant barge-in when user speaks actual words (STT already owns mic)
                             if (isTtsPlaying || textToSpeech?.isSpeaking == true) {
                                 Log.i(TAG, "Barge-in words detected: \"$text\"! Interrupting TTS.")
-                                stopBargeInMonitor()
+                                barge.stopBargeInMonitor()
                                 synchronized(this@AudioAssistant) {
                                     stopSpeakingLocked(bumpGeneration = true, clearCache = true)
                                 }
@@ -915,8 +708,8 @@ class AudioAssistant(
         }
         stopListeningInternal()
         destroyWarmedSpeechRecognizer()
-        lastBargeInPreroll = null
-        bargeInRing.clear()
+        barge.lastBargeInPreroll = null
+        barge.bargeInRing.clear()
         releaseVoipSession()
         abandonTtsAudioFocus()
     }
@@ -941,11 +734,11 @@ class AudioAssistant(
         try { hubSttTranscribeJob?.cancel() } catch (_: Exception) {}
         hubSttTranscribeJob = null
         discardHubSttRecord()
-        stopBargeInMonitor(releaseRecord = true)
+        barge.stopBargeInMonitor(releaseRecord = true)
         releaseVoipSession()
         abandonTtsAudioFocus()
         setNominatingDuck(false)
-        lastBargeConfirmText = null
+        barge.lastBargeConfirmText = null
         VoiceCapture.event("voice_closed", mapOf("reason" to "force_stop"))
         VoiceCapture.endTurn(context, "force_stop")
     }
@@ -957,7 +750,7 @@ class AudioAssistant(
     fun softEndHubVoiceForHistory() {
         hubSttDiscarded = false
         endHubUtterance()
-        stopBargeInMonitor(releaseRecord = true)
+        barge.stopBargeInMonitor(releaseRecord = true)
         setNominatingDuck(false)
         val stream = hubStreamJob
         val batch = hubSttTranscribeJob
@@ -973,7 +766,7 @@ class AudioAssistant(
             } finally {
                 withContext(Dispatchers.Main) {
                     // If Final never arrived, still persist barge-confirm text into chat.
-                    val seed = lastBargeConfirmText?.trim().orEmpty()
+                    val seed = barge.lastBargeConfirmText?.trim().orEmpty()
                     val partial = lastStreamingPartial?.trim().orEmpty()
                     val flush = when {
                         partial.isEmpty() -> seed
@@ -983,7 +776,7 @@ class AudioAssistant(
                     }
                     if (!hubUtteranceDelivered && flush.isNotEmpty()) {
                         Log.i(TAG, "softEndHubVoice: flushing into chat '$flush' (partial='${partial.take(40)}' seed='${seed.take(40)}')")
-                        lastBargeConfirmText = null
+                        barge.lastBargeConfirmText = null
                         lastStreamingPartial = null
                         hubUtteranceDelivered = true
                         onSpeechPartial?.invoke(flush)
@@ -1009,8 +802,8 @@ class AudioAssistant(
         stopListeningInternal()
         destroyWarmedSpeechRecognizer()
         stopSpeaking()
-        lastBargeInPreroll = null
-        bargeInRing.clear()
+        barge.lastBargeInPreroll = null
+        barge.bargeInRing.clear()
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
@@ -1121,7 +914,7 @@ class AudioAssistant(
         isTtsPaused = false
 
         // Single-flight: drop barge-in monitor + prior player focus before a new utterance.
-        stopBargeInMonitor()
+        barge.stopBargeInMonitor()
         val myGeneration = synchronized(this) {
             stopSpeakingLocked(bumpGeneration = false, clearCache = true)
             ++ttsGeneration
@@ -1384,7 +1177,7 @@ class AudioAssistant(
                 if (onDone != null) {
                     isTtsPlaying = false
                     isTtsPaused = false
-                    stopBargeInMonitor()
+                    barge.stopBargeInMonitor()
                     abandonTtsAudioFocus()
                     notifyPlayback(TtsPlaybackState.IDLE)
                     onDone.invoke()
@@ -1432,7 +1225,7 @@ class AudioAssistant(
             applyPlaybackAudioAttributes(this)
             setDataSource(file.absolutePath)
             setOnCompletionListener {
-                stopBargeInMonitor()
+                barge.stopBargeInMonitor()
                 isTtsPlaying = false
                 isTtsPaused = false
                 abandonTtsAudioFocus()
@@ -1491,7 +1284,7 @@ class AudioAssistant(
             }
 
             override fun onDone(id: String?) {
-                stopBargeInMonitor()
+                barge.stopBargeInMonitor()
                 isTtsPlaying = false
                 isTtsPaused = false
                 abandonTtsAudioFocus()
@@ -1514,14 +1307,14 @@ class AudioAssistant(
     }
 
     fun stopSpeaking() {
-        stopBargeInMonitor()
+        barge.stopBargeInMonitor()
         synchronized(this) { stopSpeakingLocked() }
         abandonTtsAudioFocus()
         notifyPlayback(TtsPlaybackState.IDLE)
     }
 
     fun pauseSpeaking() {
-        stopBargeInMonitor()
+        barge.stopBargeInMonitor()
         synchronized(this) {
             val player = mediaPlayer
             if (player != null) {
@@ -1781,89 +1574,6 @@ class AudioAssistant(
      * Whisper batch [startHubSttListening] remains for HubSttMode.BATCH.
      */
 
-    /**
-     * Confirmation STT on barge preroll (test inference). Mic/TTS stay up.
-     * Returns transcript when real words are present; null for silence/bleed.
-     * Audited under sessionId "...|barge_confirm" so Inspector can filter non-turns.
-     */
-    private suspend fun confirmBargePrerollWords(prerollRaw: ShortArray): String? {
-        if (prerollRaw.isEmpty()) return null
-        // Use raw trip+bridge for confirm — speech-gating here was wiping user words under TTS.
-        val client = hubClientProvider?.invoke()
-        if (client == null) {
-            Log.w(TAG, "Barge confirm: BindXClient not bound")
-            return null
-        }
-        val pcm = silencePadBytes(HUB_STT_LEADING_PAD_MS) + shortsToLeBytes(prerollRaw)
-                val confirmSession = auditSessionId
-        // Chunk ~200ms @ 16k mono s16le so Runtime streaming STT audits the test inference
-        // even when the transcript is blank (silence / TTS bleed).
-        val frame = 6400 // 200ms * 16000 * 2
-        var seq = 0L
-        val chunkFlow = kotlinx.coroutines.flow.flow {
-            var off = 0
-            while (off < pcm.size) {
-                val end = (off + frame).coerceAtMost(pcm.size)
-                val slice = pcm.copyOfRange(off, end)
-                val isLast = end >= pcm.size
-                emit(
-                    AudioChunk(
-                        pcmData = slice,
-                        isLast = isLast,
-                        sequenceNumber = seq++,
-                        timestampMs = System.currentTimeMillis()
-                    )
-                )
-                off = end
-            }
-            if (pcm.isEmpty()) {
-                emit(
-                    AudioChunk(
-                        pcmData = ByteArray(0),
-                        isLast = true,
-                        sequenceNumber = seq++,
-                        timestampMs = System.currentTimeMillis()
-                    )
-                )
-            }
-        }
-        val request = InferenceRequest(
-            requestId = java.util.UUID.randomUUID().toString(),
-            sessionId = confirmSession,
-            prompt = "",
-            systemPrompt = "barge_confirm",
-            modality = Modality.STT,
-            executionMode = ExecutionMode.INTERACTIVE
-        )
-        var finalText = ""
-        val t0 = System.currentTimeMillis()
-        try {
-            client.streamAudioEvents(chunkFlow, request).collect { event ->
-                when (event) {
-                    is AudioStreamEvent.FinalTranscript -> finalText = event.text.trim()
-                    is AudioStreamEvent.Error -> {
-                        Log.w(TAG, "Barge confirm stream error ${event.code}: ${event.message}")
-                    }
-                    else -> Unit
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "Barge confirm STT failed: ${e.message}")
-            return null
-        }
-        val dur = System.currentTimeMillis() - t0
-        Log.i(TAG, "TEST_BARGE_CONFIRM: session=$confirmSession dur=${dur}ms transcript='${finalText.take(80)}'")
-        if (finalText.isBlank()) return null
-        if (!finalText.any { it.isLetter() }) return null
-        val words = finalText.split(Regex("\\s+")).filter { it.any(Char::isLetter) }
-        if (words.size < BARGE_MIN_CONFIRM_WORDS) {
-            Log.i(TAG, "Barge confirm REJECT too few words (${words.size}): '$finalText'")
-            return null
-        }
-        return finalText
-    }
 
     /** Keep from first Silero-forwarded frame to end of barge ring (drops leading TTS bleed). */
     private fun speechGatedPreroll(pcm16: ShortArray): ShortArray {
@@ -1918,10 +1628,10 @@ class AudioAssistant(
         beginSttCapture()
         val pcmChannel = Channel<ByteArray>(capacity = Channel.BUFFERED)
         hubStreamPcmChannel = pcmChannel
-        val prerollRaw = lastBargeInPreroll ?: ShortArray(0)
-        val fromBargeListen = lastBargeConfirmText != null || prerollRaw.isNotEmpty()
-        lastBargeInPreroll = null
-        bargeInRing.clear()
+        val prerollRaw = barge.lastBargeInPreroll ?: ShortArray(0)
+        val fromBargeListen = barge.lastBargeConfirmText != null || prerollRaw.isNotEmpty()
+        barge.lastBargeInPreroll = null
+        barge.bargeInRing.clear()
         VoiceCapture.ensureTurn(context, auditSessionId ?: "")
         VoiceCapture.event(
             "stt_arm",
@@ -2106,8 +1816,8 @@ class AudioAssistant(
                         is AudioStreamEvent.FinalTranscript -> {
                             hubSttRecording = false
                             val streamed = event.text.trim()
-                            val confirmSeed = lastBargeConfirmText?.trim().orEmpty()
-                            lastBargeConfirmText = null
+                            val confirmSeed = barge.lastBargeConfirmText?.trim().orEmpty()
+                            barge.lastBargeConfirmText = null
                             val merged = when {
                                 streamed.isBlank() -> confirmSeed
                                 confirmSeed.isBlank() -> streamed
@@ -2183,10 +1893,10 @@ class AudioAssistant(
     private fun startHubSttListening() {
         discardHubSttRecord()
         stopListeningInternal()
-        val preroll = lastBargeInPreroll ?: bargeInRing.snapshot()
-        lastBargeInPreroll = null
-        bargeInRing.clear()
-        releaseBargeInRecord()
+        val preroll = barge.lastBargeInPreroll ?: barge.bargeInRing.snapshot()
+        barge.lastBargeInPreroll = null
+        barge.bargeInRing.clear()
+        barge.releaseBargeInRecord()
         beginSttCapture()
         if (preroll.isNotEmpty()) {
             appendSttPcm(shortsToLeBytes(preroll))
@@ -2431,7 +2141,7 @@ class AudioAssistant(
             sttPcmChunks.clear()
             captured = out
         }
-        val preroll = lastBargeInPreroll
+        val preroll = barge.lastBargeInPreroll
         val prerollBytes = if (preroll != null && preroll.isNotEmpty()) {
             shortsToLeBytes(preroll)
         } else {
@@ -2506,7 +2216,7 @@ class AudioAssistant(
         discardHubSttRecord()
         pause()
         destroyWarmedSpeechRecognizer()
-        releaseBargeInRecord()
+        barge.releaseBargeInRecord()
         try {
             mediaPlayer?.release()
             mediaPlayer = null
