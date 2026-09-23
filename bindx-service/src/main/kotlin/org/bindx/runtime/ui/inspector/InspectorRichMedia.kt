@@ -240,7 +240,7 @@ fun InspectorAudioPlayerCard(
         }
     }
 
-    LaunchedEffect(isPlaying) {
+    LaunchedEffect(isPlaying, mediaPlayer) {
         while (isPlaying && mediaPlayer != null) {
             try {
                 currentPositionMs = mediaPlayer?.currentPosition ?: 0
@@ -327,16 +327,40 @@ fun InspectorAudioPlayerCard(
                 }
             }
 
-            // Expandable Technical Media Details & Scrubber
+
+            // Always-visible scrubber (progress + seek); expand keeps technical details only
+            Slider(
+                value = currentPositionMs.toFloat().coerceIn(0f, maxDuration),
+                onValueChange = { newPos ->
+                    currentPositionMs = newPos.toInt()
+                    try { mediaPlayer?.seekTo(newPos.toInt()) } catch (_: Exception) {}
+                },
+                enabled = mediaPlayer != null && totalDurationMs > 0,
+                valueRange = 0f..maxDuration,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFF00E676),
+                    activeTrackColor = Color(0xFF00E676),
+                    inactiveTrackColor = Color(0xFF2C3E50),
+                    disabledThumbColor = Color(0xFF546E7A),
+                    disabledActiveTrackColor = Color(0xFF37474F),
+                    disabledInactiveTrackColor = Color(0xFF2C3E50)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .padding(top = 4.dp)
+            )
+
+            // Expandable Technical Media Details
             AnimatedVisibility(visible = isExpanded) {
-                Column(modifier = Modifier.padding(top = 8.dp)) {
+                Column(modifier = Modifier.padding(top = 4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "$sizeText • 16kHz WAV",
+                            text = "$sizeText - 16kHz WAV",
                             fontSize = 10.sp,
                             color = Color(0xFF81C784),
                             fontWeight = FontWeight.Medium
@@ -348,21 +372,6 @@ fun InspectorAudioPlayerCard(
                             fontWeight = FontWeight.Medium
                         )
                     }
-
-                    Slider(
-                        value = currentPositionMs.toFloat().coerceIn(0f, maxDuration),
-                        onValueChange = { newPos ->
-                            currentPositionMs = newPos.toInt()
-                            mediaPlayer?.seekTo(newPos.toInt())
-                        },
-                        valueRange = 0f..maxDuration,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF00E676),
-                            activeTrackColor = Color(0xFF00E676),
-                            inactiveTrackColor = Color(0xFF2C3E50)
-                        ),
-                        modifier = Modifier.fillMaxWidth().height(28.dp)
-                    )
                 }
             }
         }
@@ -389,6 +398,11 @@ internal fun resolveAudioFile(text: String, context: Context): File? {
             if (byNameTts.exists()) return byNameTts
             val byNameStt = File(File(context.cacheDir, "stt_audio"), File(raw).name)
             if (byNameStt.exists()) return byNameStt
+            // Streaming STT retention writes under filesDir/stt_audio (not cacheDir).
+            val byNameSttFiles = File(File(context.filesDir, "stt_audio"), File(raw).name)
+            if (byNameSttFiles.exists()) return byNameSttFiles
+            val byNameTtsFiles = File(File(context.filesDir, "tts_audio"), File(raw).name)
+            if (byNameTtsFiles.exists()) return byNameTtsFiles
             val direct = File(raw)
             if (direct.exists()) return direct
         }
@@ -407,11 +421,13 @@ internal fun resolveAudioFile(text: String, context: Context): File? {
         } catch (_: Exception) {}
     }
     try {
-        for (subdir in listOf("tts_audio", "stt_audio")) {
-            val dir = File(context.cacheDir, subdir)
-            if (dir.exists()) {
-                val latest = dir.listFiles()?.filter { it.extension.equals("wav", true) }?.maxByOrNull { it.lastModified() }
-                if (latest != null) return latest
+        for (root in listOf(context.cacheDir, context.filesDir)) {
+            for (subdir in listOf("tts_audio", "stt_audio")) {
+                val dir = File(root, subdir)
+                if (dir.exists()) {
+                    val latest = dir.listFiles()?.filter { it.extension.equals("wav", true) }?.maxByOrNull { it.lastModified() }
+                    if (latest != null) return latest
+                }
             }
         }
     } catch (_: Exception) {}

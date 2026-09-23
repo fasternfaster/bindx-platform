@@ -1,0 +1,29 @@
+package org.bindx.chat.viewmodel
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LlmRetryPolicyTest {
+
+    @Test
+    fun retryMessagesAreOneThroughThreeOfThree() {
+        assertEquals("Retrying 1/3...", LlmRetryPolicy.retryMessage(1))
+        assertEquals("Retrying 2/3...", LlmRetryPolicy.retryMessage(2))
+        assertEquals("Retrying 3/3...", LlmRetryPolicy.retryMessage(3))
+    }
+
+    @Test
+    fun allowsThreeRetriesAfterFirstFailure() {
+        assertTrue(LlmRetryPolicy.shouldRetry(1, 500))
+        assertTrue(LlmRetryPolicy.shouldRetry(2, 500))
+        assertTrue(LlmRetryPolicy.shouldRetry(3, 500))
+        assertFalse(LlmRetryPolicy.shouldRetry(4, 500))
+    }
+
+    @Test
+    fun doesNotRetryCancelled() {
+        assertFalse(LlmRetryPolicy.shouldRetry(1, 499))
+    }
+}

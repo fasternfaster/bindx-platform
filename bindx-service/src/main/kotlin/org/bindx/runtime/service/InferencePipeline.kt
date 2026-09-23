@@ -315,21 +315,44 @@ class InferencePipeline(
             }
         }
 
-        // Guarantee any remaining buffered tokens are flushed on completion
+                // Guarantee any remaining buffered tokens are flushed on completion
         batcher.flush()
 
-        if (!success || responseBuilder.isEmpty()) {
-            callback.onError(BindXError.ERROR_INTERNAL, "Inference engine failed to produce tokens for prompt.")
+        val rawResponse = responseBuilder.toString()
+        val outcome = TextInferenceOutcome.fromGenerate(success, rawResponse)
+        val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+        val duration = System.currentTimeMillis() - startTime
+
+        if (!outcome.isSuccess) {
+            // Never silent-fail: audit the error turn, then always notify the client.
+            Log.e(TAG, "TEXT_LLM empty/failed generate session=${request.sessionId} request=${request.requestId}")
+            app.database.inferenceAuditDao().insertLog(
+                InferenceAuditLog(
+                    requestId = request.requestId,
+                    sessionId = request.sessionId ?: "",
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    modality = request.modality,
+                    promptText = request.prompt,
+                    responseText = outcome.auditFailureText ?: TextInferenceOutcome.EMPTY_TOKENS_MESSAGE,
+                    systemPrompt = request.systemPrompt,
+                    promptTokens = promptTokens,
+                    completionTokens = 0,
+                    routeUsed = route,
+                    durationMs = duration
+                )
+            )
+            callback.onError(
+                BindXError.ERROR_INTERNAL,
+                outcome.errorMessage ?: TextInferenceOutcome.EMPTY_TOKENS_MESSAGE
+            )
             return
         }
 
-        val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         callback.onComplete("STOP", promptTokens, completionTokens)
 
-        // Audit logging — store salvaged visible answer so Inspector is not blank
+        // Audit logging - store salvaged visible answer so Inspector is not blank
         // when the whole reply landed inside an unclosed think block.
-        val duration = System.currentTimeMillis() - startTime
-        val rawResponse = responseBuilder.toString()
         val auditResponseText = formatAuditResponseText(rawResponse)
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(

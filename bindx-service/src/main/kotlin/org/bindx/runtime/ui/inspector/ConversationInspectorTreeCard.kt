@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -44,6 +45,7 @@ fun ConversationInspectorTreeCard(
     var hideThinkingTraces by remember { mutableStateOf(false) }
     var hideSystemPrompts by remember { mutableStateOf(false) }
     var hideVoiceModalities by remember { mutableStateOf(true) } // default: text-first, voice details off
+    var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
 
     val appRollups = remember(auditLogs) {
         groupAuditLogs(auditLogs)
@@ -303,9 +305,9 @@ fun ConversationInspectorTreeCard(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Readability toggles — selected = hide that layer
+                            // Readability toggles — selected (colorful) = that layer is shown
                             Text(
-                                text = "Filters — tap to hide Think traces, System prompts, or Voice details",
+                                text = "Filters — colorful = shown; tap to hide Think, System, Voice details, or Silence/test",
                                 fontSize = 10.sp,
                                 color = Color(0xFF78909C),
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -318,7 +320,7 @@ fun ConversationInspectorTreeCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FilterChip(
-                                    selected = hideThinkingTraces,
+                                    selected = !hideThinkingTraces,
                                     onClick = { hideThinkingTraces = !hideThinkingTraces },
                                     label = { Text("Think", fontSize = 10.sp, maxLines = 1) },
                                     leadingIcon = {
@@ -338,7 +340,7 @@ fun ConversationInspectorTreeCard(
                                     )
                                 )
                                 FilterChip(
-                                    selected = hideSystemPrompts,
+                                    selected = !hideSystemPrompts,
                                     onClick = { hideSystemPrompts = !hideSystemPrompts },
                                     label = { Text("System", fontSize = 10.sp, maxLines = 1) },
                                     leadingIcon = {
@@ -375,6 +377,26 @@ fun ConversationInspectorTreeCard(
                                         selectedContainerColor = Color(0xFF152019),
                                         selectedLabelColor = Color(0xFF81C784),
                                         selectedLeadingIconColor = Color(0xFF81C784)
+                                    )
+                                )
+                                FilterChip(
+                                    selected = !hideNonTurnStt,
+                                    onClick = { hideNonTurnStt = !hideNonTurnStt },
+                                    label = { Text("Silence/test", fontSize = 10.sp, maxLines = 1) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.MicOff,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color(0xFF121922),
+                                        labelColor = Color(0xFF90A4AE),
+                                        iconColor = Color(0xFF90A4AE),
+                                        selectedContainerColor = Color(0xFF2A1F14),
+                                        selectedLabelColor = Color(0xFFFFB74D),
+                                        selectedLeadingIconColor = Color(0xFFFFB74D)
                                     )
                                 )
                             }
@@ -492,7 +514,7 @@ fun ConversationInspectorTreeCard(
                                                             Spacer(modifier = Modifier.height(8.dp))
 
                                                             val displayTurns = remember(sess.logs) {
-                                                                coalesceSessionLogsForChat(sess.logs, hideVoiceChrome = false)
+                                                                coalesceSessionLogsForChat(sess.logs, hideVoiceChrome = false, hideNonTurnStt = hideNonTurnStt)
                                                             }
                                                             val showVoiceDetails = !hideVoiceModalities
 
@@ -608,9 +630,9 @@ fun ConversationInspectorTreeCard(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // Readability toggles — selected = hide that layer (same for all three).
+                            // Readability toggles — selected (colorful) = that layer is shown
                             Text(
-                                text = "Filters — tap to hide Think traces, System prompts, or Voice details",
+                                text = "Filters — colorful = shown; tap to hide Think, System, Voice details, or Silence/test",
                                 fontSize = 10.sp,
                                 color = Color(0xFF78909C),
                                 modifier = Modifier.padding(bottom = 4.dp)
@@ -623,7 +645,7 @@ fun ConversationInspectorTreeCard(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 FilterChip(
-                                    selected = hideThinkingTraces,
+                                    selected = !hideThinkingTraces,
                                     onClick = { hideThinkingTraces = !hideThinkingTraces },
                                     label = { Text("Think", fontSize = 10.sp, maxLines = 1) },
                                     leadingIcon = {
@@ -643,7 +665,7 @@ fun ConversationInspectorTreeCard(
                                     )
                                 )
                                 FilterChip(
-                                    selected = hideSystemPrompts,
+                                    selected = !hideSystemPrompts,
                                     onClick = { hideSystemPrompts = !hideSystemPrompts },
                                     label = { Text("System", fontSize = 10.sp, maxLines = 1) },
                                     leadingIcon = {
@@ -682,13 +704,33 @@ fun ConversationInspectorTreeCard(
                                         selectedLeadingIconColor = Color(0xFF81C784)
                                     )
                                 )
+                                FilterChip(
+                                    selected = !hideNonTurnStt,
+                                    onClick = { hideNonTurnStt = !hideNonTurnStt },
+                                    label = { Text("Silence/test", fontSize = 10.sp, maxLines = 1) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.MicOff,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = Color(0xFF121922),
+                                        labelColor = Color(0xFF90A4AE),
+                                        iconColor = Color(0xFF90A4AE),
+                                        selectedContainerColor = Color(0xFF2A1F14),
+                                        selectedLabelColor = Color(0xFFFFB74D),
+                                        selectedLeadingIconColor = Color(0xFFFFB74D)
+                                    )
+                                )
                             }
 
                             Spacer(modifier = Modifier.height(10.dp))
 
                             // Always coalesce with voice attachment; Voice chip toggles details only.
                             val displayTurns = remember(sessionLogs) {
-                                coalesceSessionLogsForChat(sessionLogs, hideVoiceChrome = false)
+                                coalesceSessionLogsForChat(sessionLogs, hideVoiceChrome = false, hideNonTurnStt = hideNonTurnStt)
                             }
                             val showVoiceDetails = !hideVoiceModalities
 

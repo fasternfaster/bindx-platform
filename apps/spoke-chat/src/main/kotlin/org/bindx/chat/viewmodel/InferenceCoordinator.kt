@@ -3,6 +3,7 @@ package org.bindx.chat.viewmodel
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
+import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
@@ -10,6 +11,7 @@ import org.bindx.chat.ui.components.ModelOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -77,159 +79,228 @@ class InferenceCoordinator {
         /** Fired when <think> opens/closes so voice UI can show working (not dump CoT). */
         onThinkingActiveChanged: ((active: Boolean) -> Unit)? = null,
         onInferenceCompleted: (aiNode: MessageNode, fullText: String) -> Unit,
+        onInferenceFailed: ((code: Int, message: String) -> Unit)? = null,
+        /** retryIndex is 1..3 with message like "Retrying 1/3...". */
+        onInferenceRetrying: ((retryIndex: Int, maxRetries: Int, message: String) -> Unit)? = null,
         onGenerationStateChanged: (Boolean) -> Unit
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
 
+        cancelActiveJob()
         onGenerationStateChanged(true)
 
         activeJob = scope.launch {
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
-            var inThinking = false
-            val thinkingBuffer = StringBuilder()
-            val textBuffer = StringBuilder()
-            var tokenCount = 0
-            var thinkingNotified = false
+            val chosenModel = availableModels.find { it.name == currentModelName }
+            val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
+            val isImageGen = chosenModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
+            val effectiveModality = if (isImageGen) Modality.TEXT_TO_IMAGE else Modality.TEXT_LLM
+            val cleanedPrompt = if (isImageSlash) {
+                prompt.trim().removePrefix("/image").removePrefix("/draw").trim()
+            } else if (isImageGen) {
+                prompt.trim()
+            } else {
+                effectivePrompt
+            }
+
+            var lastErrorCode = 500
+            var lastErrorMessage = ""
+            var succeeded = false
 
             try {
-                val chosenModel = availableModels.find { it.name == currentModelName }
-                val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
-                val isImageGen = chosenModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
-                val effectiveModality = if (isImageGen) Modality.TEXT_TO_IMAGE else Modality.TEXT_LLM
-                val cleanedPrompt = if (isImageSlash) {
-                    prompt.trim().removePrefix("/image").removePrefix("/draw").trim()
-                } else if (isImageGen) {
-                    prompt.trim()
-                } else {
-                    effectivePrompt
+                for (attempt in 1..LlmRetryPolicy.MAX_ATTEMPTS) {
+                    if (attempt > 1) {
+                        val retryIndex = attempt - 1
+                        val msg = LlmRetryPolicy.retryMessage(retryIndex)
+                        onInferenceRetrying?.invoke(retryIndex, LlmRetryPolicy.MAX_RETRIES, msg)
+                        aiNode.isError = false
+                        aiNode.isGenerating = true
+                        aiNode.text = msg
+                        aiNode.thinkingText = null
+                        onVoiceTranscriptUpdated(msg)
+                        onDisplayRefresh()
+                        onGenerationStateChanged(true)
+                        delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
+                    }
+
+                    var inThinking = false
+                    val thinkingBuffer = StringBuilder()
+                    val textBuffer = StringBuilder()
+                    var tokenCount = 0
+                    var thinkingNotified = false
+                    var gotComplete = false
+                    var gotError = false
+
+                    val request = InferenceRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        sessionId = conversationTree.sessionId,
+                        prompt = cleanedPrompt,
+                        systemPrompt = if (isImageGen) null else customSystemPrompt.takeIf { it.isNotBlank() },
+                        modality = effectiveModality,
+                        preferredModelId = chosenModel?.id,
+                        allowCloudFallback = false,
+                        maxTokens = 1024
+                    )
+
+                    try {
+                        client.streamEvents(request).collect { event ->
+                            when (event) {
+                                is InferenceEvent.Routing -> {
+                                    aiNode.route = event.route
+                                    onDisplayRefresh()
+                                }
+                                is InferenceEvent.Token -> {
+                                    val token = event.text
+                                    tokenCount++
+                                    val openIdx = indexOfThinkOpen(token)
+                                    val closeIdx = indexOfThinkClose(token)
+                                    var answerDelta: String? = null
+                                    when {
+                                        openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
+                                            if (!inThinking && openIdx > 0) {
+                                                val pre = token.substring(0, openIdx)
+                                                textBuffer.append(pre)
+                                                answerDelta = pre
+                                            }
+                                            inThinking = true
+                                            if (!thinkingNotified) {
+                                                thinkingNotified = true
+                                                onThinkingActiveChanged?.invoke(true)
+                                            }
+                                            val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
+                                            val closeInRest = indexOfThinkClose(afterOpen)
+                                            if (closeInRest >= 0) {
+                                                thinkingBuffer.append(afterOpen.substring(0, closeInRest))
+                                                inThinking = false
+                                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                                val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
+                                                if (after.isNotBlank()) {
+                                                    textBuffer.append(after)
+                                                    answerDelta = (answerDelta ?: "") + after
+                                                }
+                                            } else if (afterOpen.isNotBlank()) {
+                                                thinkingBuffer.append(afterOpen)
+                                            }
+                                        }
+                                        closeIdx >= 0 -> {
+                                            if (inThinking && closeIdx > 0) {
+                                                thinkingBuffer.append(token.substring(0, closeIdx))
+                                            }
+                                            inThinking = false
+                                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                            val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
+                                            if (after.isNotBlank()) {
+                                                textBuffer.append(after)
+                                                answerDelta = after
+                                            }
+                                        }
+                                        inThinking -> {
+                                            thinkingBuffer.append(token)
+                                            val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
+                                            if (early != null) {
+                                                thinkingBuffer.clear()
+                                                thinkingBuffer.append(early.first)
+                                                textBuffer.append(early.second)
+                                                inThinking = false
+                                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                                answerDelta = early.second
+                                            }
+                                        }
+                                        else -> {
+                                            textBuffer.append(token)
+                                            answerDelta = token
+                                        }
+                                    }
+
+                                    aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                                    val visible = textBuffer.toString()
+                                    aiNode.text = visible
+                                    onVoiceTranscriptUpdated(visible)
+                                    if (!answerDelta.isNullOrEmpty()) {
+                                        onVisibleTextDelta?.invoke(answerDelta, visible)
+                                    }
+                                    onDisplayRefresh()
+                                }
+                                is InferenceEvent.Complete -> {
+                                    if (inThinking || textBuffer.isBlank()) {
+                                        val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
+                                        thinkingBuffer.clear()
+                                        thinkingBuffer.append(salvaged.first)
+                                        textBuffer.clear()
+                                        textBuffer.append(salvaged.second)
+                                        inThinking = false
+                                        aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                                        aiNode.text = textBuffer.toString()
+                                        onVoiceTranscriptUpdated(aiNode.text)
+                                    }
+                                    val duration = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                    aiNode.latencyMs = duration
+                                    aiNode.completionTokens = tokenCount
+                                    aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                                    if (tokenCount > 0) {
+                                        aiNode.tokensPerSec = (tokenCount * 1000f) / duration
+                                    }
+
+                                    aiNode.isGenerating = false
+                                    aiNode.isError = false
+                                    onGenerationStateChanged(false)
+                                    onDisplayRefresh()
+                                    onInferenceCompleted(aiNode, textBuffer.toString())
+                                    gotComplete = true
+                                }
+                                is InferenceEvent.Error -> {
+                                    gotError = true
+                                    lastErrorCode = event.code
+                                    lastErrorMessage = event.message
+                                    aiNode.isError = true
+                                    aiNode.text = "Inference Error: ${event.message}"
+                                    onDisplayRefresh()
+                                }
+                                is InferenceEvent.ConsentRequired -> {}
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: BindXException) {
+                        gotError = true
+                        lastErrorCode = e.errorCode
+                        lastErrorMessage = e.message ?: lastErrorMessage
+                    } catch (e: Exception) {
+                        val bx = generateSequence(e as Throwable?) { it.cause }
+                            .filterIsInstance<BindXException>()
+                            .firstOrNull()
+                        if (bx != null) {
+                            gotError = true
+                            lastErrorCode = bx.errorCode
+                            lastErrorMessage = bx.message ?: lastErrorMessage
+                        } else {
+                            gotError = true
+                            lastErrorCode = 500
+                            lastErrorMessage = e.message ?: "Unexpected inference failure"
+                        }
+                    }
+
+                    if (gotComplete) {
+                        succeeded = true
+                        break
+                    }
+                    if (gotError && LlmRetryPolicy.shouldRetry(attempt, lastErrorCode)) {
+                        continue
+                    }
+                    break
                 }
 
-                val request = InferenceRequest(
-                    requestId = UUID.randomUUID().toString(),
-                    sessionId = conversationTree.sessionId,
-                    prompt = cleanedPrompt,
-                    systemPrompt = if (isImageGen) null else customSystemPrompt.takeIf { it.isNotBlank() },
-                    modality = effectiveModality,
-                    preferredModelId = chosenModel?.id,
-                    allowCloudFallback = false,
-                    maxTokens = 1024
-                )
-
-                client.streamEvents(request).collect { event ->
-                    when (event) {
-                        is InferenceEvent.Routing -> {
-                            aiNode.route = event.route
-                            onDisplayRefresh()
-                        }
-                        is InferenceEvent.Token -> {
-                            val token = event.text
-                            tokenCount++
-                            val openIdx = indexOfThinkOpen(token)
-                            val closeIdx = indexOfThinkClose(token)
-                            var answerDelta: String? = null
-                            when {
-                                openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
-                                    // Prefix before open tag is answer
-                                    if (!inThinking && openIdx > 0) {
-                                        val pre = token.substring(0, openIdx)
-                                        textBuffer.append(pre)
-                                        answerDelta = pre
-                                    }
-                                    inThinking = true
-                                    if (!thinkingNotified) {
-                                        thinkingNotified = true
-                                        onThinkingActiveChanged?.invoke(true)
-                                    }
-                                    val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
-                                    val closeInRest = indexOfThinkClose(afterOpen)
-                                    if (closeInRest >= 0) {
-                                        thinkingBuffer.append(afterOpen.substring(0, closeInRest))
-                                        inThinking = false
-                                        if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                        val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
-                                        if (after.isNotBlank()) {
-                                            textBuffer.append(after)
-                                            answerDelta = (answerDelta ?: "") + after
-                                        }
-                                    } else if (afterOpen.isNotBlank()) {
-                                        thinkingBuffer.append(afterOpen)
-                                    }
-                                }
-                                closeIdx >= 0 -> {
-                                    if (inThinking && closeIdx > 0) {
-                                        thinkingBuffer.append(token.substring(0, closeIdx))
-                                    }
-                                    inThinking = false
-                                    if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                    val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
-                                    if (after.isNotBlank()) {
-                                        textBuffer.append(after)
-                                        answerDelta = after
-                                    }
-                                }
-                                inThinking -> {
-                                    thinkingBuffer.append(token)
-                                    // Mid-stream: promote spoken answer as soon as a clear marker/tail appears
-                                    val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
-                                    if (early != null) {
-                                        thinkingBuffer.clear()
-                                        thinkingBuffer.append(early.first)
-                                        textBuffer.append(early.second)
-                                        inThinking = false
-                                        if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                        answerDelta = early.second
-                                    }
-                                }
-                                else -> {
-                                    textBuffer.append(token)
-                                    answerDelta = token
-                                }
-                            }
-
-                            aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
-                            val visible = textBuffer.toString()
-                            aiNode.text = visible
-                            onVoiceTranscriptUpdated(visible)
-                            if (!answerDelta.isNullOrEmpty()) {
-                                onVisibleTextDelta?.invoke(answerDelta, visible)
-                            }
-                            onDisplayRefresh()
-                        }
-                        is InferenceEvent.Complete -> {
-                            // Unclosed think / answer buried in CoT (some models): salvage before TTS
-                            if (inThinking || textBuffer.isBlank()) {
-                                val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
-                                thinkingBuffer.clear()
-                                thinkingBuffer.append(salvaged.first)
-                                textBuffer.clear()
-                                textBuffer.append(salvaged.second)
-                                inThinking = false
-                                aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
-                                aiNode.text = textBuffer.toString()
-                                onVoiceTranscriptUpdated(aiNode.text)
-                            }
-                            val duration = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
-                            aiNode.latencyMs = duration
-                            aiNode.completionTokens = tokenCount
-                            aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
-                            if (tokenCount > 0) {
-                                aiNode.tokensPerSec = (tokenCount * 1000f) / duration
-                            }
-
-                            aiNode.isGenerating = false
-                            onGenerationStateChanged(false)
-                            onDisplayRefresh()
-                            onInferenceCompleted(aiNode, textBuffer.toString())
-                        }
-                        is InferenceEvent.Error -> {
-                            aiNode.isGenerating = false
-                            aiNode.isError = true
-                            aiNode.text = "Inference Error: ${event.message}"
-                            onGenerationStateChanged(false)
-                            onDisplayRefresh()
-                        }
-                        is InferenceEvent.ConsentRequired -> {}
+                if (!succeeded) {
+                    aiNode.isGenerating = false
+                    aiNode.isError = true
+                    if (aiNode.text.isBlank() || aiNode.text.startsWith("Retrying")) {
+                        aiNode.text = "Inference Error: $lastErrorMessage"
+                    }
+                    onGenerationStateChanged(false)
+                    onDisplayRefresh()
+                    if (lastErrorMessage.isNotBlank()) {
+                        onInferenceFailed?.invoke(lastErrorCode, lastErrorMessage)
                     }
                 }
             } catch (e: CancellationException) {
@@ -239,16 +310,12 @@ class InferenceCoordinator {
                 }
                 onGenerationStateChanged(false)
                 onDisplayRefresh()
-            } catch (e: Exception) {
-                aiNode.isGenerating = false
-                aiNode.isError = true
-                aiNode.text = "Error: ${e.message}"
-                onGenerationStateChanged(false)
-                onDisplayRefresh()
             } finally {
-                aiNode.isGenerating = false
-                onGenerationStateChanged(false)
-                onDisplayRefresh()
+                if (!succeeded) {
+                    aiNode.isGenerating = false
+                    onGenerationStateChanged(false)
+                    onDisplayRefresh()
+                }
             }
         }
     }

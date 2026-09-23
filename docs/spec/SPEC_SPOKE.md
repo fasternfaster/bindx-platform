@@ -77,12 +77,13 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 
 ---
 
-## 4. Session Lifecycle, Diarization & Action Hooks (`SPOKE-05`..`SPOKE-08`)
+## 4. Session Lifecycle, Diarization, Analytics & Crash Logging (`SPOKE-05`..`SPOKE-09`)
 *   **Session Lifecycle & Lineage (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint, continue, and omit-id operations across AIDL, propagating parent and branch identifiers into audit tables.
 *   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Mid-session model switching parses previous history into a collapsible card: `(Previous context from other model)`.
 *   **Client-Side Audio Preprocessing (`SPOKE-06.1` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1), `SPOKE-06.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission (`SPOKE-06.1`), and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2") (`SPOKE-06.2`).
 *   **Multimodal Voice Action Hooks (`SPOKE-07.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1) Camera capture intents and SAF document pickers (`ACTION_OPEN_DOCUMENT`) can be triggered directly from the voice overlay HUD to attach context during speech.
 *   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) Scheduled text vs media purges, persistent aggregate statistical graphs, and full audit export/import.
+*   **Automatic Crash Logging (`SPOKE-09.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Capture uncaught Java/Kotlin exceptions and native crashes for BindX Runtime and Spoke Chat into a local on-device store (ring buffer / files under app private storage), with optional Inspector export. Does not require network; respects privacy (no automatic cloud upload). Deferred — not part of the active voice bug sprint.
 
 ---
 

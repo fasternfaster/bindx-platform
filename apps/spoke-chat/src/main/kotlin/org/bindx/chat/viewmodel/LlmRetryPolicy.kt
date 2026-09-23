@@ -1,0 +1,38 @@
+package org.bindx.chat.viewmodel
+
+/**
+ * Chat-side TEXT_LLM retry after BindX onError.
+ * Initial attempt is silent; each retry shows [retryMessage].
+ */
+object LlmRetryPolicy {
+    /** Number of retries after the first failed attempt (not counting the first try). */
+    const val MAX_RETRIES = 3
+
+    /** Total stream attempts = 1 initial + MAX_RETRIES. */
+    const val MAX_ATTEMPTS = 1 + MAX_RETRIES
+
+    fun delayMsBeforeRetry(retryIndex: Int): Long {
+        // retryIndex is 1..MAX_RETRIES
+        return when (retryIndex) {
+            1 -> 400L
+            2 -> 800L
+            else -> 1200L
+        }
+    }
+
+    /**
+     * @param retryIndex 1-based retry number (1..MAX_RETRIES)
+     */
+    fun retryMessage(retryIndex: Int): String {
+        val n = retryIndex.coerceIn(1, MAX_RETRIES)
+        return "Retrying $n/$MAX_RETRIES..."
+    }
+
+    fun shouldRetry(attemptIndex: Int, errorCode: Int?): Boolean {
+        // attemptIndex is 1-based completed attempts so far
+        if (attemptIndex >= MAX_ATTEMPTS) return false
+        // Do not retry user cancel
+        if (errorCode == 499) return false
+        return true
+    }
+}

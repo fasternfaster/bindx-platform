@@ -52,7 +52,8 @@ class AudioStreamHandler(
         var chunkCount: Int = 0,
         var lastPartial: String = "",
         val deathRecipient: IBinder.DeathRecipient,
-        var workerJob: Job? = null
+        var workerJob: Job? = null,
+        val bargeConfirm: Boolean = false
     )
 
     fun handleStartAudioStream(
@@ -81,7 +82,9 @@ class AudioStreamHandler(
             startTimeMs = System.currentTimeMillis(),
             chunkChannel = channel,
             pcmOutputStream = ByteArrayOutputStream(),
-            deathRecipient = deathRecipient
+            deathRecipient = deathRecipient,
+            bargeConfirm = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true
+                || request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
         )
 
         activeSessions[request.requestId] = session
@@ -220,13 +223,18 @@ class AudioStreamHandler(
             // Drain remaining frames from Sherpa-ONNX stream
             app.sherpaSttEngine.inputFinished()
             val finalTranscript = app.sherpaSttEngine.getPartial().trim()
+
+            // Audit BEFORE onFinalTranscript: BindXClient closes the callbackFlow on final
+            // and awaitClose calls cancelInference, which cancels this workerJob. Writing
+            // under NonCancellable keeps continuous-voice STT rows from being dropped.
+            withContext(NonCancellable) {
+                finalizeSessionAudit(session, finalTranscript)
+            }
             try {
                 session.callback.onFinalTranscript(finalTranscript)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to dispatch onFinalTranscript: ${e.message}")
             }
-
-            finalizeSessionAudit(session, finalTranscript)
         } catch (e: Exception) {
             Log.e(TAG, "Exception during audio stream processing: ${e.message}", e)
             try {
@@ -265,7 +273,11 @@ class AudioStreamHandler(
                 responseText = finalTranscript,
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
-                routeUsed = "Sherpa-ONNX Streaming STT",
+                routeUsed = if (session.bargeConfirm) {
+                    "Sherpa-ONNX Streaming STT [barge-confirm]"
+                } else {
+                    "Sherpa-ONNX Streaming STT"
+                },
                 durationMs = durationMs
             )
         )

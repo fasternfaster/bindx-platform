@@ -12,6 +12,7 @@ import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
 import org.bindx.chat.audio.AudioAssistant
 import org.bindx.chat.audio.TtsPlaybackState
+import org.bindx.chat.audio.VoiceInferenceFailure
 import org.bindx.chat.ui.components.LiveVoiceState
 
 class VoiceCoordinator(private val context: Context) {
@@ -58,7 +59,7 @@ class VoiceCoordinator(private val context: Context) {
             },
             onSpeechPartial = { partial ->
                 if (partial.isNotBlank() && aiVoiceTranscript.isNotBlank()) {
-                    // New user speech — clear prior AI line from the live overlay.
+                    // New user speech ï¿½ clear prior AI line from the live overlay.
                     aiVoiceTranscript = ""
                 }
                 userVoiceTranscript = partial
@@ -159,12 +160,17 @@ class VoiceCoordinator(private val context: Context) {
     }
 
     fun stopVoiceMode() {
-        // Stop always leaves voice mode (do not stall on Hub STT busy — that made Stop a no-op
-        // while hubStreamJob was collecting Lane 4 audio).
+        // Stop always leaves voice mode. If Lane 4 STT is active (incl. post-barge),
+        // soft-end so Final can save the user turn into chat history.
         stopTranscribeTick()
         audioAssistant?.isContinuousMode = false
         audioAssistant?.stopSpeaking()
-        audioAssistant?.forceStopHubVoice()
+        val sttBusy = audioAssistant?.isHubSttBusy == true || audioAssistant?.isHubSttRecording == true
+        if (sttBusy) {
+            audioAssistant?.softEndHubVoiceForHistory()
+        } else {
+            audioAssistant?.forceStopHubVoice()
+        }
         isListening = false
         showVoiceOverlay = false
         workingHint = ""
@@ -238,9 +244,25 @@ class VoiceCoordinator(private val context: Context) {
     }
 
     /** After answer TTS: re-arm listen in live voice; tests close the overlay. */
+
+    /** TEXT_LLM onError while voice overlay is up: show failure and re-arm listen (no THINKING freeze). */
+    fun onBindXInferenceFailed(errorMessage: String) {
+        stopTranscribeTick()
+        workingHint = ""
+        aiVoiceTranscript = VoiceInferenceFailure.overlayMessage(errorMessage)
+        android.util.Log.e("SpokeChat", "TEST_CHAT_LLM_ERROR: ${aiVoiceTranscript}")
+        if (VoiceInferenceFailure.shouldRearmListen(showVoiceOverlay, audioAssistant?.isContinuousMode == true)) {
+            voiceState = LiveVoiceState.LISTENING
+            isListening = true
+            audioAssistant?.startListening()
+        } else if (showVoiceOverlay) {
+            voiceState = LiveVoiceState.LISTENING
+            isListening = false
+        }
+    }
     fun onAnswerSpeakFinished() {
         if (showVoiceOverlay && audioAssistant?.isContinuousMode == true) {
-            // AudioAssistant already re-arms mic via startListeningAfterDelay — do not
+            // AudioAssistant already re-arms mic via startListeningAfterDelay ï¿½ do not
             // call startListening again (that double-opened Lane 4 and raced STT).
             // Keep aiVoiceTranscript visible until the user starts speaking again.
             stopTranscribeTick()

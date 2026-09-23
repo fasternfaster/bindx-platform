@@ -171,6 +171,14 @@ class VoipAudioSession(private val context: Context) {
         return st
     }
 
+    /** 0f..1f playback gain on the VoIP AudioTrack (barge nominate duck). */
+    fun setPlaybackVolume(gain: Float) {
+        try {
+            audioTrack?.setVolume(gain.coerceIn(0f, 1f))
+        } catch (_: Exception) {
+        }
+    }
+
     /** Write 16-bit mono PCM at [SAMPLE_RATE]. Blocks until written or session closed. */
     fun writePcm16(pcm: ByteArray, offset: Int = 0, length: Int = pcm.size - offset): Int {
         val track = audioTrack ?: return -1
@@ -247,8 +255,19 @@ class VoipAudioSession(private val context: Context) {
         try { audioRecord?.release() } catch (_: Exception) {}
         audioTrack = null
         audioRecord = null
+        // Drop VoIP focus and leave communication/"mic mode" so other apps play at full volume.
+        abandonVoipAudioFocus()
         restoreAudioMode()
-        Log.i(TAG, "TEST_VOIP_SESSION_CLOSE")
+        try {
+            if (audioManager.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                audioManager.mode = AudioManager.MODE_NORMAL
+            }
+        } catch (_: Exception) {}
+        try {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = false
+        } catch (_: Exception) {}
+        Log.i(TAG, "TEST_VOIP_SESSION_CLOSE mode=${audioManager.mode}")
     }
 
 

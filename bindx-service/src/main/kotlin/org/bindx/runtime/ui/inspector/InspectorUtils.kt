@@ -171,9 +171,23 @@ sealed class ChatDisplayTurn {
     data class VoiceTurn(val chunks: List<InferenceAuditLog>) : ChatDisplayTurn()
 }
 
+
+/** Silence or barge-confirm test inference — kept in DB, optional to hide in UI. */
+fun isNonTurnStt(log: InferenceAuditLog): Boolean {
+    if (!log.modality.trim().equals("STT", ignoreCase = true)) return false
+    val route = log.routeUsed.orEmpty()
+    if (route.contains("barge-confirm", ignoreCase = true) || route.contains("barge_confirm", ignoreCase = true)) {
+        return true
+    }
+    val sid = log.sessionId.orEmpty()
+    if (sid.contains("barge_confirm", ignoreCase = true)) return true
+    return log.responseText.isNullOrBlank()
+}
+
 fun coalesceSessionLogsForChat(
     logs: List<InferenceAuditLog>,
-    hideVoiceChrome: Boolean = false
+    hideVoiceChrome: Boolean = false,
+    hideNonTurnStt: Boolean = false
 ): List<ChatDisplayTurn> {
     if (logs.isEmpty()) return emptyList()
     val sorted = logs.sortedBy { it.timestamp }
@@ -185,8 +199,12 @@ fun coalesceSessionLogsForChat(
         val mod = log.modality.trim().uppercase()
         when (mod) {
             "STT" -> {
-                pendingStt = log
-                i++
+                if (hideNonTurnStt && isNonTurnStt(log)) {
+                    i++
+                } else {
+                    pendingStt = log
+                    i++
+                }
             }
             "TTS" -> {
                 val group = mutableListOf(log)

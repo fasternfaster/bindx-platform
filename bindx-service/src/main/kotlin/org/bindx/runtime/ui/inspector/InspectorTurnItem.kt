@@ -493,14 +493,6 @@ fun CompactVoiceTurnItem(
                 )
 
                 DisableSelection {
-                    if (!isTts) {
-                        val sttHint = primary.promptText.orEmpty()
-                        if (extractAudioPathHints(sttHint).isNotEmpty() || sttHint.contains("data:audio")) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            InspectorAudioPlayerCard(modality = "STT", audioText = sttHint)
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(6.dp))
                     if (isTts) {
                         VoiceChromeRow(
@@ -625,7 +617,19 @@ fun SttVoiceChrome(
     val hasReplay = hints.isNotEmpty()
     if (!showDetails && !hasReplay) return
     val model = shortModelTag(stt.routeUsed)
+    val audioText = when {
+        !stt.promptText.isNullOrBlank() && (
+            extractAudioPathHints(stt.promptText).isNotEmpty() ||
+                stt.promptText!!.contains("data:audio")
+            ) -> stt.promptText!!
+        !stt.responseText.isNullOrBlank() && (
+            extractAudioPathHints(stt.responseText).isNotEmpty() ||
+                stt.responseText!!.contains("data:audio")
+            ) -> stt.responseText!!
+        else -> hints.joinToString(" ") { "file:$it" }
+    }
     if (showDetails) {
+        // Voice details ON: full Listen/scrub player + meta (not icon-only SpeakBar).
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -651,9 +655,10 @@ fun SttVoiceChrome(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (hasReplay) {
-                InspectorSpeakBar(audioHints = hints, accent = Color(0xFF80D8FF))
-            }
+        }
+        if (hasReplay) {
+            Spacer(modifier = Modifier.height(6.dp))
+            InspectorAudioPlayerCard(modality = "STT", audioText = audioText)
         }
         val transcript = (stt.responseText ?: "").trim()
         val retainedNote = if (hasReplay) {
@@ -675,12 +680,14 @@ fun SttVoiceChrome(
             }
         )
     } else if (hasReplay) {
+        // Voice details OFF: compact speaker / pause / replay only.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End
         ) {
-            InspectorSpeakBar(audioHints = hints, accent = Color(0xFF80D8FF))
+            InspectorSpeakBar(audioHints = hints)
         }
     }
 }
+

@@ -770,14 +770,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // Update session title if first message
         if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
             conversationTree.title = rawPrompt.take(28)
-            sessionManager.saveSession(conversationTree)
-            sessionsList.clear()
-            sessionsList.addAll(sessionManager.getSessions())
         }
 
         // Create AI placeholder node
         val aiNode = conversationTree.appendChild(userNode.id, "AI", "")
         aiNode.isGenerating = true
+
+        // Persist user prompt immediately (voice and text) so history is not lost if LLM fails.
+        sessionManager.saveSession(conversationTree)
+        sessionsList.clear()
+        sessionsList.addAll(sessionManager.getSessions())
 
         refreshDisplayMessages()
 
@@ -889,7 +891,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     // Text mode SERIAL unchanged — no auto-speak.
                 }
             },
-            onGenerationStateChanged = { generating ->
+            onInferenceRetrying = { _, _, message ->
+                Log.i(TAG, "TEST_CHAT_LLM_RETRY: $message")
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.voiceState = LiveVoiceState.THINKING
+                    voiceCoordinator.updateWorkingHint(message)
+                    voiceCoordinator.aiVoiceTranscript = message
+                }
+            },            onInferenceFailed = { _, message ->
+                Log.e(TAG, "TEST_CHAT_LLM_ERROR: $message")
+                sessionManager.saveSession(conversationTree)
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.onBindXInferenceFailed(message)
+                }
+            },            onGenerationStateChanged = { generating ->
                 isGenerating = generating
             }
         )
@@ -938,7 +953,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessionsList.clear()
                 sessionsList.addAll(sessionManager.getSessions())
             },
-            onGenerationStateChanged = { generating ->
+            onInferenceRetrying = { _, _, message ->
+                Log.i(TAG, "TEST_CHAT_LLM_RETRY: $message")
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.voiceState = LiveVoiceState.THINKING
+                    voiceCoordinator.updateWorkingHint(message)
+                    voiceCoordinator.aiVoiceTranscript = message
+                }
+            },            onInferenceFailed = { _, message ->
+                Log.e(TAG, "TEST_CHAT_LLM_ERROR: $message")
+                sessionManager.saveSession(conversationTree)
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.onBindXInferenceFailed(message)
+                }
+            },            onGenerationStateChanged = { generating ->
                 isGenerating = generating
             }
         )
@@ -973,7 +1001,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessionsList.clear()
                 sessionsList.addAll(sessionManager.getSessions())
             },
-            onGenerationStateChanged = { generating ->
+            onInferenceRetrying = { _, _, message ->
+                Log.i(TAG, "TEST_CHAT_LLM_RETRY: $message")
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.voiceState = LiveVoiceState.THINKING
+                    voiceCoordinator.updateWorkingHint(message)
+                    voiceCoordinator.aiVoiceTranscript = message
+                }
+            },            onInferenceFailed = { _, message ->
+                Log.e(TAG, "TEST_CHAT_LLM_ERROR: $message")
+                sessionManager.saveSession(conversationTree)
+                if (voiceCoordinator.showVoiceOverlay) {
+                    voiceCoordinator.onBindXInferenceFailed(message)
+                }
+            },            onGenerationStateChanged = { generating ->
                 isGenerating = generating
             }
         )
