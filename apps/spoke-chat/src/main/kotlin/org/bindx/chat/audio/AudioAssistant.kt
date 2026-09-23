@@ -54,26 +54,76 @@ class AudioAssistant(
     private val onError: ((String) -> Unit)? = null
 ) {
     private val TAG = "SpokeAudioAssistant"
-    var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
     /** Fired after barge-in cancels TTS and schedules STT (tap or VAD). */
     var onBargeInListening: (() -> Unit)? = null
     /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
-    private var textToSpeech: TextToSpeech? = null
-    private var mediaPlayer: MediaPlayer? = null
     /** Live-voice VoIP AEC session (SPOKE-04.1/04.2); null when idle / platform STT owns mic. */
     private var voipSession: VoipAudioSession? = null
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private var ttsJob: Job? = null
-    /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
-    private var ttsGeneration: Long = 0L
-    /** Inbox of sanitized sentence chunks for the current utterance (prefetch producer). */
-    private var chunkInbox: Channel<String>? = null
-    /** Chunks that arrived before beginUtterance opened the inbox (or after close). */
-    private val pendingSpeakChunks = ArrayDeque<String>()
-    private var isTtsInitialized = false
+    private val ttsHost: TtsPlayback.Host = object : TtsPlayback.Host {
+        override val lock: Any get() = this@AudioAssistant
+        override val isContinuousMode: Boolean get() = this@AudioAssistant.isContinuousMode
+        override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
+        override fun onError(message: String) { onError?.invoke(message) }
+        override fun stopBargeInMonitor() { barge.stopBargeInMonitor() }
+        override fun onTtsPlaybackStarted() { this@AudioAssistant.onTtsPlaybackStarted() }
+        override fun requestTtsAudioFocus(): Boolean = this@AudioAssistant.requestTtsAudioFocus()
+        override fun abandonTtsAudioFocus() { this@AudioAssistant.abandonTtsAudioFocus() }
+        override fun applyBargeInDuck(player: MediaPlayer?) { this@AudioAssistant.applyBargeInDuck(player) }
+        override fun applyPlaybackAudioAttributes(player: MediaPlayer) {
+            this@AudioAssistant.applyPlaybackAudioAttributes(player)
+        }
+        override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
+        override fun startListeningAfterDelay() { this@AudioAssistant.startListeningAfterDelay() }
+        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
+    }
+    private val tts: TtsPlayback = TtsPlayback(
+        context = context,
+        scope = scope,
+        hubClientProvider = hubClientProvider,
+        host = ttsHost,
+    )
+    var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)?
+        get() = tts.onPlaybackStateChanged
+        set(value) { tts.onPlaybackStateChanged = value }
+    val playbackState: TtsPlaybackState get() = tts.playbackState
+
+    fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) =
+        tts.speak(text, preferredVoice, onDone)
+
+    fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) =
+        tts.beginStreamingSpeak(preferredVoice, onDone)
+
+    fun enqueueSpeakChunk(text: String) = tts.enqueueSpeakChunk(text)
+
+    fun finishSpeakQueue() = tts.finishSpeakQueue()
+
+    /** Cancel playback, drop the cached WAV, and return to idle. */
+    fun stopSpeaking() = tts.stopSpeaking()
+
+    /** Freeze the current player and keep the cached WAV so it can resume. */
+    fun pauseSpeaking() = tts.pauseSpeaking()
+
+    /**
+     * Continue a paused player from the pause point.
+     * If nothing is paused, speak the last utterance again from the start.
+     */
+    fun resumeSpeaking() = tts.resumeSpeaking()
+
+    /**
+     * Replay the cached WAV from the beginning.
+     * Unlike [resumeSpeaking], this does not continue from a pause point.
+     * If no WAV is cached, speak the last utterance again.
+     */
+    fun restartSpeaking() = tts.restartSpeaking()
+
+    fun cachedUtteranceMatches(text: String): Boolean = tts.cachedUtteranceMatches(text)
+
+    fun playQuickAck(phrase: String = "Okay.") = tts.playQuickAck(phrase)
+
     private var speechStartTime = 0L
     var isContinuousMode = false
 
@@ -93,14 +143,6 @@ class AudioAssistant(
     private val sttPcmChunks = mutableListOf<ByteArray>()
     private var lastResultAudioUri: android.net.Uri? = null
 
-    private var isTtsPlaying = false
-    private var isTtsPaused = false
-    private var lastSpeakText: String? = null
-    private var lastPreferredVoice: String? = null
-    private var lastOnDone: (() -> Unit)? = null
-    private var lastWavFile: File? = null
-    var playbackState: TtsPlaybackState = TtsPlaybackState.IDLE
-        private set
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRunnable: Runnable? = null
 
@@ -113,9 +155,9 @@ class AudioAssistant(
         override val isContinuousMode: Boolean
             get() = this@AudioAssistant.isContinuousMode
         override val isTtsPlaying: Boolean
-            get() = this@AudioAssistant.isTtsPlaying
+            get() = tts.isTtsPlaying
         override val ttsOrLoading: Boolean
-            get() = isTtsPlaying ||
+            get() = tts.isTtsPlaying ||
                 playbackState == TtsPlaybackState.PLAYING ||
                 playbackState == TtsPlaybackState.LOADING
         override val auditSessionId: String?
@@ -161,17 +203,14 @@ class AudioAssistant(
                 stopSpeaking()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                try { mediaPlayer?.setVolume(0.2f, 0.2f) } catch (_: Exception) {}
+                try { tts.mediaPlayer?.setVolume(0.2f, 0.2f) } catch (_: Exception) {}
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
-                try { mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
+                try { tts.mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
             }
         }
     }
 
-    init {
-        initTts()
-    }
 
     companion object {
         private const val BARGE_IN_DUCK_VOLUME = 0.32f
@@ -214,32 +253,7 @@ class AudioAssistant(
         pendingRunnable = null
     }
 
-    private fun notifyPlayback(state: TtsPlaybackState) {
-        playbackState = state
-        when (state) {
-            TtsPlaybackState.PLAYING -> VoiceCapture.event("tts_play_start")
-            TtsPlaybackState.IDLE, TtsPlaybackState.PAUSED -> VoiceCapture.event(
-                "tts_play_end",
-                mapOf("state" to state.name)
-            )
-            else -> Unit
-        }
-        val cb = onPlaybackStateChanged
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            cb?.invoke(state)
-        } else {
-            mainHandler.post { cb?.invoke(state) }
-        }
-    }
 
-    private fun finishPlayback(onDone: (() -> Unit)?) {
-        barge.stopBargeInMonitor()
-        isTtsPlaying = false
-        isTtsPaused = false
-        abandonTtsAudioFocus()
-        notifyPlayback(TtsPlaybackState.IDLE)
-        onDone?.invoke()
-    }
 
     private fun muteSystemBeep() {
         try {
@@ -330,7 +344,7 @@ class AudioAssistant(
 
     private fun setTtsPlaybackGain(gain: Float) {
         val g = gain.coerceIn(0f, 1f)
-        try { mediaPlayer?.setVolume(g, g) } catch (_: Exception) {}
+        try { tts.mediaPlayer?.setVolume(g, g) } catch (_: Exception) {}
         try { voipSession?.setPlaybackVolume(g) } catch (_: Exception) {}
     }
 
@@ -375,7 +389,7 @@ class AudioAssistant(
         ttsPlayStartedAtMs = System.currentTimeMillis()
         // Step 2.5: Silero v5 (with context window) on VoIP post-AEC PCM.
         barge.startBargeInMonitor()
-        try { mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
+        try { tts.mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
     }
 
 
@@ -447,9 +461,9 @@ class AudioAssistant(
             )
         )
         barge.stopBargeInMonitor(releaseRecord = false)
-        synchronized(this) { stopSpeakingLocked(bumpGeneration = true, clearCache = true) }
+        synchronized(this) { tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true) }
         abandonTtsAudioFocus()
-        notifyPlayback(TtsPlaybackState.IDLE)
+        tts.notifyPlayback(TtsPlaybackState.IDLE)
         isContinuousMode = true
         cancelPending()
         val notify = onBargeInListening
@@ -466,7 +480,7 @@ class AudioAssistant(
             return
         }
         pendingRunnable = Runnable {
-            if (isContinuousMode && !isTtsPlaying) {
+            if (isContinuousMode && !tts.isTtsPlaying) {
                 startListening()
             }
         }
@@ -477,29 +491,6 @@ class AudioAssistant(
         }
     }
 
-    private fun initTts() {
-        val t0 = System.currentTimeMillis()
-        try {
-            textToSpeech = TextToSpeech(context, { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    textToSpeech?.language = Locale.US
-                    isTtsInitialized = true
-                    val dt = System.currentTimeMillis() - t0
-                    Log.i(TAG, "Local TextToSpeech initialized in ${dt}ms")
-                } else {
-                    Log.w(TAG, "Local TextToSpeech initialization failed: $status")
-                }
-            }, "com.google.android.tts")
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed binding Google TTS explicitly, falling back to default: ${e.message}")
-            textToSpeech = TextToSpeech(context) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    textToSpeech?.language = Locale.US
-                    isTtsInitialized = true
-                }
-            }
-        }
-    }
 
     fun startListening() {
         cancelPending()
@@ -597,15 +588,15 @@ class AudioAssistant(
                             error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
                             error == 11 // ERROR_SERVER_DISCONNECTED
                         if (isContinuousMode && soft) {
-                            if (isTtsPlaying) {
+                            if (tts.isTtsPlaying) {
                                 mainHandler.postDelayed({
-                                    if (isContinuousMode && isTtsPlaying && speechRecognizer == null) {
+                                    if (isContinuousMode && tts.isTtsPlaying && speechRecognizer == null) {
                                         startListening()
                                     }
                                 }, 200L)
                             } else {
                                 mainHandler.postDelayed({
-                                    if (isContinuousMode && !isTtsPlaying && speechRecognizer == null) {
+                                    if (isContinuousMode && !tts.isTtsPlaying && speechRecognizer == null) {
                                         startListening()
                                     }
                                 }, 250L)
@@ -647,14 +638,14 @@ class AudioAssistant(
                         val text = matches?.firstOrNull() ?: ""
                         if (text.isNotBlank()) {
                             // Instant barge-in when user speaks actual words (STT already owns mic)
-                            if (isTtsPlaying || textToSpeech?.isSpeaking == true) {
+                            if (tts.isTtsPlaying || tts.platformSpeaking) {
                                 Log.i(TAG, "Barge-in words detected: \"$text\"! Interrupting TTS.")
                                 barge.stopBargeInMonitor()
                                 synchronized(this@AudioAssistant) {
-                                    stopSpeakingLocked(bumpGeneration = true, clearCache = true)
+                                    tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true)
                                 }
                                 abandonTtsAudioFocus()
-                                notifyPlayback(TtsPlaybackState.IDLE)
+                                tts.notifyPlayback(TtsPlaybackState.IDLE)
                                 // Keep current SpeechRecognizer session capturing.
                             }
                             onSpeechPartial?.invoke(text)
@@ -806,644 +797,37 @@ class AudioAssistant(
         barge.bargeInRing.clear()
     }
 
-    fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text Ã¢â€°Â  display text: strip markdown/symbols before Piper/platform TTS.
-        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
-
-        if (cleanText.isEmpty()) {
-            onDone?.invoke()
-            return
-        }
-
-        val chunks = SpeechTextSanitizer.splitSentences(cleanText).ifEmpty { listOf(cleanText) }
-        beginUtterance(preferredVoice, onDone, seedText = cleanText)
-        val inbox = chunkInbox
-        if (inbox == null) {
-            // Platform TTS path already started in beginUtterance
-            return
-        }
-        // Do not replace ttsJob Ã¢â‚¬â€ beginUtterance already launched the consumer.
-        scope.launch {
-            try {
-                for (chunk in chunks) {
-                    ensureActive()
-                    inbox.send(chunk)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed queueing TTS chunks: ${e.message}")
-            } finally {
-                inbox.close()
-            }
-        }
-    }
-
-    /**
-     * Start a streaming utterance (OVERLAP). Subsequent [enqueueSpeakChunk] calls feed the
-     * prefetch queue; [finishSpeakQueue] closes it so [onDone] runs after the last WAV.
-     */
-    fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        beginUtterance(preferredVoice, onDone, seedText = null)
-    }
-
-    fun enqueueSpeakChunk(text: String) {
-        val clean = SpeechTextSanitizer.sanitizeForSpeech(text)
-        if (clean.isEmpty()) return
-        lastSpeakText = listOfNotNull(lastSpeakText?.takeIf { it.isNotBlank() }, clean).joinToString(" ")
-        val inbox = chunkInbox
-        if (inbox != null) {
-            val sent = inbox.trySend(clean)
-            if (sent.isSuccess) {
-                Log.i(TAG, "TTS enqueue chunk '${clean.take(40)}'")
-                return
-            }
-            // Inbox closed mid-utterance (finishSpeakQueue raced) â€” keep text for platform fallback.
-            Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${clean.take(40)}'")
-            synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
-            return
-        }
-        // No active utterance yet: buffer. VoiceCoordinator.beginStreamingSpeak / finishSpeakQueue
-        // will open the inbox and flush, or fall back to platform TTS.
-        Log.w(TAG, "enqueueSpeakChunk no inbox yet; buffering '${clean.take(40)}'")
-        synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
-    }
-
-    fun finishSpeakQueue() {
-        flushPendingSpeakChunks()
-        val inbox = chunkInbox
-        if (inbox != null) {
-            inbox.close()
-            return
-        }
-        val pending = synchronized(pendingSpeakChunks) {
-            val joined = pendingSpeakChunks.joinToString(" ")
-            pendingSpeakChunks.clear()
-            joined
-        }
-        val text = listOfNotNull(lastSpeakText?.takeIf { it.isNotBlank() }, pending.takeIf { it.isNotBlank() })
-            .joinToString(" ")
-            .ifBlank { null }
-        if (!text.isNullOrBlank() && !isTtsPlaying) {
-            speakWithPlatformTts(text, lastOnDone)
-        } else if (text.isNullOrBlank()) {
-            finishPlayback(lastOnDone)
-        }
-    }
-
-    private fun flushPendingSpeakChunks() {
-        val inbox = chunkInbox ?: return
-        val batch = synchronized(pendingSpeakChunks) {
-            val copy = pendingSpeakChunks.toList()
-            pendingSpeakChunks.clear()
-            copy
-        }
-        for (chunk in batch) {
-            val sent = inbox.trySend(chunk)
-            if (sent.isFailure) {
-                synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(chunk) }
-                break
-            }
-        }
-    }
-
-    private fun beginUtterance(preferredVoice: String?, onDone: (() -> Unit)?, seedText: String?) {
-        lastSpeakText = seedText
-        lastPreferredVoice = preferredVoice
-        lastOnDone = onDone
-        isTtsPaused = false
-
-        // Single-flight: drop barge-in monitor + prior player focus before a new utterance.
-        barge.stopBargeInMonitor()
-        val myGeneration = synchronized(this) {
-            stopSpeakingLocked(bumpGeneration = false, clearCache = true)
-            ++ttsGeneration
-        }
-        abandonTtsAudioFocus()
-        notifyPlayback(TtsPlaybackState.LOADING)
-
-        val client = hubClientProvider?.invoke()
-        val hasOnDeviceTts = try {
-            client?.hasCapability(Modality.TTS) == true
-        } catch (e: Exception) {
-            Log.e(TAG, "hasCapability(TTS) check threw: ${e.message}", e)
-            false
-        }
-        Log.i(TAG, "utterance start: client=$client, hasOnDeviceTts=$hasOnDeviceTts, voice=$preferredVoice, gen=$myGeneration")
-
-        if (!hasOnDeviceTts) {
-            chunkInbox = null
-            val text = seedText
-            if (!text.isNullOrBlank()) {
-                speakWithPlatformTts(text, onDone)
-            } else {
-                // Streaming without Piper: finishSpeakQueue will play lastSpeakText.
-                Log.i(TAG, "No on-device TTS; will use platform engine when queue finishes")
-            }
-            return
-        }
-
-        val inbox = Channel<String>(Channel.UNLIMITED)
-        chunkInbox = inbox
-        flushPendingSpeakChunks()
-        ttsJob = scope.launch {
-            try {
-                consumeChunksAndPlay(inbox, client, preferredVoice, onDone, myGeneration)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (myGeneration != ttsGeneration) return@launch
-                Log.w(TAG, "BindX TTS stream failed: ${e.message}; degrading to platform TTS")
-                val fallback = lastSpeakText
-                if (!fallback.isNullOrBlank()) speakWithPlatformTts(fallback, onDone)
-                else finishPlayback(onDone)
-            }
-        }
-    }
-
-    /**
-     * Producer synths the next sentence while the consumer plays the current WAV
-     * (serial OrtSession.run on the hub; prefetch hides MediaPlayer prepare).
-     */
-    private suspend fun consumeChunksAndPlay(
-        chunks: ReceiveChannel<String>,
-        client: BindXClient?,
-        preferredVoice: String?,
-        onDone: (() -> Unit)?,
-        myGeneration: Long
-    ) {
-        val wavQueue = Channel<String>(Channel.UNLIMITED)
-        val producer = scope.launch {
-            var index = 0
-            try {
-                for (chunk in chunks) {
-                    ensureActive()
-                    if (myGeneration != ttsGeneration) return@launch
-                    index++
-                    Log.i(TAG, "TTS chunk $index synth: '${chunk.take(40)}...'")
-                    val payload = try {
-                        synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // Binder/onError used to escape as an uncaught Main coroutine crash.
-                        Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; degrading to platform TTS")
-                        val rest = StringBuilder(chunk)
-                        while (true) {
-                            val next = chunks.tryReceive().getOrNull() ?: break
-                            rest.append(' ').append(next)
-                        }
-                        wavQueue.close()
-                        if (myGeneration == ttsGeneration) {
-                            speakWithPlatformTts(rest.toString(), onDone)
-                        }
-                        return@launch
-                    }
-                    if (myGeneration != ttsGeneration) return@launch
-                    if (payload != null) {
-                        wavQueue.send(payload)
-                    } else {
-                        Log.w(TAG, "No audio payload for chunk $index; degrading remainder to platform TTS")
-                        val rest = StringBuilder(chunk)
-                        while (true) {
-                            val next = chunks.tryReceive().getOrNull() ?: break
-                            rest.append(' ').append(next)
-                        }
-                        wavQueue.close()
-                        if (myGeneration == ttsGeneration) {
-                            speakWithPlatformTts(rest.toString(), onDone)
-                        }
-                        return@launch
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "TTS producer failed: ${e.message}")
-            } finally {
-                wavQueue.close()
-            }
-        }
-        var played = 0
-        try {
-            for (payload in wavQueue) {
-                currentCoroutineContext().ensureActive()
-                if (myGeneration != ttsGeneration) return
-                played++
-                Log.i(TAG, "TTS play chunk $played (prefetch may already be synthing next)")
-                playWavDataUri(payload, null, myGeneration, awaitCompletion = true)
-            }
-        } finally {
-            producer.cancel()
-        }
-        if (myGeneration == ttsGeneration) {
-            finishPlayback(onDone)
-            if (isContinuousMode) startListeningAfterDelay()
-        }
-    }
-
-    private suspend fun synthNeuralChunk(
-        client: BindXClient?,
-        chunk: String,
-        preferredVoice: String?,
-        myGeneration: Long
-    ): String? {
-        val audioBuffer = StringBuilder()
-        client?.prompt(chunk, modality = Modality.TTS, preferredModelId = preferredVoice, sessionId = auditSessionId)?.collect { token ->
-            currentCoroutineContext().ensureActive()
-            if (myGeneration != ttsGeneration) return@collect
-            audioBuffer.append(token)
-        }
-        val fullPayload = audioBuffer.toString()
-        return if (fullPayload.startsWith("data:audio")) fullPayload else null
-    }
-
-    private suspend fun playWavDataUri(
-        dataUri: String,
-        onDone: (() -> Unit)?,
-        generation: Long = ttsGeneration,
-        awaitCompletion: Boolean = false
-    ) {
-        if (generation != ttsGeneration) {
-            Log.i(TAG, "Skip playWav for stale gen=$generation current=$ttsGeneration")
-            return
-        }
-        try {
-            val base64Data = dataUri.substringAfter("base64,")
-            val audioBytes = Base64.decode(base64Data, Base64.DEFAULT)
-            if (audioBytes.size < 44) {
-                throw IllegalStateException("TTS WAV too small (${audioBytes.size} bytes); refusing to play (possible OOM/corrupt synth)")
-            }
-            val tempFile = File.createTempFile("tts_neural_", ".wav", context.cacheDir)
-            tempFile.writeBytes(audioBytes)
-
-            if (generation != ttsGeneration) {
-                tempFile.delete()
-                return
-            }
-
-            lastWavFile?.takeIf { it != tempFile }?.delete()
-            lastWavFile = tempFile
-            Log.i(TAG, "Playing on-device neural WAV audio (${audioBytes.size} bytes)")
-            Log.i(
-                TAG,
-                "TEST_CHAT_TTS_SUCCESS: session=$auditSessionId bytes=${audioBytes.size}"
-            )
-            if (awaitCompletion) {
-                playWavAndAwait(tempFile, onDone, generation)
-            } else {
-                startMediaPlayer(tempFile, onDone, generation)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "MediaPlayer failed: ${e.message}")
-            finishPlayback(onDone)
-        }
-    }
 
 
-    /**
-     * Play a WAV file through the VoIP [AudioTrack] (SPOKE-04.1). Returns false to fall back to MediaPlayer.
-     */
-    private suspend fun playWavViaVoipTrack(file: File, generation: Long): Boolean {
-        if (generation != ttsGeneration) return true
-        // Transcript speaker-icon replay must stay on MediaPlayer (SPOKE-04 replay isolation).
-        if (!isContinuousMode) return false
-        val bytes = try { file.readBytes() } catch (e: Exception) {
-            Log.w(TAG, "read WAV failed: ${e.message}")
-            return false
-        }
-        val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes) ?: return false
-        val (rawPcm, rate) = decoded
-        val pcm = if (rate == VoipAudioSession.SAMPLE_RATE) {
-            rawPcm
-        } else {
-            Log.i(TAG, "Resampling TTS WAV $rate Hz -> ${VoipAudioSession.SAMPLE_RATE} Hz for VoIP AudioTrack")
-            VoipAudioSession.resamplePcm16Mono(rawPcm, rate)
-        }
-        val session = try {
-            ensureVoipSession()
-        } catch (e: Exception) {
-            Log.w(TAG, "ensureVoipSession threw: ${e.message}")
-            null
-        } ?: return false
-        return withContext(Dispatchers.IO) {
-            try {
-                requestTtsAudioFocus()
-                isTtsPlaying = true
-                isTtsPaused = false
-                notifyPlayback(TtsPlaybackState.PLAYING)
-                onTtsPlaybackStarted()
-                Log.i(TAG, "Playing neural TTS via VoIP AudioTrack (${pcm.size} bytes PCM)")
-                val written = session.writePcm16(pcm)
-                if (written <= 0) {
-                    Log.w(TAG, "AudioTrack write failed ($written)")
-                    return@withContext false
-                }
-                // Brief settle so the last buffer drains
-                kotlinx.coroutines.delay(40)
-                true
-            } catch (e: Exception) {
-                Log.w(TAG, "VoIP AudioTrack play failed: ${e.message}")
-                false
-            }
-        }
-    }
 
-    private suspend fun playWavAndAwait(file: File, onDone: (() -> Unit)?, generation: Long) {
-        if (generation != ttsGeneration) return
-        if (playWavViaVoipTrack(file, generation)) {
-            // Mid-utterance chunks: keep isTtsPlaying; final onDone tears down.
-            if (onDone != null) {
-                isTtsPlaying = false
-                isTtsPaused = false
-                abandonTtsAudioFocus()
-                notifyPlayback(TtsPlaybackState.IDLE)
-                onDone.invoke()
-                if (isContinuousMode) startListeningAfterDelay()
-            }
-            return
-        }
-        suspendCancellableCoroutine { cont ->
-            try {
-                mediaPlayer?.release()
-            } catch (_: Exception) {}
-            val player = MediaPlayer()
-            mediaPlayer = player
-            applyPlaybackAudioAttributes(player)
-            player.setDataSource(file.absolutePath)
-            player.setOnCompletionListener {
-                // Keep isTtsPlaying across mid-utterance sentence chunks so VAD stays armed.
-                // Final onDone tears down focus / monitor.
-                if (onDone != null) {
-                    isTtsPlaying = false
-                    isTtsPaused = false
-                    barge.stopBargeInMonitor()
-                    abandonTtsAudioFocus()
-                    notifyPlayback(TtsPlaybackState.IDLE)
-                    onDone.invoke()
-                    if (isContinuousMode) startListeningAfterDelay()
-                }
-                if (cont.isActive) cont.resume(Unit) { _ -> }
-            }
-            player.setOnErrorListener { _, what, extra ->
-                Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
-                finishPlayback(onDone)
-                if (cont.isActive) cont.resume(Unit) { _ -> }
-                true
-            }
-            cont.invokeOnCancellation {
-                try {
-                    player.stop()
-                    player.reset()
-                    player.release()
-                } catch (_: Exception) {}
-                if (mediaPlayer === player) mediaPlayer = null
-            }
-            try {
-                requestTtsAudioFocus()
-                player.prepare()
-                applyBargeInDuck(player)
-                player.start()
-                isTtsPlaying = true
-                isTtsPaused = false
-                notifyPlayback(TtsPlaybackState.PLAYING)
-                onTtsPlaybackStarted()
-            } catch (e: Exception) {
-                finishPlayback(onDone)
-                if (cont.isActive) cont.resumeWith(Result.failure(e))
-            }
-        }
-    }
 
-    private fun startMediaPlayer(file: File, onDone: (() -> Unit)?, generation: Long) {
-        if (generation != ttsGeneration) return
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
-        requestTtsAudioFocus()
-        mediaPlayer = MediaPlayer().apply {
-            applyPlaybackAudioAttributes(this)
-            setDataSource(file.absolutePath)
-            setOnCompletionListener {
-                barge.stopBargeInMonitor()
-                isTtsPlaying = false
-                isTtsPaused = false
-                abandonTtsAudioFocus()
-                notifyPlayback(TtsPlaybackState.IDLE)
-                onDone?.invoke()
-                if (isContinuousMode) {
-                    startListeningAfterDelay()
-                }
-            }
-            setOnErrorListener { _, _, _ ->
-                finishPlayback(onDone)
-                true
-            }
-            prepare()
-            applyBargeInDuck(this)
-            start()
-        }
-        isTtsPlaying = true
-        isTtsPaused = false
-        notifyPlayback(TtsPlaybackState.PLAYING)
-        onTtsPlaybackStarted()
-    }
+
+
+
+
+
+
+
+
 
     private fun startListeningAfterDelay() {
         cancelPending()
         if (!hubSttAvailable()) warmSpeechRecognizerIfNeeded()
         pendingRunnable = Runnable {
-            if (isContinuousMode && !isTtsPlaying) {
+            if (isContinuousMode && !tts.isTtsPlaying) {
                 startListening()
             }
         }
         mainHandler.postDelayed(pendingRunnable!!, POST_TTS_LISTEN_DELAY_MS)
     }
 
-    private fun speakWithPlatformTts(cleanText: String, onDone: (() -> Unit)?) {
-        if (!isTtsInitialized || textToSpeech == null) {
-            onError?.invoke("Text-to-speech engine is not ready.")
-            finishPlayback(onDone)
-            return
-        }
 
-        val utteranceId = "utterance_${System.currentTimeMillis()}"
-        val t0 = System.currentTimeMillis()
-        isTtsPlaying = true
-        isTtsPaused = false
-        notifyPlayback(TtsPlaybackState.PLAYING)
 
-        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {
-                isTtsPlaying = true
-                isTtsPaused = false
-                notifyPlayback(TtsPlaybackState.PLAYING)
-                onTtsPlaybackStarted()
-                val latency = System.currentTimeMillis() - t0
-                Log.i(TAG, "Platform TextToSpeech playback started (audio generation latency: ${latency}ms)")
-            }
 
-            override fun onDone(id: String?) {
-                barge.stopBargeInMonitor()
-                isTtsPlaying = false
-                isTtsPaused = false
-                abandonTtsAudioFocus()
-                notifyPlayback(TtsPlaybackState.IDLE)
-                Log.i(TAG, "Platform TextToSpeech playback completed.")
-                onDone?.invoke()
-                if (isContinuousMode) {
-                    startListeningAfterDelay()
-                }
-            }
 
-            override fun onError(id: String?) {
-                Log.w(TAG, "Platform TextToSpeech playback encountered an error.")
-                finishPlayback(onDone)
-            }
-        })
 
-        requestTtsAudioFocus()
-        textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-    }
 
-    fun stopSpeaking() {
-        barge.stopBargeInMonitor()
-        synchronized(this) { stopSpeakingLocked() }
-        abandonTtsAudioFocus()
-        notifyPlayback(TtsPlaybackState.IDLE)
-    }
 
-    fun pauseSpeaking() {
-        barge.stopBargeInMonitor()
-        synchronized(this) {
-            val player = mediaPlayer
-            if (player != null) {
-                try {
-                    if (player.isPlaying) player.pause()
-                } catch (_: Exception) {}
-                isTtsPlaying = false
-                isTtsPaused = true
-                notifyPlayback(TtsPlaybackState.PAUSED)
-                return
-            }
-            if (textToSpeech?.isSpeaking == true) {
-                try { textToSpeech?.stop() } catch (_: Exception) {}
-                isTtsPlaying = false
-                isTtsPaused = true
-                notifyPlayback(TtsPlaybackState.PAUSED)
-                return
-            }
-            if (ttsJob?.isActive == true) {
-                stopSpeakingLocked(bumpGeneration = true, clearCache = false)
-                isTtsPaused = true
-                notifyPlayback(TtsPlaybackState.PAUSED)
-            }
-        }
-    }
-
-    fun resumeSpeaking() {
-        synchronized(this) {
-            val player = mediaPlayer
-            if (isTtsPaused && player != null) {
-                try {
-                    requestTtsAudioFocus()
-                    applyBargeInDuck(player)
-                    player.start()
-                    isTtsPlaying = true
-                    isTtsPaused = false
-                    notifyPlayback(TtsPlaybackState.PLAYING)
-                    onTtsPlaybackStarted()
-                    return
-                } catch (e: Exception) {
-                    Log.w(TAG, "MediaPlayer resume failed: ${e.message}")
-                }
-            }
-        }
-        val text = lastSpeakText ?: return
-        speak(text, lastPreferredVoice, lastOnDone)
-    }
-
-    fun restartSpeaking() {
-        val wav = lastWavFile
-        val generation = synchronized(this) {
-            if (wav != null && wav.exists()) {
-                stopSpeakingLocked(bumpGeneration = false, clearCache = false)
-                ++ttsGeneration
-            } else {
-                null
-            }
-        }
-        if (generation != null && wav != null && wav.exists()) {
-            startMediaPlayer(wav, lastOnDone, generation)
-            return
-        }
-        val text = lastSpeakText ?: return
-        speak(text, lastPreferredVoice, lastOnDone)
-    }
-
-    fun cachedUtteranceMatches(text: String): Boolean {
-        return lastSpeakText == SpeechTextSanitizer.sanitizeForSpeech(text)
-    }
-
-    private fun stopSpeakingLocked(bumpGeneration: Boolean = true, clearCache: Boolean = true) {
-        isTtsPlaying = false
-        isTtsPaused = false
-        if (bumpGeneration) ttsGeneration++ // invalidate any in-flight collect/play
-        ttsJob?.cancel()
-        ttsJob = null
-        try { chunkInbox?.close() } catch (_: Exception) {}
-        chunkInbox = null
-        synchronized(pendingSpeakChunks) { pendingSpeakChunks.clear() }
-        try {
-            mediaPlayer?.stop()
-            mediaPlayer?.reset()
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
-        mediaPlayer = null
-        try {
-            textToSpeech?.stop()
-        } catch (_: Exception) {}
-        if (clearCache) {
-            lastWavFile?.delete()
-            lastWavFile = null
-        }
-    }
-
-    /**
-     * Immediate non-silence cue while the LLM is working (voice THINKING).
-     * Uses platform TTS only so we do not load Piper during a large SERIAL generate,
-     * and does **not** re-arm STT on completion (unlike a normal speak turn).
-     */
-    fun playQuickAck(phrase: String = "Okay.") {
-        // Disabled: platform voice sounds wrong next to Piper. Spoken ack is model-driven.
-        Log.i(TAG, "playQuickAck skipped (model hint owns ack): \"${phrase.trim()}\"")
-        return
-        val clean = phrase.trim().ifBlank { "Okay." }
-        if (!isTtsInitialized || textToSpeech == null) {
-            Log.i(TAG, "playQuickAck skipped (platform TTS not ready): \"$clean\"")
-            return
-        }
-        // Do not bump ttsGeneration / tear down neural queue â€” answer stream may start soon.
-        val utteranceId = "voice_ack_${System.currentTimeMillis()}"
-        try {
-            textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {
-                    Log.i(TAG, "Quick ack started: \"$clean\"")
-                }
-                override fun onDone(id: String?) {
-                    Log.i(TAG, "Quick ack done (no STT re-arm)")
-                }
-                override fun onError(id: String?) {
-                    Log.w(TAG, "Quick ack error")
-                }
-            })
-            // Soft focus; ignore failure â€” ack is best-effort filler, not the answer.
-            requestTtsAudioFocus()
-            textToSpeech?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-        } catch (e: Exception) {
-            Log.w(TAG, "playQuickAck failed: ${e.message}")
-        }
-    }
 
     /**
      * Test harness method: allows injecting simulated voice prompt without human speech.
@@ -1551,7 +935,7 @@ class AudioAssistant(
                 client.prompt(
                     phrase,
                     modality = Modality.TTS,
-                    preferredModelId = preferredVoice ?: lastPreferredVoice,
+                    preferredModelId = preferredVoice ?: tts.lastPreferredVoice,
                     sessionId = auditSessionId
                 ).collect { token -> audioBuffer.append(token) }
             } catch (e: Exception) {
@@ -2217,12 +1601,6 @@ class AudioAssistant(
         pause()
         destroyWarmedSpeechRecognizer()
         barge.releaseBargeInRecord()
-        try {
-            mediaPlayer?.release()
-            mediaPlayer = null
-        } catch (_: Exception) {}
-        try {
-            textToSpeech?.shutdown()
-        } catch (_: Exception) {}
+        tts.release()
     }
 }

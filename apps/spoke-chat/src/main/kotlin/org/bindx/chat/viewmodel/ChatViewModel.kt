@@ -641,6 +641,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val assistant = audioAssistant ?: return
         if (ttsPlayingNodeId == nodeId) {
             when (ttsPlaybackState) {
+                // pauseSpeaking freezes the player. resumeSpeaking continues that same pause.
                 TtsPlaybackState.PLAYING, TtsPlaybackState.LOADING -> assistant.pauseSpeaking()
                 TtsPlaybackState.PAUSED -> assistant.resumeSpeaking()
                 TtsPlaybackState.IDLE -> {
@@ -662,6 +663,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val assistant = audioAssistant ?: return
         ttsPlayingNodeId = nodeId
         if (assistant.cachedUtteranceMatches(text)) {
+            // Replay the cached WAV from the start. This is not resumeSpeaking.
             assistant.restartSpeaking()
         } else {
             assistant.speak(text, preferredTtsVoice) {
