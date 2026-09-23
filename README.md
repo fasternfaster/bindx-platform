@@ -108,7 +108,7 @@ flowchart TD
 # 2. Sideload to connected physical target or emulator
 adb install -r bindx-service/build/outputs/apk/debug/bindx-service-debug.apk
 adb install -r apps/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk
-
+```
 ---
 
 ## Document Citations & Reference Traceability
