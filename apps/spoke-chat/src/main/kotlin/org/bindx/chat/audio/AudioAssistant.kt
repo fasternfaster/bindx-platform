@@ -2,10 +2,7 @@ package org.bindx.chat.audio
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaPlayer
@@ -138,9 +135,18 @@ class AudioAssistant(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRunnable: Runnable? = null
 
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private var audioFocusRequest: AudioFocusRequest? = null
-    private var hasAudioFocus = false
+    private val ttsFocus = TtsAudioFocus(
+        context,
+        object : TtsAudioFocus.Host {
+            override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
+            override fun setMediaPlayerVolume(gain: Float) {
+                try { tts.mediaPlayer?.setVolume(gain, gain) } catch (_: Exception) {}
+            }
+            override fun setVoipVolume(gain: Float) {
+                try { voipSession?.setPlaybackVolume(gain) } catch (_: Exception) {}
+            }
+        },
+    )
     private var ttsPlayStartedAtMs = 0L
     private val bargeHost = object : BargeInMonitor.Host {
         override val isContinuousMode: Boolean
@@ -298,26 +304,7 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = platformHost,
     )
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                Log.i(TAG, "Audio focus lost ($change); stopping TTS for mic handoff")
-                // Do not auto-arm STT here â€” caller (barge-in / tap) owns that transition.
-                stopSpeaking()
-            }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                try { tts.mediaPlayer?.setVolume(0.2f, 0.2f) } catch (_: Exception) {}
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                try { tts.mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
-            }
-        }
-    }
-
-
     companion object {
-        private const val BARGE_IN_DUCK_VOLUME = 0.32f
         /**
          * Platform SpeechRecognizer cannot ingest prepended PCM, so we cannot truly
          * "replay" pre-roll. Keep handoff near zero so STT opens while the user is
@@ -356,75 +343,20 @@ class AudioAssistant(
 
 
 
-    private fun requestTtsAudioFocus(): Boolean {
-        val am = audioManager ?: return true
-        if (hasAudioFocus) return true
-        return try {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(false)
-                .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                .build()
-            audioFocusRequest = req
-            val granted = am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            hasAudioFocus = granted
-            if (!granted) Log.w(TAG, "TTS audio focus not granted")
-            granted
-        } catch (e: Exception) {
-            Log.w(TAG, "requestTtsAudioFocus failed: ${e.message}")
-            true
-        }
-    }
+    /** Take assistant focus. Already held, granted, or a failed-open request all return true. */
+    private fun requestTtsAudioFocus(): Boolean = ttsFocus.request()
 
-    private fun abandonTtsAudioFocus() {
-        val am = audioManager ?: return
-        if (!hasAudioFocus && audioFocusRequest == null) return
-        try {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-        } catch (e: Exception) {
-            Log.d(TAG, "abandonAudioFocusRequest: ${e.message}")
-        }
-        audioFocusRequest = null
-        hasAudioFocus = false
-    }
+    /** Release assistant focus. Does not arm the microphone. */
+    private fun abandonTtsAudioFocus() = ttsFocus.abandon()
 
-    private fun applyPlaybackAudioAttributes(player: MediaPlayer) {
-        try {
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-        } catch (e: Exception) {
-            Log.d(TAG, "setAudioAttributes skipped: ${e.message}")
-        }
-    }
+    private fun applyPlaybackAudioAttributes(player: MediaPlayer) =
+        ttsFocus.applyPlaybackAttributes(player)
 
-    @Volatile private var ttsNominatingDuck = false
+    /** Reapply the gain [setNominatingDuck] remembered. Does not change the remembered flag. */
+    private fun applyBargeInDuck(player: MediaPlayer?) = ttsFocus.applyBargeDuck(player)
 
-    private fun applyBargeInDuck(player: MediaPlayer?) {
-        setTtsPlaybackGain(if (ttsNominatingDuck) BARGE_IN_DUCK_VOLUME.toFloat() else 1f)
-    }
-
-    private fun setTtsPlaybackGain(gain: Float) {
-        val g = gain.coerceIn(0f, 1f)
-        try { tts.mediaPlayer?.setVolume(g, g) } catch (_: Exception) {}
-        try { voipSession?.setPlaybackVolume(g) } catch (_: Exception) {}
-    }
-
-    /** Lower TTS while Silero thinks the user may be speaking; restore if nomination drops. */
-    private fun setNominatingDuck(active: Boolean) {
-        if (ttsNominatingDuck == active) return
-        ttsNominatingDuck = active
-        val g = if (active) BARGE_IN_DUCK_VOLUME.toFloat() else 1f
-        Log.i(TAG, "Barge nominate duck=${active} gain=$g")
-        setTtsPlaybackGain(g)
-    }
+    /** Remember a Silero nomination and lower TTS. Passing false restores full gain. */
+    private fun setNominatingDuck(active: Boolean) = ttsFocus.setNominatingDuck(active)
 
 
 
