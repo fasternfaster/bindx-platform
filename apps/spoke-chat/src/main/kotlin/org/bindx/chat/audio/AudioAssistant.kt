@@ -133,14 +133,7 @@ class AudioAssistant(
     /** Streaming Sherpa vs batch Whisper; NONE falls back to platform SpeechRecognizer. */
     var preferHubSttMode: () -> HubSttMode = { HubSttMode.NONE }
 
-    /**
-     * PCM from SpeechRecognizer.onBufferReceived (+ optional barge-in preroll) for Hub audit.
-     * Do NOT open a parallel AudioRecord while SpeechRecognizer is listening Ã¢â‚¬â€ that steals
-     * the mic on most devices and yields ERROR_AUDIO / empty transcripts.
-     */
-    private val sttPcmLock = Any()
-    private val sttPcmChunks = mutableListOf<ByteArray>()
-    private var lastResultAudioUri: android.net.Uri? = null
+    private val sttCapture = SttCapture(context)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingRunnable: Runnable? = null
@@ -250,7 +243,7 @@ class AudioAssistant(
         override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
         override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
         override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
-        override fun captureHasPcm(): Boolean = synchronized(sttPcmLock) { sttPcmChunks.isNotEmpty() }
+        override fun captureHasPcm(): Boolean = sttCapture.hasPcm()
     }
     private val hubBatch: HubBatchStt = HubBatchStt(
         scope = scope,
@@ -266,8 +259,8 @@ class AudioAssistant(
             get() = this@AudioAssistant.speechStartTime
             set(value) { this@AudioAssistant.speechStartTime = value }
         override var lastResultAudioUri: android.net.Uri?
-            get() = this@AudioAssistant.lastResultAudioUri
-            set(value) { this@AudioAssistant.lastResultAudioUri = value }
+            get() = sttCapture.lastResultAudioUri
+            set(value) { sttCapture.lastResultAudioUri = value }
         override var bargePreroll: ShortArray?
             get() = barge.lastBargeInPreroll
             set(value) { barge.lastBargeInPreroll = value }
@@ -339,8 +332,6 @@ class AudioAssistant(
         private const val BARGE_IN_HOT_FRAMES = 2
         /** Natural end-of-TTS â†’ listen handoff (not barge-in). */
         private const val POST_TTS_LISTEN_DELAY_MS = 350L
-        /** ~12s of 16-bit/16kHz mono â€” stays under Binder 1MB after base64. */
-        private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 12
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
         internal const val HUB_STT_SILENCE_END_MS = 1500
         /** Silence PCM appended before isLast so Sherpa can finish last words. */
@@ -848,72 +839,20 @@ class AudioAssistant(
         hubBatch.listenJob?.cancel()
         hubBatch.listenJob = null
         if (hubBatch.transcribeJob?.isActive != true) {
-            synchronized(sttPcmLock) { sttPcmChunks.clear() }
+            sttCapture.clearChunks()
         }
     }
 
 
 
-    private fun beginSttCapture() {
-        synchronized(sttPcmLock) { sttPcmChunks.clear() }
-        lastResultAudioUri = null
-    }
+    /** Drop buffered PCM and any recognizer URI. [SttCapture.clearChunks] leaves the URI. */
+    private fun beginSttCapture() = sttCapture.begin()
 
-    private fun appendSttPcm(bytes: ByteArray) {
-        if (bytes.isEmpty()) return
-        synchronized(sttPcmLock) {
-            val used = sttPcmChunks.sumOf { it.size }
-            if (used >= MAX_STT_PCM_BYTES) return
-            val room = MAX_STT_PCM_BYTES - used
-            sttPcmChunks.add(if (bytes.size > room) bytes.copyOf(room) else bytes)
-        }
-    }
+    private fun appendSttPcm(bytes: ByteArray) = sttCapture.append(bytes)
 
-
-    private fun finalizeSttCaptureWav(): ByteArray? {
-        // Prefer recognizer-provided audio URI; else onBufferReceived PCM + barge-in preroll.
-        val uriBytes = lastResultAudioUri?.let { readUriBytes(it) }
-        lastResultAudioUri = null
-        if (uriBytes != null && uriBytes.size > 16) {
-            return if (isRiffWav(uriBytes)) uriBytes else wrapPcm16MonoWav(uriBytes)
-        }
-        val captured: ByteArray
-        synchronized(sttPcmLock) {
-            val total = sttPcmChunks.sumOf { it.size }
-            val out = ByteArray(total)
-            var off = 0
-            for (c in sttPcmChunks) {
-                System.arraycopy(c, 0, out, off, c.size)
-                off += c.size
-            }
-            sttPcmChunks.clear()
-            captured = out
-        }
-        val preroll = barge.lastBargeInPreroll
-        val prerollBytes = if (preroll != null && preroll.isNotEmpty()) {
-            shortsToLeBytes(preroll)
-        } else {
-            ByteArray(0)
-        }
-        val pcm = when {
-            captured.isNotEmpty() && prerollBytes.isNotEmpty() -> prerollBytes + captured
-            captured.isNotEmpty() -> captured
-            prerollBytes.isNotEmpty() -> prerollBytes
-            else -> ByteArray(0)
-        }
-        if (pcm.size < 320) return null
-        val clipped = if (pcm.size > MAX_STT_PCM_BYTES) pcm.copyOf(MAX_STT_PCM_BYTES) else pcm
-        return wrapPcm16MonoWav(clipped)
-    }
-
-    private fun readUriBytes(uri: android.net.Uri): ByteArray? {
-        return try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
-            Log.d(TAG, "STT audio URI read failed: ${e.message}")
-            null
-        }
-    }
+    /** Wrap the capture as WAV. Barge preroll is prepended and is not cleared here. */
+    private fun finalizeSttCaptureWav(): ByteArray? =
+        sttCapture.finalizeWav(barge.lastBargeInPreroll)
 
 
     fun release() {
