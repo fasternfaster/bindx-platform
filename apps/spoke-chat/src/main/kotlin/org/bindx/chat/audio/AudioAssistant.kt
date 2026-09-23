@@ -330,6 +330,29 @@ class AudioAssistant(
         platform = platform,
         host = voiceStopHost,
     )
+    private val voiceTests: VoiceTestHarness = VoiceTestHarness(
+        context = context,
+        scope = scope,
+        hubClientProvider = hubClientProvider,
+        stream = stream,
+        voip = voip,
+        hubBatch = hubBatch,
+        platform = platform,
+        tts = tts,
+        host = object : VoiceTestHarness.Host {
+            override var continuous: Boolean
+                get() = isContinuousMode
+                set(value) { isContinuousMode = value }
+            override var recording: Boolean
+                get() = hubSttRecording
+                set(value) { hubSttRecording = value }
+            override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
+            override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
+            override fun stopListening() { this@AudioAssistant.stopListening() }
+            override fun onPartial(text: String) { onSpeechPartial?.invoke(text) }
+            override fun onResult(text: String) { onSpeechResult(text) }
+        },
+    )
     companion object {
         /**
          * Platform SpeechRecognizer cannot ingest prepended PCM, so we cannot truly
@@ -568,128 +591,19 @@ class AudioAssistant(
 
 
 
-    /**
-     * Test harness method: allows injecting simulated voice prompt without human speech.
-     */
+    /** Feed a WAV into the live Sherpa PCM path. Bundled speech_fixture.wav unless [wavPath] is set. */
+    fun injectStreamingSpeechFixture(wavPath: String? = null) =
+        voiceTests.injectStreamingSpeechFixture(wavPath)
+
+    /** Deliver [text] as a finished device-recognizer turn. Does not open the microphone. */
+    fun simulateVoiceTurn(text: String) = voiceTests.simulateVoiceTurn(text)
 
     /**
-     * Step 2.6 harness: feed PCM into the live VoIP onPcmCaptured callback (Silero?stream)
-     * without relying on the emulator microphone. Uses bundled speech_fixture.wav by default,
-     * or an absolute path via [wavPath].
+     * Speak [text] with Hub TTS, then send that WAV to Hub STT.
+     * Does not use the device recognizer.
      */
-    fun injectStreamingSpeechFixture(wavPath: String? = null) {
-        scope.launch(Dispatchers.IO) {
-            try {
-                val bytes = if (!wavPath.isNullOrBlank()) {
-                    java.io.File(wavPath).readBytes()
-                } else {
-                    context.assets.open("org/bindx/chat/vad/speech_fixture.wav").use { it.readBytes() }
-                }
-                val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes)
-                    ?: error("fixture is not PCM16 mono WAV")
-                val (pcmBytes, rate) = decoded
-                val pcm16 = if (rate == 16_000) {
-                    shortsFromLe(pcmBytes)
-                } else {
-                    shortsFromLe(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
-                }
-                val channel = stream.pcmChannel
-                val cb = voip.current?.onPcmCaptured
-                if (channel == null && cb == null) {
-                    Log.e(TAG, "TEST_STREAM_FIXTURE_FAILED: streaming listen not active (no PCM channel)")
-                    return@launch
-                }
-                // Keep hangover from closing mid-inject when feeding via VoIP callback.
-                hubSttRecording = true
-                Log.i(TAG, "TEST_STREAM_FIXTURE: injecting samples=${pcm16.size} directChannel=${channel != null}")
-                val frame = 1600 // 100ms @ 16 kHz
-                var offset = 0
-                var frames = 0
-                while (offset < pcm16.size) {
-                    val n = minOf(frame, pcm16.size - offset)
-                    val chunk = pcm16.copyOfRange(offset, offset + n)
-                    val bytes = shortsToLeBytes(chunk)
-                    if (channel != null) {
-                        if (!channel.trySend(bytes).isSuccess) {
-                            Log.w(TAG, "TEST_STREAM_FIXTURE: channel full/closed at frame=$frames")
-                            break
-                        }
-                    } else {
-                        cb!!.invoke(chunk, n)
-                    }
-                    frames++
-                    offset += n
-                    kotlinx.coroutines.delay(20L)
-                }
-                // Close channel so Sherpa finalizes after fixture.
-                try { channel?.close() } catch (_: Exception) {}
-                hubSttRecording = false
-                Log.i(TAG, "TEST_STREAM_FIXTURE_DONE: frames=$frames samples=${pcm16.size}")
-            } catch (e: Exception) {
-                Log.e(TAG, "TEST_STREAM_FIXTURE_FAILED: ${e.message}", e)
-            }
-        }
-    }
-
-    private fun shortsFromLe(pcm: ByteArray): ShortArray {
-        val n = pcm.size / 2
-        val out = ShortArray(n)
-        val buf = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        for (i in 0 until n) out[i] = buf.short
-        return out
-    }
-
-    fun simulateVoiceTurn(text: String) {
-        Log.i(TAG, "Simulating voice prompt turn: \"$text\"")
-        stopSpeaking()
-        isContinuousMode = false
-        stopListening()
-        platform.submitAudit(text, 0L, null)
-        onSpeechPartial?.invoke(text)
-        onSpeechResult(text)
-        Log.i(TAG, "TEST_PLATFORM_STT_SUCCESS: session=$auditSessionId transcript='${text.take(80)}'")
-    }
-
-    /**
-     * Sprint 1 harness: Chat â†’ Hub TTS fixture WAV â†’ Hub `prompt(STT)`.
-     * Does not use platform SpeechRecognizer. Logs TEST_CHAT_STT_SUCCESS / FAILED.
-     */
-    fun testHubSttFromText(text: String, preferredVoice: String? = null) {
-        val phrase = text.ifBlank { "Hello from BindX." }
-        Log.i(TAG, "TEST_HUB_STT fixture phrase='$phrase'")
-        stopSpeaking()
-        isContinuousMode = false
-        scope.launch(Dispatchers.IO) {
-            val client = hubClientProvider?.invoke()
-            if (client == null) {
-                Log.e(TAG, "TEST_CHAT_STT_FAILED: BindXClient not bound")
-                return@launch
-            }
-            if (!client.hasCapability(Modality.STT)) {
-                Log.e(TAG, "TEST_CHAT_STT_FAILED: Hub has no STT capability")
-                return@launch
-            }
-            val audioBuffer = StringBuilder()
-            try {
-                client.prompt(
-                    phrase,
-                    modality = Modality.TTS,
-                    preferredModelId = preferredVoice ?: tts.lastPreferredVoice,
-                    sessionId = auditSessionId
-                ).collect { token -> audioBuffer.append(token) }
-            } catch (e: Exception) {
-                Log.e(TAG, "TEST_CHAT_STT_FAILED: TTS fixture ${e.message}")
-                return@launch
-            }
-            val payload = audioBuffer.toString()
-            if (!payload.startsWith("data:audio")) {
-                Log.e(TAG, "TEST_CHAT_STT_FAILED: TTS did not return a WAV payload (${payload.length} chars)")
-                return@launch
-            }
-            Log.i(TAG, "TEST_CHAT_STT: fixture WAV ready chars=${payload.length}; sending Hub prompt(STT)")
-            hubBatch.transcribe(payload, fromTest = true)
-        }
-    }
+    fun testHubSttFromText(text: String, preferredVoice: String? = null) =
+        voiceTests.testHubSttFromText(text, preferredVoice)
 
 
 
