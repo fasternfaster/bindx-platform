@@ -149,6 +149,34 @@ class InferencePipeline(
                 }
 
                 executeTextInference(request, selectedModel, appInfo, callback, startTime)
+            } catch (e: CancellationException) {
+                // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
+                Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        app.database.inferenceAuditDao().insertLog(
+                            InferenceAuditLog(
+                                requestId = request.requestId,
+                                sessionId = request.sessionId ?: "",
+                                packageName = appInfo.packageName,
+                                appName = appInfo.appName,
+                                modality = request.modality,
+                                promptText = request.prompt,
+                                responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
+                                systemPrompt = request.systemPrompt,
+                                promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
+                                completionTokens = 0,
+                                routeUsed = "ABORTED [user stop]",
+                                durationMs = System.currentTimeMillis() - startTime
+                            )
+                        )
+                    }
+                } catch (_: Exception) {
+                    Log.e(TAG, "Failed to log outer abort")
+                }
+                try {
+                    callback.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")
+                } catch (_: Exception) {}
             } catch (e: Exception) {
                 callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
@@ -282,37 +310,85 @@ class InferencePipeline(
         }
 
         // Real on-device neural generation via active engine (QNN or Llama)
-        val success = withContext(Dispatchers.IO) {
-            var generatedAny = false
+        // Log aborted turns so Inspector shows prompt/response even when user stops
+        var abortedByUser = false
+        val success = try {
+            withContext(Dispatchers.IO) {
+                var generatedAny = false
+                try {
+                    val composite = app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine
+                    val activeLlama = (composite?.activeEngine ?: app.nativeEngine) as? org.bindx.runtime.engine.LlamaEngine
+                    if (activeLlama != null) {
+                        activeLlama.generate(
+                            prompt = prompt,
+                            maxTokens = maxTokens,
+                            temperature = temperature,
+                            topK = topK,
+                            topP = topP
+                        ) { token ->
+                            generatedAny = true
+                            responseBuilder.append(token)
+                            completionTokens++
+                            batcher.offer(token)
+                        }
+                    } else {
+                        app.nativeEngine.streamInference(prompt) { token ->
+                            generatedAny = true
+                            responseBuilder.append(token)
+                            completionTokens++
+                            batcher.offer(token)
+                        }
+                        generatedAny
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Generation failed: ${e.message}", e)
+                    false
+                }
+            }
+        } catch (e: CancellationException) {
+            abortedByUser = true
+            Log.i(TAG, "TEXT_LLM aborted by user session=${request.sessionId} request=${request.requestId} partialChars=${responseBuilder.length}")
+            try { batcher.flush() } catch (_: Exception) {}
+            false
+        }
+
+        if (abortedByUser) {
+            // Ensure Inspector logs the aborted turn with partial AIDL tokens + [ABORTED: reason]
+            // Use NonCancellable so DB insert survives the cancelled job
+            val partialResponse = responseBuilder.toString()
+            val duration = System.currentTimeMillis() - startTime
+            val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+            val compTokens = (responseBuilder.length / 4).coerceAtLeast(1)
+            val auditText = when {
+                partialResponse.isBlank() -> "[Generation stopped by user]\n\n[ABORTED: user cancelled before first token]"
+                else -> formatAuditResponseText(partialResponse) + "\n\n[ABORTED: user cancelled after ${responseBuilder.length} chars / ${completionTokens} tokens]"
+            }
             try {
-                val composite = app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine
-                val activeLlama = (composite?.activeEngine ?: app.nativeEngine) as? org.bindx.runtime.engine.LlamaEngine
-                if (activeLlama != null) {
-                    activeLlama.generate(
-                        prompt = prompt,
-                        maxTokens = maxTokens,
-                        temperature = temperature,
-                        topK = topK,
-                        topP = topP
-                    ) { token ->
-                        generatedAny = true
-                        responseBuilder.append(token)
-                        completionTokens++
-                        batcher.offer(token)
-                    }
-                } else {
-                    app.nativeEngine.streamInference(prompt) { token ->
-                        generatedAny = true
-                        responseBuilder.append(token)
-                        completionTokens++
-                        batcher.offer(token)
-                    }
-                    generatedAny
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    app.database.inferenceAuditDao().insertLog(
+                        InferenceAuditLog(
+                            requestId = request.requestId,
+                            sessionId = request.sessionId ?: "",
+                            packageName = appInfo.packageName,
+                            appName = appInfo.appName,
+                            modality = request.modality,
+                            promptText = request.prompt, // <-- ALWAYS log prompt even on abort
+                            responseText = auditText, // <-- tokens sent over AIDL/IPC before cancel + marker
+                            systemPrompt = request.systemPrompt,
+                            promptTokens = promptTokens,
+                            completionTokens = compTokens,
+                            routeUsed = "$route [ABORTED: user stop]",
+                            durationMs = duration
+                        )
+                    )
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Generation failed: ${e.message}", e)
-                false
+                Log.e(TAG, "Failed to audit aborted turn: ${e.message}")
             }
+            try {
+                callback.onError(BindXError.ERROR_CANCELLED, "Generation stopped by user")
+            } catch (_: Exception) {}
+            return
         }
 
                 // Guarantee any remaining buffered tokens are flushed on completion
@@ -528,6 +604,28 @@ class InferencePipeline(
             }
             file
         } catch (e: CancellationException) {
+            // Log aborted TTS turn - prompt + [ABORTED] marker, survives cancellation via NonCancellable
+            Log.i(TAG, "TTS aborted by user requestId=${request.requestId}")
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    app.database.inferenceAuditDao().insertLog(
+                        InferenceAuditLog(
+                            requestId = request.requestId,
+                            sessionId = request.sessionId ?: "",
+                            packageName = appInfo.packageName,
+                            appName = appInfo.appName,
+                            modality = request.modality,
+                            promptText = request.prompt,
+                            responseText = "[TTS stopped by user]\n\n[ABORTED: user cancelled]",
+                            systemPrompt = request.systemPrompt,
+                            promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
+                            completionTokens = 1,
+                            routeUsed = "$route (ABORTED)",
+                            durationMs = System.currentTimeMillis() - startTime
+                        )
+                    )
+                }
+            } catch (_: Exception) {}
             throw e
         } catch (e: org.bindx.runtime.engine.PiperTtsEngine.MissingConfigException) {
             Log.e(TAG, "Piper TTS config missing for '$modelId': ${e.message}")
@@ -812,4 +910,3 @@ class AdaptiveTokenMicroBatcher(
         }
     }
 }
-
