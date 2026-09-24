@@ -48,7 +48,7 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 ---
 
 ## 2. Specification Directory Structure
-The architecture is formally organized into 6 modular specifications and 2 companion operational guides:
+The architecture is formally organized into 6 modular specifications and 3 companion operational guides:
 
 | Domain | Specification Document | Core Focus Areas |
 | :--- | :--- | :--- |
@@ -60,6 +60,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 | **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
 | **Deployment & Sideloading** | [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical device deployment, 16 KB ELF alignment verification, shared debug signing, ADB model staging, troubleshooting. |
 | **Model Acquisition** | [`MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Direct 1-click mobile starter pack downloads, installation methods A-D, sidecar JSON schemas. |
+| **Image Generation Plan** | [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) | ORT-QNN and `stable-diffusion.cpp` image engines, model roster, stage unload, and phased proof. |
 
 ---
 
@@ -85,7 +86,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 *   `ENG-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02): Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
 *   `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   `ENG-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
-*   `ENG-05` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05): Text-to-Image. The call returns a placeholder gradient PNG. BK-SDM-Tiny LCM and TAESD are not loaded, and no image model has been tested. Image-to-image (`ENG-05.3`) waits on that engine[cite: [7](#cite-7), [10](#cite-10)].
+*   `ENG-05` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05): Text-to-Image. The call returns a placeholder gradient PNG. The MVP is `stable-diffusion.cpp` plus SD-Turbo, end to end. Further models and runtimes are candidates in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). Image models are not in the starter pack. Nothing is linked[cite: [10](#cite-10)].
 *   `ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
 *   `ENG-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
 *   `ENG-08` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].

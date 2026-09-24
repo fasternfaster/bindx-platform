@@ -49,6 +49,7 @@ def generate_bundled_markdown(base_dir, output_path):
         ('docs/DEVICE_DEPLOY.md', 'Device Deployment, 16KB ELF Alignment, Keystore Signing & Troubleshooting'),
         ('docs/MODEL_GUIDE.md', 'Model Starter Pack Acquisition, 1-Click HuggingFace Links & Formats'),
         ('docs/ROADMAP.md', 'Phased Engineering Roadmap, Priority Tiers & Backlog Phases 1–11'),
+        ('docs/IMAGE_ROADMAP.md', 'Image runtime choice, model roster, memory staging, and phased proof'),
         ('docs/SPRINTS.md', 'Sprint 1 Retro, Active Sprint 2 (Streaming STT) & Sprints 3–9'),
         ('IN_PROGRESS.md', 'Active Sprint Execution Status & Live Voice STT Architecture Pivot'),
         ('TODO.md', 'Engineering Task Queue (Unfinished Work Only, Zero Checked Items)'),

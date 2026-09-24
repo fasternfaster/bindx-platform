@@ -70,8 +70,6 @@ Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total stor
 | :--- | :--- | :--- | :--- | :--- |
 | **Text LLM** | Qwen 2.5 0.5B Instruct | 398 MB | GGUF (`Q4_K_M`) | `llama.cpp` |
 | **Text LLM (Ultra-light)** | SmolLM2 360M Instruct | 240 MB | GGUF (`Q4_K_M`) | `llama.cpp` |
-| **Text-to-Image** | BK-SDM-Tiny LCM | 320 MB | Safetensors / GGUF | `stable_diffusion.cpp` |
-| **Image VAE Decoder** | TAESD | 10.5 MB | Safetensors | Native VAE |
 | **Speech-to-Text (Streaming)**| Sherpa-ONNX Zipformer | ~65 MB | ONNX | Sherpa-ONNX |
 | **Speech-to-Text (Batch)** | Whisper Tiny English | 75 MB | GGML / GGUF | `whisper.cpp` |
 | **Speech-to-Text (Batch Q5)**| Whisper Tiny Q5_1 | 39 MB | GGML (`Q5_1`) | `whisper.cpp` |
@@ -81,6 +79,7 @@ Curated models verified for devices with 2.5 GB to 4 GB RAM and <1 GB total stor
 *   **ADB Push Script (`install-and-run.bat`) (`AST-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
 *   **In-App Manager (`bindx-ui`) (`AST-03.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) 1-tap download cards for the starter pack, live Hugging Face marketplace browser, and background download progress notifications.
 *   *Direct Download URLs & Manual Setup:* See [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
+*   **Image models are outside this pack.** Text-to-image checkpoints are planned in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) (`ENG-05.7`). They are not starter-pack members. Leftover BK-SDM download entries in the install script and manager catalog are IMG-01.
 
 ---
 

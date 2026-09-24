@@ -12,13 +12,13 @@ Every model in this suite is curated to execute reliably on devices with **2.5 G
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Text LLM** | **Qwen 2.5 0.5B Instruct** | 398 MB | [Download Qwen 2.5 0.5B GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf) | GGUF (`Q4_K_M`) | `llama.cpp` |
 | **Text LLM (Ultra-light)** | **SmolLM2 360M Instruct** | 240 MB | [Download SmolLM2 360M GGUF](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf) | GGUF (`Q4_K_M`) | `llama.cpp` |
-| **Text-to-Image** | **BK-SDM-Tiny LCM** | 320 MB | [Download BK-SDM-Tiny UNet](https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors) | GGUF / Safetensors | `stable_diffusion.cpp` |
-| **Image VAE Decoder** | **TAESD (Tiny AutoEncoder)** | 10.5 MB | [Download TAESD VAE](https://huggingface.co/madebyollin/taesd/resolve/main/diffusion_pytorch_model.safetensors) | Safetensors | Native VAE |
 | **Speech-to-Text (Batch)** | **Whisper Tiny English** | 75 MB | [Download Whisper Tiny](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin) | GGML / GGUF | `whisper.cpp` |
 | **Speech-to-Text (Batch Q5)**| **Whisper Tiny Q5_1** | 39 MB | [Download Whisper Tiny Q5](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin) | GGML (`Q5_1`) | `whisper.cpp` |
 | **Speech-to-Text (Streaming)** | **Sherpa-ONNX Zipformer (pack)** | ~65 MB | See §4 Sherpa pack layout (encoder+decoder+joiner+tokens) | ONNX pack | `SherpaSttEngine` |
 | **Text-to-Speech (TTS)** | **Piper en_US Lessac Medium** | 35 MB | [Download Piper Lessac Model](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx) | ONNX | `PiperTtsEngine` |
 | **TTS Voice Config** | **Piper en_US Config** | 5 KB | [Download Piper Lessac JSON](https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json) | JSON Sidecar | `PiperTtsEngine` |
+
+Image checkpoints are not part of this starter pack. Their task order is in [`IMAGE_ROADMAP.md`](IMAGE_ROADMAP.md).
 
 ---
 
@@ -76,20 +76,6 @@ BindX automatically detects and indexes `.gguf` and `.litertlm` models even with
   "engine": "LLAMA_CPP",
   "ram_required_mb": 650,
   "hardware_target": "CPU_NEON"
-}
-```
-
-### Example: `bk-sdm-tiny-lcm.json`
-```json
-{
-  "id": "bk-sdm-tiny-lcm",
-  "display_name": "BK-SDM-Tiny LCM (Image Gen)",
-  "modality": "TEXT_TO_IMAGE",
-  "tier": "SMALL",
-  "context_window": 77,
-  "engine": "STABLE_DIFFUSION_CPP",
-  "ram_required_mb": 400,
-  "hardware_target": "GPU"
 }
 ```
 

@@ -24,7 +24,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     *   `TEXT_LLM`: Conversational reasoning and text generation.
     *   `TEXT_TO_SPEECH`: Neural voice synthesis (`Piper`).
     *   `SPEECH_TO_TEXT`: Audio transcription (`Sherpa-ONNX` / `Whisper`).
-    *   `TEXT_TO_IMAGE`: Local diffusion image generation (`BK-SDM-Tiny LCM`), including an image-to-image edit when a Lane 3 frame is attached (`ENG-05.3`).
+    *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame (`ENG-05.3`).
     *   `VISION`: Multimodal image and document evaluation (`mmproj`).
     *   `SYSTEM_1`: On-device typed decisions (`ENG-14`). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
 *   **Dynamic Modality Consent Escalation:** If an application already authorized for one capability (e.g. `TEXT_LLM`) requests an unapproved modality (e.g. `TEXT_TO_IMAGE`), the daemon automatically surfaces a runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.

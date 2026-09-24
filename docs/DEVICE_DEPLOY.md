@@ -139,7 +139,7 @@ adb -s <SERIAL> push en_US-ryan-medium.onnx.json \
 | Device Tier | Device Examples | RAM | Max Model Size | Recommended Models |
 | :--- | :--- | :--- | :--- | :--- |
 | **Flagship** | Samsung Galaxy S25 Ultra, Pixel 9 Pro | 12+ GB | ~4 GB | Qwen 2.5 0.5B (`Q4_K_M`), Gemma 4 E2B LiteRT / GGUF |
-| **Mid-Range** | Galaxy A54, Pixel 7a | 6-8 GB | ~1.5 GB | Qwen 2.5 0.5B (`Q4_K_M`), BK-SDM-Tiny LCM |
+| **Mid-Range** | Galaxy A54, Pixel 7a | 6-8 GB | ~1.5 GB | Qwen 2.5 0.5B (`Q4_K_M`) |
 | **Budget** | Devices with 4 GB RAM | 4 GB | ~500 MB | SmolLM2 360M (`Q4_K_M`), Bonsai 1.7B (`Q1_0`) |
 
 *For direct 1-click model download links and sidecar schemas, see [`MODEL_GUIDE.md`](MODEL_GUIDE.md).*
