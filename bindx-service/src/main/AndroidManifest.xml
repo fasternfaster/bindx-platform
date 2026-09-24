@@ -96,6 +96,8 @@
                 <action android:name="org.bindx.runtime.ACTION_TEST_INFERENCE" />
                 <action android:name="org.bindx.TEST_IPC_002" />
                 <action android:name="org.bindx.runtime.ACTION_TEST_IPC_002" />
+                <action android:name="org.bindx.TEST_IPC_003" />
+                <action android:name="org.bindx.runtime.ACTION_TEST_IPC_003" />
             </intent-filter>
         </receiver>
 

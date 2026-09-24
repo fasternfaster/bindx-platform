@@ -27,6 +27,7 @@ import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.TextPipeHelper
 
 class BindXService : Service() {
@@ -225,6 +226,29 @@ class BindXService : Service() {
             request
         }
 
+        val frameMemory = effectiveRequest.frameMemory
+        val frame = if (frameMemory != null) {
+            try {
+                val mapped = withContext(Dispatchers.IO) {
+                    FrameMemoryHelper.map(frameMemory)
+                }
+                Log.i(
+                    TAG,
+                    "FRAME_MAPPED ${mapped.width}x${mapped.height} direct=${mapped.pixels.isDirect} readonly=${mapped.pixels.isReadOnly} bytes=${mapped.pixels.remaining()}"
+                )
+                mapped
+            } catch (e: Exception) {
+                Log.e(TAG, "Frame map failed for ${effectiveRequest.requestId}: ${e.message}", e)
+                try { frameMemory.close() } catch (_: Exception) {}
+                callback.onError(BindXError.ERROR_INTERNAL, "Failed to map frame: ${e.message}")
+                return
+            }
+        } else {
+            null
+        }
+
+        var handed = false
+        try {
         val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
         when (authResult) {
             is AppAuthenticator.AuthResult.RequiresConsent -> {
@@ -249,13 +273,15 @@ class BindXService : Service() {
                 consentManager.dismissConsentNotification(authResult.packageName)
 
                 if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
+                    handed = true
                     inferencePipeline.executeApprovedInference(
                         appInfo = approvedApp,
                         request = effectiveRequest,
                         callback = callback,
                         scope = serviceScope,
                         onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
-                        onInferenceFinished = { decrementActiveInference() }
+                        onInferenceFinished = { decrementActiveInference() },
+                        frame = frame
                     )
                 } else {
                     callback.onError(
@@ -268,15 +294,20 @@ class BindXService : Service() {
                 callback.onError(authResult.errorCode, authResult.reason)
             }
             is AppAuthenticator.AuthResult.Approved -> {
+                handed = true
                 inferencePipeline.executeApprovedInference(
                     appInfo = authResult.app,
                     request = effectiveRequest,
                     callback = callback,
                     scope = serviceScope,
                     onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
-                    onInferenceFinished = { decrementActiveInference() }
+                    onInferenceFinished = { decrementActiveInference() },
+                    frame = frame
                 )
             }
+        }
+        } finally {
+            if (!handed) frame?.close()
         }
     }
 

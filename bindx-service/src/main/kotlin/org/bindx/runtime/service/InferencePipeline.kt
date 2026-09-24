@@ -17,6 +17,7 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.ui.inspector.splitThinkingTrace
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -26,6 +27,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class InferencePipeline(
     private val context: Context,
@@ -64,10 +67,12 @@ class InferencePipeline(
         callback: IInferenceCallback,
         scope: CoroutineScope,
         onInferenceStarted: () -> Unit,
-        onInferenceFinished: () -> Unit
+        onInferenceFinished: () -> Unit,
+        frame: FrameMemoryHelper.MappedFrame? = null
     ) {
         // 1. Check Modality Kill-Switch
         if (!app.lifecycleManager.checkModalityAllowed(request.modality)) {
+            frame?.close()
             callback.onError(
                 BindXError.ERROR_MODALITY_DISABLED,
                 "Modality ${request.modality} is disabled by user policy."
@@ -77,6 +82,7 @@ class InferencePipeline(
 
         // 2. Check App Allowed Modality
         if (!appInfo.allowsModality(request.modality)) {
+            frame?.close()
             callback.onError(
                 BindXError.ERROR_FORBIDDEN,
                 "Application is not authorized for modality: ${request.modality}"
@@ -94,6 +100,7 @@ class InferencePipeline(
         }
 
         if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS) {
+            frame?.close()
             onInferenceFinished()
             consentManager.postNoModelsNotification(request.modality)
             callback.onError(
@@ -122,6 +129,7 @@ class InferencePipeline(
                 TextPipeHelper.resolveRequest(request)
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
+                frame?.close()
                 onInferenceFinished()
                 callback.onError(
                     BindXError.ERROR_INTERNAL,
@@ -200,6 +208,7 @@ class InferencePipeline(
             } catch (e: Exception) {
                 callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
+                frame?.close()
                 deathRecipient?.let {
                     try {
                         callback.asBinder().unlinkToDeath(it, 0)
@@ -875,17 +884,22 @@ class InferencePipeline(
 }
 
 /**
- * Adaptive token micro-batcher for Binder IPC streaming.
- * Buffers tokens into 25ms / 4-token micro-batches, flushing immediately on sentence/structural boundaries.
+ * Adaptive token micro-batcher for Binder `onToken` calls (`IPC-02.2`).
+ * A token that arrives at least [maxFlushDelayMs] after the previous flush is sent alone.
+ * Tokens that arrive inside that window accumulate and flush at the deadline,
+ * or sooner at [maxBatchTokens] or a sentence boundary.
  */
 class AdaptiveTokenMicroBatcher(
     private val maxBatchTokens: Int = 4,
     private val maxFlushDelayMs: Long = 25L,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val schedule: (Long, () -> Unit) -> (() -> Unit) = ::defaultSchedule,
     private val onFlush: (String) -> Boolean
 ) {
     private val buffer = StringBuilder()
     private var tokenCount = 0
-    private var lastFlushTime = System.currentTimeMillis()
+    private var lastFlushTime = clock()
+    private var cancelPending: (() -> Unit)? = null
 
     private fun isBoundary(token: String): Boolean {
         return token.contains('\n') ||
@@ -905,28 +919,61 @@ class AdaptiveTokenMicroBatcher(
     fun offer(token: String): Boolean {
         buffer.append(token)
         tokenCount++
-        val now = System.currentTimeMillis()
-        val shouldFlush = tokenCount >= maxBatchTokens ||
-                (now - lastFlushTime >= maxFlushDelayMs) ||
-                isBoundary(token)
-
-        if (shouldFlush) {
-            return flush()
+        if (tokenCount >= maxBatchTokens || isBoundary(token)) {
+            return flushLocked()
+        }
+        if (tokenCount == 1) {
+            val since = (clock() - lastFlushTime).coerceAtLeast(0L)
+            if (since >= maxFlushDelayMs) {
+                return flushLocked()
+            }
+            armTimer(maxFlushDelayMs - since)
         }
         return true
     }
 
     @Synchronized
-    fun flush(): Boolean {
+    fun flush(): Boolean = flushLocked()
+
+    private fun armTimer(delayMs: Long) {
+        cancelPending?.invoke()
+        val task = {
+            synchronized(this) {
+                cancelPending = null
+                flushLocked()
+            }
+            Unit
+        }
+        cancelPending = schedule(delayMs, task)
+    }
+
+    private fun flushLocked(): Boolean {
+        val cancel = cancelPending
+        cancelPending = null
+        cancel?.invoke()
         if (buffer.isEmpty()) return true
         val text = buffer.toString()
         buffer.clear()
         tokenCount = 0
-        lastFlushTime = System.currentTimeMillis()
+        lastFlushTime = clock()
         return try {
             onFlush(text)
         } catch (_: Exception) {
             false
+        }
+    }
+
+    companion object {
+        private val deadlineExecutor = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "bindx-token-batch").apply { isDaemon = true }
+        }
+
+        private fun defaultSchedule(delayMs: Long, task: () -> Unit): () -> Unit {
+            val future = deadlineExecutor.schedule(task, delayMs, TimeUnit.MILLISECONDS)
+            return {
+                future.cancel(false)
+                Unit
+            }
         }
     }
 }

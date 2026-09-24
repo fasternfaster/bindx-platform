@@ -41,16 +41,16 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 
 ---
 
-## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02)
+## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02)
 *   **POSIX Pipe Abstraction (`IPC-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-1) `prompt()`, `streamEvents()`, and `recordSpokeAudit` put a prompt of at least 800 KB UTF-8 on `InferenceRequest.promptPipe` (`ParcelFileDescriptor.createPipe()`) and clear the parcel `prompt`. A system prompt over the same threshold is in that frame too; a smaller one stays in the parcel. The frame is a 4-byte big-endian prompt length, the prompt bytes, a 4-byte big-endian system length, and those bytes. The daemon reads it before inference. A truncated frame, a payload over 10 MB, or a read past 15 seconds fails the inference callback and does not store an empty audit row.
-*   **Adaptive Micro-Batching (`IPC-02.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-2) Token emissions are flushed individually or in adaptive 25ms micro-batches during high-throughput generation (e.g., 80+ tok/s on Qwen 0.5B) to minimize context switching between reader and writer threads.
-*   **Stress Verification:** `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM. The on-device check that a >1 MB `streamInference` does not throw `TransactionTooLargeException` (`TC-IPC-002`) is still open.
+*   **Adaptive Micro-Batching (`IPC-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-2) TEXT_LLM `onToken` calls go through `AdaptiveTokenMicroBatcher`. A token that arrives at least 25 ms after the previous flush is sent alone. Tokens that arrive inside that window accumulate and flush when the window ends, or sooner at 4 tokens or a sentence boundary (newline, period, exclamation, question mark, backtick, colon, semicolon, and the CJK equivalents).
+*   **Stress Verification:** `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM. Emulator `TC-IPC-002` passed: a 2 MB roundtrip and a 1.1 MB `streamInference` with no `TransactionTooLargeException`. A 250 KB prompt stays in the parcel.
 
 ---
 
-## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03)
-*   **Shared Memory Abstraction (`IPC-03.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-1) Bitmaps mapped into anonymous Linux shared memory via `android.os.SharedMemory.create("bindx_frame", sizeBytes)` with `PROT_READ` protection. The daemon maps shared memory directly into native space (`mmap`), allowing zero-copy 4K image and video frame ingestion without GC pressure.
-*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-2) `InferenceRequest` parcels can attach `SharedMemory` image frame descriptors directly to text inference calls destined for Gemma 4 LiteRT runtimes without routing to a separate vision-only engine. The daemon feeds the mapped frame directly into the model's image tensor input layer.
+## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+*   **Shared Memory Abstraction (`IPC-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1) `FrameMemoryHelper` writes an RGBA_8888 frame into `SharedMemory.create("bindx_frame", sizeBytes)`, then `setProtect(PROT_READ)`. The header is 4-byte big-endian magic `BXF1`, width, height, stride, format `1`, then the pixels. The cap is 3840x2160. The daemon `mapReadOnly` result is a direct `ByteBuffer`; the pixels are not copied onto the Java heap. The lane requires API 27.
+*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) `InferenceRequest.frameMemory` carries that region beside the text prompt. The daemon maps it before authorization and keeps the direct buffer until the inference job ends. Feeding the buffer into a Gemma 4 image tensor remains `ENG-12.3`.
 
 ---
 

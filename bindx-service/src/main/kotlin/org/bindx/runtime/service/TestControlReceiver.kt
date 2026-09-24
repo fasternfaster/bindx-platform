@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.Modality
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.InferenceRequest
@@ -44,6 +45,8 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_CLEAR_AUDIT_LOGS = "org.bindx.runtime.ACTION_CLEAR_AUDIT_LOGS"
         const val ACTION_TEST_IPC_002 = "org.bindx.TEST_IPC_002"
         const val ACTION_TEST_IPC_002_ALT = "org.bindx.runtime.ACTION_TEST_IPC_002"
+        const val ACTION_TEST_IPC_003 = "org.bindx.TEST_IPC_003"
+        const val ACTION_TEST_IPC_003_ALT = "org.bindx.runtime.ACTION_TEST_IPC_003"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
     }
@@ -55,6 +58,9 @@ class TestControlReceiver : BroadcastReceiver() {
         val scope = CoroutineScope(Dispatchers.IO)
 
         when (intent.action) {
+            ACTION_TEST_IPC_003, ACTION_TEST_IPC_003_ALT -> {
+                scope.launch { runIpc003(context, app) }
+            }
             ACTION_TEST_IPC_002, ACTION_TEST_IPC_002_ALT -> {
                 scope.launch {
                     try {
@@ -872,5 +878,129 @@ class TestControlReceiver : BroadcastReceiver() {
                 }
             }
         }
+    }
+
+    private fun runIpc003(context: Context, app: BindXApplication) {
+        try {
+            Log.i(TAG, "TEST_IPC_003_START")
+            val fourK = rgba(FrameMemoryHelper.MAX_WIDTH, FrameMemoryHelper.MAX_HEIGHT)
+            val fourKSum = checksum(fourK.duplicate())
+            val localReq = InferenceRequest(
+                requestId = UUID.randomUUID().toString(),
+                prompt = "4k",
+                modality = Modality.TEXT_LLM
+            )
+            val attached = FrameMemoryHelper.attach(localReq, fourK, FrameMemoryHelper.MAX_WIDTH, FrameMemoryHelper.MAX_HEIGHT)
+            val memory = attached.frameMemory ?: throw IllegalStateException("missing frame")
+            var sealed = false
+            try {
+                val writable = memory.mapReadWrite()
+                android.os.SharedMemory.unmap(writable)
+            } catch (_: android.system.ErrnoException) {
+                sealed = true
+            }
+            if (!sealed) throw IllegalStateException("frame stayed writable after PROT_READ")
+            var pass4k = false
+            FrameMemoryHelper.map(memory).use { frame ->
+                pass4k = frame.width == 3840 &&
+                    frame.height == 2160 &&
+                    frame.pixels.isDirect &&
+                    !frame.pixels.hasArray() &&
+                    checksum(frame.pixels) == fourKSum
+                Log.i(TAG, "TEST_IPC_003 4K direct=${frame.pixels.isDirect} readonly=${frame.pixels.isReadOnly} pass=$pass4k")
+            }
+
+            val small = rgba(8, 8)
+            val binderReq = FrameMemoryHelper.attach(
+                InferenceRequest(
+                    requestId = "ipc-frame-${System.currentTimeMillis()}",
+                    prompt = "frame",
+                    modality = Modality.TEXT_LLM,
+                    maxTokens = 1
+                ),
+                small,
+                8,
+                8
+            )
+            var passBinder = false
+            var binderError: String? = null
+            val bindIntent = Intent(context, BindXService::class.java)
+            var serviceBinder: org.bindx.core.IBindXService? = null
+            val connLatch = java.util.concurrent.CountDownLatch(1)
+            val resultLatch = java.util.concurrent.CountDownLatch(1)
+            val conn = object : android.content.ServiceConnection {
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                    serviceBinder = org.bindx.core.IBindXService.Stub.asInterface(service)
+                    connLatch.countDown()
+                }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) {
+                    serviceBinder = null
+                }
+            }
+            val bound = app.bindService(bindIntent, conn, Context.BIND_AUTO_CREATE)
+            if (!bound) {
+                binderError = "Could not bind to BindXService"
+            } else {
+                val connected = connLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                if (!connected || serviceBinder == null) {
+                    binderError = "BindXService connection timeout"
+                } else {
+                    try {
+                        val callback = object : org.bindx.core.IInferenceCallback.Stub() {
+                            override fun onRoutingDecided(route: String?) {}
+                            override fun onToken(token: String?) {}
+                            override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
+                                resultLatch.countDown()
+                            }
+                            override fun onError(errorCode: Int, errorMessage: String?) {
+                                binderError = "Service error $errorCode"
+                                resultLatch.countDown()
+                            }
+                            override fun onConsentRequired(consentIntent: Intent?) {
+                                resultLatch.countDown()
+                            }
+                        }
+                        serviceBinder!!.streamInference(binderReq, callback)
+                        resultLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                        passBinder = binderError == null
+                    } catch (e: Exception) {
+                        binderError = e.message
+                        passBinder = !e.toString().contains("TransactionTooLarge")
+                    }
+                }
+                try { app.unbindService(conn) } catch (_: Exception) {}
+                try { binderReq.frameMemory?.close() } catch (_: Exception) {}
+            }
+            Log.i(TAG, "TEST_IPC_003 binder=${if (passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")
+            if (pass4k && passBinder) {
+                Log.i(TAG, "TEST_IPC_003_SUCCESS")
+            } else {
+                Log.e(TAG, "TEST_IPC_003_FAILED 4k=$pass4k binder=$passBinder")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_IPC_003_FAILED: ${e.message}", e)
+        }
+    }
+
+    private fun rgba(width: Int, height: Int): java.nio.ByteBuffer {
+        val buf = java.nio.ByteBuffer.allocateDirect(width * height * 4).order(java.nio.ByteOrder.BIG_ENDIAN)
+        var i = 0
+        val pixels = width * height
+        while (i < pixels) {
+            buf.putInt(i * -1640531527)
+            i++
+        }
+        buf.flip()
+        return buf
+    }
+
+    private fun checksum(buf: java.nio.ByteBuffer): Int {
+        val view = buf.duplicate()
+        view.order(java.nio.ByteOrder.BIG_ENDIAN)
+        var sum = 1
+        while (view.remaining() >= 4) {
+            sum = 31 * sum + view.int
+        }
+        return sum
     }
 }
