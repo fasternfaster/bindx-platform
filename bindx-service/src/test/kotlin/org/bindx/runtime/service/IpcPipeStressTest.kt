@@ -91,6 +91,43 @@ class IpcPipeStressTest {
     }
 
     @Test
+    fun testPipeCarriesLargeSystemPrompt() {
+        val prompt = "p".repeat(900_000)
+        val system = "s".repeat(900_000)
+        val req = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            prompt = prompt,
+            systemPrompt = system,
+            modality = Modality.TEXT_LLM
+        )
+        val piped = TextPipeHelper.pipeIfNeeded(req)
+        assertTrue(piped.prompt.isEmpty())
+        assertNull(piped.systemPrompt)
+        assertNotNull(piped.promptPipe)
+
+        val resolved = TextPipeHelper.resolveRequest(piped)
+        assertEquals(prompt, resolved.prompt)
+        assertEquals(system, resolved.systemPrompt)
+        assertNull(resolved.promptPipe)
+    }
+
+    @Test
+    fun testSmallSystemPromptStaysInParcel() {
+        val prompt = "p".repeat(900_000)
+        val req = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            prompt = prompt,
+            systemPrompt = "stay",
+            modality = Modality.TEXT_LLM
+        )
+        val piped = TextPipeHelper.pipeIfNeeded(req)
+        assertEquals("stay", piped.systemPrompt)
+        val resolved = TextPipeHelper.resolveRequest(piped)
+        assertEquals(prompt, resolved.prompt)
+        assertEquals("stay", resolved.systemPrompt)
+    }
+
+    @Test
     fun testPipeRejectsEmptyPromptFallback() {
         // Verify that failed pipe doesn't return empty string as success
         val prompt = "test"

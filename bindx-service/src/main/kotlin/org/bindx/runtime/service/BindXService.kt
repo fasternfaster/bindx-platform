@@ -213,10 +213,8 @@ class BindXService : Service() {
             try {
                 withContext(Dispatchers.IO) {
                     withTimeout(15000L) {
-                        TextPipeHelper.resolvePrompt(request)
+                        TextPipeHelper.resolveRequest(request)
                     }
-                }.let { resolved ->
-                    request.copy(prompt = resolved, promptPipe = null)
                 }
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed for ${request.requestId}: ${e.message}", e)
@@ -297,18 +295,18 @@ class BindXService : Service() {
         completionTokens: Int,
         timestampMs: Long
     ) {
-        // IPC-02: Resolve pipe for audit payloads (STT base64 may be large)
-        val resolvedAuditRequest = try {
-            if (request.promptPipe != null) {
-                val resolved = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
-                    TextPipeHelper.resolvePrompt(request)
+        val resolvedAuditRequest = if (request.promptPipe != null) {
+            try {
+                withContext(Dispatchers.IO) {
+                    withTimeout(15000L) {
+                        TextPipeHelper.resolveRequest(request)
+                    }
                 }
-                request.copy(prompt = resolved, promptPipe = null)
-            } else {
-                request
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Pipe resolve failed in audit: ${e.message}", e)
+                return
             }
-        } catch (e: Exception) {
-            android.util.Log.w(TAG, "Pipe resolve failed in audit: ${e.message}")
+        } else {
             request
         }
 

@@ -119,12 +119,15 @@ class InferencePipeline(
         // If still present (direct pipeline call), resolve with hard failure
         val effectiveRequest = if (request.promptPipe != null) {
             try {
-                val resolved = TextPipeHelper.resolvePrompt(request)
-                request.copy(prompt = resolved, promptPipe = null)
+                TextPipeHelper.resolveRequest(request)
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
-                // Do not continue with empty prompt - fail
-                throw e
+                onInferenceFinished()
+                callback.onError(
+                    BindXError.ERROR_INTERNAL,
+                    "Failed to read large prompt from pipe: ${e.message}"
+                )
+                return
             }
         } else {
             request
