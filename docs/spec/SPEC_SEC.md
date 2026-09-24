@@ -24,8 +24,9 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     *   `TEXT_LLM`: Conversational reasoning and text generation.
     *   `TEXT_TO_SPEECH`: Neural voice synthesis (`Piper`).
     *   `SPEECH_TO_TEXT`: Audio transcription (`Sherpa-ONNX` / `Whisper`).
-    *   `TEXT_TO_IMAGE`: Local diffusion image generation (`BK-SDM-Tiny LCM`).
+    *   `TEXT_TO_IMAGE`: Local diffusion image generation (`BK-SDM-Tiny LCM`), including an image-to-image edit when a Lane 3 frame is attached (`ENG-05.3`).
     *   `VISION`: Multimodal image and document evaluation (`mmproj`).
+    *   `SYSTEM_1`: On-device typed decisions (`ENG-14`). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
 *   **Dynamic Modality Consent Escalation:** If an application already authorized for one capability (e.g. `TEXT_LLM`) requests an unapproved modality (e.g. `TEXT_TO_IMAGE`), the daemon automatically surfaces a runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
 *   **Dual-Channel User Prompting:**
     *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single dialog sheet).
@@ -56,6 +57,8 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 *   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
 *   **Prohibited Third-Party Cloud Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker fallback requests when explicitly configured by the user.
 *   **Keystore Credential Vault:** Third-party API keys (Gemini, Claude, OpenAI) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore.
+*   **Gemini Adapter (`SEC-04.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket.
+*   **OpenAI-Compatible Adapter (`SEC-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-2) The manager posts `{baseUrl}/v1/chat/completions`. `baseUrl` is the public OpenAI host or a user-entered LAN address running an OpenAI-compatible server. A key is optional when the base URL is not the public host. Streamed chunks become `onToken`. The route is recorded as cloud, with the amber privacy badge.
 *   **Subtle Privacy Badging:** Client applications must visually display source provenance:
     *   `🛡️ On-Device 100% Private`: Green chip (`#1B3828` background, `#81C784` text).
     *   `☁️ Internet / Cloud`: Amber chip (`#3E2723` background, `#FFB74D` text).

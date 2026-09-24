@@ -65,7 +65,7 @@ Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
 9.  *Architectural Dependency (`ENG-03`, `IPC-04`):* The VoIP AEC pipeline is tightly coupled to the streaming STT loop (Sprint 2) to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
 10. *Transcript Text Replay Isolation:* Clicking the speaker icon on a chat transcript message card performs one-shot audio playback. It is fully isolated from the interactive VoIP duplex session state machine (mic is closed, no duplex state entered).
 11. *Physical Hardware Verification Requirement:* Hardware AEC acoustic isolation ($\ge 15\text{ dB}$ attenuation) requires physical hardware DSP support and must be validated on a physical device. Emulators lack physical acoustic coupling and typically report `AcousticEchoCanceler.isAvailable() == false`, requiring graceful fallback testing on emulator and acoustic isolation verification on physical hardware.
-12. *Deferred numeric gate (non-blocker):* TEST_AEC_ECHO_ISOLATION attach path is verified on SM-S938U; measured `deltaDb>=15` remains open (capture returned silence floor) and is carried to Sprint 6 with Step 2.5.
+12. *Deferred numeric gate (non-blocker):* TEST_AEC_ECHO_ISOLATION attach path is verified on SM-S938U; measured `deltaDb>=15` remains open (capture returned silence floor) and is carried to Sprint 14 with Step 2.5.
 
 ### Barge-In & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
 *   **Post-AEC VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).

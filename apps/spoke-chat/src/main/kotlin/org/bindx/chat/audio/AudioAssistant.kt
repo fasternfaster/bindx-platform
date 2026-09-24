@@ -368,7 +368,7 @@ class AudioAssistant(
         private const val BARGE_IN_HOT_FRAMES = 2
         /** Natural end-of-TTS â†’ listen handoff (not barge-in). */
         private const val POST_TTS_LISTEN_DELAY_MS = 350L
-        /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 5). */
+        /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 14). */
         internal const val HUB_STT_SILENCE_END_MS = 1500
         /** Silence PCM appended before isLast so Sherpa can finish last words. */
         internal const val HUB_STT_LEADING_PAD_MS = 400
