@@ -76,7 +76,7 @@ The architecture is formally organized into 6 modular specifications and 2 compa
 
 ### Domain: IPC Transport Lanes (`IPC`)
 *   `IPC-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01): Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
-*   `IPC-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02): Text Streaming Lane via POSIX Pipes (`ParcelFileDescriptor.createPipe()`, length-prefixed chunks)[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02): Text Streaming Lane via POSIX Pipes (`promptPipe`, 4-byte big-endian length prefix). Daemon read and audit path are in; `prompt()` is still in-band[cite: [2](#cite-2), [10](#cite-10)].
 *   `IPC-03` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03): Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ` zero-copy 4K bitmaps)[cite: [2](#cite-2), [10](#cite-10)].
 *   `IPC-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04): Audio Chunk Lane (`IAudioStreamCallback`, 500ms sliding 16 kHz 16-bit mono PCM buffers)[cite: [2](#cite-2), [10](#cite-10)].
 

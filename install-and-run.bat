@@ -608,7 +608,7 @@ if errorlevel 1 goto menu
 goto menu
 
 :run_tests
-call run-gradle.bat :bindx-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest
+call run-gradle.bat :bindx-service:testDebugUnitTest :apps:spoke-chat:testDebugUnitTest :bindx-open:spec:testDebugUnitTest :bindx-open:sdk:testDebugUnitTest
 pause
 goto menu
 

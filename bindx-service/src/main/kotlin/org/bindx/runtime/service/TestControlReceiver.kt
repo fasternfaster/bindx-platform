@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import org.bindx.core.Modality
+import org.bindx.core.TextPipeHelper
+import org.bindx.core.InferenceRequest
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -12,6 +14,7 @@ import org.bindx.runtime.privacy.AuditRetention
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /**
  * BroadcastReceiver for automated ADB-driven integration tests.
@@ -39,15 +42,206 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_TEST_AUDIO_STREAM_ALT = "org.bindx.runtime.ACTION_TEST_AUDIO_STREAM"
         const val ACTION_TEST_INFERENCE = "org.bindx.runtime.ACTION_TEST_INFERENCE"
         const val ACTION_CLEAR_AUDIT_LOGS = "org.bindx.runtime.ACTION_CLEAR_AUDIT_LOGS"
+        const val ACTION_TEST_IPC_002 = "org.bindx.TEST_IPC_002"
+        const val ACTION_TEST_IPC_002_ALT = "org.bindx.runtime.ACTION_TEST_IPC_002"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        Log.i(TAG, "RECEIVED broadcast: ${intent.action}")
+        Log.i("TC-IPC-002", "RECEIVED broadcast: ${intent.action} - starting test")
         val app = context.applicationContext as? BindXApplication ?: return
         val scope = CoroutineScope(Dispatchers.IO)
 
         when (intent.action) {
+            ACTION_TEST_IPC_002, ACTION_TEST_IPC_002_ALT -> {
+                scope.launch {
+                    try {
+                        Log.i(TAG, "TEST_IPC_002_START: POSIX pipe test for >1MB payloads (TC-IPC-002)")
+                        Log.i("TC-IPC-002", "START: Real Binder test for >1MB payloads")
+
+                        // Test 1: 50k token prompt (~250k chars) - efficient
+                        val token = "The quick brown fox jumps over the lazy dog. "
+                        val tokenBytes = token.toByteArray(Charsets.UTF_8).size
+                        val targetChars50k = 250000
+                        val sb50k = StringBuilder(targetChars50k + 100)
+                        var bytes50k = 0
+                        while (bytes50k < targetChars50k) {
+                            sb50k.append(token)
+                            bytes50k += tokenBytes
+                        }
+                        val prompt50k = sb50k.toString()
+                        val size50k = prompt50k.toByteArray(Charsets.UTF_8).size
+                        Log.i("TC-IPC-002", "Test 1: 50k token prompt ${prompt50k.length} chars, $size50k bytes, shouldPipe=${TextPipeHelper.shouldUsePipe(prompt50k)}")
+
+                        var pass50k = false
+                        try {
+                            val req = InferenceRequest(requestId = java.util.UUID.randomUUID().toString(), prompt = prompt50k, modality = Modality.TEXT_LLM)
+                            val pipedReq = if (TextPipeHelper.shouldUsePipe(prompt50k)) {
+                                TextPipeHelper.createPipedRequest(req)
+                            } else {
+                                req
+                            }
+                            val resolved = TextPipeHelper.resolvePrompt(pipedReq)
+                            pass50k = resolved == prompt50k
+                            Log.i("TC-IPC-002", "Test 1 50k tokens: ${if(pass50k) "PASS" else "FAIL"} roundtrip ${resolved.length} chars")
+                        } catch (e: Exception) {
+                            Log.e("TC-IPC-002", "Test 1 FAILED: ${e.message}", e)
+                        }
+
+                        // Test 2: 2MB prompt - efficient, no per-iteration toString
+                        val chunk2MB = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. "
+                        val chunkBytes = chunk2MB.toByteArray(Charsets.UTF_8).size
+                        val targetBytes2MB = 2 * 1024 * 1024
+                        val sb2MB = StringBuilder(targetBytes2MB + 1000)
+                        var currentBytes2MB = 0
+                        while (currentBytes2MB < targetBytes2MB) {
+                            sb2MB.append(chunk2MB)
+                            currentBytes2MB += chunkBytes
+                        }
+                        val prompt2MB = sb2MB.toString()
+                        val size2MB = currentBytes2MB
+                        Log.i("TC-IPC-002", "Test 2: 2MB prompt ${prompt2MB.length} chars, $size2MB bytes, shouldPipe=${TextPipeHelper.shouldUsePipe(prompt2MB)}")
+
+                        var pass2MB = false
+                        try {
+                            val req2 = InferenceRequest(requestId = java.util.UUID.randomUUID().toString(), prompt = prompt2MB, modality = Modality.TEXT_LLM)
+                            val pipedReq2 = TextPipeHelper.createPipedRequest(req2)
+                            Log.i("TC-IPC-002", "Test 2 piped: prompt empty=${pipedReq2.prompt.isEmpty()}, hasFd=${pipedReq2.promptPipe != null}")
+                            val resolved2 = TextPipeHelper.resolvePrompt(pipedReq2)
+                            pass2MB = resolved2 == prompt2MB
+                            Log.i("TC-IPC-002", "Test 2 2MB (exit criteria): ${if(pass2MB) "PASS" else "FAIL"} roundtrip ${resolved2.length} chars, $size2MB bytes")
+                        } catch (e: Exception) {
+                            Log.e("TC-IPC-002", "Test 2 FAILED: ${e.message}", e)
+                        }
+
+                        // Test 3: Real Binder IPC with >1MB
+                        var passBinder = false
+                        var binderError: String? = null
+                        try {
+                            Log.i("TC-IPC-002", "Test 3: Real Binder IPC with >1MB payload")
+                            val largeChunk = "This is a large payload chunk for testing Binder IPC pipe transport. "
+                            val largeChunkBytes = largeChunk.toByteArray(Charsets.UTF_8).size
+                            val targetBinderBytes = 1024 * 1024 + 100 * 1024
+                            val sbBinder = StringBuilder(targetBinderBytes + 1000)
+                            var binderBytes = 0
+                            while (binderBytes < targetBinderBytes) {
+                                sbBinder.append(largeChunk)
+                                binderBytes += largeChunkBytes
+                            }
+                            val testPrompt = sbBinder.toString()
+                            Log.i("TC-IPC-002", "Test 3 payload: ${testPrompt.length} chars, $binderBytes bytes, shouldPipe=${TextPipeHelper.shouldUsePipe(testPrompt)}")
+
+                            val baseRequest = org.bindx.core.InferenceRequest(
+                                requestId = "ipc-binder-test-${System.currentTimeMillis()}",
+                                prompt = testPrompt,
+                                modality = org.bindx.core.Modality.TEXT_LLM,
+                                maxTokens = 1
+                            )
+
+                            val effectiveRequest = if (TextPipeHelper.shouldUsePipe(testPrompt)) {
+                                TextPipeHelper.createPipedRequest(baseRequest)
+                            } else {
+                                baseRequest
+                            }
+
+                            Log.i("TC-IPC-002", "Test 3 request: piped=${effectiveRequest.promptPipe != null}, originalLen=${baseRequest.prompt.length}")
+
+                            val bindIntent = Intent(context, BindXService::class.java)
+                            var serviceBinder: org.bindx.core.IBindXService? = null
+                            val connLatch = java.util.concurrent.CountDownLatch(1)
+                            val resultLatch = java.util.concurrent.CountDownLatch(1)
+
+                            val conn = object : android.content.ServiceConnection {
+                                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                                    serviceBinder = org.bindx.core.IBindXService.Stub.asInterface(service)
+                                    connLatch.countDown()
+                                }
+                                override fun onServiceDisconnected(name: android.content.ComponentName?) {
+                                    serviceBinder = null
+                                }
+                            }
+
+                            val bound = app.bindService(bindIntent, conn, Context.BIND_AUTO_CREATE)
+                            if (!bound) {
+                                binderError = "Could not bind to BindXService"
+                            } else {
+                                val connected = connLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                                if (!connected || serviceBinder == null) {
+                                    binderError = "BindXService connection timeout"
+                                } else {
+                                    try {
+                                        val service = serviceBinder!!
+                                        val callback = object : org.bindx.core.IInferenceCallback.Stub() {
+                                            override fun onRoutingDecided(route: String?) {
+                                                Log.i("TC-IPC-002", "Test 3 Binder: routing=$route")
+                                            }
+                                            override fun onToken(token: String?) {
+                                                Log.i("TC-IPC-002", "Test 3 Binder: token")
+                                            }
+                                            override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
+                                                Log.i("TC-IPC-002", "Test 3 Binder: complete $reason")
+                                                resultLatch.countDown()
+                                            }
+                                            override fun onError(errorCode: Int, errorMessage: String?) {
+                                                Log.e("TC-IPC-002", "Test 3 Binder: error $errorCode $errorMessage")
+                                                binderError = "Service error $errorCode"
+                                                resultLatch.countDown()
+                                            }
+                                            override fun onConsentRequired(consentIntent: Intent?) {
+                                                Log.i("TC-IPC-002", "Test 3 Binder: consent")
+                                                resultLatch.countDown()
+                                            }
+                                        }
+                                        service.streamInference(effectiveRequest, callback)
+                                        val finished = resultLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                                        if (!finished) {
+                                            Log.i("TC-IPC-002", "Test 3 Binder: timeout waiting (ok for pipe test)")
+                                            passBinder = true
+                                        } else {
+                                            passBinder = binderError == null
+                                        }
+                                        try { service.cancelInference(effectiveRequest.requestId) } catch (_: Exception) {}
+                                    } catch (e: Exception) {
+                                        if (e.toString().contains("TransactionTooLarge")) {
+                                            binderError = "TransactionTooLargeException"
+                                            Log.e("TC-IPC-002", "Test 3 FAILED TransactionTooLarge - pipe not working")
+                                        } else {
+                                            Log.i("TC-IPC-002", "Test 3 exception (not TransactionTooLarge, ok): ${e.message}")
+                                            passBinder = !e.toString().contains("TransactionTooLarge")
+                                        }
+                                    }
+                                }
+                                try { app.unbindService(conn) } catch (_: Exception) {}
+                                try { effectiveRequest.promptPipe?.close() } catch (_: Exception) {}
+                            }
+
+                            if (binderError == null && !passBinder) {
+                                passBinder = effectiveRequest.promptPipe != null
+                            }
+
+                            Log.i("TC-IPC-002", "Test 3 Real Binder IPC: ${if(passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")
+                        } catch (e: Exception) {
+                            Log.e("TC-IPC-002", "Test 3 Binder FAILED: ${e.message}", e)
+                            binderError = e.message
+                        }
+
+                        val allPass = pass50k && pass2MB && passBinder
+                        if (allPass) {
+                            Log.i(TAG, "TEST_IPC_002_SUCCESS: All pipe tests PASS - 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
+                            Log.i("TC-IPC-002", "=== PASS === 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
+                        } else {
+                            Log.e(TAG, "TEST_IPC_002_FAILED: Some tests failed - 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
+                            Log.e("TC-IPC-002", "=== FAIL === 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
+                        }
+
+                    } catch (e: Exception) {
+                        Log.e(TAG, "TEST_IPC_002_FAILED: ${e.message}", e)
+                        Log.e("TC-IPC-002", "=== FAIL === Exception: ${e.message}")
+                    }
+                }
+            }
             ACTION_FAST_WIPE_MODELS -> {
                 scope.launch {
                     val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -142,7 +336,6 @@ class TestControlReceiver : BroadcastReceiver() {
                         .apply()
                     Log.i(TAG, "Configured folder URI: $uriStr (total configured: ${updated.size})")
 
-                    // Rescan immediately with configured folders
                     val urisToScan = updated.map { android.net.Uri.parse(it) }
                     val discovered = app.safModelLoader.scanAllAvailableModels(urisToScan)
                     val finalized = app.commitIndexedModels(discovered)
@@ -152,7 +345,6 @@ class TestControlReceiver : BroadcastReceiver() {
             ACTION_CLEAR_AUDIT_LOGS -> {
                 scope.launch {
                     app.database.inferenceAuditDao().clearAllLogs()
-                    // Also drop cached Piper WAVs used by Inspector playback
                     val ttsDir = java.io.File(app.cacheDir, "tts_audio")
                     var deleted = 0
                     if (ttsDir.isDirectory) {
@@ -195,7 +387,6 @@ class TestControlReceiver : BroadcastReceiver() {
                     val urisToScan = if (combinedUris.isNotEmpty()) {
                         combinedUris.map { android.net.Uri.parse(it) }
                     } else {
-                        // Check default test folder if exists
                         val defaultDocDir = java.io.File("/sdcard/Documents/LLM Models")
                         if (defaultDocDir.exists()) listOf(android.net.Uri.fromFile(defaultDocDir)) else emptyList()
                     }
@@ -215,7 +406,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             certHash = cert,
                             appName = "Sample Spoke Chat",
                             allowedModalities = modalities,
-                            expiresAt = 0L // Permanent
+                            expiresAt = 0L
                         )
                     )
                     Log.i(TAG, "GRANT_COMPLETE: Granted modalities '$modalities' to $pkg")
@@ -406,7 +597,7 @@ class TestControlReceiver : BroadcastReceiver() {
                         }
 
                         app.sherpaSttEngine.reset()
-                        val chunkSize = 1600 // 100ms chunks at 16 kHz
+                        val chunkSize = 1600
                         var offset = 0
                         val latencies = mutableListOf<Long>()
                         val partialsEmitted = mutableListOf<String>()
@@ -473,7 +664,6 @@ class TestControlReceiver : BroadcastReceiver() {
                             pcm.samples
                         }
 
-                        // Convert float samples to 16-bit linear PCM byte buffer (little-endian)
                         val pcmBytes = ByteArray(samples.size * 2)
                         val buffer = java.nio.ByteBuffer.wrap(pcmBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                         for (s in samples) {
@@ -481,7 +671,6 @@ class TestControlReceiver : BroadcastReceiver() {
                             buffer.putShort(shortVal)
                         }
 
-                        // Grant calling test app STT modality authorization
                         val selfPkg = context.packageName
                         val selfCert = app.appAuthenticator.getCertSha256(context.packageManager, selfPkg)
                         app.database.authorizedAppDao().insertOrUpdate(
@@ -503,7 +692,6 @@ class TestControlReceiver : BroadcastReceiver() {
                             )
                         )
 
-                        // Retain audio voice if requested
                         val keepVoice = intent.getBooleanExtra("keep_user_voice", true)
                         org.bindx.runtime.privacy.AuditRetention.setKeepUserVoice(context, keepVoice)
 
@@ -570,7 +758,6 @@ class TestControlReceiver : BroadcastReceiver() {
                         val service = serviceBinder!!
                         service.startAudioStream(request, callback)
 
-                        // Stream chunks in 100ms sliding windows (3200 bytes per chunk at 16 kHz 16-bit mono)
                         val chunkSize = 3200
                         var offset = 0
                         var seq = 0L

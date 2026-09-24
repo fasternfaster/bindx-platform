@@ -42,9 +42,9 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 ---
 
 ## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02)
-*   **POSIX Pipe Abstraction (`IPC-02.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-1) Large prompt submissions, multi-turn conversational history, system prompt overrides, and continuous real-time LLM token generation streaming via `ParcelFileDescriptor.createPipe()`. Reading descriptor passes across Binder as 4-byte integer descriptor; writing descriptor pumps data chunks using a 4-byte length prefix framing protocol.
+*   **POSIX Pipe Abstraction (`IPC-02.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-1) A prompt of at least 800 KB UTF-8 is sent on `InferenceRequest.promptPipe` (`ParcelFileDescriptor.createPipe()`), and the parcel `prompt` field is cleared. The writer sends one frame: a 4-byte big-endian length, the UTF-8 bytes, and a 0-length terminator. The daemon reads that frame before inference. A truncated frame, a payload over 10 MB, or a read past 15 seconds fails the inference callback. `recordSpokeAudit` takes this path for a large prompt. `prompt()` and `streamEvents()` still put `prompt` and `systemPrompt` in the Binder parcel.
 *   **Adaptive Micro-Batching (`IPC-02.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-02-2) Token emissions are flushed individually or in adaptive 25ms micro-batches during high-throughput generation (e.g., 80+ tok/s on Qwen 0.5B) to minimize context switching between reader and writer threads.
-*   **Stress Verification:** Handles synthetic payloads exceeding 50,000 tokens (multi-megabyte prompts) without consuming Binder transaction memory.
+*   **Stress Verification:** `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM. The on-device check that a >1 MB `streamInference` does not throw `TransactionTooLargeException` (`TC-IPC-002`) is still open.
 
 ---
 

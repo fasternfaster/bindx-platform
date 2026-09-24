@@ -17,6 +17,7 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.ui.inspector.splitThinkingTrace
+import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.data.db.LocalModelEntity
 import kotlinx.coroutines.*
@@ -114,8 +115,24 @@ class InferencePipeline(
         }
 
         val startTime = System.currentTimeMillis()
+        // Pipe should already be resolved in BindXService.handleInference
+        // If still present (direct pipeline call), resolve with hard failure
+        val effectiveRequest = if (request.promptPipe != null) {
+            try {
+                val resolved = TextPipeHelper.resolvePrompt(request)
+                request.copy(prompt = resolved, promptPipe = null)
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
+                // Do not continue with empty prompt - fail
+                throw e
+            }
+        } else {
+            request
+        }
+
         val job = scope.launch {
             try {
+                val request = effectiveRequest
                 app.lifecycleManager.onInferenceStarted()
 
                 val selectedModel = if (request.modality == Modality.TTS) {

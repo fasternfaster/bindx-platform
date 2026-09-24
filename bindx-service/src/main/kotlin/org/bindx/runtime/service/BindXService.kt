@@ -24,6 +24,10 @@ import org.bindx.runtime.security.AppAuthenticator
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.bindx.core.TextPipeHelper
 
 class BindXService : Service() {
 
@@ -204,13 +208,32 @@ class BindXService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     private suspend fun handleInference(callingUid: Int, request: InferenceRequest, callback: IInferenceCallback) {
-        val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = request.modality)
+        // Resolve pipe after auth check preparation, with timeout and hard failure
+        val effectiveRequest = if (request.promptPipe != null) {
+            try {
+                withContext(Dispatchers.IO) {
+                    withTimeout(15000L) {
+                        TextPipeHelper.resolvePrompt(request)
+                    }
+                }.let { resolved ->
+                    request.copy(prompt = resolved, promptPipe = null)
+                }
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Pipe resolve failed for ${request.requestId}: ${e.message}", e)
+                callback.onError(BindXError.ERROR_INTERNAL, "Failed to read large prompt from pipe: ${e.message}")
+                return
+            }
+        } else {
+            request
+        }
+
+        val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
         when (authResult) {
             is AppAuthenticator.AuthResult.RequiresConsent -> {
                 // Coalesce with any other modalities this spoke already probed.
-                consentManager.triggerConsentFlow(authResult, request.modality)
+                consentManager.triggerConsentFlow(authResult, effectiveRequest.modality)
                 val mods = consentManager.getPendingModalities(authResult.packageName)
-                    .ifEmpty { listOf(request.modality) }
+                    .ifEmpty { listOf(effectiveRequest.modality) }
                 val consentIntent = consentManager.createConsentIntent(
                     packageName = authResult.packageName,
                     certHash = authResult.certHash,
@@ -222,7 +245,7 @@ class BindXService : Service() {
                 val approvedApp = consentManager.awaitUserConsent(
                     packageName = authResult.packageName,
                     certHash = authResult.certHash,
-                    requiredModality = request.modality,
+                    requiredModality = effectiveRequest.modality,
                     timeoutMs = 600_000L
                 )
                 consentManager.dismissConsentNotification(authResult.packageName)
@@ -230,7 +253,7 @@ class BindXService : Service() {
                 if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
                     inferencePipeline.executeApprovedInference(
                         appInfo = approvedApp,
-                        request = request,
+                        request = effectiveRequest,
                         callback = callback,
                         scope = serviceScope,
                         onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
@@ -249,7 +272,7 @@ class BindXService : Service() {
             is AppAuthenticator.AuthResult.Approved -> {
                 inferencePipeline.executeApprovedInference(
                     appInfo = authResult.app,
-                    request = request,
+                    request = effectiveRequest,
                     callback = callback,
                     scope = serviceScope,
                     onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
@@ -274,12 +297,27 @@ class BindXService : Service() {
         completionTokens: Int,
         timestampMs: Long
     ) {
+        // IPC-02: Resolve pipe for audit payloads (STT base64 may be large)
+        val resolvedAuditRequest = try {
+            if (request.promptPipe != null) {
+                val resolved = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+                    TextPipeHelper.resolvePrompt(request)
+                }
+                request.copy(prompt = resolved, promptPipe = null)
+            } else {
+                request
+            }
+        } catch (e: Exception) {
+            android.util.Log.w(TAG, "Pipe resolve failed in audit: ${e.message}")
+            request
+        }
+
         val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = null)
         when (authResult) {
             is AppAuthenticator.AuthResult.Approved -> {
                 inferencePipeline.recordClientAudit(
                     appInfo = authResult.app,
-                    request = request,
+                    request = resolvedAuditRequest,
                     responseText = responseText,
                     routeUsed = routeUsed,
                     durationMs = durationMs,
