@@ -93,7 +93,7 @@ The architecture is formally organized into 6 modular specifications and 3 compa
 *   `ENG-09` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
 *   `ENG-10` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
 *   `ENG-11` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
-*   `ENG-12` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
+*   `ENG-12` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   `ENG-14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
 

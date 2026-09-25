@@ -32,7 +32,9 @@ data class EngineConfig(
     val topK: Int = 40,
     val modelFormat: ModelFormat = ModelFormat.AUTO,
     val modelUri: String? = null,
-    val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO
+    val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO,
+    /** Sibling mmproj GGUF. Null leaves the text load unchanged. */
+    val projectorUri: String? = null
 )
 
 fun interface TokenListener {

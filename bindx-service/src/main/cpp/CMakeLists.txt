@@ -35,6 +35,10 @@ if(ANDROID_ABI STREQUAL "x86_64")
     add_compile_options(-mavx2 -mfma -mf16c)
 endif()
 
+# Vision projectors (ENG-12.2). Standalone libmtmd: no llama tools, no ffmpeg video.
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "llama: build tools/mtmd" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "mtmd video" FORCE)
+
 add_subdirectory(llama.cpp)
 
 find_library(
@@ -59,11 +63,13 @@ target_include_directories(
     PRIVATE
     llama.cpp/include
     llama.cpp/ggml/include
+    llama.cpp/tools/mtmd
 )
 
 target_link_libraries(
     bindx_llama
     PRIVATE
+    mtmd
     llama
     ggml
     ${log-lib}

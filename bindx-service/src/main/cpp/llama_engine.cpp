@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include "llama.h"
+#include "mtmd.h"
 
 #define TAG "BindXLlama"
 
@@ -14,7 +15,10 @@ struct ModelInstance {
     llama_model* model = nullptr;
     llama_context* ctx = nullptr;
     const llama_vocab* vocab = nullptr;
+    mtmd_context* mtmd = nullptr;
     int fd = -1;
+    int mmproj_fd = -1;
+    int n_threads = 4;
     size_t size = 0;
 };
 
@@ -28,6 +32,14 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
 }
 
 static void unload_locked() {
+    if (g_active.mtmd != nullptr) {
+        mtmd_free(g_active.mtmd);
+        g_active.mtmd = nullptr;
+    }
+    if (g_active.mmproj_fd >= 0) {
+        close(g_active.mmproj_fd);
+        g_active.mmproj_fd = -1;
+    }
     if (g_active.ctx != nullptr) {
         llama_free(g_active.ctx);
         g_active.ctx = nullptr;
@@ -41,6 +53,7 @@ static void unload_locked() {
         close(g_active.fd);
         g_active.fd = -1;
     }
+    g_active.n_threads = 4;
     g_active.size = 0;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Active llama model unloaded.");
 }
@@ -191,10 +204,95 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.ctx = ctx;
     g_active.vocab = vocab;
     g_active.fd = -1;
+    g_active.n_threads = threads;
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Model successfully resident in memory! Size: %zu bytes", g_active.size);
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_loadMmprojNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jpath,
+    jint fd
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+
+    std::string path_str;
+    if (jpath != nullptr) {
+        const char* p = env->GetStringUTFChars(jpath, nullptr);
+        if (p) {
+            path_str = p;
+            env->ReleaseStringUTFChars(jpath, p);
+        }
+    }
+
+    std::string fname;
+    int kept_fd = -1;
+    if (!path_str.empty() && access(path_str.c_str(), R_OK) == 0) {
+        fname = path_str;
+    } else if (fd >= 0) {
+        int dup_fd = dup(fd);
+        if (dup_fd >= 0) {
+            fname = std::string("/proc/self/fd/") + std::to_string(dup_fd);
+            kept_fd = dup_fd;
+        } else {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "mmproj dup(fd=%d) failed: %s", fd, strerror(errno));
+        }
+    }
+    if (fd >= 0) {
+        close(fd);
+    }
+
+    if (g_active.model == nullptr || fname.empty()) {
+        if (kept_fd >= 0) close(kept_fd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "mmproj load skipped: model resident=%d path='%s'",
+                            g_active.model != nullptr, path_str.c_str());
+        if (g_active.model != nullptr) unload_locked();
+        return JNI_FALSE;
+    }
+
+    if (g_active.mtmd != nullptr) {
+        mtmd_free(g_active.mtmd);
+        g_active.mtmd = nullptr;
+    }
+    if (g_active.mmproj_fd >= 0) {
+        close(g_active.mmproj_fd);
+        g_active.mmproj_fd = -1;
+    }
+
+    mtmd_context_params params = mtmd_context_params_default();
+    params.use_gpu = false;
+    params.warmup = false;
+    params.print_timings = false;
+    params.n_threads = g_active.n_threads;
+
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Loading mmproj from %s", fname.c_str());
+    mtmd_context* mtmd = mtmd_init_from_file(fname.c_str(), g_active.model, params);
+    if (mtmd == nullptr) {
+        if (kept_fd >= 0) close(kept_fd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "mtmd_init_from_file failed for '%s'", fname.c_str());
+        unload_locked();
+        return JNI_FALSE;
+    }
+
+    g_active.mtmd = mtmd;
+    g_active.mmproj_fd = kept_fd;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d",
+                        mtmd_support_vision(mtmd) ? 1 : 0,
+                        mtmd_support_audio(mtmd) ? 1 : 0);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_isMmprojResidentNative(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    return g_active.mtmd != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

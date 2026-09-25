@@ -236,10 +236,18 @@ class InferencePipeline(
         // Residency: keep last-used LLM + Piper warm when possible.
         // Evict ONNX only when we must load a *new* GGUF or different acceleration target (headroom / LMKD). If the LLM is
         // already resident, Piper stays warm for post-reply or overlapping sentence TTS.
+        val llamaEngine = (app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.llamaEngine
+        val projectorUri = selectedModel?.pairedProjectorUriString
+        val projectorCurrent = if (projectorUri.isNullOrBlank()) {
+            llamaEngine?.isMmprojResident() != true
+        } else {
+            llamaEngine?.isMmprojResident() == true && llamaEngine.loadedProjectorUri() == projectorUri
+        }
         val isModelCurrent = selectedModel != null &&
             app.lifecycleManager.loadedModelId == selectedModel.modelId &&
             app.lifecycleManager.loadedAccelerationPreference == accelPref &&
-            app.nativeEngine.isReady()
+            app.nativeEngine.isReady() &&
+            projectorCurrent
         if (!isModelCurrent) {
             try {
                 Log.i(TAG, "Evicting ONNX before new LLM load (pressure / headroom)")
@@ -280,9 +288,14 @@ class InferencePipeline(
                         topK = topK,
                         modelFormat = format,
                         modelUri = selectedModel.fileUriString,
-                        accelerationPreference = accelPref
+                        accelerationPreference = accelPref,
+                        projectorUri = if (format == org.bindx.runtime.engine.ModelFormat.GGUF) {
+                            selectedModel.pairedProjectorUriString
+                        } else {
+                            null
+                        }
                     )
-                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, accel=$accelPref, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature)")
+                    Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, accel=$accelPref, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature, mmproj=${config.projectorUri != null})")
                     val loaded = app.nativeEngine.loadModel(fd, selectedModel.sizeBytes, config)
                     if (loaded) {
                         app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier, accelPref)

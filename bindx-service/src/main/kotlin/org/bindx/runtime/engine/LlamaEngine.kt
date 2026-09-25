@@ -1,7 +1,10 @@
 package org.bindx.runtime.engine
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import org.bindx.runtime.storage.SafModelLoader
+import java.io.File
 
 class LlamaEngine(private val context: Context? = null) : InferenceEngine {
 
@@ -21,6 +24,7 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
     private var mockLoaded = false
     private var mockSize = 0L
     private var activeConfig = EngineConfig()
+    private var residentProjectorUri: String? = null
 
     init {
         context?.applicationInfo?.nativeLibraryDir?.let {
@@ -30,7 +34,24 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
 
     override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
         activeConfig = params
-        return loadModel(null, fd, fileSize, params.contextLength, params.threadCount)
+        residentProjectorUri = null
+        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount)
+        if (!textOk) return false
+        val projector = params.projectorUri
+        if (projector.isNullOrBlank()) return true
+        val projectorOk = loadProjector(projector)
+        if (projectorOk) residentProjectorUri = projector
+        return projectorOk
+    }
+
+    fun loadedProjectorUri(): String? = residentProjectorUri
+
+    fun isMmprojResident(): Boolean {
+        return try {
+            isMmprojResidentNative()
+        } catch (_: UnsatisfiedLinkError) {
+            false
+        }
     }
 
     override fun streamInference(prompt: String, callback: TokenListener) {
@@ -45,12 +66,59 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
     }
 
     override fun unload() {
+        residentProjectorUri = null
         try {
             unloadModel()
         } catch (_: UnsatisfiedLinkError) {
             mockLoaded = false
             mockSize = 0L
         }
+    }
+
+    /**
+     * Opens the paired mmproj GGUF and initializes libmtmd. A failure unloads the text model.
+     * A readable file path is passed through. A content URI is a detached fd, mapped in native
+     * code as `/proc/self/fd/N` because mtmd only accepts a path.
+     */
+    private fun loadProjector(uriString: String): Boolean {
+        val uri = Uri.parse(uriString)
+        val filePath = if (uri.scheme == "file" || uri.scheme == null) uri.path else null
+        if (filePath != null && File(filePath).canRead()) {
+            return finishProjectorLoad(loadMmproj(filePath, -1))
+        }
+        val loaderContext = context
+        if (loaderContext == null) {
+            Log.e(TAG, "Cannot open mmproj without a context: $uriString")
+            unload()
+            return false
+        }
+        val fd = try {
+            SafModelLoader(loaderContext).openNativeFd(uri)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to open mmproj URI $uriString: ${e.message}")
+            unload()
+            return false
+        }
+        return finishProjectorLoad(loadMmproj(null, fd))
+    }
+
+    private fun loadMmproj(path: String?, fd: Int): Boolean {
+        return try {
+            loadMmprojNative(path, fd)
+        } catch (_: UnsatisfiedLinkError) {
+            if (fd >= 0) {
+                try {
+                    android.os.ParcelFileDescriptor.adoptFd(fd).close()
+                } catch (_: Exception) {
+                }
+            }
+            false
+        }
+    }
+
+    private fun finishProjectorLoad(ok: Boolean): Boolean {
+        if (!ok) unload()
+        return ok
     }
 
     override fun isReady(): Boolean {
@@ -132,6 +200,8 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         nThreads: Int
     ): Boolean
     private external fun loadModelFromFd(fileDescriptor: Int, fileSize: Long): Boolean
+    private external fun loadMmprojNative(path: String?, fileDescriptor: Int): Boolean
+    private external fun isMmprojResidentNative(): Boolean
     private external fun generateTokens(
         prompt: String,
         maxTokens: Int,
