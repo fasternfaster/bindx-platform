@@ -40,7 +40,10 @@ internal object ScannedModelAssembler {
         val sherpaPacksByDir = SherpaPackGrouper.group(scannedFiles)
         val sherpaComponentUris = sherpaPacksByDir.values.flatMap { it.componentUris }.toSet()
 
-        // Pass 2: Separate auxiliary multimodal projectors (mmproj) from base models
+        // Pass 2: Partition .gguf files into three distinct pools.
+        // mmproj files: auxiliary vision/audio projectors for libmtmd.
+        // mtp files: speculative-decoding draft models (--model-draft); not base models, no projector.
+        // All others: base model candidates eligible for projector pairing.
         val mmprojFiles = scannedFiles.filter { it.name.contains("mmproj", ignoreCase = true) }
 
         // Candidate weight files
@@ -53,6 +56,14 @@ internal object ScannedModelAssembler {
                 name.endsWith(".safetensors", ignoreCase = true)
             )
         }
+
+        // MTP (multi-token prediction) draft models: companions for speculative decoding.
+        // Excluded from base-model counts and never assigned a projector.
+        val mtpRegex = Regex("""(?i)(^|[-_.])mtp([-_.]|${'$'})""")
+        val mtpUriSet: Set<String> = candidateFiles
+            .filter { mtpRegex.containsMatchIn(it.name) }
+            .map { it.uriString }
+            .toSet()
 
         // Pass 3: Multi-part Shard aggregation
         val secondaryShardLengths = mutableMapOf<String, Long>()
@@ -90,6 +101,14 @@ internal object ScannedModelAssembler {
             }
         }
 
+        // Pre-inspect all mmproj files for dimension and projector-type metadata.
+        // projectionDim may be 0 in older conversions; treat 0 as unknown (skip check).
+        val mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?> = mmprojFiles.associate { proj ->
+            proj.uriString to try {
+                proj.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, proj.name) }
+            } catch (_: Exception) { null }
+        }
+
         // Pass 4: Build LocalModelEntities for primary files
         val models = mutableListOf<LocalModelEntity>()
         for (file in candidateFiles) {
@@ -115,17 +134,20 @@ internal object ScannedModelAssembler {
 
             val sidecar = index.lookup(file.name, file.dirKey)
 
-            val matchingProjector = mmprojFiles.find { proj ->
-                val projName = proj.name
-                val prefix = baseName.take(6).lowercase()
-                projName.lowercase().contains(prefix) || mmprojFiles.size == 1
-            }
-
-            val fileModality = try {
+            // Inspect base model header for embedding_length (used in dimension compatibility check)
+            // and modality. For non-.gguf files fall back to the simpler inspect() path.
+            val baseInfo: WeightFileInspector.GgufInfo? = if (file.name.endsWith(".gguf", ignoreCase = true)) {
+                try { file.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, file.name) } }
+                catch (_: Exception) { null }
+            } else null
+            val fileModality = baseInfo?.modality ?: try {
                 file.openStream()?.use { WeightFileInspector.inspect(it, file.name) }
-            } catch (_: Exception) {
-                null
-            }
+            } catch (_: Exception) { null }
+
+            val isMtp = file.uriString in mtpUriSet
+            val matchingProjector: ScannedFile? = if (isMtp) null else findProjector(
+                file, baseInfo, candidateFiles, mmprojFiles, mmprojInfoByUri, mtpUriSet
+            )
 
             val isGenieOrQnn = dirBins.isNotEmpty() ||
                 file.name.endsWith(".serialized.bin", ignoreCase = true) ||
@@ -262,5 +284,118 @@ internal object ScannedModelAssembler {
 
         android.util.Log.i("SafModelLoader", ">>> processScannedFiles() DONE. Emitted ${models.size} models: ${models.map { "${it.displayName} [${it.modelId}]" }}")
         return models
+    }
+
+    /**
+     * Selects the best mmproj companion for [file] using strict directory co-location,
+     * an optional physical-dimension disqualifier, a parameter-scale disqualifier,
+     * and token-Jaccard scoring as the final disambiguation step.
+     *
+     * Returns null and logs a warning when the result is ambiguous or no compatible
+     * candidate exists in the same directory.
+     */
+    private fun findProjector(
+        file: ScannedFile,
+        baseInfo: WeightFileInspector.GgufInfo?,
+        candidateFiles: List<ScannedFile>,
+        mmprojFiles: List<ScannedFile>,
+        mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?>,
+        mtpUriSet: Set<String>
+    ): ScannedFile? {
+        // Step 1: co-location prerequisite — only consider projectors in the same directory.
+        val sameDirProjectors = mmprojFiles.filter { it.dirKey == file.dirKey }
+        if (sameDirProjectors.isEmpty()) return null
+
+        // Step 2: Case A — strict 1-to-1 (exactly one base model AND one projector in folder).
+        // MTP files are excluded from the base-model count; they are not base models.
+        val allBaseFilesInDir = candidateFiles.filter {
+            it.dirKey == file.dirKey && it.uriString !in mtpUriSet
+        }
+        if (allBaseFilesInDir.size == 1 && sameDirProjectors.size == 1) {
+            android.util.Log.i("SafModelLoader",
+                "mmproj Case A pair: ${file.name} <-> ${sameDirProjectors.first().name}")
+            return sameDirProjectors.first()
+        }
+
+        // Step 3: filter physically incompatible candidates.
+        val baseDim = baseInfo?.embeddingLength ?: 0
+        val baseScale = extractScaleToken(file.name)
+        val candidates = sameDirProjectors.filter { proj ->
+            val info = mmprojInfoByUri[proj.uriString]
+            val projDim = info?.projectionDim ?: 0
+            val dimConflict = projDim > 0 && baseDim > 0 && projDim != baseDim
+            val projScale = extractScaleToken(proj.name)
+            val scaleConflict = baseScale != null && projScale != null && baseScale != projScale
+            !dimConflict && !scaleConflict
+        }
+        if (candidates.isEmpty()) {
+            android.util.Log.i("SafModelLoader",
+                "mmproj no compatible candidate for ${file.name} (scale/dim filter eliminated all)")
+            return null
+        }
+
+        // Step 4: token-Jaccard scoring.
+        val baseTokens = normalizeTokens(file.name)
+        val scored = candidates
+            .map { proj -> proj to jaccard(baseTokens, normalizeTokens(proj.name)) }
+            .sortedByDescending { it.second }
+
+        val (best, bestScore) = scored[0]
+        val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
+
+        return if (bestScore >= 0.65 && (scored.size == 1 || bestScore - runnerUpScore > 0.15)) {
+            android.util.Log.i("SafModelLoader",
+                "mmproj Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)")
+            best
+        } else {
+            android.util.Log.w("SafModelLoader",
+                "mmproj pairing ambiguous for ${file.name}. " +
+                    "Candidates: ${scored.map { "${it.first.name}:${'$'}{\"%.2f\".format(it.second)}" }}")
+            null
+        }
+    }
+
+    /**
+     * Extracts the first parameter-scale token (e.g. "2b", "9b", "e2b", "e4b") from [name]
+     * by splitting on delimiters and pattern-matching each token.
+     * Uses token splitting rather than \\b word-boundary anchors because Java treats '_'
+     * as a word character, which causes \\b to fail on underscore-delimited filenames.
+     */
+    internal fun extractScaleToken(name: String): String? =
+        name.lowercase()
+            .split(Regex("""[-_.\s]+"""))
+            .firstOrNull { it.matches(Regex("""e?\d+b""")) }
+
+    /**
+     * Normalizes [fileName] to a set of semantic tokens for Jaccard comparison.
+     *
+     * 1. Strip extension.
+     * 2. Remove quant/precision tags (Q4_K_M, BF16, F16, etc.).
+     * 3. Remove leading role prefixes (mmproj-, model-, ggml-).
+     * 4. Split on delimiters; drop blank tokens; lowercase.
+     *
+     * Note: "mtp" is NOT stripped here. MTP files are segregated in Pass 2 and never
+     * reach this function as base models.
+     */
+    internal fun normalizeTokens(fileName: String): Set<String> {
+        var s = fileName.substringBeforeLast(".")
+        // Strip quant/precision tags: -Q4_K_M, -BF16, _F16, etc.
+        // q\d[a-z0-9_]* covers Q4, Q4_K_M, Q8_0 without leaving stray suffix tokens.
+        s = s.replace(
+            Regex("""(?i)[-_](q\d[a-z0-9_]*|iq\d[a-z0-9_]*|bf16|fp16|f16|fp32|f32)(?=${'$'}|[._-])"""),
+            ""
+        )
+        // Strip known leading role prefixes (requires a delimiter after the keyword).
+        s = s.replace(Regex("""(?i)^(mmproj|model|ggml)[-_.]"""), "")
+        return s.lowercase()
+            .split(Regex("""[-_.\s]+"""))
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+
+    /** Jaccard similarity between two token sets. Returns 0.0 when both sets are empty. */
+    internal fun jaccard(a: Set<String>, b: Set<String>): Double {
+        val union = a.union(b).size
+        return if (union == 0) 0.0 else a.intersect(b).size.toDouble() / union
     }
 }

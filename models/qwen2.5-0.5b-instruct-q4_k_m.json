@@ -1,1 +1,0 @@
-{"id":"qwen2.5-0.5b-instruct-q4_k_m","display_name":"Qwen 2.5 0.5B Instruct","modality":"TEXT_LLM","tier":"NANO","context_window":4096,"engine":"LLAMA_CPP"}

@@ -18,11 +18,38 @@ internal object WeightFileInspector {
     private const val MAX_STRING = 4096
     private const val MAX_SAFETENSORS_HEADER = 1_000_000
 
+    /**
+     * Structured GGUF header metadata used for projector pairing.
+     *
+     * [architecture]     raw `general.architecture` value (e.g. "gemma4", "clip", "llama").
+     * [projectorType]    `clip.projector_type` topology tag (e.g. "mlp", "ldp", "resampler").
+     *                    Non-null only in mmproj files. NOT a model-family identifier.
+     * [embeddingLength]  First `*.embedding_length` value encountered in the KV section.
+     *                    For base models this is `<arch>.embedding_length`; for mmproj files
+     *                    it may be the vision encoder's internal embedding size.
+     * [projectionDim]    `clip.vision.projection_dim` — the projector's output embedding size,
+     *                    which must equal the base model's [embeddingLength] for compatibility.
+     *                    May be 0 in older conversions; treat 0 as "unknown, skip check".
+     * [modality]         Routing modality derived from [architecture] via
+     *                    [ModelModalityClassifier.modalityFromArchitecture].
+     */
+    data class GgufInfo(
+        val modality: String?,
+        val architecture: String?,
+        val projectorType: String?,
+        val embeddingLength: Int?,
+        val projectionDim: Int?
+    )
+
+    /**
+     * Returns the routing modality for the given file, or null if not determinable.
+     * Handles both .gguf and .safetensors; returns null for all other extensions.
+     */
     fun inspect(input: InputStream, fileName: String): String? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return try {
             when (ext) {
-                "gguf" -> inspectGguf(input)
+                "gguf" -> inspectGguf(input)?.modality
                 "safetensors" -> inspectSafetensors(input)
                 else -> null
             }
@@ -31,23 +58,73 @@ internal object WeightFileInspector {
         }
     }
 
-    private fun inspectGguf(input: InputStream): String? {
+    /**
+     * Returns structured GGUF metadata by reading the KV section of the file header.
+     * Reads at most [MAX_KV] pairs; stops early when all four target keys are found.
+     * Returns null for non-.gguf files or if the header is unreadable.
+     */
+    fun inspectGgufInfo(input: InputStream, fileName: String): GgufInfo? {
+        if (!fileName.endsWith(".gguf", ignoreCase = true)) return null
+        return try {
+            inspectGguf(input)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun inspectGguf(input: InputStream): GgufInfo? {
         val reader = LittleEndianReader(input)
         if (reader.readU32().toInt() != GGUF_MAGIC) return null
         reader.readU32() // version
         reader.readU64() // tensor count
         val kvCount = reader.readU64()
         if (kvCount < 0 || kvCount > MAX_KV) return null
-        repeat(kvCount.toInt()) {
+
+        var architecture: String? = null
+        var projectorType: String? = null
+        var embeddingLength: Int? = null
+        var projectionDim: Int? = null
+
+        for (i in 0 until kvCount.toInt()) {
             val key = reader.readString() ?: return null
             val type = reader.readU32().toInt()
-            if (key == "general.architecture" && type == GGUF_TYPE_STRING) {
-                val arch = reader.readString() ?: return null
-                return ModelModalityClassifier.modalityFromArchitecture(arch)
+            when {
+                key == "general.architecture" && type == GGUF_TYPE_STRING -> {
+                    architecture = reader.readString() ?: return null
+                }
+                key == "clip.projector_type" && type == GGUF_TYPE_STRING -> {
+                    projectorType = reader.readString() ?: return null
+                }
+                // clip.vision.projection_dim: projector output size; may be 0 in older conversions.
+                key == "clip.vision.projection_dim" && (type == 4 || type == 5) -> {
+                    projectionDim = reader.readU32().toInt()
+                }
+                // <arch>.embedding_length: read the first occurrence; no need to know arch first.
+                // For base models this is the LLM hidden size. For mmproj files this is the
+                // vision encoder's internal embedding (only projectionDim is used for matching).
+                embeddingLength == null && key.endsWith(".embedding_length") && (type == 4 || type == 5) -> {
+                    embeddingLength = reader.readU32().toInt()
+                }
+                embeddingLength == null && key.endsWith(".embedding_length") && (type == 10 || type == 11) -> {
+                    embeddingLength = reader.readU64().toInt()
+                }
+                else -> {
+                    if (!reader.skipValue(type)) return null
+                }
             }
-            if (!reader.skipValue(type)) return null
+            // Early exit once all four target fields are collected
+            if (architecture != null && projectorType != null &&
+                embeddingLength != null && projectionDim != null
+            ) break
         }
-        return null
+
+        return GgufInfo(
+            modality = ModelModalityClassifier.modalityFromArchitecture(architecture),
+            architecture = architecture,
+            projectorType = projectorType,
+            embeddingLength = embeddingLength,
+            projectionDim = projectionDim
+        )
     }
 
     private fun inspectSafetensors(input: InputStream): String? {
