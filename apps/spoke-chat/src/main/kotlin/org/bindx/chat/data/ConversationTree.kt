@@ -18,11 +18,12 @@ class ConversationTree(
     val rootIds = mutableListOf<String>()
     var activeRootIndex = 0
 
-    fun addRootMessage(sender: String, text: String, thinkingText: String? = null): MessageNode {
+    fun addRootMessage(sender: String, text: String, thinkingText: String? = null, attachments: List<AttachmentItem> = emptyList()): MessageNode {
         val root = MessageNode(
             sender = sender,
             text = text,
-            thinkingText = thinkingText
+            thinkingText = thinkingText,
+            attachments = attachments
         )
         nodes[root.id] = root
         rootIds.add(root.id)

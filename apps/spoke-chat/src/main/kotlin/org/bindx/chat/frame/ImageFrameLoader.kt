@@ -14,8 +14,8 @@ object ImageFrameLoader {
     fun load(context: Context, uri: Uri): RgbaImage {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: throw IllegalArgumentException("Could not open image")
+        val stream = resolver.openInputStream(uri) ?: throw IllegalArgumentException("Could not open image")
+        stream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalArgumentException("Not an image")
         }

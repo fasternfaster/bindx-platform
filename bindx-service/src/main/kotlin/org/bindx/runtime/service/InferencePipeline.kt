@@ -141,6 +141,7 @@ class InferencePipeline(
             request
         }
 
+        var completedNormally = false
         val job = scope.launch {
             try {
                 val request = effectiveRequest
@@ -163,48 +164,54 @@ class InferencePipeline(
 
                 if (request.modality == Modality.TEXT_TO_IMAGE) {
                     executeImageGeneration(request, selectedModel, appInfo, callback, startTime)
+                    completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.TTS) {
                     executeTtsInference(request, selectedModel, appInfo, callback, startTime)
+                    completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.STT) {
                     executeSttInference(request, selectedModel, appInfo, callback, startTime)
+                    completedNormally = true
                     return@launch
                 }
 
-                executeTextInference(request, selectedModel, appInfo, callback, startTime)
+                executeTextInference(request, selectedModel, appInfo, callback, startTime, frame)
+                completedNormally = true
             } catch (e: CancellationException) {
-                // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
-                Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
-                try {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                        app.database.inferenceAuditDao().insertLog(
-                            InferenceAuditLog(
-                                requestId = request.requestId,
-                                sessionId = request.sessionId ?: "",
-                                packageName = appInfo.packageName,
-                                appName = appInfo.appName,
-                                modality = request.modality,
-                                promptText = request.prompt,
-                                responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
-                                systemPrompt = request.systemPrompt,
-                                promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
-                                completionTokens = 0,
-                                routeUsed = "ABORTED [user stop]",
-                                durationMs = System.currentTimeMillis() - startTime
+                if (!completedNormally) {
+                    // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
+                    Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
+                    try {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            app.database.inferenceAuditDao().insertLog(
+                                InferenceAuditLog(
+                                    requestId = request.requestId,
+                                    sessionId = request.sessionId ?: "",
+                                    packageName = appInfo.packageName,
+                                    appName = appInfo.appName,
+                                    modality = request.modality,
+                                    promptText = request.prompt,
+                                    responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
+                                    systemPrompt = request.systemPrompt,
+                                    promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
+                                    completionTokens = 0,
+                                    routeUsed = "ABORTED [user stop]",
+                                    durationMs = System.currentTimeMillis() - startTime
+                                )
                             )
-                        )
+                        }
+                    } catch (_: Exception) {
+                        Log.e(TAG, "Failed to log outer abort")
                     }
-                } catch (_: Exception) {
-                    Log.e(TAG, "Failed to log outer abort")
+                    try {
+                        callback.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")
+                    } catch (_: Exception) {}
                 }
-                try {
-                    callback.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")
-                } catch (_: Exception) {}
             } catch (e: Exception) {
                 callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
@@ -228,7 +235,8 @@ class InferencePipeline(
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
         callback: IInferenceCallback,
-        startTime: Long
+        startTime: Long,
+        frame: FrameMemoryHelper.MappedFrame? = null
     ) {
         val tuningPrefs = ModelTuningPrefs.prefs(context)
         val accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, selectedModel?.modelId)
@@ -351,6 +359,24 @@ class InferencePipeline(
             return
         }
 
+        val composite = app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine
+        val active = composite?.activeEngine ?: app.nativeEngine
+        val activeLlama = active as? org.bindx.runtime.engine.LlamaEngine
+        val activeLiteRt = active as? org.bindx.runtime.engine.LiteRtLlmEngine
+        val liteRtCanSee = frame != null && activeLiteRt != null
+        val llamaCanSee = frame != null && activeLlama != null && activeLlama.isMmprojResident()
+        if (frame != null && !liteRtCanSee && !llamaCanSee) {
+            Log.e(TAG, "TEST_ENG_12_3_NO_PROJECTOR")
+            callback.onError(
+                BindXError.ERROR_INTERNAL,
+                "Attached image needs a LiteRT model or a loaded llama.cpp projector."
+            )
+            return
+        }
+        if (frame != null) {
+            Log.i(TAG, "TEST_ENG_12_3_FRAME ${frame.width}x${frame.height}")
+        }
+
         // Real on-device neural generation via active engine (QNN or Llama)
         // Log aborted turns so Inspector shows prompt/response even when user stops
         var abortedByUser = false
@@ -358,15 +384,28 @@ class InferencePipeline(
             withContext(Dispatchers.IO) {
                 var generatedAny = false
                 try {
-                    val composite = app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine
-                    val activeLlama = (composite?.activeEngine ?: app.nativeEngine) as? org.bindx.runtime.engine.LlamaEngine
-                    if (activeLlama != null) {
+                    if (liteRtCanSee) {
+                        activeLiteRt!!.streamWithImage(
+                            prompt = prompt,
+                            rgba = frame!!.pixels,
+                            width = frame.width,
+                            height = frame.height
+                        ) { token ->
+                            generatedAny = true
+                            responseBuilder.append(token)
+                            completionTokens++
+                            batcher.offer(token)
+                        }
+                    } else if (activeLlama != null) {
                         activeLlama.generate(
                             prompt = prompt,
                             maxTokens = maxTokens,
                             temperature = temperature,
                             topK = topK,
-                            topP = topP
+                            topP = topP,
+                            frame = frame?.pixels,
+                            frameWidth = frame?.width ?: 0,
+                            frameHeight = frame?.height ?: 0
                         ) { token ->
                             generatedAny = true
                             responseBuilder.append(token)
@@ -444,6 +483,13 @@ class InferencePipeline(
         if (!outcome.isSuccess) {
             // Never silent-fail: audit the error turn, then always notify the client.
             Log.e(TAG, "TEXT_LLM empty/failed generate session=${request.sessionId} request=${request.requestId}")
+            val failureMessage = if (frame != null && liteRtCanSee) {
+                "Could not read the attached image with the LiteRT vision encoder."
+            } else if (frame != null) {
+                "Could not read the attached image with the loaded vision projector."
+            } else {
+                outcome.errorMessage ?: TextInferenceOutcome.EMPTY_TOKENS_MESSAGE
+            }
             app.database.inferenceAuditDao().insertLog(
                 InferenceAuditLog(
                     requestId = request.requestId,
@@ -452,7 +498,7 @@ class InferencePipeline(
                     appName = appInfo.appName,
                     modality = request.modality,
                     promptText = request.prompt,
-                    responseText = outcome.auditFailureText ?: TextInferenceOutcome.EMPTY_TOKENS_MESSAGE,
+                    responseText = "[ERROR] $failureMessage",
                     systemPrompt = request.systemPrompt,
                     promptTokens = promptTokens,
                     completionTokens = 0,
@@ -462,12 +508,10 @@ class InferencePipeline(
             )
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                outcome.errorMessage ?: TextInferenceOutcome.EMPTY_TOKENS_MESSAGE
+                failureMessage
             )
             return
         }
-
-        callback.onComplete("STOP", promptTokens, completionTokens)
 
         // Audit logging - store salvaged visible answer so Inspector is not blank
         // when the whole reply landed inside an unclosed think block.
@@ -494,6 +538,10 @@ class InferencePipeline(
             appInfo.certHash,
             (promptTokens + completionTokens).toLong()
         )
+
+        activeJobs.remove(request.requestId)
+
+        callback.onComplete("STOP", promptTokens, completionTokens)
     }
 
     private suspend fun executeImageGeneration(
@@ -574,8 +622,6 @@ class InferencePipeline(
 
         val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         val completionTokens = 4
-        callback.onComplete("STOP", promptTokens, completionTokens)
-
         val duration = System.currentTimeMillis() - startTime
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(
@@ -599,6 +645,10 @@ class InferencePipeline(
             appInfo.certHash,
             (promptTokens + completionTokens).toLong()
         )
+
+        activeJobs.remove(request.requestId)
+
+        callback.onComplete("STOP", promptTokens, completionTokens)
     }
 
     private suspend fun executeTtsInference(
@@ -716,8 +766,6 @@ class InferencePipeline(
 
         val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         val completionTokens = (audioBytes.size / 1024).coerceAtLeast(1)
-        callback.onComplete("STOP", promptTokens, completionTokens)
-
         val duration = System.currentTimeMillis() - startTime
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(
@@ -741,6 +789,10 @@ class InferencePipeline(
             appInfo.certHash,
             (promptTokens + completionTokens).toLong()
         )
+
+        activeJobs.remove(request.requestId)
+
+        callback.onComplete("STOP", promptTokens, completionTokens)
     }
 
     /**
@@ -850,8 +902,6 @@ class InferencePipeline(
 
         val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
         val completionTokens = (transcript.length / 4).coerceAtLeast(1)
-        callback.onComplete("STOP", promptTokens, completionTokens)
-
         val duration = System.currentTimeMillis() - startTime
         val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
         app.database.inferenceAuditDao().insertLog(
@@ -876,6 +926,10 @@ class InferencePipeline(
             appInfo.certHash,
             (promptTokens + completionTokens).toLong()
         )
+
+        activeJobs.remove(request.requestId)
+
+        callback.onComplete("STOP", promptTokens, completionTokens)
     }
 
     /**

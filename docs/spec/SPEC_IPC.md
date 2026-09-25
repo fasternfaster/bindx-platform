@@ -50,7 +50,7 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 
 ## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
 *   **Shared Memory Abstraction (`IPC-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1) `FrameMemoryHelper` writes an RGBA_8888 frame into `SharedMemory.create("bindx_frame", sizeBytes)`, then `setProtect(PROT_READ)`. The header is 4-byte big-endian magic `BXF1`, width, height, stride, format `1`, then the pixels. The cap is 3840x2160. The daemon `mapReadOnly` result is a direct `ByteBuffer`; the pixels are not copied onto the Java heap. The lane requires API 27.
-*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) `InferenceRequest.frameMemory` carries that region beside the text prompt. The daemon maps it before authorization and keeps the direct buffer until the inference job ends. Feeding the buffer into a Gemma 4 image tensor remains `ENG-12.3`.
+*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) `InferenceRequest.frameMemory` carries that region beside the text prompt. The daemon maps it before authorization and keeps the direct buffer until the inference job ends. A text request reads that buffer into the resident `libmtmd` tensor (`ENG-12.3`). A visual answer has not been checked on a device.
 
 ---
 

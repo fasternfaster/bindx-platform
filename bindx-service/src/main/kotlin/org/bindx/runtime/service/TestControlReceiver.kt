@@ -828,6 +828,7 @@ class TestControlReceiver : BroadcastReceiver() {
                 }
                 Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra")
                 scope.launch {
+                    var mappedFrame: FrameMemoryHelper.MappedFrame? = null
                     try {
                         val appInfo = AuthorizedApp(
                             packageName = "org.bindx.chat",
@@ -836,7 +837,8 @@ class TestControlReceiver : BroadcastReceiver() {
                             allowedModalities = "TEXT_LLM,TTS,STT",
                             expiresAt = 0L
                         )
-                        val request = org.bindx.core.InferenceRequest(
+                        val attachFrame = intent.getBooleanExtra("frame", false)
+                        var request = org.bindx.core.InferenceRequest(
                             requestId = "test-infer-${System.currentTimeMillis()}",
                             sessionId = "automated-test-session",
                             prompt = prompt,
@@ -846,6 +848,14 @@ class TestControlReceiver : BroadcastReceiver() {
                             allowCloudFallback = false,
                             maxTokens = maxTokens
                         )
+                        mappedFrame = if (attachFrame && modality == Modality.TEXT_LLM) {
+                            val rgba = rgba(8, 8)
+                            request = FrameMemoryHelper.attach(request, rgba, 8, 8)
+                            Log.i(TAG, "TEST_ENG_12_3_REQUEST 8x8")
+                            FrameMemoryHelper.map(request.frameMemory!!)
+                        } else {
+                            null
+                        }
                         val callback = object : org.bindx.core.IInferenceCallback.Stub() {
                             override fun onRoutingDecided(route: String?) {
                                 Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
@@ -870,9 +880,11 @@ class TestControlReceiver : BroadcastReceiver() {
                             callback = callback,
                             scope = scope,
                             onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
-                            onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") }
+                            onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") },
+                            frame = mappedFrame
                         )
                     } catch (e: Exception) {
+                        try { mappedFrame?.close() } catch (_: Exception) {}
                         Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
                     }
                 }

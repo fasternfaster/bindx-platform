@@ -1,8 +1,11 @@
 package org.bindx.runtime.engine
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig as LiteRtEngineConfig
@@ -10,7 +13,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
 import org.bindx.runtime.common.UriUtils
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
 
 /**
  * LiteRT-LM hardware-accelerated inference engine for .litertlm model bundles.
@@ -74,9 +79,11 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         fun tryGpu(): Boolean {
             try {
                 Log.i(TAG, "Attempting LiteRT-LM with Backend.GPU() (Adreno OpenCL/MLDrift)...")
+                val gpu = Backend.GPU()
                 val gpuConfig = LiteRtEngineConfig(
                     modelPath = modelPath,
-                    backend = Backend.GPU(),
+                    backend = gpu,
+                    visionBackend = gpu,
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
@@ -102,9 +109,11 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             try {
                 val nativeLibDir = context.applicationInfo.nativeLibraryDir
                 Log.i(TAG, "Attempting LiteRT-LM with Backend.NPU('$nativeLibDir')...")
+                val npu = Backend.NPU(nativeLibDir)
                 val npuConfig = LiteRtEngineConfig(
                     modelPath = modelPath,
-                    backend = Backend.NPU(nativeLibDir),
+                    backend = npu,
+                    visionBackend = npu,
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
@@ -125,9 +134,11 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         fun tryCpu(): Boolean {
             try {
                 Log.i(TAG, "Initializing LiteRT-LM with Backend.CPU()...")
+                val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
                 val cpuConfig = LiteRtEngineConfig(
                     modelPath = modelPath,
-                    backend = Backend.CPU(if (params.threadCount > 0) params.threadCount else null),
+                    backend = cpu,
+                    visionBackend = cpu,
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
@@ -176,7 +187,27 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         throw InferenceException(err)
     }
 
+    /**
+     * Lane 3 RGBA is encoded as JPEG and sent beside the text. The vision encoder
+     * is the one already inside the `.litertlm`; there is no separate projector file.
+     */
+    fun streamWithImage(
+        prompt: String,
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+        callback: TokenListener
+    ): Boolean {
+        val jpeg = encodeJpeg(rgba, width, height)
+        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x${height} jpeg=${jpeg.size}")
+        return stream(prompt, jpeg, callback)
+    }
+
     override fun streamInference(prompt: String, callback: TokenListener) {
+        stream(prompt, null, callback)
+    }
+
+    private fun stream(prompt: String, imageJpeg: ByteArray?, callback: TokenListener): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val conversation = activeConversation ?: run {
             Log.e(TAG, "Cannot stream inference: activeConversation is null")
@@ -187,16 +218,26 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         fun collectFromConversation(conv: Conversation): Boolean {
             var shouldContinue = true
             var receivedTokens = 0
+            val text = prompt.ifBlank { "Describe this image." }
+            val messages = if (imageJpeg == null) {
+                conv.sendMessageAsync(text)
+            } else {
+                conv.sendMessageAsync(
+                    Contents.of(
+                        Content.ImageBytes(imageJpeg),
+                        Content.Text(text)
+                    )
+                )
+            }
             runBlocking(Dispatchers.IO) {
-                conv.sendMessageAsync(prompt)
-                    .collect { message ->
+                messages.collect { message ->
                         if (shouldContinue) {
-                            val text = message.contents.contents
-                                .filterIsInstance<com.google.ai.edge.litertlm.Content.Text>()
+                            val piece = message.contents.contents
+                                .filterIsInstance<Content.Text>()
                                 .joinToString("") { it.text }
-                            if (text.isNotEmpty()) {
+                            if (piece.isNotEmpty()) {
                                 receivedTokens++
-                                val keepGoing = callback.onToken(text)
+                                val keepGoing = callback.onToken(piece)
                                 if (!keepGoing) {
                                     shouldContinue = false
                                     conv.cancelProcess()
@@ -208,7 +249,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             return receivedTokens > 0
         }
 
-        try {
+        return try {
             collectFromConversation(conversation)
         } catch (e: Exception) {
             val isSamplerOrOpenClError = e.message?.contains("OpenCL", ignoreCase = true) == true ||
@@ -223,8 +264,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
                         Log.w(TAG, "Error closing previous conversation before fallback: ${closeEx.message}")
                     }
                     activeConversation = greedyConv
-                    collectFromConversation(greedyConv)
-                    return
+                    return collectFromConversation(greedyConv)
                 } catch (fallbackEx: Exception) {
                     Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
                     throw InferenceException("LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}", fallbackEx)
@@ -232,6 +272,37 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             }
             Log.e(TAG, "Exception during LiteRT-LM inference: ${e.message}", e)
             throw InferenceException("LiteRT-LM inference failed: ${e.message}", e)
+        }
+    }
+
+    private fun encodeJpeg(rgba: ByteBuffer, width: Int, height: Int): ByteArray {
+        if (width <= 0 || height <= 0) {
+            throw InferenceException("Image size must be positive")
+        }
+        val pixels = width * height
+        val src = rgba.duplicate()
+        if (src.remaining() < pixels * 4) {
+            throw InferenceException("RGBA byte count ${src.remaining()} is short for ${width}x${height}")
+        }
+        val argb = IntArray(pixels)
+        var i = 0
+        while (i < pixels) {
+            val r = src.get().toInt() and 0xFF
+            val g = src.get().toInt() and 0xFF
+            val b = src.get().toInt() and 0xFF
+            src.get()
+            argb[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+            i++
+        }
+        val bitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+        return try {
+            val out = ByteArrayOutputStream()
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                throw InferenceException("JPEG encode failed")
+            }
+            out.toByteArray()
+        } finally {
+            bitmap.recycle()
         }
     }
 

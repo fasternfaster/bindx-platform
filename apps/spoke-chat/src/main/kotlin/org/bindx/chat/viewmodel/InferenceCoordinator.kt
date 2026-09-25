@@ -411,10 +411,14 @@ class InferenceCoordinator(private val context: Context) {
     }
 
     private fun parentImageUri(tree: ConversationTree, aiNodeId: String): String? {
-        val parentId = tree.nodes[aiNodeId]?.parentId ?: return null
-        return tree.nodes[parentId]?.attachments
-            ?.firstOrNull { it.mimeType.startsWith("image/") && !it.uriString.isNullOrBlank() }
-            ?.uriString
+        var currentId: String? = tree.nodes[aiNodeId]?.parentId
+        while (currentId != null) {
+            val node = tree.nodes[currentId] ?: break
+            val img = node.attachments.firstOrNull { it.mimeType.startsWith("image/") && !it.uriString.isNullOrBlank() }
+            if (img != null) return img.uriString
+            currentId = node.parentId
+        }
+        return null
     }
 
     private suspend fun loadParentFrame(tree: ConversationTree, aiNodeId: String): RgbaImage? {

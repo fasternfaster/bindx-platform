@@ -103,7 +103,7 @@ class InferenceOrchestrator(
         Log.i("ChatViewModel", "TEST_CHAT_USER_MSG: session=${conversationTree.sessionId} text='${rawPrompt.take(80)}'")
 
         val lastNode = conversationTree.findLastNode()
-        val userNode = if (lastNode == null) conversationTree.addRootMessage("USER", rawPrompt)
+        val userNode = if (lastNode == null) conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
         else conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
 
         if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {

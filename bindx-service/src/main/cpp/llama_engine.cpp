@@ -8,6 +8,7 @@
 #include <chrono>
 #include "llama.h"
 #include "mtmd.h"
+#include "mtmd-helper.h"
 
 #define TAG "BindXLlama"
 
@@ -295,6 +296,121 @@ Java_org_bindx_runtime_engine_LlamaEngine_isMmprojResidentNative(
     return g_active.mtmd != nullptr ? JNI_TRUE : JNI_FALSE;
 }
 
+// Lane 3 pixels are tightly packed RGBA_8888. libmtmd wants RGB, and it copies
+// that buffer into the bitmap, so the mapped SharedMemory is only read here.
+static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width, jint height) {
+    mtmd::bitmap_ptr empty(nullptr);
+    if (width <= 0 || height <= 0 || width > 3840 || height > 2160) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL size %dx%d", (int)width, (int)height);
+        return empty;
+    }
+    const size_t pixels = (size_t)width * (size_t)height;
+    const size_t need = pixels * 4;
+    void* address = env->GetDirectBufferAddress(jframe);
+    if (address == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL frame is not a direct buffer");
+        return empty;
+    }
+    jclass bufferClass = env->FindClass("java/nio/Buffer");
+    if (bufferClass == nullptr) {
+        env->ExceptionClear();
+        return empty;
+    }
+    jmethodID positionId = env->GetMethodID(bufferClass, "position", "()I");
+    jmethodID limitId = env->GetMethodID(bufferClass, "limit", "()I");
+    if (positionId == nullptr || limitId == nullptr) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(bufferClass);
+        return empty;
+    }
+    jint position = env->CallIntMethod(jframe, positionId);
+    jint limit = env->CallIntMethod(jframe, limitId);
+    env->DeleteLocalRef(bufferClass);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return empty;
+    }
+    if (position < 0 || limit < position || (size_t)(limit - position) < need) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL truncated frame");
+        return empty;
+    }
+    const unsigned char* rgba = static_cast<const unsigned char*>(address) + position;
+    std::vector<unsigned char> rgb(pixels * 3);
+    for (size_t i = 0; i < pixels; ++i) {
+        rgb[i * 3] = rgba[i * 4];
+        rgb[i * 3 + 1] = rgba[i * 4 + 1];
+        rgb[i * 3 + 2] = rgba[i * 4 + 2];
+    }
+    mtmd_bitmap* raw = mtmd_bitmap_init((uint32_t)width, (uint32_t)height, rgb.data());
+    if (raw == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL bitmap init");
+        return empty;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_12_3_INGEST %dx%d", (int)width, (int)height);
+    return mtmd::bitmap_ptr(raw);
+}
+
+static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap, int* n_tokens_out) {
+    const char* marker_c = mtmd_get_marker(g_active.mtmd);
+    if (marker_c == nullptr || marker_c[0] == '\0') {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL empty media marker");
+        return false;
+    }
+    const std::string marker(marker_c);
+    size_t count = 0;
+    for (size_t pos = 0; (pos = formatted.find(marker, pos)) != std::string::npos; pos += marker.size()) {
+        count++;
+    }
+    if (count != 1) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL marker count %zu", count);
+        return false;
+    }
+
+    mtmd::input_chunks_ptr chunks(mtmd_input_chunks_init());
+    if (!chunks) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL chunks init");
+        return false;
+    }
+    mtmd_input_text text;
+    text.text = formatted.c_str();
+    text.text_len = formatted.size();
+    text.add_special = true;
+    text.parse_special = true;
+    const mtmd_bitmap* views[1] = { bitmap };
+    int32_t tres = mtmd_tokenize(g_active.mtmd, chunks.get(), &text, views, 1);
+    if (tres != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL tokenize %d", (int)tres);
+        return false;
+    }
+
+    llama_memory_t mem = llama_get_memory(g_active.ctx);
+    if (mem) {
+        llama_memory_clear(mem, true);
+    }
+
+    int32_t n_batch = (int32_t)llama_n_batch(g_active.ctx);
+    if (n_batch <= 0) n_batch = 512;
+    llama_pos new_n_past = 0;
+    int32_t eres = mtmd_helper_eval_chunks(
+        g_active.mtmd,
+        g_active.ctx,
+        chunks.get(),
+        0,
+        0,
+        n_batch,
+        true,
+        &new_n_past
+    );
+    int n_tokens = (int)mtmd_helper_get_n_tokens(chunks.get());
+    if (eres != 0 || n_tokens <= 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL eval %d tokens %d", (int)eres, n_tokens);
+        return false;
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_12_3_EVAL tokens=%d n_past=%d", n_tokens, (int)new_n_past);
+    *n_tokens_out = n_tokens;
+    return true;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     JNIEnv* env,
@@ -314,6 +430,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jfloat temperature,
     jint top_k,
     jfloat top_p,
+    jobject jframe,
+    jint frame_width,
+    jint frame_height,
     jobject jlistener
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
@@ -334,30 +453,69 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     std::string prompt = prompt_cstr ? prompt_cstr : "";
     if (prompt_cstr) env->ReleaseStringUTFChars(jprompt, prompt_cstr);
 
-    if (prompt.empty()) return JNI_TRUE;
+    std::string source = prompt;
+    mtmd::bitmap_ptr frame_bitmap(nullptr);
+    if (jframe != nullptr) {
+        if (g_active.mtmd == nullptr || !mtmd_support_vision(g_active.mtmd)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_NO_PROJECTOR");
+            return JNI_FALSE;
+        }
+        frame_bitmap = bitmap_from_rgba(env, jframe, frame_width, frame_height);
+        if (!frame_bitmap) return JNI_FALSE;
+        const char* marker = mtmd_get_marker(g_active.mtmd);
+        if (marker == nullptr || marker[0] == '\0') {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL empty media marker");
+            return JNI_FALSE;
+        }
+        if (source.find(marker) == std::string::npos) {
+            source = std::string(marker) + source;
+        }
+    }
 
-    // Apply chat template if available, else raw prompt
+    if (source.empty()) return JNI_TRUE;
+
+    // Apply chat template if available, else raw prompt.
+    // The media marker is already in `source` so the template keeps it in the user turn.
     std::string formatted_prompt;
     const char* chat_tmpl = llama_model_chat_template(g_active.model, nullptr);
     if (chat_tmpl != nullptr) {
         std::vector<llama_chat_message> msgs;
-        llama_chat_message user_msg = {"user", prompt.c_str()};
+        llama_chat_message user_msg = {"user", source.c_str()};
         msgs.push_back(user_msg);
-        std::vector<char> tmpl_buf(prompt.length() * 4 + 256);
-        int32_t applied = llama_chat_apply_template(chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), tmpl_buf.size());
-        if (applied > 0) {
-            formatted_prompt = std::string(tmpl_buf.data(), applied);
+        std::vector<char> tmpl_buf(source.length() * 4 + 256);
+        int32_t applied = llama_chat_apply_template(chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+        if (applied > (int32_t)tmpl_buf.size()) {
+            tmpl_buf.resize((size_t)applied);
+            applied = llama_chat_apply_template(chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+        }
+        if (applied > 0 && applied <= (int32_t)tmpl_buf.size()) {
+            formatted_prompt.assign(tmpl_buf.data(), (size_t)applied);
         } else {
-            formatted_prompt = prompt;
+            formatted_prompt = source;
         }
     } else {
-        formatted_prompt = prompt;
+        formatted_prompt = source;
     }
 
+    int n_tokens = 0;
+    if (frame_bitmap) {
+        const char* marker = mtmd_get_marker(g_active.mtmd);
+        if (marker != nullptr) {
+            const std::string marker_str(marker);
+            if (formatted_prompt.size() >= marker_str.size() &&
+                formatted_prompt.compare(formatted_prompt.size() - marker_str.size(), marker_str.size(), marker_str) == 0) {
+                formatted_prompt.push_back('\n');
+            }
+        }
+        if (!eval_media_prompt(formatted_prompt, frame_bitmap.get(), &n_tokens)) {
+            return JNI_FALSE;
+        }
+        frame_bitmap.reset();
+    } else {
     __android_log_print(ANDROID_LOG_INFO, TAG, "Tokenizing prompt (length: %zu)", formatted_prompt.length());
 
     std::vector<llama_token> prompt_tokens(formatted_prompt.length() + 64);
-    int n_tokens = llama_tokenize(
+    n_tokens = llama_tokenize(
         g_active.vocab,
         formatted_prompt.c_str(),
         formatted_prompt.length(),
@@ -405,6 +563,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     double prefill_tps = prefill_ms > 0 ? (n_tokens / (prefill_ms / 1000.0)) : 0.0;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt prefill: %d tokens evaluated in %.1f ms (%.1f tok/s)",
                         n_tokens, prefill_ms, prefill_tps);
+    }
 
     // Setup sampler chain
     float temp = temperature;

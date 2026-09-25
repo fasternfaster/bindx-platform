@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import org.bindx.runtime.storage.SafModelLoader
 import java.io.File
+import java.nio.ByteBuffer
 
 class LlamaEngine(private val context: Context? = null) : InferenceEngine {
 
@@ -154,10 +155,23 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         temperature: Float = 0.8f,
         topK: Int = 40,
         topP: Float = 0.95f,
+        frame: ByteBuffer? = null,
+        frameWidth: Int = 0,
+        frameHeight: Int = 0,
         listener: TokenListener
     ): Boolean {
         return try {
-            generateTokens(prompt, maxTokens, temperature, topK, topP, listener)
+            generateTokens(
+                prompt,
+                maxTokens,
+                temperature,
+                topK,
+                topP,
+                frame,
+                frameWidth,
+                frameHeight,
+                listener
+            )
         } catch (_: UnsatisfiedLinkError) {
             val tokens = "On-device AI response for: $prompt".split(" ")
             for (t in tokens) {
@@ -208,6 +222,9 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         temperature: Float,
         topK: Int,
         topP: Float,
+        frame: ByteBuffer?,
+        frameWidth: Int,
+        frameHeight: Int,
         listener: TokenListener
     ): Boolean
     private external fun unloadModel()
