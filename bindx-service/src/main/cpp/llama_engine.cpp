@@ -212,6 +212,53 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     return JNI_TRUE;
 }
 
+static bool vocab_has_token(const llama_vocab* vocab, const char* name) {
+    if (vocab == nullptr || name == nullptr) return false;
+    llama_token tok = LLAMA_TOKEN_NULL;
+    int32_t n = llama_tokenize(vocab, name, (int32_t)strlen(name), &tok, 1, false, true);
+    if (n == 1 && tok != LLAMA_TOKEN_NULL) {
+        const char* text = llama_vocab_get_text(vocab, tok);
+        if (text != nullptr && strcmp(text, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const char* resolve_chat_template(const llama_model* model, const llama_vocab* vocab) {
+    if (model == nullptr) return nullptr;
+    const char* chat_tmpl = llama_model_chat_template(model, nullptr);
+    if (chat_tmpl != nullptr && chat_tmpl[0] != '\0') {
+        return chat_tmpl;
+    }
+    if (vocab == nullptr) return nullptr;
+    if (vocab_has_token(vocab, "<|turn>")) {
+        return "gemma4";
+    }
+    if (vocab_has_token(vocab, "<start_of_turn>")) {
+        return "gemma";
+    }
+    if (vocab_has_token(vocab, "<|start_header_id|>")) {
+        return "llama3";
+    }
+    if (vocab_has_token(vocab, "<|im_start|>")) {
+        return "chatml";
+    }
+    return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_getChatTemplateNative(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.model) return nullptr;
+    const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
+    if (!chat_tmpl) return nullptr;
+    return env->NewStringUTF(chat_tmpl);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_loadMmprojNative(
     JNIEnv* env,
@@ -433,6 +480,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jobject jframe,
     jint frame_width,
     jint frame_height,
+    jboolean japply_chat_template,
     jobject jlistener
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
@@ -474,14 +522,34 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     if (source.empty()) return JNI_TRUE;
 
-    // Apply chat template if available, else raw prompt.
-    // The media marker is already in `source` so the template keeps it in the user turn.
+    // Apply chat template if client requested it.
     std::string formatted_prompt;
-    const char* chat_tmpl = llama_model_chat_template(g_active.model, nullptr);
-    if (chat_tmpl != nullptr) {
+    bool should_apply = (japply_chat_template == JNI_TRUE);
+    if (should_apply) {
+        const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
+        if (chat_tmpl == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Model lacks embedded chat template and standard control tokens in vocabulary");
+            return JNI_FALSE;
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Applying chat template: %.32s...", chat_tmpl);
+
         std::vector<llama_chat_message> msgs;
-        llama_chat_message user_msg = {"user", source.c_str()};
-        msgs.push_back(user_msg);
+        std::string sys_content;
+        std::string user_content;
+        if (source.rfind("System: ", 0) == 0) {
+            size_t sep = source.find("\n\n");
+            if (sep != std::string::npos) {
+                sys_content = source.substr(8, sep - 8);
+                user_content = source.substr(sep + 2);
+                msgs.push_back({"system", sys_content.c_str()});
+                msgs.push_back({"user", user_content.c_str()});
+            } else {
+                msgs.push_back({"user", source.c_str()});
+            }
+        } else {
+            msgs.push_back({"user", source.c_str()});
+        }
+
         std::vector<char> tmpl_buf(source.length() * 4 + 256);
         int32_t applied = llama_chat_apply_template(chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
         if (applied > (int32_t)tmpl_buf.size()) {
@@ -491,9 +559,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         if (applied > 0 && applied <= (int32_t)tmpl_buf.size()) {
             formatted_prompt.assign(tmpl_buf.data(), (size_t)applied);
         } else {
-            formatted_prompt = source;
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_chat_apply_template failed with code %d", applied);
+            return JNI_FALSE;
         }
     } else {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Client requested applyChatTemplate=false; using raw prompt");
+        // Client explicitly wants raw prompt (code completion, pre-formatted prompt, etc.)
         formatted_prompt = source;
     }
 
@@ -539,7 +610,13 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     }
     prompt_tokens.resize(n_tokens);
 
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt tokenized into %d tokens.", n_tokens);
+    std::string token_ids_str;
+    for (int i = 0; i < std::min(n_tokens, 10); ++i) {
+        if (!token_ids_str.empty()) token_ids_str += ", ";
+        token_ids_str += std::to_string(prompt_tokens[i]);
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt tokenized into %d tokens. First tokens: [%s]", n_tokens, token_ids_str.c_str());
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Formatted prompt prefix (first 120 chars): '%s'", formatted_prompt.substr(0, 120).c_str());
 
     // Clear KV memory before evaluating new prompt
     llama_memory_t mem = llama_get_memory(g_active.ctx);
@@ -600,6 +677,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
         char piece_buf[128];
         int n_chars = llama_token_to_piece(g_active.vocab, new_token_id, piece_buf, sizeof(piece_buf), 0, false);
+        if (step == 0) {
+            std::string first_str(piece_buf, n_chars > 0 ? n_chars : 0);
+            __android_log_print(ANDROID_LOG_INFO, TAG, "First generated token: id=%d piece='%s'", (int)new_token_id, first_str.c_str());
+        }
         if (n_chars > 0) {
             std::string piece_str(piece_buf, n_chars);
             jstring jpiece = env->NewStringUTF(piece_str.c_str());

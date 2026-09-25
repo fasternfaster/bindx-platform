@@ -348,7 +348,7 @@ class InferencePipeline(
         val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, modelId, request.temperature)
         val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, modelId)
         val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, modelId)
-        Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP")
+        Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=${request.applyChatTemplate}")
 
         val batcher = AdaptiveTokenMicroBatcher { chunk ->
             try {
@@ -381,6 +381,14 @@ class InferencePipeline(
         if (frame != null) {
             Log.i(TAG, "TEST_ENG_12_3_FRAME ${frame.width}x${frame.height}")
         }
+        if (request.applyChatTemplate && activeLlama != null && activeLlama.getChatTemplate() == null) {
+            Log.e(TAG, "Model lacks embedded chat template and standard control tokens in vocabulary")
+            callback.onError(
+                BindXError.ERROR_INTERNAL,
+                "Model '${selectedModel?.displayName ?: selectedModel?.modelId}' does not embed a chat template in its GGUF metadata and lacks recognized chat delimiter tokens."
+            )
+            return
+        }
 
         // Real on-device neural generation via active engine (QNN or Llama)
         // Log aborted turns so Inspector shows prompt/response even when user stops
@@ -410,7 +418,8 @@ class InferencePipeline(
                             topP = topP,
                             frame = frame?.pixels,
                             frameWidth = frame?.width ?: 0,
-                            frameHeight = frame?.height ?: 0
+                            frameHeight = frame?.height ?: 0,
+                            applyChatTemplate = request.applyChatTemplate
                         ) { token ->
                             generatedAny = true
                             responseBuilder.append(token)

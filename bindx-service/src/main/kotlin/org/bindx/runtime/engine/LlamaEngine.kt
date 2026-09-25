@@ -158,6 +158,7 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         frame: ByteBuffer? = null,
         frameWidth: Int = 0,
         frameHeight: Int = 0,
+        applyChatTemplate: Boolean = true,
         listener: TokenListener
     ): Boolean {
         return try {
@@ -170,6 +171,7 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
                 frame,
                 frameWidth,
                 frameHeight,
+                applyChatTemplate,
                 listener
             )
         } catch (_: UnsatisfiedLinkError) {
@@ -213,7 +215,15 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         nCtx: Int,
         nThreads: Int
     ): Boolean
-    private external fun loadModelFromFd(fileDescriptor: Int, fileSize: Long): Boolean
+    fun getChatTemplate(): String? {
+        return try {
+            getChatTemplateNative()
+        } catch (_: UnsatisfiedLinkError) {
+            null
+        }
+    }
+
+    private external fun getChatTemplateNative(): String?
     private external fun loadMmprojNative(path: String?, fileDescriptor: Int): Boolean
     private external fun isMmprojResidentNative(): Boolean
     private external fun generateTokens(
@@ -225,6 +235,7 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         frame: ByteBuffer?,
         frameWidth: Int,
         frameHeight: Int,
+        applyChatTemplate: Boolean,
         listener: TokenListener
     ): Boolean
     private external fun unloadModel()
