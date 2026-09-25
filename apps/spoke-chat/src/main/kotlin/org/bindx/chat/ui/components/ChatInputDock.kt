@@ -40,6 +40,7 @@ fun ChatInputDock(
     isGenerating: Boolean,
     onSendClick: () -> Unit,
     onStopClick: () -> Unit,
+    hasLocalVision: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -127,13 +128,20 @@ fun ChatInputDock(
                         onDismissRequest = { showAttachMenu = false }
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Take Photo") },
+                            text = {
+                                Column {
+                                    Text("Take Photo", color = if (hasLocalVision) Color.White else Color(0xFF9E9E9E))
+                                    if (!hasLocalVision) {
+                                        Text("No Vision Model installed", fontSize = 10.sp, color = Color(0xFFFFB74D))
+                                    }
+                                }
+                            },
                             onClick = {
                                 showAttachMenu = false
                                 onTakePhotoClick()
                             },
                             leadingIcon = {
-                                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color(0xFF80D8FF))
+                                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = if (hasLocalVision) Color(0xFF80D8FF) else Color.Gray)
                             }
                         )
                         DropdownMenuItem(
@@ -147,13 +155,20 @@ fun ChatInputDock(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Upload Photo / Image") },
+                            text = {
+                                Column {
+                                    Text("Upload Photo / Image", color = if (hasLocalVision) Color.White else Color(0xFF9E9E9E))
+                                    if (!hasLocalVision) {
+                                        Text("No Vision Model installed", fontSize = 10.sp, color = Color(0xFFFFB74D))
+                                    }
+                                }
+                            },
                             onClick = {
                                 showAttachMenu = false
                                 onAttachImageClick()
                             },
                             leadingIcon = {
-                                Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF64B5F6))
+                                Icon(Icons.Default.Image, contentDescription = null, tint = if (hasLocalVision) Color(0xFF64B5F6) else Color.Gray)
                             }
                         )
                     }

@@ -49,13 +49,14 @@ class MmprojCatalogTest {
     }
 
     // ---------------------------------------------------------------------------
-    // Test 3: MTP co-location — MTP file is excluded from base-model counts.
+    // Test 3: MTP co-location — MTP file is paired as draft model and suppressed
+    // from appearing as a standalone model in the catalog.
     // The folder contains exactly one real base model, one MTP file, and one
-    // projector. Case A fires for the base model (MTP is not counted). The MTP
-    // file gets no projector.
+    // projector. Base model pairs with both the mmproj and the mtp draft model.
+    // Only 1 catalog model is emitted.
     // ---------------------------------------------------------------------------
     @Test
-    fun `mtp co-location - base pairs via Case A, mtp gets null projector`() {
+    fun `mtp co-location - base pairs with mmproj and mtp draft model, mtp suppressed`() {
         val models = ScannedModelAssembler.assemble(
             listOf(
                 scanned("gemma-4-E2B.gguf",      "file:///models/gemma-4-E2B.gguf"),
@@ -63,11 +64,12 @@ class MmprojCatalogTest {
                 scanned("mmproj-gemma-4-E2B.gguf","file:///models/mmproj-gemma-4-E2B.gguf")
             )
         )
-        assertEquals(2, models.size)
-        val base = models.first { it.fileUriString == "file:///models/gemma-4-E2B.gguf" }
-        val mtp  = models.first { it.fileUriString == "file:///models/mtp-gemma-4-E2B.gguf" }
+        assertEquals(1, models.size)
+        val base = models[0]
+        assertEquals("file:///models/gemma-4-E2B.gguf", base.fileUriString)
         assertEquals("file:///models/mmproj-gemma-4-E2B.gguf", base.pairedProjectorUriString)
-        assertNull(mtp.pairedProjectorUriString)
+        assertEquals("file:///models/mtp-gemma-4-E2B.gguf", base.pairedDraftModelUriString)
+        assertEquals("TEXT_LLM,VISION", base.modalitiesCsv)
     }
 
     // ---------------------------------------------------------------------------

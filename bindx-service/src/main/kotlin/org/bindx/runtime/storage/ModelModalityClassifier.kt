@@ -161,7 +161,7 @@ internal object ModelModalityClassifier {
         sidecarModality?.takeIf { Modality.isUsable(it) }?.let { return it }
         fileModality?.takeIf { Modality.isUsable(it) }?.let { return it }
         if (hasProjector) return Modality.VISION
-        if (isGenieOrQnn || isLiteRt) return Modality.TEXT_LLM
+        if (isGenieOrQnn) return Modality.TEXT_LLM
         return Modality.UNCLASSIFIED
     }
 }

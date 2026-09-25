@@ -36,7 +36,9 @@ class InferenceOrchestrator(
     private val prefs: SharedPreferences,
     private val onDisplayRefresh: () -> Unit,
     private val onSessionSave: () -> Unit,
-    private val onGenerationStateChanged: (Boolean) -> Unit
+    private val onGenerationStateChanged: (Boolean) -> Unit,
+    private val selectedVisionModelIdProvider: () -> String? = { null },
+    private val selectedImageGenModelIdProvider: () -> String? = { null }
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
@@ -192,7 +194,9 @@ class InferenceOrchestrator(
                 onSessionSave()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
-            onGenerationStateChanged = onGenerationStateChanged
+            onGenerationStateChanged = onGenerationStateChanged,
+            selectedVisionModelId = selectedVisionModelIdProvider(),
+            selectedImageGenModelId = selectedImageGenModelIdProvider()
         )
     }
 

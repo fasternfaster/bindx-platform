@@ -33,10 +33,14 @@ object ModalityIntentRouter {
     ): RoutingDecision {
         val lower = prompt.trim().lowercase()
 
-        // An attached image rides on the normal chat request (`frameMemory`).
-        // Reading those pixels in the model is `ENG-12.3`, so this does not
-        // switch the call to VISION or block on a vision install.
         if (hasImageAttachment) {
+            val hasVision = hubClient?.hasCapability(Modality.VISION) == true
+            if (!hasVision) {
+                return RoutingDecision.MissingCapability(
+                    requiredModality = Modality.VISION,
+                    reason = "On-device image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or active."
+                )
+            }
             return RoutingDecision.DirectText
         }
 

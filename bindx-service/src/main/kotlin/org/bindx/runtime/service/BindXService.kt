@@ -73,9 +73,11 @@ class BindXService : Service() {
 
             return runBlocking(Dispatchers.IO) {
                 val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
-                var models = all.filter { it.modality == modality }
-                if (models.isEmpty() && (modality == Modality.TEXT_LLM || modality == "TEXT")) {
-                    models = all.filter { it.modality == Modality.TEXT_LLM || it.modality == "TEXT" }
+                val target = modality.trim().uppercase()
+                val models = all.filter { m ->
+                    m.modality.equals(modality, ignoreCase = true) ||
+                        (target in listOf("TEXT_LLM", "TEXT") && m.modality.equals("TEXT", ignoreCase = true)) ||
+                        m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
                 }
                 val match = models.any { ModelTier.satisfies(it.tier, minTier) }
                 Log.d(TAG, "hasCapability: $modality match=$match (models=${models.map { it.modelId }})")
@@ -98,11 +100,12 @@ class BindXService : Service() {
             val array = JSONArray()
             val models = runBlocking(Dispatchers.IO) {
                 val all = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
-                var list = all.filter { it.modality == modality }
-                if (list.isEmpty() && (modality == Modality.TEXT_LLM || modality == "TEXT")) {
-                    list = all.filter { it.modality == Modality.TEXT_LLM || it.modality == "TEXT" }
+                val target = modality.trim().uppercase()
+                all.filter { m ->
+                    m.modality.equals(modality, ignoreCase = true) ||
+                        (target in listOf("TEXT_LLM", "TEXT") && m.modality.equals("TEXT", ignoreCase = true)) ||
+                        m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
                 }
-                list
             }
             for (m in models) {
                 array.put(JSONObject().apply {
@@ -112,6 +115,11 @@ class BindXService : Service() {
                     put("tier", m.tier)
                     put("sizeBytes", m.sizeBytes)
                     put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
+                    put("contextWindow", m.contextWindow)
+                    put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
+                    put("modalitiesCsv", m.modalitiesCsv)
+                    put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
+                    put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
                     if (m.modality == Modality.STT) {
                         put("sttMode", resolveSttMode(m))
                     }

@@ -1,6 +1,7 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -12,11 +13,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.R
 import org.bindx.core.Modality
 
 data class ModelOption(
@@ -28,7 +32,10 @@ data class ModelOption(
     val isCurrent: Boolean = false,
     val isCloud: Boolean = false,
     val note: String = "100% On-Device • Private & Offline",
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val contextWindow: Int = 0,
+    val format: String = "",
+    val modalitiesCsv: String = ""
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -37,20 +44,40 @@ fun ModelSelectorSheet(
     currentModelName: String,
     availableModels: List<ModelOption>,
     supportedModalities: List<String>,
+    selectedVisionModelId: String? = null,
+    selectedSttModelId: String? = null,
+    selectedImageGenModelId: String? = null,
     currentVoiceId: String? = null,
     hasLocalTts: Boolean = false,
     hasLocalStt: Boolean = false,
     /** Hub has Whisper (or other STT) installed — drives wishlist/list visibility. */
     hubHasSttCapability: Boolean = false,
     isHubInstalled: Boolean = true,
-    onSelectModel: (ModelOption) -> Unit,
+    onSelectTextModel: (ModelOption) -> Unit = {},
+    onSelectVisionModel: (ModelOption) -> Unit = {},
+    onSelectSttModel: (ModelOption) -> Unit = {},
+    onSelectImageGenModel: (ModelOption) -> Unit = {},
+    onSelectModel: (ModelOption) -> Unit = onSelectTextModel,
     onSelectVoice: (String) -> Unit = {},
     onRequestAddModality: (String) -> Unit,
     onInstallHub: () -> Unit = {},
     onOpenBindX: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val chatModels = availableModels.filter { it.modality == Modality.TEXT_LLM || it.modality == Modality.TEXT_TO_IMAGE }
+    val chatModels = availableModels.filter {
+        it.modality == Modality.TEXT_LLM ||
+        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
+        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+    }
+    val visionModels = availableModels.filter {
+        it.modality == Modality.VISION ||
+        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+    }
+    val imageModels = availableModels.filter {
+        it.modality == Modality.TEXT_TO_IMAGE ||
+        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+    }
     val ttsModels = availableModels.filter { it.modality == Modality.TTS }
     val sttModels = availableModels.filter { it.modality == Modality.STT }
     val hubHasStt = hubHasSttCapability || sttModels.isNotEmpty()
@@ -83,7 +110,7 @@ fun ModelSelectorSheet(
 
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Select local neural models and choose your on-device speech synthesis voice.",
+                text = "Select active neural models for each modality. App features degrade gracefully when models are missing.",
                 fontSize = 13.sp,
                 color = Color(0xFF9E9E9E)
             )
@@ -165,99 +192,113 @@ fun ModelSelectorSheet(
                         }
                     }
                 } else {
-                    // ── 1. Language & Reasoning Models ──
+                    // ── 1. Language & Reasoning Models (TEXT_LLM) ──
                     item {
                         Text("LANGUAGE & REASONING (LLM)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
-                    items(chatModels) { model ->
-                        val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) Color(0xFF1B2A3A) else Color(0xFF262626),
-                            border = if (isSelected) BorderStroke(1.dp, Color(0xFF2196F3)) else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectModel(model) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                    if (chatModels.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF262016),
+                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = model.name,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White,
-                                            fontSize = 14.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = if (model.isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                                            modifier = Modifier.size(18.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    if (model.isCloud) Icons.Default.Cloud else Icons.Default.Shield,
-                                                    contentDescription = if (model.isCloud) "Cloud" else "On-Device",
-                                                    tint = if (model.isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
-                                                    modifier = Modifier.size(11.dp)
-                                                )
-                                            }
-                                        }
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF37474F)
-                                        ) {
-                                            Text(
-                                                text = model.tier,
-                                                fontSize = 10.sp,
-                                                color = Color(0xFF80D8FF),
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("No Language Model Installed", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                        Text("Chat reasoning is unavailable. Install a text LLM in BindX.", fontSize = 11.sp, color = Color(0xFFFFCC80))
                                     }
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "${model.modality} • ${model.sizeText}",
-                                        fontSize = 12.sp,
-                                        color = Color(0xFFB0BEC5)
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = model.note,
-                                        fontSize = 11.sp,
-                                        color = if (model.isCloud) Color(0xFFFFCC80) else Color(0xFF81C784)
-                                    )
-                                }
-
-                                if (isSelected) {
-                                    Icon(
-                                        Icons.Default.CheckCircle,
-                                        contentDescription = "Selected",
-                                        tint = Color(0xFF2196F3),
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    OutlinedButton(
+                                        onClick = { onRequestAddModality(Modality.TEXT_LLM) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
+                                    }
                                 }
                             }
                         }
+                    } else {
+                        items(chatModels) { model ->
+                            val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
+                            SpokeModelCard(
+                                model = model,
+                                isSelected = isSelected,
+                                onClick = {
+                                    onSelectTextModel(model)
+                                    onSelectModel(model)
+                                }
+                            )
+                        }
                     }
 
-                    // ── 2. Speech Synthesis Voices (TTS) ──
+                    // ── 2. Multimodal & Vision Models (VISION) ──
                     item {
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("MULTIMODAL & VISION", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
+                            if (visionModels.isNotEmpty()) {
+                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFF2D1F47)) {
+                                    Text("VISION READY", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB388FF), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (visionModels.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF262016),
+                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("No Vision Model Installed", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                        Text("Image attachment disabled. Install a multimodal model (e.g. Gemma 4 E2B or paired mmproj) in BindX.", fontSize = 11.sp, color = Color(0xFFFFCC80))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    OutlinedButton(
+                                        onClick = { onRequestAddModality(Modality.VISION) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(visionModels) { model ->
+                            val isSelected = model.id == selectedVisionModelId || (selectedVisionModelId == null && model == visionModels.first())
+                            SpokeModelCard(
+                                model = model,
+                                isSelected = isSelected,
+                                onClick = { onSelectVisionModel(model) }
+                            )
+                        }
+                    }
+
+                    // ── 3. Speech Synthesis Voices (TTS) ──
+                    item {
+                        Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -296,9 +337,16 @@ fun ModelSelectorSheet(
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text("System Speech Synthesis Active", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
                                         Text("No local Piper ONNX voices detected. Falling back to system TTS.", fontSize = 11.sp, color = Color(0xFFFFCC80))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    OutlinedButton(
+                                        onClick = { onRequestAddModality(Modality.TTS) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
                                 }
                             }
@@ -386,138 +434,412 @@ fun ModelSelectorSheet(
                             }
                         }
                     }
-                }
 
-                // ── 3. Speech-to-Text models on Hub ──
-                if (sttModels.isNotEmpty()) {
+                    // ── 4. Speech-to-Text models (STT) ──
                     item {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("SPEECH-TO-TEXT (STT)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = if (hasLocalStt) "Chat routes dictation through Hub STT."
-                            else "Installed on Hub. Chat voice uses Android system dictation until streaming on-device STT (Sprint 2).",
-                            fontSize = 11.sp,
-                            color = Color(0xFF9E9E9E)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-                    items(sttModels, key = { it.id }) { model ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF232323),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(model.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
-                                    Text(model.note, fontSize = 11.sp, color = Color.Gray)
+                            Text("SPEECH-TO-TEXT (STT)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
+                            if (sttModels.isNotEmpty()) {
+                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFF1B2838)) {
+                                    Text("ON-DEVICE STT", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF64B5F6), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
                                 }
-                                Text(model.sizeText, fontSize = 11.sp, color = Color(0xFF81C784))
                             }
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
                     }
-                }
 
-                // ── 4. Additional System Modalities ──
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text("SYSTEM MODALITIES & CAPABILITIES", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val modalitiesWithStatus = listOf(
-                        Triple(
-                            Modality.TTS,
-                            "Neural Speech Synthesis (Piper)",
-                            if (hasLocalTts) "Active (${ttsModels.size} Local Voice${if (ttsModels.size > 1) "s" else ""})" else "System TTS (Fallback)"
-                        ),
-                        Triple(
-                            Modality.STT,
-                            "Neural Speech-to-Text (Whisper)",
-                            when {
-                                hasLocalStt -> "Active (On-Device)"
-                                hubHasStt -> "On Hub (${sttModels.size.coerceAtLeast(1)}) — Chat uses system STT for now"
-                                else -> "Not Installed"
-                            }
-                        ),
-                        Triple(
-                            Modality.TEXT_TO_IMAGE,
-                            "Text-to-Image (Nano Banana / Diffusion)",
-                            if (supportedModalities.contains(Modality.TEXT_TO_IMAGE)) "Active" else "Not Installed"
-                        ),
-                        Triple(
-                            Modality.VISION,
-                            "Vision (Image & Document Analysis)",
-                            if (supportedModalities.contains(Modality.VISION)) "Active" else "Not Installed"
-                        )
-                    )
-
-                    for ((mod, desc, statusText) in modalitiesWithStatus) {
-                        // Wishlist only when Hub truly lacks the modality (STT: Hub Whisper counts).
-                        val isLocalActive = statusText.startsWith("Active") || statusText.startsWith("On Hub")
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFF232323),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                    if (sttModels.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF262016),
+                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(mod, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
-                                    Text(desc, fontSize = 11.sp, color = Color.Gray)
-                                }
-
-                                if (isLocalActive) {
-                                    Text(statusText, fontSize = 11.sp, color = Color(0xFF81C784), fontWeight = FontWeight.Bold)
-                                } else {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(statusText, fontSize = 11.sp, color = Color(0xFFFFB74D), fontWeight = FontWeight.Medium)
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        OutlinedButton(
-                                            onClick = { onRequestAddModality(mod) },
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                        ) {
-                                            Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
-                                        }
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("System Dictation Active", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                        Text("No local Whisper or Sherpa models installed. Chat uses Android system voice recognition.", fontSize = 11.sp, color = Color(0xFFFFCC80))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    OutlinedButton(
+                                        onClick = { onRequestAddModality(Modality.STT) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
                                 }
                             }
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF16221A),
-                        border = BorderStroke(1.dp, Color(0xFF203E28)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "🔒 BindX operates with zero internet permissions. All Piper neural voices synthesize 100% locally on-device.",
-                                fontSize = 11.sp,
-                                color = Color(0xFFA5D6A7),
-                                lineHeight = 15.sp
+                    } else {
+                        items(sttModels, key = { it.id }) { model ->
+                            val isSelected = model.id == selectedSttModelId || (selectedSttModelId == null && model == sttModels.first())
+                            SpokeModelCard(
+                                model = model,
+                                isSelected = isSelected,
+                                onClick = { onSelectSttModel(model) }
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(24.dp))
+
+                    // ── 5. Text-to-Image Generation (TEXT_TO_IMAGE) ──
+                    item {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("TEXT-TO-IMAGE GENERATION", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
+                            if (imageModels.isNotEmpty()) {
+                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFF381B28)) {
+                                    Text("DIFFUSION READY", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF48FB1), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (imageModels.isEmpty()) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF262016),
+                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Image Generation Unavailable", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                                        Text("/image and /draw prompts are disabled until a Text-to-Image model is installed.", fontSize = 11.sp, color = Color(0xFFFFCC80))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    OutlinedButton(
+                                        onClick = { onRequestAddModality(Modality.TEXT_TO_IMAGE) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(imageModels, key = { it.id }) { model ->
+                            val isSelected = model.id == selectedImageGenModelId || (selectedImageGenModelId == null && model == imageModels.first())
+                            SpokeModelCard(
+                                model = model,
+                                isSelected = isSelected,
+                                onClick = { onSelectImageGenModel(model) }
+                            )
+                        }
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF16221A),
+                            border = BorderStroke(1.dp, Color(0xFF203E28)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "🔒 BindX operates with zero internet permissions. All neural models and voices run 100% locally on-device.",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFA5D6A7),
+                                    lineHeight = 15.sp
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+fun SpokeModelCard(
+    model: ModelOption,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) Color(0xFF1B2A3A) else Color(0xFF242424)
+        ),
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isSelected) Color(0xFF2196F3) else Color(0xFF333333)
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Line 1: Model Name + Modality Badge ("Multimodal", "Text Gen", etc.) + Format Chip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = model.name,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = badgeColor.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = resolveSpokeModalityIcon(badgeTitle)),
+                                contentDescription = null,
+                                tint = badgeColor,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = badgeTitle,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeColor
+                            )
+                        }
+                    }
+
+                    val formatLabel = model.format.ifBlank { "GGUF" }
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color(0xFF2C323D),
+                        border = BorderStroke(1.dp, Color(0xFF3F4756))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = mapFormatToIcon(formatLabel)),
+                                contentDescription = null,
+                                tint = Color(0xFFB0BEC5),
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = formatLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFB0BEC5)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Line 2: Size + Context Window + Tier Level Bars + Status
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val sizeText = model.sizeText
+                val ctxText = if (model.contextWindow > 0 && model.modality != Modality.STT && model.modality != Modality.TTS) {
+                    val formattedCtx = if (model.contextWindow >= 1024 && model.contextWindow % 1024 == 0) {
+                        "${model.contextWindow / 1024}K"
+                    } else {
+                        "${model.contextWindow}"
+                    }
+                    " • $formattedCtx ctx"
+                } else ""
+
+                Text(
+                    text = "$sizeText$ctxText",
+                    fontSize = 11.sp,
+                    color = Color(0xFFAAAAAA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (model.tier.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF252A34),
+                            border = BorderStroke(1.dp, Color(0xFF3D4452))
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                SpokeTierLevelBars(
+                                    tier = model.tier,
+                                    modifier = Modifier.padding(end = 5.dp)
+                                )
+                                Text(
+                                    text = model.tier.uppercase(),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFF90A4AE)
+                                )
+                            }
+                        }
+                    }
+
+                    if (isSelected) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = Color(0xFF2196F3).copy(alpha = 0.2f),
+                            border = BorderStroke(1.dp, Color(0xFF2196F3).copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "ACTIVE",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF64B5F6),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun resolveSpokeModalityBadge(model: ModelOption): Pair<String, Color> {
+    val mods = model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }
+    val isMultimodal = (mods.contains(Modality.TEXT_LLM) && mods.contains(Modality.VISION)) ||
+        mods.contains("MULTIMODAL") ||
+        (model.modality == Modality.TEXT_LLM && mods.contains(Modality.VISION)) ||
+        (model.modality == Modality.VISION && mods.contains(Modality.TEXT_LLM))
+
+    if (isMultimodal) {
+        return "Multimodal" to Color(0xFF8B5CF6)
+    }
+
+    return when (model.modality.trim().uppercase()) {
+        "TEXT_LLM", "TEXT", "LLM" -> "Text Gen" to Color(0xFFF59E0B)
+        "VISION" -> "Vision" to Color(0xFF8B5CF6)
+        "TEXT_TO_IMAGE" -> "Img Gen" to Color(0xFFEC4899)
+        "TTS" -> "TTS" to Color(0xFF10B981)
+        "STT" -> "STT" to Color(0xFF3B82F6)
+        else -> model.modality.take(8) to Color(0xFF9E9E9E)
+    }
+}
+
+private fun resolveSpokeModalityIcon(title: String): Int {
+    return when (title) {
+        "Multimodal", "Vision" -> R.drawable.ic_task_vision
+        "Text Gen" -> R.drawable.ic_task_text
+        "Img Gen" -> R.drawable.ic_task_image
+        "TTS" -> R.drawable.ic_task_tts
+        "STT" -> R.drawable.ic_task_stt
+        else -> R.drawable.ic_task_text
+    }
+}
+
+private fun mapFormatToIcon(format: String): Int {
+    return when (format.uppercase()) {
+        "GGUF" -> R.drawable.ic_fmt_gguf
+        "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
+        "ONNX" -> R.drawable.ic_fmt_onnx
+        "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
+        else -> R.drawable.ic_fmt_bin
+    }
+}
+
+private fun resolveTierLevel(tier: String): Int {
+    return when (tier.trim().lowercase()) {
+        "nano", "tiny", "micro" -> 1
+        "small" -> 2
+        "medium" -> 3
+        "large", "xlarge", "flagship" -> 4
+        else -> 2
+    }
+}
+
+@Composable
+fun SpokeTierLevelBars(
+    tier: String,
+    modifier: Modifier = Modifier,
+    activeColor: Color = Color.White,
+    inactiveColor: Color = Color(0xFF546E7A)
+) {
+    val level = resolveTierLevel(tier)
+    Canvas(modifier = modifier.size(width = 8.dp, height = 9.dp)) {
+        val barCount = 4
+        val barHeight = 1.4.dp.toPx()
+        val spacing = 1.0.dp.toPx()
+        val cornerRadius = CornerRadius(0.7.dp.toPx(), 0.7.dp.toPx())
+        val totalH = barCount * barHeight + (barCount - 1) * spacing
+        val startY = (size.height - totalH) / 2f
+
+        for (i in 0 until barCount) {
+            val barIndexFromBottom = (barCount - 1) - i
+            val isFilled = barIndexFromBottom < level
+            val y = startY + i * (barHeight + spacing)
+            drawRoundRect(
+                color = if (isFilled) activeColor else inactiveColor,
+                topLeft = androidx.compose.ui.geometry.Offset(0f, y),
+                size = androidx.compose.ui.geometry.Size(size.width, barHeight),
+                cornerRadius = cornerRadius
+            )
+        }
+    }
+}
+

@@ -94,7 +94,12 @@ class InferencePipeline(
 
         // 3. Check if any compatible local models are available
         val allIndexed = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
-        var availableModels = allIndexed.filter { it.modality == request.modality }
+        val targetModality = request.modality.trim().uppercase()
+        var availableModels = allIndexed.filter { m ->
+            m.modality.equals(request.modality, ignoreCase = true) ||
+                (targetModality in listOf("TEXT_LLM", "TEXT") && m.modality.contains("TEXT", ignoreCase = true)) ||
+                m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(targetModality)
+        }
         if (availableModels.isEmpty() && request.modality.contains("TEXT", ignoreCase = true)) {
             availableModels = allIndexed.filter { it.modality.contains("TEXT", ignoreCase = true) }
         }

@@ -34,12 +34,25 @@ class HubConnectionCoordinator(
     var currentModelName: String by mutableStateOf("No AI Engine")
         private set
 
-    private var serviceConnection: ServiceConnection? = null
+    var serviceConnection: ServiceConnection? = null
     var preferredTtsVoice: String? by mutableStateOf<String?>(null)
+        private set
+    var selectedVisionModelId: String? by mutableStateOf<String?>(null)
+        private set
+    var selectedSttModelId: String? by mutableStateOf<String?>(null)
+        private set
+    var selectedImageGenModelId: String? by mutableStateOf<String?>(null)
         private set
 
     fun checkHubInstallationAndConnect(prefs: SharedPreferences) {
         preferredTtsVoice = prefs.getString("preferred_tts_voice", null)
+        selectedVisionModelId = prefs.getString("preferred_vision_model", null)
+        selectedSttModelId = prefs.getString("preferred_stt_model", null)
+        selectedImageGenModelId = prefs.getString("preferred_image_gen_model", null)
+        val savedTextModel = prefs.getString("preferred_text_model", null)
+        if (!savedTextModel.isNullOrBlank()) {
+            currentModelName = savedTextModel
+        }
         isHubInstalled = BindXClient.isInstalled(application)
         if (isHubInstalled) {
             isLoadingModels = true
@@ -106,10 +119,12 @@ class HubConnectionCoordinator(
         isLoadingModels = true
         scopeProvider().launch(Dispatchers.IO) {
             val textModels = client.getAvailableModels(Modality.TEXT_LLM)
+            val visionModels = client.getAvailableModels(Modality.VISION)
             val imageModels = client.getAvailableModels(Modality.TEXT_TO_IMAGE)
             val ttsModels = client.getAvailableModels(Modality.TTS)
             val sttModels = client.getAvailableModels(Modality.STT)
-            val all = textModels + imageModels + ttsModels + sttModels
+            // Combine all discovered models, deduplicating by ID while preserving modalities
+            val all = (textModels + visionModels + imageModels + ttsModels + sttModels).distinctBy { it.id }
             withContext(Dispatchers.Main) {
                 availableModels.clear()
                 for (m in all) {
@@ -128,27 +143,103 @@ class HubConnectionCoordinator(
                                 Modality.STT -> "Neural Speech-to-Text • On-device Whisper"
                                 else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
                             },
-                            sizeBytes = m.sizeBytes
+                            sizeBytes = m.sizeBytes,
+                            contextWindow = m.contextWindow,
+                            format = m.format,
+                            modalitiesCsv = m.modalitiesCsv
                         )
                     )
                 }
-                val chatModels: List<ModelOption> = availableModels.filter { it.modality == Modality.TEXT_LLM }
+                val chatModels: List<ModelOption> = availableModels.filter {
+                    it.modality == Modality.TEXT_LLM ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                }
+                val visionModels: List<ModelOption> = availableModels.filter {
+                    it.modality == Modality.VISION ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                }
+                val imageModels: List<ModelOption> = availableModels.filter {
+                    it.modality == Modality.TEXT_TO_IMAGE ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+                }
+                val ttsModels: List<ModelOption> = availableModels.filter { it.modality == Modality.TTS }
+                val sttModels: List<ModelOption> = availableModels.filter { it.modality == Modality.STT }
+
+                // 1. Text LLM selection
+                val chosenChatModel: ModelOption?
                 if (chatModels.isNotEmpty()) {
                     val matching: ModelOption? = chatModels.find { it.name == currentModelName || it.id == currentModelName }
-                    currentModelName = matching?.name ?: (chatModels.find { it.note.contains("Active in RAM") }?.name ?: chatModels.first().name)
+                    val selected = matching ?: (chatModels.find { it.note.contains("Active in RAM") } ?: chatModels.first())
+                    currentModelName = selected.name
+                    chosenChatModel = selected
                 } else {
                     currentModelName = "No Models Installed"
+                    chosenChatModel = null
                 }
-                if (preferredTtsVoice == null && ttsModels.isNotEmpty()) {
-                    preferredTtsVoice = ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id
+
+                // 2. Vision selection
+                if (visionModels.isNotEmpty()) {
+                    val matching = visionModels.find { it.id == selectedVisionModelId }
+                    if (matching != null) {
+                        selectedVisionModelId = matching.id
+                    } else if (chosenChatModel != null && visionModels.any { it.id == chosenChatModel.id }) {
+                        selectedVisionModelId = chosenChatModel.id
+                    } else {
+                        selectedVisionModelId = visionModels.first().id
+                    }
+                } else {
+                    selectedVisionModelId = null
                 }
+
+                // 3. TTS voice selection
+                if (ttsModels.isNotEmpty()) {
+                    val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
+                    preferredTtsVoice = matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
+                } else {
+                    preferredTtsVoice = null
+                }
+
+                // 4. STT selection
+                if (sttModels.isNotEmpty()) {
+                    val matching = sttModels.find { it.id == selectedSttModelId }
+                    selectedSttModelId = matching?.id ?: sttModels.first().id
+                } else {
+                    selectedSttModelId = null
+                }
+
+                // 5. Image Gen selection
+                if (imageModels.isNotEmpty()) {
+                    val matching = imageModels.find { it.id == selectedImageGenModelId }
+                    selectedImageGenModelId = matching?.id ?: imageModels.first().id
+                } else {
+                    selectedImageGenModelId = null
+                }
+
                 isLoadingModels = false
             }
         }
     }
 
-    fun selectTextModel(model: ModelOption) {
+    fun selectTextModel(model: ModelOption, prefs: SharedPreferences? = null) {
         currentModelName = model.name
+        prefs?.edit()?.putString("preferred_text_model", model.name)?.apply()
+    }
+
+    fun selectVisionModel(model: ModelOption, prefs: SharedPreferences? = null) {
+        selectedVisionModelId = model.id
+        prefs?.edit()?.putString("preferred_vision_model", model.id)?.apply()
+    }
+
+    fun selectSttModel(model: ModelOption, prefs: SharedPreferences? = null) {
+        selectedSttModelId = model.id
+        prefs?.edit()?.putString("preferred_stt_model", model.id)?.apply()
+    }
+
+    fun selectImageGenModel(model: ModelOption, prefs: SharedPreferences? = null) {
+        selectedImageGenModelId = model.id
+        prefs?.edit()?.putString("preferred_image_gen_model", model.id)?.apply()
     }
 
     fun setTtsVoice(voiceId: String?, prefs: SharedPreferences) {

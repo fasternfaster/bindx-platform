@@ -42,6 +42,8 @@ const val MODALITY_ANY_TO_ANY = "ANY_TO_ANY"
 fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<String, Color> {
     val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
+        "MULTIMODAL" ->
+            "Multimodal" to Color(0xFF8B5CF6)
         "TEXT_LLM", "TEXT_GENERATION", "TEXTGENERATION", "TEXT", "LLM" ->
             (if (compact) "Text Gen" else "Text Generation") to Color(0xFFF59E0B)
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" ->
@@ -101,6 +103,15 @@ fun resolveDisplayModalities(
         val normalized = normalizeModalityTag(raw) ?: raw.trim()
         if (normalized.isNotBlank()) seen.add(normalized)
     }
+
+    // If model has both TEXT_LLM and VISION, display single "MULTIMODAL" badge
+    if (seen.contains("TEXT_LLM") && seen.contains("VISION")) {
+        return listOf("MULTIMODAL")
+    }
+    if (seen.contains("MULTIMODAL")) {
+        return listOf("MULTIMODAL")
+    }
+
     return seen.toList().ifEmpty {
         listOf(primaryModality.trim()).filter { it.isNotBlank() }
     }
@@ -109,6 +120,7 @@ fun resolveDisplayModalities(
 private fun normalizeModalityTag(raw: String): String? {
     val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
+        "MULTIMODAL" -> "MULTIMODAL"
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> "TEXT_LLM"
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> "STT"
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> "TTS"
@@ -123,11 +135,11 @@ private fun normalizeModalityTag(raw: String): String? {
 fun mapToModalityIcon(modality: String): Int {
     val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
+        "MULTIMODAL", "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> R.drawable.ic_task_image
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> R.drawable.ic_task_tts
-        "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" -> R.drawable.ic_task_omni
         else -> R.drawable.ic_task_text
     }

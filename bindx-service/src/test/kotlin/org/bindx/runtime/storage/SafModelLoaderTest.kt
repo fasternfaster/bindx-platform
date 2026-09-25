@@ -423,5 +423,138 @@ class SafModelLoaderTest {
         assertFalse(output.first { it.modelId == "disabled-model" }.isAvailable)
         assertTrue(output.first { it.modelId == "enabled-model" }.isAvailable)
     }
+
+    private fun writeMinimalLiteRtLm(file: File, vision: Boolean = false, audio: Boolean = false) {
+        val out = ByteArrayOutputStream()
+        fun u32(v: Int) {
+            val buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v)
+            out.write(buf.array())
+        }
+        fun u64(v: Long) {
+            val buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v)
+            out.write(buf.array())
+        }
+
+        // Header: 32 bytes
+        out.write("LITERTLM".toByteArray(Charsets.US_ASCII))
+        u32(1) // version
+        u32(5) // flags/subgraph count
+        u64(0) // offset to metadata
+        
+        // Metadata payload
+        val metaStrings = mutableListOf("tf_lite_prefill_decode", "tf_lite_embedder", "The ODML Authors")
+        if (vision) {
+            metaStrings.add("tf_lite_vision_encoder")
+            metaStrings.add("tf_lite_vision_adapter")
+        }
+        if (audio) {
+            metaStrings.add("tf_lite_audio_encoder_hw")
+        }
+        val metaBytes = metaStrings.joinToString(" ").toByteArray(Charsets.UTF_8)
+        u64(metaBytes.size.toLong()) // metadata length
+        out.write(metaBytes)
+
+        file.writeBytes(out.toByteArray())
+    }
+
+    private fun writeMinimalZipLiteRt(file: File, vision: Boolean = false) {
+        val out = java.io.FileOutputStream(file)
+        val zos = java.util.zip.ZipOutputStream(out)
+        zos.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
+        zos.write("{}".toByteArray(Charsets.UTF_8))
+        zos.closeEntry()
+        zos.putNextEntry(java.util.zip.ZipEntry("prefill_decode.tflite"))
+        zos.write(byteArrayOf(1, 2, 3))
+        zos.closeEntry()
+        if (vision) {
+            zos.putNextEntry(java.util.zip.ZipEntry("vision_encoder.tflite"))
+            zos.write(byteArrayOf(4, 5, 6))
+            zos.closeEntry()
+        }
+        zos.close()
+    }
+
+    @Test
+    fun `scanning multimodal litertlm tags VISION and TEXT_LLM with null pairedProjectorUriString`() {
+        val dir = createTempDirectory("bindx-litertlm-multimodal").toFile()
+        try {
+            val modelFile = File(dir, "gemma-4-E2B-it.litertlm")
+            writeMinimalLiteRtLm(modelFile, vision = true)
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.TEXT_LLM, model.modality)
+            assertTrue("Expected modalitiesCsv to contain VISION: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.VISION))
+            assertTrue("Expected modalitiesCsv to contain TEXT_LLM: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.TEXT_LLM))
+            assertNull("Monolithic .litertlm must have null pairedProjectorUriString", model.pairedProjectorUriString)
+            assertTrue(model.isAvailable)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanning text only litertlm tags strictly TEXT_LLM`() {
+        val dir = createTempDirectory("bindx-litertlm-textonly").toFile()
+        try {
+            val modelFile = File(dir, "gemma-2-2b-it.litertlm")
+            writeMinimalLiteRtLm(modelFile, vision = false)
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.TEXT_LLM, model.modality)
+            assertFalse("Text-only model must not contain VISION: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.VISION))
+            assertNull("Monolithic .litertlm must have null pairedProjectorUriString", model.pairedProjectorUriString)
+            assertTrue(model.isAvailable)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanning zip based multimodal litertlm tags VISION and TEXT_LLM`() {
+        val dir = createTempDirectory("bindx-litertlm-zip").toFile()
+        try {
+            val modelFile = File(dir, "multimodal_task.litertlm")
+            writeMinimalZipLiteRt(modelFile, vision = true)
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.TEXT_LLM, model.modality)
+            assertTrue("Expected modalitiesCsv to contain VISION: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.VISION))
+            assertNull("Monolithic .litertlm must have null pairedProjectorUriString", model.pairedProjectorUriString)
+            assertTrue(model.isAvailable)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanning unparseable litertlm without header tags UNCLASSIFIED and not available`() {
+        val dir = createTempDirectory("bindx-litertlm-corrupt").toFile()
+        try {
+            val modelFile = File(dir, "corrupt.litertlm")
+            modelFile.writeBytes(byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.UNCLASSIFIED, model.modality)
+            assertFalse(model.isAvailable)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
 

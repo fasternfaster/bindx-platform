@@ -51,7 +51,9 @@ data class LocalModelEntity(
     val pairedProjectorUriString: String? = null,
     val hasSidecar: Boolean = false,
     /** Optional comma-separated modalities from sidecar for multi-chip UI (Any ↔ Any / extras). Primary [modality] still routes. */
-    val modalitiesCsv: String = ""
+    val modalitiesCsv: String = "",
+    /** Sibling MTP speculative decoding draft model (e.g. mtp-gemma-*.gguf). */
+    val pairedDraftModelUriString: String? = null
 )
 
 /**

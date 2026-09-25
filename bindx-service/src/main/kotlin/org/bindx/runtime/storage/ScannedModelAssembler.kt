@@ -124,6 +124,11 @@ internal object ScannedModelAssembler {
                 android.util.Log.i("SafModelLoader", "SUPPRESSING file in secondaryShardUris: ${file.name}")
                 continue
             }
+            // Suppress standalone MTP draft models: companion to base model, not a standalone model
+            if (file.uriString in mtpUriSet) {
+                android.util.Log.i("SafModelLoader", "SUPPRESSING standalone MTP model from models list: ${file.name}")
+                continue
+            }
 
             val baseName = file.name.substringBeforeLast(".")
             val extraSize = secondaryShardLengths["${file.dirKey}:${shardInfo.groupKey}"]
@@ -134,34 +139,43 @@ internal object ScannedModelAssembler {
 
             val sidecar = index.lookup(file.name, file.dirKey)
 
+            val isLiteRt = file.name.endsWith(".litertlm", ignoreCase = true) ||
+                file.name.endsWith(".tflite", ignoreCase = true)
+
             // Inspect base model header for embedding_length (used in dimension compatibility check)
-            // and modality. For non-.gguf files fall back to the simpler inspect() path.
+            // and modality. For non-.gguf files fall back to inspectWeightFile / inspect.
             val baseInfo: WeightFileInspector.GgufInfo? = if (file.name.endsWith(".gguf", ignoreCase = true)) {
                 try { file.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, file.name) } }
                 catch (_: Exception) { null }
             } else null
-            val fileModality = baseInfo?.modality ?: try {
+
+            val weightInfo: WeightFileInspector.WeightFileInfo? = try {
+                file.openStream()?.use { WeightFileInspector.inspectWeightFile(it, file.name) }
+            } catch (_: Exception) { null }
+
+            val fileModality = baseInfo?.modality ?: weightInfo?.primaryModality ?: try {
                 file.openStream()?.use { WeightFileInspector.inspect(it, file.name) }
             } catch (_: Exception) { null }
 
             val isMtp = file.uriString in mtpUriSet
-            val matchingProjector: ScannedFile? = if (isMtp) null else findProjector(
+            // Only query for mmproj-*.gguf when handling GGUF architectures. For monolithic formats (.litertlm), companionPath is null.
+            val matchingProjector: ScannedFile? = if (isMtp || isLiteRt) null else findProjector(
                 file, baseInfo, candidateFiles, mmprojFiles, mmprojInfoByUri, mtpUriSet
+            )
+            val matchingDraftModel: ScannedFile? = if (isMtp) null else findDraftModel(
+                file, candidateFiles, mtpUriSet
             )
 
             val isGenieOrQnn = dirBins.isNotEmpty() ||
                 file.name.endsWith(".serialized.bin", ignoreCase = true) ||
                 sidecar?.engine?.contains("qnn", ignoreCase = true) == true
 
-            val isLiteRt = file.name.endsWith(".litertlm", ignoreCase = true) ||
-                file.name.endsWith(".tflite", ignoreCase = true)
-
             val modality = ModelModalityClassifier.resolveModality(
                 sidecarModality = sidecar?.modality,
                 fileModality = fileModality,
                 hasProjector = matchingProjector != null,
                 isGenieOrQnn = isGenieOrQnn,
-                isLiteRt = isLiteRt
+                isLiteRt = false
             )
 
             val tier = sidecar?.tier ?: when {
@@ -178,6 +192,27 @@ internal object ScannedModelAssembler {
             val resolvedDisplayName = index.resolveDisplayName(sidecar, baseName, file.parentDirName, shardInfo, dirMetadataSidecar)
             val resolvedModelId = index.resolveModelId(sidecar, baseName, file.parentDirName, shardInfo, dirMetadataSidecar)
 
+            val existingModalitiesCsv = sidecar?.modalitiesCsv?.ifBlank { dirMetadataSidecar?.modalitiesCsv }.orEmpty()
+            val resolvedModalitiesCsv = if (matchingProjector != null) {
+                if (existingModalitiesCsv.isNotBlank()) {
+                    val parts = existingModalitiesCsv.split(',').map { it.trim() }.toMutableList()
+                    if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
+                    if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
+                    parts.joinToString(",")
+                } else {
+                    "${Modality.TEXT_LLM},${Modality.VISION}"
+                }
+            } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {
+                val set = linkedSetOf<String>()
+                if (existingModalitiesCsv.isNotBlank()) {
+                    set.addAll(existingModalitiesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() })
+                }
+                set.addAll(weightInfo.modalities)
+                set.joinToString(",")
+            } else {
+                existingModalitiesCsv
+            }
+
             val entity = LocalModelEntity(
                 modelId = resolvedModelId,
                 displayName = resolvedDisplayName,
@@ -190,11 +225,12 @@ internal object ScannedModelAssembler {
                 sizeBytes = aggregatedLength,
                 isAvailable = Modality.isUsable(modality),
                 pairedProjectorUriString = matchingProjector?.uriString,
+                pairedDraftModelUriString = matchingDraftModel?.uriString,
                 hasSidecar = sidecar != null || dirMetadataSidecar != null,
-                modalitiesCsv = sidecar?.modalitiesCsv?.ifBlank { dirMetadataSidecar?.modalitiesCsv }.orEmpty()
+                modalitiesCsv = resolvedModalitiesCsv
             )
             models.add(entity)
-            android.util.Log.i("SafModelLoader", "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}")
+            android.util.Log.i("SafModelLoader", "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}, draft=${entity.pairedDraftModelUriString}, mmproj=${entity.pairedProjectorUriString}")
         }
 
         // Pass 4b: Emit unified GENIE_BUNDLE model entities for directories with genie_config.json
@@ -398,4 +434,55 @@ internal object ScannedModelAssembler {
         val union = a.union(b).size
         return if (union == 0) 0.0 else a.intersect(b).size.toDouble() / union
     }
+
+    /**
+     * Finds a matching co-located MTP speculative decoding draft model for [file].
+     *
+     * Rules:
+     * 1. Co-location: must reside in the exact same directory (same dirKey).
+     * 2. 1-to-1 matching: if there is only 1 base model and 1 MTP draft model in the folder, pair them.
+     * 3. Multi-model folder: disambiguate by scale token (e.g. 2b, e2b) and token-Jaccard similarity.
+     */
+    internal fun findDraftModel(
+        file: ScannedFile,
+        candidateFiles: List<ScannedFile>,
+        mtpUriSet: Set<String>
+    ): ScannedFile? {
+        val sameDirMtpFiles = candidateFiles.filter { it.dirKey == file.dirKey && it.uriString in mtpUriSet }
+        if (sameDirMtpFiles.isEmpty()) return null
+
+        val allBaseFilesInDir = candidateFiles.filter { it.dirKey == file.dirKey && it.uriString !in mtpUriSet }
+        if (allBaseFilesInDir.size == 1 && sameDirMtpFiles.size == 1) {
+            android.util.Log.i("SafModelLoader", "MTP Case A pair: ${file.name} <-> ${sameDirMtpFiles.first().name}")
+            return sameDirMtpFiles.first()
+        }
+
+        val baseScale = extractScaleToken(file.name)
+        val compatibleMtp = sameDirMtpFiles.filter { mtp ->
+            val mtpScale = extractScaleToken(mtp.name)
+            baseScale == null || mtpScale == null || baseScale == mtpScale
+        }
+        if (compatibleMtp.isEmpty()) return null
+        if (compatibleMtp.size == 1) return compatibleMtp.first()
+
+        val baseTokens = normalizeTokens(file.name)
+        val scored = compatibleMtp
+            .map { mtp ->
+                // Normalize MTP tokens stripping 'mtp' prefix/token for comparison
+                val mtpTokens = normalizeTokens(mtp.name).filter { it != "mtp" }.toSet()
+                mtp to jaccard(baseTokens, mtpTokens)
+            }
+            .sortedByDescending { it.second }
+
+        val (best, bestScore) = scored[0]
+        val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
+
+        return if (bestScore >= 0.50 && (scored.size == 1 || bestScore - runnerUpScore > 0.10)) {
+            android.util.Log.i("SafModelLoader", "MTP Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)")
+            best
+        } else {
+            null
+        }
+    }
 }
+

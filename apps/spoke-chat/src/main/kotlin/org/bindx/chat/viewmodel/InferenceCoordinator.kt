@@ -90,7 +90,9 @@ class InferenceCoordinator(private val context: Context) {
         onInferenceFailed: ((code: Int, message: String) -> Unit)? = null,
         /** retryIndex is 1..3 with message like "Retrying 1/3...". */
         onInferenceRetrying: ((retryIndex: Int, maxRetries: Int, message: String) -> Unit)? = null,
-        onGenerationStateChanged: (Boolean) -> Unit
+        onGenerationStateChanged: (Boolean) -> Unit,
+        selectedVisionModelId: String? = null,
+        selectedImageGenModelId: String? = null
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
@@ -115,10 +117,56 @@ class InferenceCoordinator(private val context: Context) {
             if (rgba != null) {
                 Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${rgba.width}x${rgba.height}")
             }
-            val chosenModel = availableModels.find { it.name == currentModelName }
+            val chosenTextModel = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+            val chosenVisionModel = availableModels.find { it.id == selectedVisionModelId }
+                ?: availableModels.find {
+                    it.modality == Modality.VISION ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                }
+            val chosenImageGenModel = availableModels.find { it.id == selectedImageGenModelId }
+                ?: availableModels.find {
+                    it.modality == Modality.TEXT_TO_IMAGE ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+                }
+
             val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
-            val isImageGen = chosenModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
-            val effectiveModality = if (isImageGen) Modality.TEXT_TO_IMAGE else Modality.TEXT_LLM
+            val isImageGen = chosenTextModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
+
+            // Graceful degradation when no vision model is installed or selected
+            if (rgba != null && chosenVisionModel == null) {
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = "No multimodal or vision model is installed or selected to process images. Please install or select a vision-capable model in BindX."
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(404, aiNode.text)
+                onGenerationStateChanged(false)
+                return@launch
+            }
+
+            // Graceful degradation when no image generation model is installed
+            if (isImageGen && chosenImageGenModel == null) {
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = "No text-to-image model is installed to generate images. Please install a Text-to-Image model in BindX."
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(404, aiNode.text)
+                onGenerationStateChanged(false)
+                return@launch
+            }
+
+            val effectiveModality = when {
+                rgba != null -> Modality.VISION
+                isImageGen -> Modality.TEXT_TO_IMAGE
+                else -> Modality.TEXT_LLM
+            }
+
+            val chosenModel = when (effectiveModality) {
+                Modality.VISION -> chosenVisionModel
+                Modality.TEXT_TO_IMAGE -> chosenImageGenModel
+                else -> chosenTextModel
+            }
+
             val cleanedPrompt = if (isImageSlash) {
                 prompt.trim().removePrefix("/image").removePrefix("/draw").trim()
             } else if (isImageGen) {

@@ -126,8 +126,26 @@ fun ChatScreen(
                     onInputChange = { inputText = it },
                     attachments = viewModel.pendingAttachments,
                     onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
-                    onAttachImageClick = onAttachImageClick,
-                    onTakePhotoClick = onTakePhotoClick,
+                    onAttachImageClick = {
+                        if (!viewModel.hasLocalVision) {
+                            viewModel.showMissingCapabilityDialog(
+                                Modality.VISION,
+                                "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected."
+                            )
+                        } else {
+                            onAttachImageClick()
+                        }
+                    },
+                    onTakePhotoClick = {
+                        if (!viewModel.hasLocalVision) {
+                            viewModel.showMissingCapabilityDialog(
+                                Modality.VISION,
+                                "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected."
+                            )
+                        } else {
+                            onTakePhotoClick()
+                        }
+                    },
                     onAttachFileClick = onAttachFileClick,
                     isListening = viewModel.isListening,
                     onMicClick = onMicClick,
@@ -140,6 +158,7 @@ fun ChatScreen(
                         }
                     },
                     onStopClick = { viewModel.stopGeneration() },
+                    hasLocalVision = viewModel.hasLocalVision,
                     modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
                 )
             },
@@ -340,19 +359,31 @@ fun ChatScreen(
                 currentModelName = viewModel.currentModelName,
                 availableModels = viewModel.availableModels,
                 supportedModalities = listOf(
-                    Modality.TEXT_LLM,
-                    Modality.TEXT_TO_IMAGE,
+                    if (viewModel.availableModels.any { it.modality == Modality.TEXT_LLM || it.modalitiesCsv.contains(Modality.TEXT_LLM) || it.modalitiesCsv.contains("MULTIMODAL") }) Modality.TEXT_LLM else "",
+                    if (viewModel.hasLocalVision) Modality.VISION else "",
+                    if (viewModel.hasLocalImageGen) Modality.TEXT_TO_IMAGE else "",
                     if (viewModel.hasLocalTts) Modality.TTS else "",
                     if (viewModel.hubHasSttCapability || viewModel.hasLocalStt) Modality.STT else ""
                 ).filter { it.isNotEmpty() },
+                selectedVisionModelId = viewModel.selectedVisionModelId,
+                selectedSttModelId = viewModel.selectedSttModelId,
+                selectedImageGenModelId = viewModel.selectedImageGenModelId,
                 currentVoiceId = viewModel.preferredTtsVoice,
                 hasLocalTts = viewModel.hasLocalTts,
                 hasLocalStt = viewModel.hasLocalStt,
                 hubHasSttCapability = viewModel.hubHasSttCapability,
                 isHubInstalled = viewModel.isHubInstalled,
-                onSelectModel = { model ->
+                onSelectTextModel = { model ->
                     viewModel.selectTextModel(model)
-                    showModelSheet = false
+                },
+                onSelectVisionModel = { model ->
+                    viewModel.selectVisionModel(model)
+                },
+                onSelectSttModel = { model ->
+                    viewModel.selectSttModel(model)
+                },
+                onSelectImageGenModel = { model ->
+                    viewModel.selectImageGenModel(model)
                 },
                 onSelectVoice = { voiceId ->
                     viewModel.setTtsVoice(voiceId)
