@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     viewModel: ChatViewModel,
     onAttachImageClick: () -> Unit,
+    onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
     onMicClick: () -> Unit,
     onOpenBindXApp: () -> Unit,
@@ -126,6 +127,7 @@ fun ChatScreen(
                     attachments = viewModel.pendingAttachments,
                     onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
                     onAttachImageClick = onAttachImageClick,
+                    onTakePhotoClick = onTakePhotoClick,
                     onAttachFileClick = onAttachFileClick,
                     isListening = viewModel.isListening,
                     onMicClick = onMicClick,
@@ -429,12 +431,9 @@ fun ChatScreen(
                 isConnected = viewModel.hubClient != null,
                 contextUsedTokens = viewModel.conversationTree.calculateActiveTokens(),
                 contextMaxTokens = 2048,
-                onAttachCamera = {
-                    // TODO: Launch camera intent while maintaining voice mode
-                },
-                onAttachDocument = {
-                    // TODO: Launch document picker while maintaining voice mode
-                },
+                onAttachCamera = onTakePhotoClick,
+                onAttachDocument = onAttachFileClick,
+                attachedNames = viewModel.pendingAttachments.map { it.name },
                 onToggleMic = { viewModel.toggleVoiceMic() },
                 isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
                 hasLocalTts = viewModel.hasLocalTts,

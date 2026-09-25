@@ -37,7 +37,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Sub-coordinators - kept as public for UI compatibility - no deps, safe to init first
     val voiceCoordinator: VoiceCoordinator = VoiceCoordinator(application)
-    val inferenceCoordinator: InferenceCoordinator = InferenceCoordinator()
+    val inferenceCoordinator: InferenceCoordinator = InferenceCoordinator(application)
 
     // Prompt - depends only on prefs + voiceCoordinator (already init)
     private val promptCoordinator: PromptCoordinator = PromptCoordinator(prefs) { voiceCoordinator.showVoiceOverlay }
@@ -66,9 +66,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val attachmentCoordinator: AttachmentCoordinator by lazy {
         AttachmentCoordinator(
             context = application,
-            pendingAttachments = sessionCoordinator.pendingAttachments,
-            hubClientProvider = { hubCoordinator.hubClient },
-            onMissingCapability = { mod: String, reason: String -> showMissingCapabilityDialog(mod, reason) }
+            pendingAttachments = sessionCoordinator.pendingAttachments
         )
     }
 
@@ -211,6 +209,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun onResume() {
         hubCoordinator.onResume()
         syncExposedHubState()
+        voiceCoordinator.resumeAfterCapture()
     }
 
     fun onPause() {
@@ -265,8 +264,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun compressActiveContext() = sessionCoordinator.compressActiveContext()
 
     // Attachments - force lazy init
+    fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
     fun handleDocumentUri(uri: android.net.Uri) = attachmentCoordinator.handleDocumentUri(uri)
     fun handleImageUri(uri: android.net.Uri) = attachmentCoordinator.handleImageUri(uri)
+    fun noteLeavingForCapture() = voiceCoordinator.noteLeavingForCapture()
+    fun cancelLeavingForCapture() = voiceCoordinator.cancelLeavingForCapture()
 
     // Capability dialogs
     fun showMissingCapabilityDialog(modality: String, reason: String) {

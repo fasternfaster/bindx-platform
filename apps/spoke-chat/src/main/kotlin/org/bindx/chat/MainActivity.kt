@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -17,9 +18,11 @@ import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import org.bindx.client.BindXClient
 import org.bindx.chat.ui.ChatScreen
 import org.bindx.chat.viewmodel.ChatViewModel
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -71,12 +74,25 @@ class MainActivity : ComponentActivity() {
     }
 
     // Attachment & Permission Launchers
-    private val pickDocumentLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { viewModel.handleDocumentUri(it) }
+    private var cameraUri: Uri? = null
+
+    private val openDocumentLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+        }
+        viewModel.handlePickedUri(uri)
     }
 
     private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { viewModel.handleImageUri(it) }
+    }
+
+    private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        val uri = cameraUri
+        cameraUri = null
+        if (saved && uri != null) viewModel.handleImageUri(uri)
     }
 
     private val requestRecordAudioLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
@@ -110,8 +126,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 ChatScreen(
                     viewModel = viewModel,
-                    onAttachImageClick = { pickImageLauncher.launch("image/*") },
-                    onAttachFileClick = { pickDocumentLauncher.launch("*/*") },
+                    onAttachImageClick = {
+                        leaveForCapture { pickImageLauncher.launch("image/*") }
+                    },
+                    onTakePhotoClick = { launchCamera() },
+                    onAttachFileClick = {
+                        leaveForCapture { openDocumentLauncher.launch(arrayOf("*/*")) }
+                    },
                     onMicClick = {
                         viewModel.toggleVoiceListening(
                             hasMicPermission = ContextCompat.checkSelfPermission(
@@ -134,6 +155,34 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    private fun leaveForCapture(launch: () -> Unit) {
+        viewModel.noteLeavingForCapture()
+        try {
+            launch()
+        } catch (e: Exception) {
+            viewModel.cancelLeavingForCapture()
+            Toast.makeText(this, "Could not open the picker", Toast.LENGTH_SHORT).show()
+            Log.w("SpokeChat", "Picker launch failed: ${e.message}")
+        }
+    }
+
+    private fun launchCamera() {
+        viewModel.noteLeavingForCapture()
+        try {
+            val dir = File(cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            file.createNewFile()
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            cameraUri = uri
+            takePictureLauncher.launch(uri)
+        } catch (e: Exception) {
+            viewModel.cancelLeavingForCapture()
+            cameraUri = null
+            Toast.makeText(this, "Camera is not available", Toast.LENGTH_SHORT).show()
+            Log.w("SpokeChat", "Camera launch failed: ${e.message}")
         }
     }
 

@@ -345,6 +345,39 @@ class VoiceCoordinator(private val context: Context) {
 
     val isStreamingSpeak: Boolean get() = streamingUtterance
 
+    /** Camera and the document picker leave the activity. The overlay stays up. */
+    private var holdingVoiceForCapture = false
+    private var resumeVoiceAfterCapture = false
+    private var wasListeningBeforeCapture = false
+
+    fun noteLeavingForCapture() {
+        if (!showVoiceOverlay) return
+        holdingVoiceForCapture = true
+        wasListeningBeforeCapture = isListening
+        android.util.Log.i("SpokeChat", "TEST_SPOKE_07_VOICE_HELD")
+    }
+
+    fun cancelLeavingForCapture() {
+        holdingVoiceForCapture = false
+        resumeVoiceAfterCapture = false
+        wasListeningBeforeCapture = false
+    }
+
+    fun resumeAfterCapture() {
+        val resume = resumeVoiceAfterCapture || holdingVoiceForCapture
+        val listen = wasListeningBeforeCapture
+        holdingVoiceForCapture = false
+        resumeVoiceAfterCapture = false
+        wasListeningBeforeCapture = false
+        if (!resume || !showVoiceOverlay) return
+        android.util.Log.i("SpokeChat", "TEST_SPOKE_07_VOICE_RESUMED listen=$listen")
+        if (!listen) return
+        audioAssistant?.isContinuousMode = true
+        voiceState = LiveVoiceState.LISTENING
+        isListening = true
+        audioAssistant?.startListening()
+    }
+
     fun onPause() {
         if (audioAssistant?.isHubSttBusy == true) return
         audioAssistant?.pause()
@@ -355,6 +388,12 @@ class VoiceCoordinator(private val context: Context) {
     }
 
     fun onStop() {
+        if (holdingVoiceForCapture && showVoiceOverlay) {
+            holdingVoiceForCapture = false
+            resumeVoiceAfterCapture = true
+            isListening = false
+            return
+        }
         if (audioAssistant?.isHubSttBusy == true) {
             audioAssistant?.endHubUtterance()
             isListening = false

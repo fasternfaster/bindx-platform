@@ -33,6 +33,7 @@ fun ChatInputDock(
     attachments: List<AttachmentItem>,
     onRemoveAttachment: (String) -> Unit,
     onAttachImageClick: () -> Unit,
+    onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
     isListening: Boolean,
     onMicClick: () -> Unit,
@@ -125,6 +126,16 @@ fun ChatInputDock(
                         expanded = showAttachMenu,
                         onDismissRequest = { showAttachMenu = false }
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("Take Photo") },
+                            onClick = {
+                                showAttachMenu = false
+                                onTakePhotoClick()
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color(0xFF80D8FF))
+                            }
+                        )
                         DropdownMenuItem(
                             text = { Text("Attach Document (.txt, .md, code)") },
                             onClick = {

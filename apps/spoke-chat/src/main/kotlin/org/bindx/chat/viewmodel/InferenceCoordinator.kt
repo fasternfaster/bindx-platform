@@ -1,5 +1,9 @@
 package org.bindx.chat.viewmodel
 
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
@@ -7,15 +11,19 @@ import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.frame.ImageFrameLoader
+import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.ui.components.ModelOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
-class InferenceCoordinator {
+class InferenceCoordinator(private val context: Context) {
 
     var activeJob: Job? = null
         private set
@@ -92,6 +100,21 @@ class InferenceCoordinator {
 
         activeJob = scope.launch {
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
+            val rgba = try {
+                loadParentFrame(conversationTree, aiNodeId)
+            } catch (e: Exception) {
+                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
+                aiNode.isError = true
+                aiNode.isGenerating = false
+                aiNode.text = "Could not read the attached image."
+                onDisplayRefresh()
+                onInferenceFailed?.invoke(500, aiNode.text)
+                onGenerationStateChanged(false)
+                return@launch
+            }
+            if (rgba != null) {
+                Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${rgba.width}x${rgba.height}")
+            }
             val chosenModel = availableModels.find { it.name == currentModelName }
             val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
             val isImageGen = chosenModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
@@ -132,7 +155,7 @@ class InferenceCoordinator {
                     var gotComplete = false
                     var gotError = false
 
-                    val request = InferenceRequest(
+                    var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
                         sessionId = conversationTree.sessionId,
                         prompt = cleanedPrompt,
@@ -142,6 +165,10 @@ class InferenceCoordinator {
                         allowCloudFallback = false,
                         maxTokens = 1024
                     )
+                    if (rgba != null) {
+                        // streamEvents closes the region when the call returns, so each attempt attaches again.
+                        request = FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+                    }
 
                     try {
                         client.streamEvents(request).collect { event ->
@@ -380,6 +407,20 @@ class InferenceCoordinator {
             }
             // Last resort: speak the whole block rather than hang silently (some models)
             return "" to thinking.trim()
+        }
+    }
+
+    private fun parentImageUri(tree: ConversationTree, aiNodeId: String): String? {
+        val parentId = tree.nodes[aiNodeId]?.parentId ?: return null
+        return tree.nodes[parentId]?.attachments
+            ?.firstOrNull { it.mimeType.startsWith("image/") && !it.uriString.isNullOrBlank() }
+            ?.uriString
+    }
+
+    private suspend fun loadParentFrame(tree: ConversationTree, aiNodeId: String): RgbaImage? {
+        val uri = parentImageUri(tree, aiNodeId) ?: return null
+        return withContext(Dispatchers.IO) {
+            ImageFrameLoader.load(context, Uri.parse(uri))
         }
     }
 }

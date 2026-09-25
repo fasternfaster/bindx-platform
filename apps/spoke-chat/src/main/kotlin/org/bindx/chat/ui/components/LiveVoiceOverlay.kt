@@ -52,6 +52,7 @@ fun LiveVoiceOverlay(
     // Attachment callbacks
     onAttachCamera: (() -> Unit)? = null,
     onAttachDocument: (() -> Unit)? = null,
+    attachedNames: List<String> = emptyList(),
     onToggleMic: (() -> Unit)? = null,
     // Degradation & privacy indicators
     isCloudAudioDegraded: Boolean = false,
@@ -431,13 +432,24 @@ fun LiveVoiceOverlay(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            // Action row (Mic toggle + Stop + Document)
+            if (attachedNames.isNotEmpty()) {
+                Text(
+                    text = "Attached: ${attachedNames.joinToString(", ")}",
+                    color = Color(0xFF80D8FF),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+            }
+
+            // Action row (Mic + Camera + Stop + Document)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(bottom = 8.dp)
             ) {
-                // Mic toggle button (or Camera)
                 if (onToggleMic != null) {
                     IconButton(
                         onClick = onToggleMic,
@@ -453,7 +465,8 @@ fun LiveVoiceOverlay(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                } else if (onAttachCamera != null) {
+                }
+                if (onAttachCamera != null) {
                     IconButton(
                         onClick = onAttachCamera,
                         modifier = Modifier

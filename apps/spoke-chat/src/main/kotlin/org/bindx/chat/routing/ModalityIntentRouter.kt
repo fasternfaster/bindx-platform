@@ -33,17 +33,11 @@ object ModalityIntentRouter {
     ): RoutingDecision {
         val lower = prompt.trim().lowercase()
 
-        // 1. Vision modality check if image is attached
+        // An attached image rides on the normal chat request (`frameMemory`).
+        // Reading those pixels in the model is `ENG-12.3`, so this does not
+        // switch the call to VISION or block on a vision install.
         if (hasImageAttachment) {
-            val hasVision = hubClient?.hasCapability(Modality.VISION) == true
-            return if (hasVision) {
-                RoutingDecision.Delegate(Modality.VISION, prompt)
-            } else {
-                RoutingDecision.MissingCapability(
-                    requiredModality = Modality.VISION,
-                    reason = "Analyzing images requires a multimodal Vision model (e.g. SmolVLM or Moondream). Your active model is text-only."
-                )
-            }
+            return RoutingDecision.DirectText
         }
 
         // 2. Text-to-Image intent check
