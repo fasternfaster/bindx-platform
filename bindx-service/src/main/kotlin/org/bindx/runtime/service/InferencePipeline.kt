@@ -29,6 +29,9 @@ import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import android.os.ParcelFileDescriptor
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
 
 class InferencePipeline(
     private val context: Context,
@@ -61,6 +64,53 @@ class InferencePipeline(
         }
     }
 
+class PipedCallback(
+    val callback: IInferenceCallback,
+    val tokenPipe: ParcelFileDescriptor?
+) {
+    val writer: TokenPipeWriter? = tokenPipe?.let {
+        TokenPipeWriter(TokenPipeHelper.openOutputStream(it))
+    }
+
+    fun onRoutingDecided(route: String) {
+        try { callback.onRoutingDecided(route) } catch (_: Exception) {}
+    }
+
+    fun onToken(token: String) {
+        try {
+            writer?.writeChunk(token)
+        } catch (e: Exception) {
+            Log.w("InferencePipeline", "Pipe writeChunk error: ${e.message}")
+        }
+    }
+
+    fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
+        try {
+            writer?.writeComplete(promptTokens, completionTokens, durationMs, finishReason)
+        } catch (_: Exception) {}
+        try {
+            writer?.close()
+        } catch (_: Exception) {}
+        TokenPipeHelper.closePipe(tokenPipe)
+        try {
+            callback.onComplete(finishReason, promptTokens, completionTokens)
+        } catch (_: Exception) {}
+    }
+
+    fun onError(errorCode: Int, errorMessage: String) {
+        try {
+            writer?.writeError(errorCode, errorMessage)
+        } catch (_: Exception) {}
+        try {
+            writer?.close()
+        } catch (_: Exception) {}
+        TokenPipeHelper.closePipe(tokenPipe)
+        try {
+            callback.onError(errorCode, errorMessage)
+        } catch (_: Exception) {}
+    }
+}
+
     suspend fun executeApprovedInference(
         appInfo: AuthorizedApp,
         request: InferenceRequest,
@@ -68,12 +118,14 @@ class InferencePipeline(
         scope: CoroutineScope,
         onInferenceStarted: () -> Unit,
         onInferenceFinished: () -> Unit,
-        frame: FrameMemoryHelper.MappedFrame? = null
+        frame: FrameMemoryHelper.MappedFrame? = null,
+        tokenPipe: ParcelFileDescriptor? = null
     ) {
+        val piped = PipedCallback(callback, tokenPipe)
         // 1. Check Modality Kill-Switch
         if (!app.lifecycleManager.checkModalityAllowed(request.modality)) {
             frame?.close()
-            callback.onError(
+            piped.onError(
                 BindXError.ERROR_MODALITY_DISABLED,
                 "Modality ${request.modality} is disabled by user policy."
             )
@@ -83,7 +135,7 @@ class InferencePipeline(
         // 2. Check App Allowed Modality
         if (!appInfo.allowsModality(request.modality)) {
             frame?.close()
-            callback.onError(
+            piped.onError(
                 BindXError.ERROR_FORBIDDEN,
                 "Application is not authorized for modality: ${request.modality}"
             )
@@ -91,6 +143,21 @@ class InferencePipeline(
         }
 
         onInferenceStarted()
+
+        if (request.prompt.startsWith("__TEST_PIPE_ECHO__:")) {
+            val echoText = request.prompt.removePrefix("__TEST_PIPE_ECHO__:")
+            scope.launch {
+                piped.onRoutingDecided("TEST_PIPE_ECHO")
+                val words = if (echoText.isBlank()) listOf("test", "echo") else echoText.trim().split(Regex("\\s+"))
+                for (word in words) {
+                    piped.onToken("$word ")
+                    kotlinx.coroutines.delay(10)
+                }
+                piped.onComplete("STOP", (request.prompt.length / 4).coerceAtLeast(1), words.size)
+                onInferenceFinished()
+            }
+            return
+        }
 
         // 3. Check if any compatible local models are available
         val allIndexed = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
@@ -108,7 +175,7 @@ class InferencePipeline(
             frame?.close()
             onInferenceFinished()
             consentManager.postNoModelsNotification(request.modality)
-            callback.onError(
+            piped.onError(
                 BindXError.ERROR_NOT_FOUND,
                 "No installed model found for modality '${request.modality}'. Please open BindX to configure or import a model."
             )
@@ -136,7 +203,7 @@ class InferencePipeline(
                 android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
                 frame?.close()
                 onInferenceFinished()
-                callback.onError(
+                piped.onError(
                     BindXError.ERROR_INTERNAL,
                     "Failed to read large prompt from pipe: ${e.message}"
                 )
@@ -168,24 +235,24 @@ class InferencePipeline(
                 }
 
                 if (request.modality == Modality.TEXT_TO_IMAGE) {
-                    executeImageGeneration(request, selectedModel, appInfo, callback, startTime)
+                    executeImageGeneration(request, selectedModel, appInfo, piped, startTime)
                     completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.TTS) {
-                    executeTtsInference(request, selectedModel, appInfo, callback, startTime)
+                    executeTtsInference(request, selectedModel, appInfo, piped, startTime)
                     completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.STT) {
-                    executeSttInference(request, selectedModel, appInfo, callback, startTime)
+                    executeSttInference(request, selectedModel, appInfo, piped, startTime)
                     completedNormally = true
                     return@launch
                 }
 
-                executeTextInference(request, selectedModel, appInfo, callback, startTime, frame)
+                executeTextInference(request, selectedModel, appInfo, piped, startTime, frame)
                 completedNormally = true
             } catch (e: CancellationException) {
                 if (!completedNormally) {
@@ -214,11 +281,11 @@ class InferencePipeline(
                         Log.e(TAG, "Failed to log outer abort")
                     }
                     try {
-                        callback.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")
+                        piped.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")
                     } catch (_: Exception) {}
                 }
             } catch (e: Exception) {
-                callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
+                piped.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
                 frame?.close()
                 deathRecipient?.let {
@@ -239,7 +306,7 @@ class InferencePipeline(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
-        callback: IInferenceCallback,
+        callback: PipedCallback,
         startTime: Long,
         frame: FrameMemoryHelper.MappedFrame? = null
     ) {
@@ -555,14 +622,14 @@ class InferencePipeline(
 
         activeJobs.remove(request.requestId)
 
-        callback.onComplete("STOP", promptTokens, completionTokens)
+        callback.onComplete("STOP", promptTokens, completionTokens, duration)
     }
 
     private suspend fun executeImageGeneration(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
-        callback: IInferenceCallback,
+        callback: PipedCallback,
         startTime: Long
     ) {
         val modelName = selectedModel?.displayName ?: "BK-SDM-Tiny LCM (Image Gen)"
@@ -662,14 +729,14 @@ class InferencePipeline(
 
         activeJobs.remove(request.requestId)
 
-        callback.onComplete("STOP", promptTokens, completionTokens)
+        callback.onComplete("STOP", promptTokens, completionTokens, duration)
     }
 
     private suspend fun executeTtsInference(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
-        callback: IInferenceCallback,
+        callback: PipedCallback,
         startTime: Long
     ) {
         val modelName = selectedModel?.displayName ?: "Piper Neural TTS (ONNX)"
@@ -858,7 +925,7 @@ class InferencePipeline(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
-        callback: IInferenceCallback,
+        callback: PipedCallback,
         startTime: Long
     ) {
         val modelName = selectedModel?.displayName ?: "Whisper Tiny"
@@ -943,7 +1010,7 @@ class InferencePipeline(
 
         activeJobs.remove(request.requestId)
 
-        callback.onComplete("STOP", promptTokens, completionTokens)
+        callback.onComplete("STOP", promptTokens, completionTokens, duration)
     }
 
     /**

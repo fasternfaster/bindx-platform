@@ -98,6 +98,12 @@
                 <action android:name="org.bindx.runtime.ACTION_TEST_IPC_002" />
                 <action android:name="org.bindx.TEST_IPC_003" />
                 <action android:name="org.bindx.runtime.ACTION_TEST_IPC_003" />
+                <action android:name="org.bindx.TEST_IPC_PIPE_NORMAL" />
+                <action android:name="org.bindx.TEST_IPC_PIPE_TRUNCATE" />
+                <action android:name="org.bindx.TEST_IPC_PIPE_MISMATCH" />
+                <action android:name="org.bindx.TEST_IPC_KILL_MID_TURN" />
+                <action android:name="org.bindx.TEST_IPC_BG_CLEAN_DEATH" />
+                <action android:name="org.bindx.TEST_IPC_LOW_MEM_NOTIF" />
             </intent-filter>
         </receiver>
 

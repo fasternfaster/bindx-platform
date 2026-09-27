@@ -3,12 +3,14 @@ package org.bindx.manager.service
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import org.bindx.core.AudioChunk
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
+import org.bindx.core.TokenPipeHelper
 import org.bindx.manager.cloud.CloudStreamer
 import org.bindx.manager.cloud.KeyStoreVault
 import okhttp3.OkHttpClient
@@ -37,9 +39,11 @@ class CloudGatewayService : Service() {
             return """[{"id":"gemini-2.5-flash","modality":"TEXT_LLM","tier":"LARGE","isCloud":true}]"""
         }
 
-        override fun streamInference(request: InferenceRequest, callback: IInferenceCallback) {
+        override fun streamInference(request: InferenceRequest, callback: IInferenceCallback): ParcelFileDescriptor {
             callback.onRoutingDecided("CLOUD_GATEWAY")
-            streamer.streamGemini(request.prompt, callback)
+            val pipe = TokenPipeHelper.createPipe()
+            streamer.streamGemini(request.prompt, callback, pipe[1])
+            return pipe[0]
         }
 
         override fun cancelInference(requestId: String) {

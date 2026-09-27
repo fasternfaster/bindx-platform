@@ -1,7 +1,10 @@
 package org.bindx.manager.cloud
 
+import android.os.ParcelFileDescriptor
 import org.bindx.core.BindXError
 import org.bindx.core.IInferenceCallback
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,12 +20,19 @@ class CloudStreamer(
     private val vault: KeyStoreVault
 ) {
 
-    fun streamGemini(prompt: String, callback: IInferenceCallback) {
+    fun streamGemini(prompt: String, callback: IInferenceCallback, writePipe: ParcelFileDescriptor) {
+        val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(writePipe))
         val apiKey = vault.getApiKey("GEMINI") ?: run {
+            try {
+                writer.writeError(BindXError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in BindX Manager.")
+                writer.close()
+            } catch (_: Exception) {}
+            TokenPipeHelper.closePipe(writePipe)
             callback.onError(BindXError.ERROR_UNAUTHORIZED, "Gemini API key is not configured in BindX Manager.")
             return
         }
 
+        val startTime = System.currentTimeMillis()
         val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=$apiKey"
         val payload = JSONObject().apply {
             put("contents", listOf(JSONObject().apply {
@@ -37,30 +47,60 @@ class CloudStreamer(
 
         client.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                callback.onError(BindXError.ERROR_INTERNAL, e.localizedMessage ?: "Cloud gateway network failure.")
+                val errorMsg = e.localizedMessage ?: "Cloud gateway network failure."
+                try {
+                    writer.writeError(BindXError.ERROR_INTERNAL, errorMsg)
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(writePipe)
+                callback.onError(BindXError.ERROR_INTERNAL, errorMsg)
             }
 
             override fun onResponse(call: Call, response: Response) {
                 if (!response.isSuccessful) {
-                    callback.onError(response.code, "Gemini cloud error: ${response.message}")
+                    val errorMsg = "Gemini cloud error: ${response.message}"
+                    try {
+                        writer.writeError(response.code, errorMsg)
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
+                    callback.onError(response.code, errorMsg)
                     return
                 }
 
                 var totalTokens = 0
+                val promptTokens = prompt.length / 4
                 response.body?.source()?.let { source ->
-                    while (!source.exhausted()) {
-                        val line = source.readUtf8Line() ?: break
-                        if (line.startsWith("data: ")) {
-                            val data = line.removePrefix("data: ").trim()
-                            val token = extractGeminiToken(data)
-                            if (token.isNotEmpty()) {
-                                totalTokens++
-                                callback.onToken(token)
+                    try {
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.startsWith("data: ")) {
+                                val data = line.removePrefix("data: ").trim()
+                                val token = extractGeminiToken(data)
+                                if (token.isNotEmpty()) {
+                                    totalTokens++
+                                    writer.writeChunk(token)
+                                }
                             }
                         }
+                        val durationMs = System.currentTimeMillis() - startTime
+                        writer.writeComplete(promptTokens, totalTokens, durationMs, "STOP")
+                        writer.close()
+                    } catch (e: Exception) {
+                        try {
+                            writer.writeError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
+                            writer.close()
+                        } catch (_: Exception) {}
+                    } finally {
+                        TokenPipeHelper.closePipe(writePipe)
                     }
-                    callback.onComplete("STOP", prompt.length / 4, totalTokens)
+                    callback.onComplete("STOP", promptTokens, totalTokens)
                 } ?: run {
+                    try {
+                        writer.writeError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(writePipe)
                     callback.onError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
                 }
             }

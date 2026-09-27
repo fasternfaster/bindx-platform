@@ -27,8 +27,11 @@ import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import android.os.ParcelFileDescriptor
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.TextPipeHelper
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
 
 class BindXService : Service() {
 
@@ -144,11 +147,15 @@ class BindXService : Service() {
             }
         }
 
-        override fun streamInference(request: InferenceRequest, callback: IInferenceCallback) {
+        override fun streamInference(request: InferenceRequest, callback: IInferenceCallback): ParcelFileDescriptor {
             val callingUid = Binder.getCallingUid()
+            val pipe = TokenPipeHelper.createPipe()
+            val readEnd = pipe[0]
+            val writeEnd = pipe[1]
             serviceScope.launch {
-                handleInference(callingUid, request, callback)
+                handleInference(callingUid, request, callback, writeEnd)
             }
+            return readEnd
         }
 
         override fun cancelInference(requestId: String) {
@@ -216,7 +223,12 @@ class BindXService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
-    private suspend fun handleInference(callingUid: Int, request: InferenceRequest, callback: IInferenceCallback) {
+    private suspend fun handleInference(
+        callingUid: Int,
+        request: InferenceRequest,
+        callback: IInferenceCallback,
+        tokenPipe: ParcelFileDescriptor
+    ) {
         // Resolve pipe after auth check preparation, with timeout and hard failure
         val effectiveRequest = if (request.promptPipe != null) {
             try {
@@ -227,6 +239,12 @@ class BindXService : Service() {
                 }
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed for ${request.requestId}: ${e.message}", e)
+                try {
+                    val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+                    writer.writeError(BindXError.ERROR_INTERNAL, "Failed to read large prompt from pipe: ${e.message}")
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(tokenPipe)
                 callback.onError(BindXError.ERROR_INTERNAL, "Failed to read large prompt from pipe: ${e.message}")
                 return
             }
@@ -248,6 +266,12 @@ class BindXService : Service() {
             } catch (e: Exception) {
                 Log.e(TAG, "Frame map failed for ${effectiveRequest.requestId}: ${e.message}", e)
                 try { frameMemory.close() } catch (_: Exception) {}
+                try {
+                    val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+                    writer.writeError(BindXError.ERROR_INTERNAL, "Failed to map frame: ${e.message}")
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(tokenPipe)
                 callback.onError(BindXError.ERROR_INTERNAL, "Failed to map frame: ${e.message}")
                 return
             }
@@ -289,9 +313,19 @@ class BindXService : Service() {
                         scope = serviceScope,
                         onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
                         onInferenceFinished = { decrementActiveInference() },
-                        frame = frame
+                        frame = frame,
+                        tokenPipe = tokenPipe
                     )
                 } else {
+                    try {
+                        val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+                        writer.writeError(
+                            BindXError.ERROR_UNAUTHORIZED,
+                            "Authorization for ${authResult.appName} was not granted or timed out."
+                        )
+                        writer.close()
+                    } catch (_: Exception) {}
+                    TokenPipeHelper.closePipe(tokenPipe)
                     callback.onError(
                         BindXError.ERROR_UNAUTHORIZED,
                         "Authorization for ${authResult.appName} was not granted or timed out."
@@ -299,6 +333,12 @@ class BindXService : Service() {
                 }
             }
             is AppAuthenticator.AuthResult.Denied -> {
+                try {
+                    val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+                    writer.writeError(authResult.errorCode, authResult.reason)
+                    writer.close()
+                } catch (_: Exception) {}
+                TokenPipeHelper.closePipe(tokenPipe)
                 callback.onError(authResult.errorCode, authResult.reason)
             }
             is AppAuthenticator.AuthResult.Approved -> {
@@ -310,12 +350,16 @@ class BindXService : Service() {
                     scope = serviceScope,
                     onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
                     onInferenceFinished = { decrementActiveInference() },
-                    frame = frame
+                    frame = frame,
+                    tokenPipe = tokenPipe
                 )
             }
         }
         } finally {
-            if (!handed) frame?.close()
+            if (!handed) {
+                frame?.close()
+                TokenPipeHelper.closePipe(tokenPipe)
+            }
         }
     }
 

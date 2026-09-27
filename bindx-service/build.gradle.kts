@@ -82,6 +82,7 @@ android {
 
 dependencies {
     implementation(libs.bindx.spec)
+    implementation(libs.bindx.client)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

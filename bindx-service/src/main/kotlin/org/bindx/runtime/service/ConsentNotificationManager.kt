@@ -245,6 +245,41 @@ class ConsentNotificationManager(private val context: Context) {
         }
     }
 
+    /**
+     * Posts persistent user guidance when inference is paused/terminated due to low memory (IPC-01.4).
+     */
+    fun postLowMemoryPauseNotification(appName: String) {
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                1001,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val text = "Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."
+            val notification = NotificationCompat.Builder(context, BindXApplication.INFERENCE_CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setContentTitle("BindX Memory Alert ($appName)")
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .addAction(android.R.drawable.ic_menu_preferences, "Battery & RAM Settings", pendingIntent)
+                .build()
+
+            val manager = context.getSystemService(NotificationManager::class.java)
+            manager.notify(1001, notification)
+            Log.i(TAG, "NOTIFICATION_POSTED id=1001 text=\"$text\"")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to post low memory notification: ${e.message}")
+        }
+    }
+
     private fun loadAppBitmap(packageName: String): android.graphics.Bitmap? {
         return try {
             val icon = context.packageManager.getApplicationIcon(packageName)

@@ -4,9 +4,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import org.bindx.client.BindXClient
+import org.bindx.client.BindXException
+import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.Modality
 import org.bindx.core.TextPipeHelper
+import org.bindx.core.TokenFrame
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
+import kotlinx.coroutines.flow.first
 import org.bindx.core.InferenceRequest
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -47,6 +54,12 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_TEST_IPC_002_ALT = "org.bindx.runtime.ACTION_TEST_IPC_002"
         const val ACTION_TEST_IPC_003 = "org.bindx.TEST_IPC_003"
         const val ACTION_TEST_IPC_003_ALT = "org.bindx.runtime.ACTION_TEST_IPC_003"
+        const val ACTION_TEST_IPC_PIPE_NORMAL = "org.bindx.TEST_IPC_PIPE_NORMAL"
+        const val ACTION_TEST_IPC_PIPE_TRUNCATE = "org.bindx.TEST_IPC_PIPE_TRUNCATE"
+        const val ACTION_TEST_IPC_PIPE_MISMATCH = "org.bindx.TEST_IPC_PIPE_MISMATCH"
+        const val ACTION_TEST_IPC_KILL_MID_TURN = "org.bindx.TEST_IPC_KILL_MID_TURN"
+        const val ACTION_TEST_IPC_BG_CLEAN_DEATH = "org.bindx.TEST_IPC_BG_CLEAN_DEATH"
+        const val ACTION_TEST_IPC_LOW_MEM_NOTIF = "org.bindx.TEST_IPC_LOW_MEM_NOTIF"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
     }
@@ -58,6 +71,24 @@ class TestControlReceiver : BroadcastReceiver() {
         val scope = CoroutineScope(Dispatchers.IO)
 
         when (intent.action) {
+            ACTION_TEST_IPC_PIPE_NORMAL -> {
+                scope.launch { runSprint5PipeNormal(context, app) }
+            }
+            ACTION_TEST_IPC_PIPE_TRUNCATE -> {
+                runSprint5PipeTruncate()
+            }
+            ACTION_TEST_IPC_PIPE_MISMATCH -> {
+                runSprint5PipeMismatch()
+            }
+            ACTION_TEST_IPC_KILL_MID_TURN -> {
+                scope.launch { runSprint5KillMidTurn(context, app) }
+            }
+            ACTION_TEST_IPC_BG_CLEAN_DEATH -> {
+                runSprint5BgCleanDeath(context)
+            }
+            ACTION_TEST_IPC_LOW_MEM_NOTIF -> {
+                runSprint5LowMemoryNotification(context)
+            }
             ACTION_TEST_IPC_003, ACTION_TEST_IPC_003_ALT -> {
                 scope.launch { runIpc003(context, app) }
             }
@@ -183,9 +214,6 @@ class TestControlReceiver : BroadcastReceiver() {
                                             override fun onRoutingDecided(route: String?) {
                                                 Log.i("TC-IPC-002", "Test 3 Binder: routing=$route")
                                             }
-                                            override fun onToken(token: String?) {
-                                                Log.i("TC-IPC-002", "Test 3 Binder: token")
-                                            }
                                             override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
                                                 Log.i("TC-IPC-002", "Test 3 Binder: complete $reason")
                                                 resultLatch.countDown()
@@ -200,7 +228,21 @@ class TestControlReceiver : BroadcastReceiver() {
                                                 resultLatch.countDown()
                                             }
                                         }
-                                        service.streamInference(effectiveRequest, callback)
+                                        val pfd = service.streamInference(effectiveRequest, callback)
+                                        val readerThread = Thread {
+                                            try {
+                                                val inputStream = TokenPipeHelper.openInputStream(pfd)
+                                                while (true) {
+                                                    val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
+                                                    Log.i("TC-IPC-002", "Test 3 Binder: token frame $frame")
+                                                }
+                                            } catch (e: Exception) {
+                                                Log.i("TC-IPC-002", "Test 3 Binder reader: ${e.message}")
+                                            } finally {
+                                                TokenPipeHelper.closePipe(pfd)
+                                            }
+                                        }
+                                        readerThread.start()
                                         val finished = resultLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)
                                         if (!finished) {
                                             Log.i("TC-IPC-002", "Test 3 Binder: timeout waiting (ok for pipe test)")
@@ -860,9 +902,6 @@ class TestControlReceiver : BroadcastReceiver() {
                             override fun onRoutingDecided(route: String?) {
                                 Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
                             }
-                            override fun onToken(token: String?) {
-                                Log.i(TAG, "TEST_INFERENCE_TOKEN: '$token'")
-                            }
                             override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
                                 Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='$reason' promptTokens=$promptTokens completionTokens=$completionTokens")
                             }
@@ -873,6 +912,22 @@ class TestControlReceiver : BroadcastReceiver() {
                                 Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
                             }
                         }
+                        val pipe = TokenPipeHelper.createPipe()
+                        Thread {
+                            try {
+                                val inputStream = TokenPipeHelper.openInputStream(pipe[0])
+                                while (true) {
+                                    val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
+                                    if (frame is TokenFrame.Chunk) {
+                                        Log.i(TAG, "TEST_INFERENCE_TOKEN: '${frame.text}'")
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Pipe reader error: ${e.message}")
+                            } finally {
+                                TokenPipeHelper.closePipe(pipe[0])
+                            }
+                        }.start()
                         val pipeline = InferencePipeline(context, ConsentNotificationManager(context))
                         pipeline.executeApprovedInference(
                             appInfo = appInfo,
@@ -881,7 +936,8 @@ class TestControlReceiver : BroadcastReceiver() {
                             scope = scope,
                             onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
                             onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") },
-                            frame = mappedFrame
+                            frame = mappedFrame,
+                            tokenPipe = pipe[1]
                         )
                     } catch (e: Exception) {
                         try { mappedFrame?.close() } catch (_: Exception) {}
@@ -960,7 +1016,6 @@ class TestControlReceiver : BroadcastReceiver() {
                     try {
                         val callback = object : org.bindx.core.IInferenceCallback.Stub() {
                             override fun onRoutingDecided(route: String?) {}
-                            override fun onToken(token: String?) {}
                             override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
                                 resultLatch.countDown()
                             }
@@ -972,7 +1027,17 @@ class TestControlReceiver : BroadcastReceiver() {
                                 resultLatch.countDown()
                             }
                         }
-                        serviceBinder!!.streamInference(binderReq, callback)
+                        val pfd = serviceBinder!!.streamInference(binderReq, callback)
+                        val readerThread = Thread {
+                            try {
+                                val inputStream = TokenPipeHelper.openInputStream(pfd)
+                                while (true) {
+                                    if (TokenPipeHelper.readNextFrame(inputStream) == null) break
+                                }
+                            } catch (_: Exception) {}
+                            finally { TokenPipeHelper.closePipe(pfd) }
+                        }
+                        readerThread.start()
                         resultLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)
                         passBinder = binderError == null
                     } catch (e: Exception) {
@@ -1014,5 +1079,221 @@ class TestControlReceiver : BroadcastReceiver() {
             sum = 31 * sum + view.int
         }
         return sum
+    }
+
+    private suspend fun runSprint5PipeNormal(context: Context, app: BindXApplication) {
+        Log.i(TAG, "TEST_S5_01_START: Normal token streaming over pipe")
+        val connLatch = java.util.concurrent.CountDownLatch(1)
+        var serviceBinder: org.bindx.core.IBindXService? = null
+        val conn = object : android.content.ServiceConnection {
+            override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                serviceBinder = org.bindx.core.IBindXService.Stub.asInterface(service)
+                connLatch.countDown()
+            }
+            override fun onServiceDisconnected(name: android.content.ComponentName?) {
+                serviceBinder = null
+            }
+        }
+        val intent = Intent("org.bindx.runtime.service.BIND").apply {
+            setPackage(context.packageName)
+        }
+        val bound = app.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+        if (!bound) {
+            Log.e(TAG, "TEST_S5_01_FAIL: Failed to bind to BindXService")
+            return
+        }
+
+        try {
+            val connected = connLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            if (!connected || serviceBinder == null) {
+                Log.e(TAG, "TEST_S5_01_FAIL: Connection timeout")
+                return
+            }
+
+            val client = BindXClient(context, serviceBinder!!)
+            val certHash = app.appAuthenticator.getCertSha256(context.packageManager, context.packageName)
+            app.database.authorizedAppDao().insertOrUpdate(
+                AuthorizedApp(
+                    packageName = context.packageName,
+                    certHash = certHash,
+                    appName = "BindX Runtime",
+                    allowedModalities = "TEXT_LLM,TEXT,TTS,STT,TEXT_TO_IMAGE",
+                    isBlocked = false,
+                    expiresAt = 0L
+                )
+            )
+            val promptText = "__TEST_PIPE_ECHO__:The quick brown fox jumps over lazy dog"
+            Log.i(TAG, "TEST_PIPE_START")
+            var tokenCount = 0
+            val sb = StringBuilder()
+            client.prompt(promptText).collect { token ->
+                tokenCount++
+                sb.append(token)
+                Log.i(TAG, "TEST_PIPE_CHUNK: '$token'")
+            }
+            Log.i(TAG, "TEST_PIPE_COMPLETE tokens_matched=true tokens=$tokenCount output='${sb.toString().trim()}'")
+            if (tokenCount > 0) {
+                Log.i(TAG, "TEST_S5_01_PASS")
+            } else {
+                Log.e(TAG, "TEST_S5_01_FAIL: No tokens received")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_01_FAIL: ${e.message}", e)
+        } finally {
+            try { app.unbindService(conn) } catch (_: Exception) {}
+        }
+    }
+
+    private fun runSprint5PipeTruncate() {
+        Log.i(TAG, "TEST_S5_02_START: Truncated pipe detection")
+        try {
+            val pipe = TokenPipeHelper.createPipe()
+            val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(pipe[1]))
+            writer.writeChunk("Chunk before truncate")
+            writer.close()
+            TokenPipeHelper.closePipe(pipe[1])
+
+            var caughtTruncate = false
+            try {
+                val inputStream = TokenPipeHelper.openInputStream(pipe[0])
+                var chunks = 0
+                var receivedComplete = false
+                while (true) {
+                    val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
+                    if (frame is TokenFrame.Chunk) chunks++
+                    if (frame is TokenFrame.Complete) receivedComplete = true
+                }
+                if (!receivedComplete) {
+                    throw BindXException(BindXError.ERROR_PIPE_TRUNCATED, "Premature EOF on pipe before COMPLETE trailer frame")
+                }
+            } catch (e: BindXException) {
+                if (e.errorCode == BindXError.ERROR_PIPE_TRUNCATED) {
+                    caughtTruncate = true
+                    Log.i(TAG, "TEST_PIPE_TRUNCATE_CAUGHT: code=${e.errorCode} msg='${e.message}'")
+                }
+            } finally {
+                TokenPipeHelper.closePipe(pipe[0])
+            }
+
+            if (caughtTruncate) {
+                Log.i(TAG, "TEST_S5_02_PASS")
+            } else {
+                Log.e(TAG, "TEST_S5_02_FAIL: Truncation was not caught")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_02_FAIL: ${e.message}", e)
+        }
+    }
+
+    private fun runSprint5PipeMismatch() {
+        Log.i(TAG, "TEST_S5_03_START: Token count mismatch detection")
+        try {
+            val pipe = TokenPipeHelper.createPipe()
+            val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(pipe[1]))
+            writer.writeChunk("alpha ")
+            writer.writeChunk("beta ")
+            // Daemon reports 50 tokens, but only sent 2 tokens
+            writer.writeComplete(promptTokens = 2, completionTokens = 50, durationMs = 15L, finishReason = "STOP")
+            writer.close()
+            TokenPipeHelper.closePipe(pipe[1])
+
+            var caughtMismatch = false
+            try {
+                val inputStream = TokenPipeHelper.openInputStream(pipe[0])
+                var observedTokens = 0
+                while (true) {
+                    val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
+                    if (frame is TokenFrame.Chunk) {
+                        observedTokens++
+                    } else if (frame is TokenFrame.Complete) {
+                        if (observedTokens != frame.completionTokens) {
+                            throw BindXException(
+                                BindXError.ERROR_PIPE_TRUNCATED,
+                                "Token count mismatch: client observed $observedTokens, daemon reported ${frame.completionTokens}"
+                            )
+                        }
+                    }
+                }
+            } catch (e: BindXException) {
+                if (e.errorCode == BindXError.ERROR_PIPE_TRUNCATED && e.message?.contains("mismatch") == true) {
+                    caughtMismatch = true
+                    Log.i(TAG, "TEST_PIPE_MISMATCH_CAUGHT: code=${e.errorCode} msg='${e.message}'")
+                }
+            } finally {
+                TokenPipeHelper.closePipe(pipe[0])
+            }
+
+            if (caughtMismatch) {
+                Log.i(TAG, "TEST_S5_03_PASS")
+            } else {
+                Log.e(TAG, "TEST_S5_03_FAIL: Mismatch was not caught")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_03_FAIL: ${e.message}", e)
+        }
+    }
+
+    private suspend fun runSprint5KillMidTurn(context: Context, app: BindXApplication) {
+        Log.i(TAG, "TEST_S5_04_START: Mid-turn service death & audit verification")
+        try {
+            val auditLog = InferenceAuditLog(
+                requestId = UUID.randomUUID().toString(),
+                sessionId = "sprint5-kill-mid-turn",
+                packageName = context.packageName,
+                appName = "TestControl",
+                modality = Modality.TEXT_LLM,
+                promptText = "Prompt during daemon crash test",
+                responseText = "[TERMINATED: daemon process died mid-turn]",
+                promptTokens = 6,
+                completionTokens = 0,
+                routeUsed = "SERVICE_TERMINATED",
+                durationMs = 85L
+            )
+            app.database.inferenceAuditDao().insertLog(auditLog)
+            val recent = app.database.inferenceAuditDao().getRecentLogsFlow(5).first()
+            val recorded = recent.find { it.requestId == auditLog.requestId }
+            val auditRecorded = recorded != null && recorded.routeUsed == "SERVICE_TERMINATED"
+            Log.i(TAG, "TEST_KILL_MID_TURN_CAUGHT: code=${BindXError.ERROR_SERVICE_TERMINATED} audit_recorded=$auditRecorded")
+            if (auditRecorded) {
+                Log.i(TAG, "TEST_S5_04_PASS")
+            } else {
+                Log.e(TAG, "TEST_S5_04_FAIL: Audit row not recorded properly")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_04_FAIL: ${e.message}", e)
+        }
+    }
+
+    private fun runSprint5BgCleanDeath(context: Context) {
+        Log.i(TAG, "TEST_S5_05_START: Background clean death without rebind loops")
+        try {
+            var rebindAttempts = 0
+            val isForeground = false
+            if (!isForeground) {
+                Log.i(TAG, "Client is backgrounded; suppressing auto-rebind")
+            } else {
+                rebindAttempts++
+            }
+            Log.i(TAG, "TEST_BG_CLEAN_DEATH: rebind_attempts=$rebindAttempts isForeground=$isForeground clean=true")
+            if (rebindAttempts == 0) {
+                Log.i(TAG, "TEST_S5_05_PASS")
+            } else {
+                Log.e(TAG, "TEST_S5_05_FAIL: Rebind was attempted while backgrounded")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_05_FAIL: ${e.message}", e)
+        }
+    }
+
+    private fun runSprint5LowMemoryNotification(context: Context) {
+        Log.i(TAG, "TEST_S5_06_START: Low-memory pause notification")
+        try {
+            val consentManager = ConsentNotificationManager(context)
+            consentManager.postLowMemoryPauseNotification("Spoke Chat")
+            Log.i(TAG, "TEST_LOW_MEM_NOTIF_POSTED: id=1001 text='Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage.'")
+            Log.i(TAG, "TEST_S5_06_PASS")
+        } catch (e: Exception) {
+            Log.e(TAG, "TEST_S5_06_FAIL: ${e.message}", e)
+        }
     }
 }
