@@ -556,5 +556,120 @@ class SafModelLoaderTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `huggingface model_index json classifies as TEXT_TO_IMAGE`() {
+        val hfJson = JSONObject(
+            """
+            {
+              "_class_name": "StableDiffusionPipeline",
+              "_diffusers_version": "0.24.0.dev0",
+              "scheduler": ["diffusers", "EulerDiscreteScheduler"],
+              "unet": ["diffusers", "UNet2DConditionModel"]
+            }
+            """.trimIndent()
+        )
+        val modality = ModelModalityClassifier.classifyFromSidecar(hfJson)
+        assertEquals(Modality.TEXT_TO_IMAGE, modality)
+    }
+
+    @Test
+    fun `huggingface pipeline_tag text-to-image classifies as TEXT_TO_IMAGE`() {
+        val hfJson = JSONObject(
+            """{"pipeline_tag": "text-to-image"}"""
+        )
+        val modality = ModelModalityClassifier.classifyFromSidecar(hfJson)
+        assertEquals(Modality.TEXT_TO_IMAGE, modality)
+    }
+
+    @Test
+    fun `scanDirectory with model_index json identifies diffusion model and assigns STABLE_DIFFUSION_CPP engine`() {
+        val dir = createTempDirectory("bindx-sd-scan").toFile()
+        try {
+            File(dir, "model_index.json").writeText(
+                """
+                {
+                  "_class_name": "StableDiffusionPipeline",
+                  "_diffusers_version": "0.24.0.dev0"
+                }
+                """.trimIndent()
+            )
+            File(dir, "sd_turbo-f16-q4_0.gguf").writeBytes(byteArrayOf(0, 1, 2, 3))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.TEXT_TO_IMAGE, model.modality)
+            assertTrue(model.isAvailable)
+            assertTrue(model.hasSidecar)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `qualcomm ai hub metadata with use_case Image Generation classifies as Modality IMAGE_DIFFUSION`() {
+        val json = JSONObject(
+            """
+            {
+              "model_id": "stable_diffusion_v1_5",
+              "model_name": "Stable-Diffusion-v1.5",
+              "runtime": "qnn_context_binary",
+              "precision": "w8a16",
+              "use_case": "Image Generation",
+              "model_files": {
+                "text_encoder.bin": {},
+                "unet.bin": {},
+                "vae.bin": {}
+              }
+            }
+            """.trimIndent()
+        )
+        val modality = ModelModalityClassifier.classifyFromSidecar(json)
+        assertEquals(Modality.IMAGE_DIFFUSION, modality)
+    }
+
+    @Test
+    fun `scanDirectory with upstream Qualcomm AI Hub bundle indexes directly from metadata json`() {
+        val dir = createTempDirectory("bindx-qnn-sd-upstream-scan").toFile()
+        try {
+            File(dir, "metadata.json").writeText(
+                """
+                {
+                  "model_id": "stable_diffusion_v1_5",
+                  "model_name": "Stable-Diffusion-v1.5",
+                  "runtime": "qnn_context_binary",
+                  "precision": "w8a16",
+                  "use_case": "Image Generation",
+                  "model_files": {
+                    "text_encoder.bin": {},
+                    "unet.bin": {},
+                    "vae.bin": {}
+                  }
+                }
+                """.trimIndent()
+            )
+            File(dir, "text_encoder.bin").writeBytes(byteArrayOf(1, 2, 3))
+            File(dir, "unet.bin").writeBytes(byteArrayOf(4, 5, 6))
+            File(dir, "vae.bin").writeBytes(byteArrayOf(7, 8, 9))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(dir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals(Modality.IMAGE_DIFFUSION, model.modality)
+            assertTrue(model.isAvailable)
+            assertTrue(model.hasSidecar)
+            assertEquals("Stable-Diffusion-v1.5", model.displayName)
+            assertEquals("stable_diffusion_v1_5", model.modelId)
+            assertEquals(9L, model.sizeBytes)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }
+
 

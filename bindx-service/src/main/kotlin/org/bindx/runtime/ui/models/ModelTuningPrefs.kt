@@ -91,4 +91,54 @@ object ModelTuningPrefs {
         }
         return fallback.coerceIn(1, max)
     }
+
+    // --- Stable Diffusion Dials & Knobs ---
+    const val DEFAULT_DIFFUSION_STEPS = 15
+    const val DEFAULT_DIFFUSION_CFG = 7.5f
+    const val DEFAULT_DIFFUSION_SEED = 42L
+    const val DEFAULT_NEGATIVE_PROMPT = "blurry, low quality, distorted, bad anatomy"
+
+    const val DIFFUSION_STEPS_MIN = 1
+    const val DIFFUSION_STEPS_MAX = 50
+    const val DIFFUSION_CFG_MIN = 1.0f
+    const val DIFFUSION_CFG_MAX = 15.0f
+
+    fun diffusionStepsKey(modelId: String) = "diff_steps_$modelId"
+    fun diffusionCfgKey(modelId: String) = "diff_cfg_$modelId"
+    fun diffusionSeedKey(modelId: String) = "diff_seed_$modelId"
+    fun negativePromptKey(modelId: String) = "diff_neg_$modelId"
+
+    fun resolveDiffusionSteps(prefs: SharedPreferences, modelId: String?, requestSteps: Int = 0): Int {
+        if (requestSteps > 0) return requestSteps.coerceIn(DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
+        if (modelId != null && prefs.contains(diffusionStepsKey(modelId))) {
+            return prefs.getInt(diffusionStepsKey(modelId), DEFAULT_DIFFUSION_STEPS)
+                .coerceIn(DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
+        }
+        return DEFAULT_DIFFUSION_STEPS
+    }
+
+    fun resolveDiffusionCfg(prefs: SharedPreferences, modelId: String?, requestCfg: Float = 0f): Float {
+        if (requestCfg > 0f) return requestCfg.coerceIn(DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
+        if (modelId != null && prefs.contains(diffusionCfgKey(modelId))) {
+            return prefs.getFloat(diffusionCfgKey(modelId), DEFAULT_DIFFUSION_CFG)
+                .coerceIn(DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
+        }
+        return DEFAULT_DIFFUSION_CFG
+    }
+
+    fun resolveDiffusionSeed(prefs: SharedPreferences, modelId: String?, requestSeed: Long = 0L): Long {
+        if (requestSeed > 0L) return requestSeed
+        if (modelId != null && prefs.contains(diffusionSeedKey(modelId))) {
+            return prefs.getLong(diffusionSeedKey(modelId), DEFAULT_DIFFUSION_SEED)
+        }
+        return DEFAULT_DIFFUSION_SEED
+    }
+
+    fun resolveNegativePrompt(prefs: SharedPreferences, modelId: String?, requestNeg: String? = null): String {
+        if (!requestNeg.isNullOrBlank()) return requestNeg
+        if (modelId != null && prefs.contains(negativePromptKey(modelId))) {
+            return prefs.getString(negativePromptKey(modelId), DEFAULT_NEGATIVE_PROMPT) ?: DEFAULT_NEGATIVE_PROMPT
+        }
+        return DEFAULT_NEGATIVE_PROMPT
+    }
 }

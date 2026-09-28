@@ -34,6 +34,7 @@ class LifecycleManager(
     private val nativeEngine: InferenceEngine,
     private val onnxEngine: OnnxEngine? = null,
     private val whisperEngine: WhisperEngine? = null,
+    private val sdEngine: StableDiffusionEngine? = null,
     idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS
 ) {
     companion object {
@@ -109,12 +110,17 @@ class LifecycleManager(
                 action = BindXService.ACTION_ELEVATE_FOREGROUND
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
+                try {
+                    context.startForegroundService(intent)
+                } catch (e: Exception) {
+                    Log.w(TAG, "startForegroundService restricted, falling back to startService: ${e.message}")
+                    context.startService(intent)
+                }
             } else {
                 context.startService(intent)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to startForegroundService: ${e.message}")
+            Log.w(TAG, "Failed to startService: ${e.message}")
         }
     }
 
@@ -137,6 +143,7 @@ class LifecycleManager(
                 nativeEngine.unload()
                 onnxEngine?.unloadAll()
                 whisperEngine?.unload()
+                sdEngine?.unload()
                 isModelLoaded.set(false)
                 loadedModelId = null
                 loadedModelTier = null
@@ -190,6 +197,7 @@ class LifecycleManager(
         nativeEngine.unload()
         onnxEngine?.unloadAll()
         whisperEngine?.unload()
+        sdEngine?.unload()
         isModelLoaded.set(false)
         loadedModelId = null
         loadedModelTier = null

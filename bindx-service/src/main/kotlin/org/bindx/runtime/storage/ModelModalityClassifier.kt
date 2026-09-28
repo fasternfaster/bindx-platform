@@ -40,6 +40,18 @@ internal object ModelModalityClassifier {
             }
         }
         normalizeKnownModality(json.optString("task"))?.let { return it }
+        normalizeKnownModality(json.optString("pipeline_tag"))?.let { return it }
+        normalizeKnownModality(json.optString("use_case"))?.let { return it }
+
+        val className = json.optString("_class_name")
+        if (className.contains("Diffusion", ignoreCase = true) ||
+            className.contains("StableDiffusion", ignoreCase = true)
+        ) {
+            return Modality.TEXT_TO_IMAGE
+        }
+        if (json.has("_diffusers_version")) {
+            return Modality.TEXT_TO_IMAGE
+        }
 
         val runtime = json.optString("runtime")
         if (runtime.contains("geniex", ignoreCase = true) || runtime.contains("qairt", ignoreCase = true)) {
@@ -55,6 +67,11 @@ internal object ModelModalityClassifier {
             engine.equals("WHISPER_CPP", ignoreCase = true) || engine.equals("WHISPER", ignoreCase = true) -> return Modality.STT
             engine.equals("STABLE_DIFFUSION_CPP", ignoreCase = true) ||
                 engine.equals("STABLE_DIFFUSION", ignoreCase = true) -> return Modality.TEXT_TO_IMAGE
+            engine.equals("QNN", ignoreCase = true) && (
+                json.optString("use_case").contains("image", ignoreCase = true) ||
+                json.optString("modality").contains("image", ignoreCase = true) ||
+                json.optString("modality").contains("diffusion", ignoreCase = true)
+            ) -> return Modality.TEXT_TO_IMAGE
             engine.equals("LLAMA_CPP", ignoreCase = true) -> return Modality.TEXT_LLM
         }
 
@@ -115,6 +132,8 @@ internal object ModelModalityClassifier {
         }
         addRaw(json.optString("modality"))
         addRaw(json.optString("task"))
+        addRaw(json.optString("pipeline_tag"))
+        addRaw(json.optString("use_case"))
 
         if (json.optBoolean("any_to_any", false) || json.optBoolean("omni", false) ||
             json.optString("architecture").equals("any-to-any", ignoreCase = true) ||
@@ -134,7 +153,7 @@ internal object ModelModalityClassifier {
             "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> Modality.TEXT_LLM
             "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" -> Modality.TTS
             "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> Modality.STT
-            "IMAGE_GENERATION" -> Modality.TEXT_TO_IMAGE
+            "IMAGE_GENERATION", "IMAGE_DIFFUSION", "TEXT_TO_IMAGE" -> Modality.TEXT_TO_IMAGE
             "IMAGE_TEXT_TO_TEXT", "VISUAL_QUESTION_ANSWERING", "IMAGE_TO_TEXT" -> Modality.VISION
             else -> null
         }

@@ -1,3 +1,6 @@
 [submodule "bindx-service/src/main/cpp/llama.cpp"]
 	path = bindx-service/src/main/cpp/llama.cpp
 	url = https://github.com/ggerganov/llama.cpp.git
+[submodule "bindx-service/src/main/cpp/stable-diffusion.cpp"]
+	path = bindx-service/src/main/cpp/stable-diffusion.cpp
+	url = https://github.com/leejet/stable-diffusion.cpp

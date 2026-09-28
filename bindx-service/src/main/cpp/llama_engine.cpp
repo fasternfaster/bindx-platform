@@ -95,7 +95,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_setNativeLibraryDirNative(
     if (jlib_dir == nullptr) return;
     const char* lib_dir = env->GetStringUTFChars(jlib_dir, nullptr);
     if (lib_dir) {
-        std::string adsp_path = std::string(lib_dir) + ";/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp";
+        std::string adsp_path = std::string(lib_dir) + ";/data/user/0/org.bindx.runtime/app_qnn_libs;/vendor/lib/rfsa/adsp;/system/lib/rfsa/adsp";
         setenv("ADSP_LIBRARY_PATH", adsp_path.c_str(), 1);
         __android_log_print(ANDROID_LOG_INFO, TAG, "ADSP_LIBRARY_PATH configured: %s", adsp_path.c_str());
         env->ReleaseStringUTFChars(jlib_dir, lib_dir);

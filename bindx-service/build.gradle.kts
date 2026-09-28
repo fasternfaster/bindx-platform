@@ -65,6 +65,8 @@ android {
         jniLibs {
             keepDebugSymbols.add("**/libbindx_whisper.so")
             keepDebugSymbols.add("**/libbindx_stt.so")
+            keepDebugSymbols.add("**/libbindx_sd.so")
+            keepDebugSymbols.add("**/libQnnHtp*Skel.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"
             // Exclude legacy Hexagon HTP skels, keeping only V79 for SM8750 (Snapdragon 8 Elite) test device

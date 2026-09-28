@@ -1,5 +1,6 @@
 package org.bindx.runtime.service
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.*
 import android.net.Uri
@@ -171,7 +172,7 @@ class PipedCallback(
             availableModels = allIndexed.filter { it.modality.contains("TEXT", ignoreCase = true) }
         }
 
-        if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS) {
+        if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
             frame?.close()
             onInferenceFinished()
             consentManager.postNoModelsNotification(request.modality)
@@ -228,6 +229,12 @@ class PipedCallback(
                         ?: availableModels.find { it.modelId.contains("amy", ignoreCase = true) }
                         ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) }
                         ?: availableModels.firstOrNull()
+                } else if (request.modality == Modality.TEXT_TO_IMAGE) {
+                    val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
+                        ?.let { id -> availableModels.find { it.modelId == id && it.modality == Modality.TEXT_TO_IMAGE } }
+                    preferred
+                        ?: availableModels.find { it.modality == Modality.TEXT_TO_IMAGE && (it.modelId.contains("qnn", ignoreCase = true) || it.modelId == "stable_diffusion_v1_5" || it.fileUriString.contains("qnn", ignoreCase = true) || it.fileUriString.endsWith(".bin", ignoreCase = true)) }
+                        ?: availableModels.find { it.modality == Modality.TEXT_TO_IMAGE }
                 } else if (!request.preferredModelId.isNullOrBlank()) {
                     availableModels.find { it.modelId == request.preferredModelId } ?: availableModels.firstOrNull()
                 } else {
@@ -400,6 +407,7 @@ class PipedCallback(
             modelUriOrPath = selectedModel?.fileUriString ?: "",
             hasSidecar = selectedModel?.hasSidecar ?: false,
             isQnnActive = isNpuActive,
+            modality = selectedModel?.modality ?: request.modality,
             activeBackend = activeEngineName
         )
         val route = optReport.formatRouteLabel(modelName)
@@ -632,74 +640,185 @@ class PipedCallback(
         callback: PipedCallback,
         startTime: Long
     ) {
-        val modelName = selectedModel?.displayName ?: "BK-SDM-Tiny LCM (Image Gen)"
+        if (selectedModel == null) {
+            activeJobs.remove(request.requestId)
+            callback.onError(
+                BindXError.ERROR_NOT_FOUND,
+                "No text-to-image model found on device."
+            )
+            return
+        }
+
+        val modelName = selectedModel.displayName
         val route = modelName
         callback.onRoutingDecided(route)
 
-        // Sequential memory staging: Evict any resident LLM to preserve mobile RAM
-        try {
-            app.nativeEngine.unload()
-            app.lifecycleManager.evictModel()
-        } catch (_: Exception) {}
+        // Sequential memory staging: Only evict resident LLM if mobile RAM is under pressure
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(memInfo)
+        val isUnderPressure = memInfo.lowMemory || (memInfo.availMem < 1_500_000_000L)
+        if (isUnderPressure) {
+            Log.i(TAG, "Sequential memory staging: Memory under pressure (availMem=${memInfo.availMem / (1024 * 1024)}MB, lowMemory=${memInfo.lowMemory}). Evicting resident LLM.")
+            try {
+                app.nativeEngine.unload()
+                app.lifecycleManager.evictModel()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error evicting LLM: ${e.message}")
+            }
+        } else {
+            Log.i(TAG, "Sequential memory staging: Sufficient RAM (availMem=${memInfo.availMem / (1024 * 1024)}MB). Keeping resident LLM warm.")
+        }
 
-        // Execute diffusion steps quietly; UI displays engaging status words
-        delay(1200)
+        var fdToClose: ParcelFileDescriptor? = null
+        val uri = Uri.parse(selectedModel.fileUriString)
+        val resolvedPath = if (uri.scheme == "content") {
+            try {
+                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                if (pfd != null) {
+                    fdToClose = pfd
+                    "/proc/self/fd/${pfd.fd}"
+                } else null
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed opening fd for content URI: ${e.message}")
+                null
+            }
+        } else if (uri.scheme == "file") {
+            uri.path
+        } else {
+            selectedModel.fileUriString
+        }
+
+        if (resolvedPath == null || (!resolvedPath.startsWith("/proc/self/fd/") && !File(resolvedPath).canRead())) {
+            activeJobs.remove(request.requestId)
+            try { fdToClose?.close() } catch (_: Exception) {}
+            callback.onError(
+                BindXError.ERROR_NOT_FOUND,
+                "Could not open model file for '${selectedModel.displayName}': ${selectedModel.fileUriString}"
+            )
+            return
+        }
+
+        val tuningPrefs = ModelTuningPrefs.prefs(context)
+        val steps = ModelTuningPrefs.resolveDiffusionSteps(tuningPrefs, selectedModel.modelId)
+        val cfgScale = ModelTuningPrefs.resolveDiffusionCfg(tuningPrefs, selectedModel.modelId)
+        val negativePrompt = ModelTuningPrefs.resolveNegativePrompt(tuningPrefs, selectedModel.modelId)
+        val seed = ModelTuningPrefs.resolveDiffusionSeed(tuningPrefs, selectedModel.modelId)
+
+        val isQnn = selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
+            selectedModel.fileUriString.contains("qnn", ignoreCase = true) ||
+            selectedModel.modelId.contains("qnn", ignoreCase = true) ||
+            selectedModel.displayName.contains("qnn", ignoreCase = true) ||
+            (resolvedPath != null && (File(resolvedPath).isDirectory || File(resolvedPath).name == "text_encoder.bin"))
+
+        val bitmap = if (isQnn) {
+            val modelDir = if (resolvedPath != null && File(resolvedPath).isDirectory) {
+                resolvedPath
+            } else if (resolvedPath != null) {
+                File(resolvedPath).parent ?: resolvedPath
+            } else {
+                "/sdcard/Documents/LLM Models/sd15-qnn"
+            }
+            Log.i(TAG, "Routing image diffusion to Qualcomm QNN HTP NPU: modelDir=$modelDir (steps=$steps, cfg=$cfgScale, seed=$seed)")
+            val loaded = try {
+                app.qnnEngine.loadDiffusionModel(modelDir)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed loading QNN diffusion model: ${e.message}", e)
+                false
+            } finally {
+                try { fdToClose?.close() } catch (_: Exception) {}
+            }
+            if (!loaded) {
+                activeJobs.remove(request.requestId)
+                callback.onError(
+                    BindXError.ERROR_INTERNAL,
+                    "Failed initializing QNN Stable Diffusion context for $modelDir"
+                )
+                return
+            }
+            try {
+                app.qnnEngine.generateImage(
+                    prompt = request.prompt,
+                    steps = steps,
+                    seed = seed,
+                    cfgScale = cfgScale,
+                    negativePrompt = negativePrompt
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Error generating image via QNN NPU: ${e.message}", e)
+                null
+            }
+        } else {
+            val nThreads = ModelTuningPrefs.resolveThreads(
+                tuningPrefs,
+                selectedModel.modelId,
+                fallback = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+            )
+
+            val loaded = try {
+                app.sdEngine.load(resolvedPath, nThreads)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed loading Stable Diffusion model: ${e.message}", e)
+                false
+            } finally {
+                try { fdToClose?.close() } catch (_: Exception) {}
+            }
+
+            if (!loaded) {
+                activeJobs.remove(request.requestId)
+                callback.onError(
+                    BindXError.ERROR_INTERNAL,
+                    "Failed initializing Stable Diffusion context for $resolvedPath"
+                )
+                return
+            }
+
+            try {
+                // Native 512x512 resolution for proper UNet spatial self-attention
+                app.sdEngine.txt2img(
+                    prompt = request.prompt,
+                    negativePrompt = negativePrompt,
+                    steps = steps,
+                    width = 512,
+                    height = 512,
+                    seed = seed
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Error generating image: ${e.message}", e)
+                null
+            }
+        }
+
+        if (bitmap == null) {
+            activeJobs.remove(request.requestId)
+            callback.onError(
+                BindXError.ERROR_INTERNAL,
+                "Stable Diffusion inference failed to sample image."
+            )
+            return
+        }
+
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
+        val imageBytes = baos.toByteArray()
 
         // Create on-device image asset directory
         val imagesDir = File(context.getExternalFilesDir(null), "generated_images")
         if (!imagesDir.exists()) imagesDir.mkdirs()
         val imageFile = File(imagesDir, "img_${System.currentTimeMillis()}.png")
 
-        var imageMarkdown = "![${request.prompt}](${imageFile.absolutePath})\n\n"
         try {
-            val width = 512
-            val height = 512
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-            val hash = request.prompt.hashCode()
-            val c1 = Color.rgb((hash and 0xFF0000) shr 16, (hash and 0x00FF00) shr 8, (hash and 0x0000FF))
-            val c2 = Color.rgb(((hash ushr 8) and 0xFF), ((hash ushr 16) and 0xFF), 0xDD)
-            val shader = LinearGradient(
-                0f, 0f, width.toFloat(), height.toFloat(),
-                c1, c2, Shader.TileMode.CLAMP
-            )
-            paint.shader = shader
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-
-            paint.shader = null
-            paint.color = Color.argb(80, 255, 255, 255)
-            canvas.drawCircle(width / 2f, height / 2f, 160f, paint)
-
-            paint.color = Color.WHITE
-            paint.textSize = 24f
-            paint.textAlign = Paint.Align.CENTER
-            paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            val displayPrompt = if (request.prompt.length > 40) request.prompt.take(37) + "..." else request.prompt
-            canvas.drawText(displayPrompt, width / 2f, height / 2f - 10f, paint)
-
-            paint.textSize = 14f
-            paint.color = Color.argb(200, 255, 255, 255)
-            paint.typeface = Typeface.DEFAULT
-            canvas.drawText("Generated on-device • BK-SDM-Tiny • BindX", width / 2f, height / 2f + 25f, paint)
-
-            val baos = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, baos)
-            val imageBytes = baos.toByteArray()
-
             FileOutputStream(imageFile).use { out ->
                 out.write(imageBytes)
             }
-            bitmap.recycle()
-
-            val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
-            imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
-            callback.onToken(imageMarkdown)
         } catch (e: Exception) {
-            Log.e(TAG, "Error synthesizing image bitmap: ${e.message}")
-            callback.onToken(imageMarkdown)
+            Log.w(TAG, "Failed writing image to external files dir: ${e.message}")
         }
+        bitmap.recycle()
+
+        val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+        val imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
+        callback.onToken(imageMarkdown)
 
         val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
         val completionTokens = 4

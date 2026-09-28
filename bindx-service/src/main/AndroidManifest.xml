@@ -36,6 +36,14 @@
             android:name="libOpenCL.so"
             android:required="false" />
 
+        <!-- Allows the app sandbox dynamic linker to bind to /vendor/lib64/libcdsprpc.so for Hexagon FastRPC -->
+        <uses-native-library
+            android:name="libcdsprpc.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libadsprpc.so"
+            android:required="false" />
+
         <!-- Main Dashboard: model folder picker, connected apps, modality switches, audit log -->
         <activity
             android:name=".ui.MainActivity"

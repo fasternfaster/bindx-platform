@@ -1,9 +1,11 @@
 package org.bindx.runtime.engine
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.system.Os
 import android.util.Log
 import java.io.File
+import java.nio.ByteBuffer
 
 class QnnEngine(private val context: Context? = null) : InferenceEngine {
 
@@ -21,6 +23,13 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
          */
         fun resolveFastRpcSearchPaths(context: Context?): String {
             val paths = linkedSetOf<String>()
+
+            // Staged QNN private libraries directory
+            context?.getDir("qnn_libs", Context.MODE_PRIVATE)?.let { dir ->
+                if (dir.exists() && dir.isDirectory) {
+                    paths.add(dir.absolutePath)
+                }
+            }
 
             // 1. App native library directory
             context?.applicationInfo?.nativeLibraryDir?.let {
@@ -56,6 +65,48 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
             return resolved
         }
 
+        fun stageQnnDspLibs(context: Context?): File? {
+            if (context == null) return null
+            try {
+                val qnnDir = context.getDir("qnn_libs", Context.MODE_PRIVATE)
+
+                // Purge any obsolete vendor libraries staged from older 2.20 attempts
+                val obsolete = listOf("libQnnHtp.so", "libQnnSystem.so", "libQnnHtpV79Stub.so")
+                for (name in obsolete) {
+                    val f = File(qnnDir, name)
+                    if (f.exists()) {
+                        f.delete()
+                        Log.i(TAG, "Removed obsolete staged library: ${f.name}")
+                    }
+                }
+
+                // Stage bundled Hexagon DSP Skel binaries from assets
+                val dspAssets = context.assets.list("qnn_dsp") ?: emptyArray()
+                for (fName in dspAssets) {
+                    val dst = File(qnnDir, fName)
+                    try {
+                        context.assets.open("qnn_dsp/$fName").use { input ->
+                            val assetSize = input.available().toLong()
+                            if (!dst.exists() || dst.length() != assetSize) {
+                                dst.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                                dst.setReadable(true, false)
+                                dst.setExecutable(true, false)
+                                Log.i(TAG, "Staged bundled QNN DSP library: ${dst.absolutePath} (${dst.length()} bytes)")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed staging DSP asset $fName: ${e.message}")
+                    }
+                }
+                return qnnDir
+            } catch (t: Throwable) {
+                Log.w(TAG, "Error staging bundled QNN DSP libraries: ${t.message}", t)
+                return null
+            }
+        }
+
         /**
          * Ensures that ADSP_LIBRARY_PATH is set in the environment BEFORE
          * libbindx_qnn.so or any Qualcomm QNN / FastRPC libraries are loaded,
@@ -65,6 +116,7 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         fun ensureNativeLoaded(context: Context?) {
             if (isNativeLoaded) return
             try {
+                stageQnnDspLibs(context)
                 val fastRpcPaths = resolveFastRpcSearchPaths(context)
                 if (fastRpcPaths.isNotEmpty()) {
                     try {
@@ -90,13 +142,20 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
     private var mockLoaded = false
 
     init {
+        stageQnnDspLibs(context)
         ensureNativeLoaded(context)
-        context?.applicationInfo?.nativeLibraryDir?.let {
-            initEnvironment(it)
+        val libDir = context?.applicationInfo?.nativeLibraryDir
+        if (libDir != null) {
+            initEnvironment(libDir)
         }
     }
 
     fun isAvailable(): Boolean {
+        stageQnnDspLibs(context)
+        val libDir = context?.applicationInfo?.nativeLibraryDir
+        if (libDir != null) {
+            initEnvironment(libDir)
+        }
         ensureNativeLoaded(context)
         if (!isNativeLoaded) return false
         return try {
@@ -134,7 +193,74 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
+    fun loadDiffusionModel(dirPath: String): Boolean {
+        if (!isAvailable()) {
+            mockLoaded = true
+            return true
+        }
+        return try {
+            loadDiffusionModelNative(dirPath)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Exception loading diffusion model on QNN NPU: ${t.message}", t)
+            false
+        }
+    }
+
+    fun generateImage(
+        prompt: String,
+        steps: Int = 15,
+        seed: Long = 42L,
+        cfgScale: Float = 7.5f,
+        negativePrompt: String = ""
+    ): Bitmap? {
+        if (!isAvailable()) {
+            val width = 512
+            val height = 512
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint().apply {
+                color = android.graphics.Color.WHITE
+                textSize = 28f
+            }
+            canvas.drawColor(android.graphics.Color.DKGRAY)
+            canvas.drawText("QNN Mock SD: $prompt", 20f, 256f, paint)
+            return bitmap
+        }
+        val rgbaBytes = try {
+            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Exception in generateImageNative: ${t.message}", t)
+            null
+        } ?: return null
+
+        return try {
+            val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+            bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgbaBytes))
+            bitmap
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed creating bitmap from QNN rgba buffer: ${e.message}", e)
+            null
+        }
+    }
+
+    fun isDiffusionResident(): Boolean {
+        return try {
+            isDiffusionResidentNative()
+        } catch (_: UnsatisfiedLinkError) {
+            mockLoaded
+        }
+    }
+
+    fun unloadDiffusionModel() {
+        try {
+            unloadDiffusionModelNative()
+        } catch (_: UnsatisfiedLinkError) {
+            mockLoaded = false
+        }
+    }
+
     override fun unload() {
+        unloadDiffusionModel()
         try {
             unloadNative()
         } catch (_: UnsatisfiedLinkError) {
@@ -144,7 +270,7 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
 
     override fun isReady(): Boolean {
         return try {
-            isResidentNative()
+            isResidentNative() || isDiffusionResidentNative()
         } catch (_: UnsatisfiedLinkError) {
             mockLoaded
         }
@@ -161,6 +287,16 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
     private external fun initEnvironmentNative(nativeLibraryDir: String)
     private external fun isBackendAvailableNative(): Boolean
     private external fun loadModelNative(fd: Int, fileSize: Long, nCtx: Int, nThreads: Int): Boolean
+    private external fun loadDiffusionModelNative(dirPath: String): Boolean
+    private external fun generateImageNative(
+        prompt: String,
+        steps: Int,
+        seed: Long,
+        cfgScale: Float,
+        negativePrompt: String
+    ): ByteArray?
+    private external fun unloadDiffusionModelNative()
+    private external fun isDiffusionResidentNative(): Boolean
     private external fun streamInferenceNative(prompt: String, listener: TokenListener): Boolean
     private external fun unloadNative()
     private external fun isResidentNative(): Boolean

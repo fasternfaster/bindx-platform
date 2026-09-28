@@ -37,12 +37,17 @@ class BindXApplication : Application() {
     val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
     val whisperEngine by lazy { org.bindx.runtime.engine.WhisperEngine() }
     val sherpaSttEngine by lazy { org.bindx.runtime.engine.SherpaSttEngine() }
+    val sdEngine by lazy { org.bindx.runtime.engine.StableDiffusionEngine() }
+    val qnnEngine by lazy {
+        (nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.qnnEngine
+            ?: org.bindx.runtime.engine.QnnEngine(this)
+    }
     val lifecycleManager by lazy {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val timeout = LifecycleManager.clampIdleTimeoutMs(
             prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
         )
-        LifecycleManager(this, nativeEngine, onnxEngine, whisperEngine, idleTimeoutMs = timeout)
+        LifecycleManager(this, nativeEngine, onnxEngine, whisperEngine, sdEngine, idleTimeoutMs = timeout)
     }
     val safModelLoader by lazy { SafModelLoader(this) }
     val appAuthenticator by lazy { AppAuthenticator(this, database) }

@@ -65,7 +65,7 @@ internal object WeightFileInspector {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return try {
             when (ext) {
-                "gguf" -> inspectGguf(input)?.modality
+                "gguf" -> inspectGguf(input)?.modality ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) || fileName.contains("turbo", ignoreCase = true)) Modality.TEXT_TO_IMAGE else null
                 "safetensors" -> inspectSafetensors(input)
                 "litertlm", "tflite" -> inspectWeightFile(input, fileName)?.primaryModality
                 else -> null
@@ -85,7 +85,11 @@ internal object WeightFileInspector {
             when (ext) {
                 "litertlm", "tflite" -> inspectLiteRtLm(input)
                 "gguf" -> inspectGguf(input)?.let {
-                    val mod = it.modality ?: Modality.TEXT_LLM
+                    val mod = it.modality ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) || fileName.contains("turbo", ignoreCase = true)) {
+                        Modality.TEXT_TO_IMAGE
+                    } else {
+                        Modality.TEXT_LLM
+                    }
                     WeightFileInfo(
                         primaryModality = mod,
                         modalities = setOf(mod),

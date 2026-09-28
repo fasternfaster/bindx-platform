@@ -54,7 +54,10 @@ internal class ModelSidecarIndex {
             rawId
         } else {
             val stripped = fileName.removeSuffix(".json")
-            if (stripped.equals("genie_config", ignoreCase = true) || stripped.equals("config", ignoreCase = true)) {
+            if (stripped.equals("genie_config", ignoreCase = true) ||
+                stripped.equals("config", ignoreCase = true) ||
+                stripped.equals("model_index", ignoreCase = true)
+            ) {
                 ""
             } else {
                 stripped
@@ -72,13 +75,23 @@ internal class ModelSidecarIndex {
             modality = modality,
             tier = json.optString("tier", ModelTier.SMALL),
             contextWindow = ModelModalityClassifier.parseContextWindow(json),
-            engine = json.optString("engine", if (modality == Modality.TTS) "PIPER" else "LLAMA_CPP"),
+            engine = json.optString("engine").ifBlank {
+                val runtime = json.optString("runtime")
+                if (runtime.contains("qnn", ignoreCase = true) || runtime.contains("qairt", ignoreCase = true)) {
+                    "QNN"
+                } else when (modality) {
+                    Modality.TTS -> "PIPER"
+                    Modality.TEXT_TO_IMAGE -> "STABLE_DIFFUSION_CPP"
+                    else -> "LLAMA_CPP"
+                }
+            },
             modalitiesCsv = modalitiesCsv
         )
         ModelModalityClassifier.sidecarLookupKeys(id, fileName).forEach { key ->
             val isGeneric = key.equals("metadata", ignoreCase = true) ||
                 key.equals("config", ignoreCase = true) ||
                 key.equals("genie_config", ignoreCase = true) ||
+                key.equals("model_index", ignoreCase = true) ||
                 key.equals("model", ignoreCase = true)
             if (!isGeneric) {
                 sidecarMap[key] = sidecar
@@ -118,6 +131,7 @@ internal class ModelSidecarIndex {
             sidecarMap["$dirKey:$baseName"]?.let { return it }
             sidecarMap["$dirKey:metadata"]?.let { return it }
             sidecarMap["$dirKey:genie_config"]?.let { return it }
+            sidecarMap["$dirKey:model_index"]?.let { return it }
             sidecarMap["$dirKey:config"]?.let { return it }
             sidecarMap["$dirKey:model"]?.let { return it }
         }

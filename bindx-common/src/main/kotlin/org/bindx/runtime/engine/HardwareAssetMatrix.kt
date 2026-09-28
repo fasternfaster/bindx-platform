@@ -54,8 +54,8 @@ object HardwareAssetMatrix {
         )
         val isNonLlm = modality.equals("STT", ignoreCase = true) ||
                 modality.equals("TTS", ignoreCase = true) ||
-                clean.contains("whisper", ignoreCase = true) ||
-                clean.contains("piper", ignoreCase = true)
+                modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
+                (modality != null && !modality.equals("TEXT_LLM", ignoreCase = true) && !modality.equals("VISION", ignoreCase = true))
 
         val isLiteRtBundle = !isNonLlm && (
             clean.endsWith(".litertlm", ignoreCase = true) ||

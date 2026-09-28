@@ -868,15 +868,57 @@ class TestControlReceiver : BroadcastReceiver() {
                         .putString(org.bindx.runtime.ui.models.ModelTuningPrefs.accelKey(modelId), accelExtra.trim().uppercase())
                         .apply()
                 }
-                Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra")
+                val stepsExtra = intent.getIntExtra("steps", 0)
+                val cfgExtra = intent.getFloatExtra("cfg", 0f)
+                val seedExtra = intent.getLongExtra("seed", 0L)
+                val negPromptExtra = intent.getStringExtra("negativePrompt")
+                if (!modelId.isNullOrBlank()) {
+                    val prefsEditor = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context).edit()
+                    if (stepsExtra > 0) prefsEditor.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionStepsKey(modelId), stepsExtra)
+                    if (cfgExtra > 0f) prefsEditor.putFloat(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionCfgKey(modelId), cfgExtra)
+                    if (seedExtra > 0L) prefsEditor.putLong(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionSeedKey(modelId), seedExtra)
+                    if (!negPromptExtra.isNullOrBlank()) prefsEditor.putString(org.bindx.runtime.ui.models.ModelTuningPrefs.negativePromptKey(modelId), negPromptExtra)
+                    prefsEditor.apply()
+                }
+                Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra")
+                val pendingResult = goAsync()
                 scope.launch {
+                    try {
+                        context.startForegroundService(
+                            Intent(context, BindXService::class.java).apply {
+                                action = BindXService.ACTION_ELEVATE_FOREGROUND
+                                putExtra(BindXService.EXTRA_APP_NAME, "Automated Test")
+                            }
+                        )
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed elevating to foreground: ${e.message}")
+                    }
                     var mappedFrame: FrameMemoryHelper.MappedFrame? = null
+                    val connLatch = java.util.concurrent.CountDownLatch(1)
+                    val conn = object : android.content.ServiceConnection {
+                        override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                            connLatch.countDown()
+                        }
+                        override fun onServiceDisconnected(name: android.content.ComponentName?) {}
+                    }
+                    val serviceIntent = Intent("org.bindx.runtime.service.BIND").apply {
+                        setPackage(app.packageName)
+                    }
+                    val bound = try {
+                        app.bindService(serviceIntent, conn, Context.BIND_AUTO_CREATE)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed binding service: ${e.message}")
+                        false
+                    }
+                    if (bound) {
+                        connLatch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                    }
                     try {
                         val appInfo = AuthorizedApp(
                             packageName = "org.bindx.chat",
                             certHash = "TEST_HARNESS",
                             appName = "Automated Test Harness",
-                            allowedModalities = "TEXT_LLM,TTS,STT",
+                            allowedModalities = "TEXT_LLM,TTS,STT,TEXT_TO_IMAGE",
                             expiresAt = 0L
                         )
                         val attachFrame = intent.getBooleanExtra("frame", false)
@@ -942,6 +984,18 @@ class TestControlReceiver : BroadcastReceiver() {
                     } catch (e: Exception) {
                         try { mappedFrame?.close() } catch (_: Exception) {}
                         Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
+                    } finally {
+                        try {
+                            context.startService(
+                                Intent(context, BindXService::class.java).apply {
+                                    action = BindXService.ACTION_DROP_FOREGROUND
+                                }
+                            )
+                        } catch (_: Exception) {}
+                        if (bound) {
+                            try { app.unbindService(conn) } catch (_: Exception) {}
+                        }
+                        try { pendingResult.finish() } catch (_: Exception) {}
                     }
                 }
             }
