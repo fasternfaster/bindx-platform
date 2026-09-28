@@ -45,6 +45,7 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 *   **Background Termination Audit & Battery/RAM Optimization Guidance (`IPC-01.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-4) When an active inference session is interrupted by background process termination, the daemon sentinel and client SDK persist a termination record in the local audit log:
     *   *OEM Battery Killing:* For interactive Spoke runs halted by backgrounding or OEM freezes, the client/manager surfaces an actionable intent (`android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) directing the user to exempt BindX from OS-level power saving restrictions.
     *   *Critical LMK Under Foreground Service:* For long-running batch jobs executing under an active Foreground Service (`bindx:inference_wakelock` / `ELEVATE_FOREGROUND`), if `lmkd` terminates the process under critical system RAM starvation, the service remains terminated and the persistent system notification updates to: *"Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."*
+*   **Tuned Context Window Model Discovery (`IPC-01.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-5) Include user-tuned context window configurations (`ModelTuningPrefs`) in the active `ModelOption` payload delivered across `IBindXService.getModelList()`, ensuring Spoke Chat dynamically reflects the tuned context window as its active default.
 
 ---
 
