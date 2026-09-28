@@ -386,7 +386,8 @@ fun NormalChatTurnItem(
                     bubbleId = "ai_${log.id}",
                     speakerLabel = cleanModel,
                     sessionId = sessionId,
-                    sessionHeader = sessionHeader
+                    sessionHeader = sessionHeader,
+                    durationMs = log.durationMs
                 )
 
                 // Footer metrics: duration, speed, token counts
@@ -394,7 +395,9 @@ fun NormalChatTurnItem(
                 HorizontalDivider(color = Color(0xFF1E3024))
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0) {
+                val isImageTurn = log.modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
+                        log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
+                val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
                     String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
                 } else null
 
@@ -410,7 +413,7 @@ fun NormalChatTurnItem(
                             color = Color(0xFF81C784)
                         )
                         Text(
-                            text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
+                            text = if (isImageTurn) "Image Generation" else "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
                             fontSize = 10.sp,
                             color = Color(0xFF78909C)
                         )

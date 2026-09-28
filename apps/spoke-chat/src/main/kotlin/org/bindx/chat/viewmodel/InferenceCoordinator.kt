@@ -18,9 +18,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.UUID
 
 class InferenceCoordinator(private val context: Context) {
@@ -57,9 +59,9 @@ class InferenceCoordinator(private val context: Context) {
                 if (node.route == "Context Memory Anchor") {
                     sb.append(node.text.trim()).append("\n\n")
                 } else if (node.sender == "USER") {
-                    sb.append("User: ").append(node.text.trim()).append("\n")
+                    sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
                 } else if (node.sender == "AI") {
-                    sb.append("Assistant: ").append(node.text.trim()).append("\n\n")
+                    sb.append("Assistant: ").append(sanitizeContextText(node.text).trim()).append("\n\n")
                 }
             }
             sb.append("User: ").append(currentPrompt.trim())
@@ -179,8 +181,9 @@ class InferenceCoordinator(private val context: Context) {
             var lastErrorMessage = ""
             var succeeded = false
 
+            val maxAttempts = if (effectiveModality == Modality.TEXT_TO_IMAGE) 1 else LlmRetryPolicy.MAX_ATTEMPTS
             try {
-                for (attempt in 1..LlmRetryPolicy.MAX_ATTEMPTS) {
+                for (attempt in 1..maxAttempts) {
                     if (attempt > 1) {
                         val retryIndex = attempt - 1
                         val msg = LlmRetryPolicy.retryMessage(retryIndex)
@@ -219,7 +222,9 @@ class InferenceCoordinator(private val context: Context) {
                     }
 
                     try {
-                        client.streamEvents(request).collect { event ->
+                        val turnTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 60_000L else 30_000L
+                        withTimeout(turnTimeoutMs) {
+                            client.streamEvents(request).collect { event ->
                             when (event) {
                                 is InferenceEvent.Routing -> {
                                     aiNode.route = event.route
@@ -335,6 +340,15 @@ class InferenceCoordinator(private val context: Context) {
                                 is InferenceEvent.ConsentRequired -> {}
                             }
                         }
+                    }
+                    } catch (e: TimeoutCancellationException) {
+                        gotError = true
+                        lastErrorCode = 408
+                        lastErrorMessage = if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                            "Image diffusion timed out after 60s"
+                        } else {
+                            "Inference timed out after 30s"
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: BindXException) {
@@ -360,7 +374,7 @@ class InferenceCoordinator(private val context: Context) {
                         succeeded = true
                         break
                     }
-                    if (gotError && LlmRetryPolicy.shouldRetry(attempt, lastErrorCode)) {
+                    if (gotError && LlmRetryPolicy.shouldRetry(attempt, lastErrorCode, effectiveModality)) {
                         continue
                     }
                     break
@@ -405,6 +419,19 @@ class InferenceCoordinator(private val context: Context) {
             openPat.find(token, at)?.value?.length ?: 0
         fun thinkCloseLen(token: String, at: Int): Int =
             closePat.find(token, at)?.value?.length ?: 0
+
+        fun sanitizeContextText(text: String): String {
+            if (!text.contains("data:image/") && !text.contains("![")) return text
+            val imageMarkdownRegex = Regex("!\\[(.*?)\\]\\(data:image/[^)]+\\)")
+            var sanitized = imageMarkdownRegex.replace(text) { match ->
+                val alt = match.groupValues[1].ifBlank { "Image" }
+                "[Generated Image: \"$alt\"]"
+            }
+            if (sanitized.contains("data:image/")) {
+                sanitized = Regex("data:image/[a-zA-Z0-9+]+;base64,[A-Za-z0-9+/=]+").replace(sanitized, "[image data]")
+            }
+            return sanitized
+        }
 
         /**
          * During stream only: promote when an Answer:/Final: marker or a solid trailing

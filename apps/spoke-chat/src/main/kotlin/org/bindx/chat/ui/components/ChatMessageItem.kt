@@ -279,13 +279,15 @@ fun ChatMessageItem(
                                 baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 bubbleId = "ai_${node.id}",
-                                speakerLabel = cleanModelName
+                                speakerLabel = cleanModelName,
+                                latencyMs = node.latencyMs
                             )
                         }
                     }
 
-                    // Optional Performance Metrics Pill (controlled by Settings toggle)
-                    if (showMetrics && node.latencyMs > 0L) {
+                    // Optional Performance Metrics Pill for text responses (images display metrics directly on card)
+                    val isImageNode = node.text.contains("data:image/") || node.generatedImageUri != null
+                    if (showMetrics && node.latencyMs > 0L && !isImageNode) {
                         DisableSelection {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

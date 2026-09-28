@@ -135,9 +135,17 @@ class ConversationTree(
         val thread = getActiveDisplayThread()
         var total = 0
         for (item in thread) {
-            val textLen = item.node.text.length
-            val estTokens = (textLen / 4).coerceAtLeast(1)
-            total += if (item.node.completionTokens > 0) item.node.completionTokens else estTokens
+            val text = item.node.text
+            val isImage = item.node.generatedImageUri != null ||
+                text.contains("data:image/") ||
+                (text.startsWith("![") && text.contains("]("))
+            val estTokens = if (isImage) {
+                // Generated images should not calculate character-length / 4 on raw Base64 data
+                if (item.node.completionTokens in 1..64) item.node.completionTokens else 10
+            } else {
+                (text.length / 4).coerceAtLeast(1)
+            }
+            total += if (item.node.completionTokens > 0 && !isImage) item.node.completionTokens else estTokens
         }
         return total
     }

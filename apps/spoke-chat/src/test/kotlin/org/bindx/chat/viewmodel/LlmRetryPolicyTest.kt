@@ -26,4 +26,11 @@ class LlmRetryPolicyTest {
     fun doesNotRetryCancelled() {
         assertFalse(LlmRetryPolicy.shouldRetry(1, 499))
     }
+
+    @Test
+    fun doesNotRetryTextToImage() {
+        assertFalse(LlmRetryPolicy.shouldRetry(1, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
+        assertFalse(LlmRetryPolicy.shouldRetry(2, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
+        assertFalse(LlmRetryPolicy.shouldRetry(1, 408, org.bindx.core.Modality.TEXT_TO_IMAGE))
+    }
 }

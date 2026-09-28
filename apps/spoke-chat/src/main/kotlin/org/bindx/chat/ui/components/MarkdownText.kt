@@ -12,12 +12,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,7 +63,8 @@ fun MarkdownText(
     baseTextColor: Color = Color(0xFFECEFF1),
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     bubbleId: String? = null,
-    speakerLabel: String? = null
+    speakerLabel: String? = null,
+    latencyMs: Long = 0L
 ) {
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
@@ -141,7 +145,7 @@ fun MarkdownText(
                 }
                 is MarkdownBlock.ImageBlock -> {
                     DisableSelection {
-                        ImagePreviewCard(alt = block.alt, url = block.url)
+                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs)
                     }
                 }
             }
@@ -230,23 +234,58 @@ fun CodeBlockCard(
 }
 
 @Composable
-fun ImagePreviewCard(alt: String, url: String) {
-    val bitmap = remember(url) {
+fun ImagePreviewCard(
+    alt: String,
+    url: String,
+    latencyMs: Long = 0L
+) {
+    val context = LocalContext.current
+    var rawBitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var sizeKb by remember(url) { mutableStateOf(0) }
+    var showFullscreen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(url) {
         try {
             if (url.startsWith("data:image/")) {
                 val base64Data = url.substringAfter("base64,")
                 val decodedBytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)?.asImageBitmap()
+                val bmp = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+                rawBitmap = bmp
+                sizeKb = (decodedBytes.size / 1024).coerceAtLeast(1)
             } else {
                 val cleanPath = url.removePrefix("file://")
                 val file = java.io.File(cleanPath)
                 if (file.exists() && file.canRead()) {
-                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                } else null
+                    val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    rawBitmap = bmp
+                    sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                }
             }
-        } catch (_: Exception) {
-            null
-        }
+        } catch (_: Exception) {}
+    }
+
+    val specsText = remember(rawBitmap, sizeKb, latencyMs) {
+        val bmp = rawBitmap
+        if (bmp != null) {
+            val resStr = "${bmp.width}×${bmp.height} PNG"
+            val kbStr = "${sizeKb} KB"
+            if (latencyMs > 0L) {
+                "⏱️ %.1fs • %s • %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)
+            } else {
+                "%s • %s".format(java.util.Locale.US, resStr, kbStr)
+            }
+        } else ""
+    }
+
+    if (showFullscreen && rawBitmap != null) {
+        FullscreenImageViewerDialog(
+            bitmap = rawBitmap!!,
+            alt = alt,
+            specs = specsText,
+            onDismiss = { showFullscreen = false },
+            onSave = { ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt) },
+            onCopy = { ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!) }
+        )
     }
 
     Card(
@@ -258,16 +297,22 @@ fun ImagePreviewCard(alt: String, url: String) {
             .padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
-            if (bitmap != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = bitmap,
-                    contentDescription = alt,
+            if (rawBitmap != null) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentScale = ContentScale.Fit
-                )
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showFullscreen = true }
+                ) {
+                    androidx.compose.foundation.Image(
+                        bitmap = rawBitmap!!.asImageBitmap(),
+                        contentDescription = alt.ifBlank { "Generated Image" },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier
@@ -293,15 +338,80 @@ fun ImagePreviewCard(alt: String, url: String) {
                     }
                 }
             }
+
             if (alt.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = alt,
-                    fontSize = 11.5.sp,
-                    color = Color(0xFFB0BEC5),
-                    fontStyle = FontStyle.Italic,
+                    fontSize = 12.sp,
+                    color = Color(0xFFECEFF1),
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
+            }
+
+            if (rawBitmap != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = specsText,
+                        fontSize = 11.sp,
+                        color = Color(0xFF90A4AE),
+                        fontWeight = FontWeight.Normal,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { showFullscreen = true },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Visibility,
+                                contentDescription = "View Fullscreen",
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!)
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copy Image",
+                                tint = Color(0xFFB0BEC5),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt)
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Download,
+                                contentDescription = "Save to Gallery",
+                                tint = Color(0xFF00E676),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

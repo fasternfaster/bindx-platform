@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,6 +33,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,6 +108,40 @@ fun ModelTuningSheet(
         val m = selectedModality.ifBlank { model.modality }.uppercase()
         m == Modality.TEXT_LLM || m == Modality.VISION || m.isBlank()
     }
+
+    val isTextToImage = remember(selectedModality, model.modality) {
+        val m = selectedModality.ifBlank { model.modality }.uppercase()
+        m == Modality.TEXT_TO_IMAGE
+    }
+
+    val savedSteps = if (prefs.contains(ModelTuningPrefs.diffusionStepsKey(model.modelId))) {
+        prefs.getInt(ModelTuningPrefs.diffusionStepsKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS)
+            .coerceIn(ModelTuningPrefs.DIFFUSION_STEPS_MIN, ModelTuningPrefs.DIFFUSION_STEPS_MAX)
+    } else {
+        ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS
+    }
+    val savedCfg = if (prefs.contains(ModelTuningPrefs.diffusionCfgKey(model.modelId))) {
+        prefs.getFloat(ModelTuningPrefs.diffusionCfgKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_CFG)
+            .coerceIn(ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
+    } else {
+        ModelTuningPrefs.DEFAULT_DIFFUSION_CFG
+    }
+    val savedSeed = if (prefs.contains(ModelTuningPrefs.diffusionSeedKey(model.modelId))) {
+        prefs.getLong(ModelTuningPrefs.diffusionSeedKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_SEED)
+    } else {
+        ModelTuningPrefs.DEFAULT_DIFFUSION_SEED
+    }
+    val savedNeg = if (prefs.contains(ModelTuningPrefs.negativePromptKey(model.modelId))) {
+        prefs.getString(ModelTuningPrefs.negativePromptKey(model.modelId), ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT)
+            ?: ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT
+    } else {
+        ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT
+    }
+
+    var diffusionSteps by remember { mutableFloatStateOf(savedSteps.toFloat()) }
+    var diffusionCfg by remember { mutableFloatStateOf(savedCfg) }
+    var diffusionSeed by remember { mutableLongStateOf(savedSeed) }
+    var negativePrompt by remember { mutableStateOf(savedNeg) }
 
     val savedMaxTokens = if (prefs.contains(ModelTuningPrefs.maxTokensKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.maxTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_TOKENS)
@@ -244,23 +280,70 @@ fun ModelTuningSheet(
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
                         )
-                        ModelContextKnob(
-                            contextSteps = contextSteps,
-                            safeContextIndex = safeContextIndex,
-                            onContextIndexChange = { contextIndex = it },
-                            recommendedContext = recommendedContext,
-                            recommendedFromSidecar = model.hasSidecar && model.contextWindow > 0,
-                        )
-                        ModelThreadKnob(
-                            threadCount = threadCount,
-                            onThreadCountChange = { threadCount = it },
-                            maxThreads = maxThreads,
-                            deviceDefaultThreads = deviceDefaultThreads,
-                        )
-                        ModelAccelerationCards(
-                            selected = selectedAccel,
-                            onSelected = { selectedAccel = it },
-                        )
+                        if (!isTextToImage) {
+                            ModelContextKnob(
+                                contextSteps = contextSteps,
+                                safeContextIndex = safeContextIndex,
+                                onContextIndexChange = { contextIndex = it },
+                                recommendedContext = recommendedContext,
+                                recommendedFromSidecar = model.hasSidecar && model.contextWindow > 0,
+                            )
+                            ModelThreadKnob(
+                                threadCount = threadCount,
+                                onThreadCountChange = { threadCount = it },
+                                maxThreads = maxThreads,
+                                deviceDefaultThreads = deviceDefaultThreads,
+                            )
+                            ModelAccelerationCards(
+                                selected = selectedAccel,
+                                onSelected = { selectedAccel = it },
+                            )
+                        } else {
+                            // Dedicated NPU Card (ENG-05.2.2)
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF14241B)),
+                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bolt,
+                                        contentDescription = "Dedicated Qualcomm NPU",
+                                        tint = Color(0xFF00E676),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Column {
+                                        Text(
+                                            "Hardware: Qualcomm Hexagon NPU",
+                                            color = Color(0xFF00E676),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
+                                            color = Color.LightGray,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+
+                            ModelDiffusionKnobs(
+                                steps = diffusionSteps,
+                                onStepsChange = { diffusionSteps = it },
+                                cfgScale = diffusionCfg,
+                                onCfgScaleChange = { diffusionCfg = it },
+                                seed = diffusionSeed,
+                                onSeedChange = { diffusionSeed = it },
+                                negativePrompt = negativePrompt,
+                                onNegativePromptChange = { negativePrompt = it }
+                            )
+                        }
                         if (isTextLikeSampling) {
                             ModelSamplingKnobs(
                                 maxTokens = maxTokens,
@@ -342,6 +425,13 @@ fun ModelTuningSheet(
                                     .putInt(ModelTuningPrefs.topKKey(model.modelId), topK.toInt())
                                     .putFloat(ModelTuningPrefs.topPKey(model.modelId), topP)
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
+                            }
+                            if (isTextToImage) {
+                                editor
+                                    .putInt(ModelTuningPrefs.diffusionStepsKey(model.modelId), diffusionSteps.toInt())
+                                    .putFloat(ModelTuningPrefs.diffusionCfgKey(model.modelId), diffusionCfg)
+                                    .putLong(ModelTuningPrefs.diffusionSeedKey(model.modelId), diffusionSeed)
+                                    .putString(ModelTuningPrefs.negativePromptKey(model.modelId), negativePrompt)
                             }
                             editor.apply()
 

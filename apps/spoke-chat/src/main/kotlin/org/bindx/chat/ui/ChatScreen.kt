@@ -99,7 +99,7 @@ fun ChatScreen(
                     availableModelsCount = viewModel.availableModels.size,
                     isHubConnected = viewModel.hubClient != null,
                     usedTokens = viewModel.conversationTree.calculateActiveTokens(),
-                    maxContextTokens = 2048,
+                    maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
                     isLoadingModels = viewModel.isLoadingModels,
                     onMenuClick = { scope.launch { drawerState.open() } },
                     onModelPillClick = {

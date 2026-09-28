@@ -1,11 +1,17 @@
 package org.bindx.runtime.ui.inspector
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -29,10 +35,15 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 
 @Composable
@@ -43,8 +54,11 @@ fun InspectorRichMediaContent(
     bubbleId: String? = null,
     speakerLabel: String? = null,
     sessionId: String? = null,
-    sessionHeader: String? = null
+    sessionHeader: String? = null,
+    durationMs: Long = 0L
 ) {
+    val context = LocalContext.current
+
     fun tagContent(raw: CharSequence): androidx.compose.ui.text.AnnotatedString {
         return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
             ConversationalClipboardManager.tagBubbleText(
@@ -91,9 +105,10 @@ fun InspectorRichMediaContent(
 
             // Decode image from Base64 or File
             var bitmap by remember(imageUrl) { mutableStateOf<Bitmap?>(null) }
-            var imageSpecs by remember(imageUrl) { mutableStateOf("") }
+            var imageSpecs by remember(imageUrl, durationMs) { mutableStateOf("") }
+            var showFullscreen by remember { mutableStateOf(false) }
 
-            LaunchedEffect(imageUrl) {
+            LaunchedEffect(imageUrl, durationMs) {
                 if (imageUrl.startsWith("data:image/")) {
                     try {
                         val base64Content = imageUrl.substringAfter("base64,")
@@ -101,7 +116,8 @@ fun InspectorRichMediaContent(
                         val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         bitmap = bmp
                         val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
-                        imageSpecs = "PNG • ${bmp.width} × ${bmp.height} px • ${sizeKb} KB"
+                        val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
+                        imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • ${sizeKb} KB"
                     } catch (_: Exception) {}
                 } else {
                     try {
@@ -109,11 +125,23 @@ fun InspectorRichMediaContent(
                         if (file.exists()) {
                             val bmp = BitmapFactory.decodeFile(file.absolutePath)
                             bitmap = bmp
-                            val sizeKb = (file.length() / 1024).coerceAtLeast(1)
-                            imageSpecs = "PNG • ${bmp.width} × ${bmp.height} px • ${sizeKb} KB"
+                            val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                            val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
+                            imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • ${sizeKb} KB"
                         }
                     } catch (_: Exception) {}
                 }
+            }
+
+            if (showFullscreen && bitmap != null) {
+                InspectorFullscreenImageViewer(
+                    bitmap = bitmap!!,
+                    alt = altText,
+                    specs = imageSpecs,
+                    onDismiss = { showFullscreen = false },
+                    onSave = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
+                    onCopy = { copyInspectorBitmapToClipboard(context, bitmap!!) }
+                )
             }
 
             DisableSelection {
@@ -125,29 +153,92 @@ fun InspectorRichMediaContent(
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap!!.asImageBitmap(),
-                                contentDescription = altText.ifBlank { "Generated Image" },
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 240.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                                contentScale = ContentScale.Fit
-                            )
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { showFullscreen = true }
+                            ) {
+                                Image(
+                                    bitmap = bitmap!!.asImageBitmap(),
+                                    contentDescription = altText.ifBlank { "Generated Image" },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 240.dp),
+                                    contentScale = ContentScale.Fit
+                                )
+                            }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFB0BEC5)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                Icon(
+                                    Icons.Default.Image,
+                                    contentDescription = null,
+                                    tint = Color(0xFF80D8FF),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFB0BEC5),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (bitmap != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(
+                                        onClick = { showFullscreen = true },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Visibility,
+                                            contentDescription = "View Fullscreen",
+                                            tint = Color(0xFF80D8FF),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Image",
+                                            tint = Color(0xFFB0BEC5),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Download,
+                                            contentDescription = "Save to Gallery",
+                                            tint = Color(0xFF00E676),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -662,6 +753,165 @@ fun InspectorVoiceDetailsPanel(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun InspectorFullscreenImageViewer(
+    bitmap: Bitmap,
+    alt: String,
+    specs: String,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    onCopy: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF00A0E14))
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = alt.ifBlank { "Inspector Image" },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 72.dp),
+                contentScale = ContentScale.Fit
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color(0xCC111827))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = alt.ifBlank { "Generated Diffusion Image" },
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = Color.White
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(Color(0xEE111827))
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (specs.isNotBlank()) {
+                    Text(
+                        text = specs,
+                        color = Color(0xFF90A4AE),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = onSave,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save to Gallery", fontSize = 13.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onCopy,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFF455A64)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Copy Image", fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun saveInspectorBitmapToGallery(context: Context, bitmap: Bitmap, namePrefix: String = "bindx_inspector"): Boolean {
+    return try {
+        val filename = "${namePrefix}_${System.currentTimeMillis()}.png"
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/BindX")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: return false
+        resolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            contentValues.clear()
+            contentValues.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, contentValues, null, null)
+        }
+        Toast.makeText(context, "Saved to Pictures/BindX", Toast.LENGTH_SHORT).show()
+        true
+    } catch (e: Exception) {
+        Toast.makeText(context, "Failed to save: ${e.message}", Toast.LENGTH_SHORT).show()
+        false
+    }
+}
+
+fun copyInspectorBitmapToClipboard(context: Context, bitmap: Bitmap): Boolean {
+    return try {
+        val cachePath = File(context.cacheDir, "images").apply { mkdirs() }
+        val file = File(cachePath, "clipboard_image.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newUri(context.contentResolver, "Generated Image", uri)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+        true
+    } catch (e: Exception) {
+        Toast.makeText(context, "Failed to copy: ${e.message}", Toast.LENGTH_SHORT).show()
+        false
     }
 }
 
