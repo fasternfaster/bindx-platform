@@ -57,6 +57,35 @@ static inline const char* getTensorName(const Qnn_Tensor_t& t) {
     return "";
 }
 
+static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int32_t& offset) {
+    const Qnn_QuantizeParams_t* qp = nullptr;
+    if (t.version == QNN_TENSOR_VERSION_1) {
+        qp = &t.v1.quantizeParams;
+    } else if (t.version == QNN_TENSOR_VERSION_2) {
+        qp = &t.v2.quantizeParams;
+    } else {
+        return false;
+    }
+    if (qp->quantizationEncoding == QNN_QUANTIZATION_ENCODING_SCALE_OFFSET) {
+        scale = qp->scaleOffsetEncoding.scale;
+        offset = qp->scaleOffsetEncoding.offset;
+        return scale > 0.0f;
+    }
+    if (qp->quantizationEncoding == QNN_QUANTIZATION_ENCODING_BW_SCALE_OFFSET) {
+        scale = qp->bwScaleOffsetEncoding.scale;
+        offset = qp->bwScaleOffsetEncoding.offset;
+        return scale > 0.0f;
+    }
+    return false;
+}
+
+/** QNN: float = (q + offset) * scale  =>  q = round(float / scale) - offset */
+static inline uint16_t quantizeScalarU16(float value, float scale, int32_t offset) {
+    int32_t q = static_cast<int32_t>(std::round(value / scale)) - offset;
+    return static_cast<uint16_t>(std::clamp(q, 0, 65535));
+}
+
+
 struct QnnDiffusionModel {
     std::string modelDir;
 
@@ -345,6 +374,34 @@ public:
         auto startUnet = std::chrono::steady_clock::now();
         DdimScheduler scheduler(steps);
 
+        // ENG-05.2.4: resolve UNet timestep quant from tensor metadata (fallback = prior hardcoded scale, offset 0)
+        float timestepScale = 0.014770733192563057f;
+        int32_t timestepOffset = 0;
+        bool timestepQuantFromMeta = false;
+        for (const auto& in : diffusion_.unetInputs) {
+            if (strstr(getTensorName(in), "timestep")) {
+                float s = 0.0f;
+                int32_t o = 0;
+                if (getTensorScaleOffset(in, s, o)) {
+                    timestepScale = s;
+                    timestepOffset = o;
+                    timestepQuantFromMeta = true;
+                }
+                break;
+            }
+        }
+        {
+            std::string tsDump;
+            tsDump.reserve(static_cast<size_t>(steps) * 6);
+            for (int i = 0; i < steps; ++i) {
+                if (i) tsDump += ',';
+                tsDump += std::to_string(scheduler.timesteps[static_cast<size_t>(i)]);
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "ENG-05.2.4 DDIM schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d timesteps=[%s]",
+                steps, cfgScale, timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0, tsDump.c_str());
+        }
+
         // Initialize Gaussian noise latents
         uint64_t actualSeed = (seed > 0) ? static_cast<uint64_t>(seed) : 42ULL;
         std::mt19937_64 rng(actualSeed);
@@ -362,9 +419,8 @@ public:
         std::vector<float> prevSample(64 * 64 * 4);
 
         for (int s = 0; s < steps; ++s) {
-            int t = scheduler.timesteps[s];
-            uint16_t timestepVal = static_cast<uint16_t>(std::clamp(
-                static_cast<int32_t>(std::round(static_cast<float>(t) / 0.014770733192563057f)), 0, 65535));
+            int t = scheduler.timesteps[static_cast<size_t>(s)];
+            uint16_t timestepVal = quantizeScalarU16(static_cast<float>(t), timestepScale, timestepOffset);
 
             // Quantize current sample to UNet input latent
             for (size_t i = 0; i < sampleFp32.size(); ++i) {
