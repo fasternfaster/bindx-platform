@@ -26,7 +26,7 @@ internal class VoipSessionHolder(private val context: Context) {
                 Log.i(
                     TAG,
                     "VoIP session ready sessionId=${st.audioSessionId} aec=${st.aecEnabled} " +
-                        "(avail=${st.aecAvailable})"
+                        "(avail=${st.aecAvailable})",
                 )
             }
         } catch (e: Exception) {
@@ -38,7 +38,9 @@ internal class VoipSessionHolder(private val context: Context) {
 
     /** Close the session and drop it. Safe when nothing is open. */
     fun release() {
-        try { current?.close() } catch (_: Exception) {}
+        try {
+            current?.close()
+        } catch (_: Exception) {}
         current = null
     }
 }

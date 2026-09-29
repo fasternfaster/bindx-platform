@@ -9,29 +9,29 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.bindx.core.AudioChunk
 import org.bindx.core.BindXError
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
-import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.security.AppAuthenticator
-import kotlinx.coroutines.*
-import org.json.JSONArray
-import org.json.JSONObject
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import android.os.ParcelFileDescriptor
-import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.security.AppAuthenticator
+import org.json.JSONArray
+import org.json.JSONObject
 
 class BindXService : Service() {
 
@@ -113,23 +113,25 @@ class BindXService : Service() {
             // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
             val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
             for (m in models) {
-                array.put(JSONObject().apply {
-                    put("id", m.modelId)
-                    put("displayName", m.displayName)
-                    put("modality", m.modality)
-                    put("tier", m.tier)
-                    put("sizeBytes", m.sizeBytes)
-                    put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
-                    val catalogCtx = m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
-                    put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
-                    put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
-                    put("modalitiesCsv", m.modalitiesCsv)
-                    put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
-                    put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
-                    if (m.modality == Modality.STT) {
-                        put("sttMode", resolveSttMode(m))
-                    }
-                })
+                array.put(
+                    JSONObject().apply {
+                        put("id", m.modelId)
+                        put("displayName", m.displayName)
+                        put("modality", m.modality)
+                        put("tier", m.tier)
+                        put("sizeBytes", m.sizeBytes)
+                        put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
+                        val catalogCtx = m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                        put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
+                        put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
+                        put("modalitiesCsv", m.modalitiesCsv)
+                        put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
+                        put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
+                        if (m.modality == Modality.STT) {
+                            put("sttMode", resolveSttMode(m))
+                        }
+                    },
+                )
             }
             return array.toString()
         }
@@ -142,10 +144,14 @@ class BindXService : Service() {
             return when {
                 "sherpa" in name || "zipformer" in name || "nemo-streaming" in name ||
                     "transducer" in name || "streaming" in name -> "streaming"
+
                 "whisper" in name -> "batch"
+
                 leaf.endsWith(".bin") || leaf.endsWith(".ggml") || leaf.endsWith(".pt") -> "batch"
+
                 // Unified Sherpa packs use a directory / tree URI (AST-01.5).
                 uri.contains("/tree/") || !leaf.contains('.') -> "streaming"
+
                 else -> "batch"
             }
         }
@@ -174,7 +180,7 @@ class BindXService : Service() {
             durationMs: Long,
             promptTokens: Int,
             completionTokens: Int,
-            timestampMs: Long
+            timestampMs: Long,
         ) {
             val callingUid = Binder.getCallingUid()
             serviceScope.launch {
@@ -186,7 +192,7 @@ class BindXService : Service() {
                     durationMs = durationMs,
                     promptTokens = promptTokens,
                     completionTokens = completionTokens,
-                    timestampMs = timestampMs
+                    timestampMs = timestampMs,
                 )
             }
         }
@@ -217,6 +223,7 @@ class BindXService : Service() {
                 val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: lastInferenceAppName
                 incrementActiveInference(appName)
             }
+
             ACTION_DROP_FOREGROUND -> {
                 dropForeground()
             }
@@ -230,7 +237,7 @@ class BindXService : Service() {
         callingUid: Int,
         request: InferenceRequest,
         callback: IInferenceCallback,
-        tokenPipe: ParcelFileDescriptor
+        tokenPipe: ParcelFileDescriptor,
     ) {
         // Resolve pipe after auth check preparation, with timeout and hard failure
         val effectiveRequest = if (request.promptPipe != null) {
@@ -263,12 +270,14 @@ class BindXService : Service() {
                 }
                 Log.i(
                     TAG,
-                    "FRAME_MAPPED ${mapped.width}x${mapped.height} direct=${mapped.pixels.isDirect} readonly=${mapped.pixels.isReadOnly} bytes=${mapped.pixels.remaining()}"
+                    "FRAME_MAPPED ${mapped.width}x${mapped.height} direct=${mapped.pixels.isDirect} readonly=${mapped.pixels.isReadOnly} bytes=${mapped.pixels.remaining()}",
                 )
                 mapped
             } catch (e: Exception) {
                 Log.e(TAG, "Frame map failed for ${effectiveRequest.requestId}: ${e.message}", e)
-                try { frameMemory.close() } catch (_: Exception) {}
+                try {
+                    frameMemory.close()
+                } catch (_: Exception) {}
                 try {
                     val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
                     writer.writeError(BindXError.ERROR_INTERNAL, "Failed to map frame: ${e.message}")
@@ -284,80 +293,82 @@ class BindXService : Service() {
 
         var handed = false
         try {
-        val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
-        when (authResult) {
-            is AppAuthenticator.AuthResult.RequiresConsent -> {
-                // Coalesce with any other modalities this spoke already probed.
-                consentManager.triggerConsentFlow(authResult, effectiveRequest.modality)
-                val mods = consentManager.getPendingModalities(authResult.packageName)
-                    .ifEmpty { listOf(effectiveRequest.modality) }
-                val consentIntent = consentManager.createConsentIntent(
-                    packageName = authResult.packageName,
-                    certHash = authResult.certHash,
-                    appName = authResult.appName,
-                    modalities = mods
-                )
-                callback.onConsentRequired(consentIntent)
-
-                val approvedApp = consentManager.awaitUserConsent(
-                    packageName = authResult.packageName,
-                    certHash = authResult.certHash,
-                    requiredModality = effectiveRequest.modality,
-                    timeoutMs = 600_000L
-                )
-                consentManager.dismissConsentNotification(authResult.packageName)
-
-                if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
-                    handed = true
-                    inferencePipeline.executeApprovedInference(
-                        appInfo = approvedApp,
-                        request = effectiveRequest,
-                        callback = callback,
-                        scope = serviceScope,
-                        onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
-                        onInferenceFinished = { decrementActiveInference() },
-                        frame = frame,
-                        tokenPipe = tokenPipe
+            val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
+            when (authResult) {
+                is AppAuthenticator.AuthResult.RequiresConsent -> {
+                    // Coalesce with any other modalities this spoke already probed.
+                    consentManager.triggerConsentFlow(authResult, effectiveRequest.modality)
+                    val mods = consentManager.getPendingModalities(authResult.packageName)
+                        .ifEmpty { listOf(effectiveRequest.modality) }
+                    val consentIntent = consentManager.createConsentIntent(
+                        packageName = authResult.packageName,
+                        certHash = authResult.certHash,
+                        appName = authResult.appName,
+                        modalities = mods,
                     )
-                } else {
+                    callback.onConsentRequired(consentIntent)
+
+                    val approvedApp = consentManager.awaitUserConsent(
+                        packageName = authResult.packageName,
+                        certHash = authResult.certHash,
+                        requiredModality = effectiveRequest.modality,
+                        timeoutMs = 600_000L,
+                    )
+                    consentManager.dismissConsentNotification(authResult.packageName)
+
+                    if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
+                        handed = true
+                        inferencePipeline.executeApprovedInference(
+                            appInfo = approvedApp,
+                            request = effectiveRequest,
+                            callback = callback,
+                            scope = serviceScope,
+                            onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
+                            onInferenceFinished = { decrementActiveInference() },
+                            frame = frame,
+                            tokenPipe = tokenPipe,
+                        )
+                    } else {
+                        try {
+                            val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+                            writer.writeError(
+                                BindXError.ERROR_UNAUTHORIZED,
+                                "Authorization for ${authResult.appName} was not granted or timed out.",
+                            )
+                            writer.close()
+                        } catch (_: Exception) {}
+                        TokenPipeHelper.closePipe(tokenPipe)
+                        callback.onError(
+                            BindXError.ERROR_UNAUTHORIZED,
+                            "Authorization for ${authResult.appName} was not granted or timed out.",
+                        )
+                    }
+                }
+
+                is AppAuthenticator.AuthResult.Denied -> {
                     try {
                         val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
-                        writer.writeError(
-                            BindXError.ERROR_UNAUTHORIZED,
-                            "Authorization for ${authResult.appName} was not granted or timed out."
-                        )
+                        writer.writeError(authResult.errorCode, authResult.reason)
                         writer.close()
                     } catch (_: Exception) {}
                     TokenPipeHelper.closePipe(tokenPipe)
-                    callback.onError(
-                        BindXError.ERROR_UNAUTHORIZED,
-                        "Authorization for ${authResult.appName} was not granted or timed out."
+                    callback.onError(authResult.errorCode, authResult.reason)
+                }
+
+                is AppAuthenticator.AuthResult.Approved -> {
+                    handed = true
+                    inferencePipeline.executeApprovedInference(
+                        appInfo = authResult.app,
+                        request = effectiveRequest,
+                        callback = callback,
+                        scope = serviceScope,
+                        onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
+                        onInferenceFinished = { decrementActiveInference() },
+                        frame = frame,
+                        tokenPipe = tokenPipe,
                     )
                 }
             }
-            is AppAuthenticator.AuthResult.Denied -> {
-                try {
-                    val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
-                    writer.writeError(authResult.errorCode, authResult.reason)
-                    writer.close()
-                } catch (_: Exception) {}
-                TokenPipeHelper.closePipe(tokenPipe)
-                callback.onError(authResult.errorCode, authResult.reason)
-            }
-            is AppAuthenticator.AuthResult.Approved -> {
-                handed = true
-                inferencePipeline.executeApprovedInference(
-                    appInfo = authResult.app,
-                    request = effectiveRequest,
-                    callback = callback,
-                    scope = serviceScope,
-                    onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
-                    onInferenceFinished = { decrementActiveInference() },
-                    frame = frame,
-                    tokenPipe = tokenPipe
-                )
-            }
-        }
         } finally {
             if (!handed) {
                 frame?.close()
@@ -379,7 +390,7 @@ class BindXService : Service() {
         durationMs: Long,
         promptTokens: Int,
         completionTokens: Int,
-        timestampMs: Long
+        timestampMs: Long,
     ) {
         val resolvedAuditRequest = if (request.promptPipe != null) {
             try {
@@ -407,12 +418,14 @@ class BindXService : Service() {
                     durationMs = durationMs,
                     promptTokens = promptTokens,
                     completionTokens = completionTokens,
-                    timestampMs = timestampMs
+                    timestampMs = timestampMs,
                 )
             }
+
             is AppAuthenticator.AuthResult.RequiresConsent -> {
                 Log.w(TAG, "recordSpokeAudit skipped — ${authResult.packageName} not yet authorized")
             }
+
             is AppAuthenticator.AuthResult.Denied -> {
                 Log.w(TAG, "recordSpokeAudit denied: ${authResult.reason}")
             }
@@ -496,7 +509,7 @@ class BindXService : Service() {
                 startForeground(
                     1001,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
                 )
             } else {
                 startForeground(1001, notification)
@@ -510,14 +523,12 @@ class BindXService : Service() {
      * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
      * Avoids duplicate shade entries when voice turns chain generating → speaking.
      */
-    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
-        return NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
-            .setContentTitle("BindX: $status")
-            .setContentText("On-device inference for $appName")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-    }
+    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
+        .setContentTitle("BindX: $status")
+        .setContentText("On-device inference for $appName")
+        .setSmallIcon(android.R.drawable.ic_dialog_info)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .build()
 }

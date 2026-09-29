@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface AuthorizedAppDao {
     @Query("SELECT * FROM authorized_apps WHERE packageName = :packageName AND certHash = :certHash LIMIT 1")
-    suspend fun getApp(packageName: String, certHash: String): AuthorizedApp?
+    suspend fun getApp(
+        packageName: String,
+        certHash: String,
+    ): AuthorizedApp?
 
     @Query("SELECT * FROM authorized_apps ORDER BY appName ASC")
     fun getAllAppsFlow(): Flow<List<AuthorizedApp>>
@@ -22,7 +25,10 @@ interface AuthorizedAppDao {
     suspend fun update(app: AuthorizedApp)
 
     @Query("UPDATE authorized_apps SET isBlocked = :blocked WHERE packageName = :packageName")
-    suspend fun setBlocked(packageName: String, blocked: Boolean)
+    suspend fun setBlocked(
+        packageName: String,
+        blocked: Boolean,
+    )
 
     @Query("DELETE FROM authorized_apps WHERE packageName = :packageName")
     suspend fun revokeApp(packageName: String)
@@ -30,8 +36,14 @@ interface AuthorizedAppDao {
     @Query("DELETE FROM authorized_apps")
     suspend fun clearAll()
 
-    @Query("UPDATE authorized_apps SET tokensUsedToday = tokensUsedToday + :tokens WHERE packageName = :packageName AND certHash = :certHash")
-    suspend fun recordTokens(packageName: String, certHash: String, tokens: Long)
+    @Query(
+        "UPDATE authorized_apps SET tokensUsedToday = tokensUsedToday + :tokens WHERE packageName = :packageName AND certHash = :certHash",
+    )
+    suspend fun recordTokens(
+        packageName: String,
+        certHash: String,
+        tokens: Long,
+    )
 }
 
 @Dao
@@ -55,13 +67,23 @@ interface LocalModelDao {
     suspend fun deleteModel(modelId: String)
 
     @Query("UPDATE local_models SET displayName = :newName WHERE modelId = :modelId")
-    suspend fun updateDisplayName(modelId: String, newName: String)
+    suspend fun updateDisplayName(
+        modelId: String,
+        newName: String,
+    )
 
     @Query("UPDATE local_models SET modality = :modality, isAvailable = :available WHERE modelId = :modelId")
-    suspend fun updateModality(modelId: String, modality: String, available: Boolean)
+    suspend fun updateModality(
+        modelId: String,
+        modality: String,
+        available: Boolean,
+    )
 
     @Query("UPDATE local_models SET isAvailable = :available WHERE modelId = :modelId")
-    suspend fun updateAvailability(modelId: String, available: Boolean)
+    suspend fun updateAvailability(
+        modelId: String,
+        available: Boolean,
+    )
 
     @Query("DELETE FROM local_models")
     suspend fun clearAll()

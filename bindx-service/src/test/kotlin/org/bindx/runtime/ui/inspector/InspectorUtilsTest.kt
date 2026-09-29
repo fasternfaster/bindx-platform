@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InspectorUtilsTest {
-
     @Test
     fun `extractAudioPathHints skips space after file colon`() {
         val hint = "[WAV Audio: 57388 bytes, file: /data/user/0/org.bindx.runtime/cache/stt_audio/stt_test.wav]"

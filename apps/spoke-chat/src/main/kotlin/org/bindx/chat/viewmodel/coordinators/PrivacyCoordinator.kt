@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 
 class PrivacyCoordinator(
     private val prefs: SharedPreferences,
-    private val isCloudDegradedProvider: () -> Boolean
+    private val isCloudDegradedProvider: () -> Boolean,
 ) {
     var showPrivacyDegradationDialog: Boolean by mutableStateOf(false)
         private set
@@ -20,7 +20,7 @@ class PrivacyCoordinator(
 
     fun requestVoiceActionWithPrivacyCheck(
         isVoiceOverlayVisible: Boolean,
-        executeVoiceAction: () -> Unit
+        executeVoiceAction: () -> Unit,
     ) {
         val isDegraded: Boolean = isCloudDegradedProvider()
         val privacyAccepted: Boolean = prefs.getBoolean("privacy_audio_cloud_accepted", false)
@@ -33,7 +33,10 @@ class PrivacyCoordinator(
         executeVoiceAction()
     }
 
-    fun acceptPrivacyDegradation(dontAskAgain: Boolean, onAccepted: (() -> Unit)? = null) {
+    fun acceptPrivacyDegradation(
+        dontAskAgain: Boolean,
+        onAccepted: (() -> Unit)? = null,
+    ) {
         if (dontAskAgain) {
             prefs.edit().putBoolean("privacy_audio_cloud_accepted", true).apply()
             warnCloudSpeechFallback = false

@@ -11,33 +11,34 @@ import java.util.zip.GZIPInputStream
  * Bundles a compressed 126,000-word CMUDict dictionary with fallback to rule-based English digraph phonics.
  */
 object EnglishG2P {
-
     private const val TAG = "EnglishG2P"
     private val dictionary = ConcurrentHashMap<String, String>()
+
     @Volatile
     private var isLoaded = false
     private val loadLock = Any()
 
     // Domain-specific acronyms and tech terms with proper stress markers
-    private val ACRONYMS = mapOf(
-        "ai" to "eɪ ˈaɪ",
-        "hub" to "hˈʌb",
-        "llm" to "ˌɛl ˌɛl ˈɛm",
-        "tts" to "tˌiː tˌiː ˈɛs",
-        "stt" to "ˌɛs tˌiː ˈt",
-        "api" to "ˌeɪ pˌiː ˈaɪ",
-        "ui" to "jˌuː ˈaɪ",
-        "url" to "jˌuː ɑːɹ ˈɛl",
-        "http" to "ˌeɪtʃ tˌiː tˌiː pˈiː",
-        "onnx" to "ˈɑnɪks",
-        "android" to "ˈændɹɔɪd",
-        "antigravity" to "ˌæntɪɡɹˈævɪti",
-        "wav" to "wˈæv",
-        "cpu" to "sˌiː pˌiː jˈuː",
-        "gpu" to "dʒˌiː pˌiː jˈuː",
-        "ram" to "ɹˈæm",
-        "s" to "ˈɛs"
-    )
+    private val ACRONYMS =
+        mapOf(
+            "ai" to "eɪ ˈaɪ",
+            "hub" to "hˈʌb",
+            "llm" to "ˌɛl ˌɛl ˈɛm",
+            "tts" to "tˌiː tˌiː ˈɛs",
+            "stt" to "ˌɛs tˌiː ˈt",
+            "api" to "ˌeɪ pˌiː ˈaɪ",
+            "ui" to "jˌuː ˈaɪ",
+            "url" to "jˌuː ɑːɹ ˈɛl",
+            "http" to "ˌeɪtʃ tˌiː tˌiː pˈiː",
+            "onnx" to "ˈɑnɪks",
+            "android" to "ˈændɹɔɪd",
+            "antigravity" to "ˌæntɪɡɹˈævɪti",
+            "wav" to "wˈæv",
+            "cpu" to "sˌiː pˌiː jˈuː",
+            "gpu" to "dʒˌiː pˌiː jˈuː",
+            "ram" to "ɹˈæm",
+            "s" to "ˈɛs",
+        )
 
     fun initialize(context: Context) {
         if (isLoaded) return
@@ -46,22 +47,24 @@ object EnglishG2P {
             try {
                 val start = System.currentTimeMillis()
                 val assetList = context.assets.list("") ?: emptyArray()
-                val assetName = when {
-                    assetList.contains("cmudict_ipa.txt") -> "cmudict_ipa.txt"
-                    assetList.contains("cmudict_ipa.txt.gz") -> "cmudict_ipa.txt.gz"
-                    else -> "cmudict_ipa.txt"
-                }
+                val assetName =
+                    when {
+                        assetList.contains("cmudict_ipa.txt") -> "cmudict_ipa.txt"
+                        assetList.contains("cmudict_ipa.txt.gz") -> "cmudict_ipa.txt.gz"
+                        else -> "cmudict_ipa.txt"
+                    }
                 context.assets.open(assetName).use { rawIn ->
                     val bis = java.io.BufferedInputStream(rawIn)
                     bis.mark(4)
                     val magic1 = bis.read()
                     val magic2 = bis.read()
                     bis.reset()
-                    val inStream: java.io.InputStream = if (magic1 == 0x1f && magic2 == 0x8b) {
-                        GZIPInputStream(bis)
-                    } else {
-                        bis
-                    }
+                    val inStream: java.io.InputStream =
+                        if (magic1 == 0x1f && magic2 == 0x8b) {
+                            GZIPInputStream(bis)
+                        } else {
+                            bis
+                        }
                     inStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
                         for (line in lines) {
                             val spaceIdx = line.indexOf(' ')
@@ -88,7 +91,7 @@ object EnglishG2P {
     fun textToPhonemeIds(
         text: String,
         idMap: Map<String, LongArray>,
-        context: Context? = null
+        context: Context? = null,
     ): LongArray {
         if (!isLoaded && context != null) {
             initialize(context)
@@ -124,17 +127,34 @@ object EnglishG2P {
                 idMap.containsKey(key) -> {
                     emitIds(idMap.getValue(key))
                 }
-                ch == ' ' -> emitPause(1)
+
+                ch == ' ' -> {
+                    emitPause(1)
+                }
+
                 // Stress marks: use map entry if present; otherwise drop (phonemes already chosen)
                 ch == '\u02C8' || ch == '\u02CC' -> {
                     idMap[key]?.let { emitIds(it) }
                 }
+
                 // Intra-WAV pauses only. Inter-sentence dead air must not come from OrtSession reload.
                 // Tuned ~400–600ms period / ~150–300ms comma (see docs/STREAMING_TTS.md).
-                ch == '.' || ch == '?' || ch == '!' -> emitPause(3)
-                ch == ';' || ch == ':' -> emitPause(2)
-                ch == ',' -> emitPause(2)
-                ch == '\u2026' || ch == '\u2014' || ch == '-' -> emitPause(2)
+                ch == '.' || ch == '?' || ch == '!' -> {
+                    emitPause(3)
+                }
+
+                ch == ';' || ch == ':' -> {
+                    emitPause(2)
+                }
+
+                ch == ',' -> {
+                    emitPause(2)
+                }
+
+                ch == '\u2026' || ch == '\u2014' || ch == '-' -> {
+                    emitPause(2)
+                }
+
                 else -> {
                     // Skip unknown combining marks / unmapped glyphs
                 }
@@ -199,8 +219,17 @@ object EnglishG2P {
             if (i + 4 <= len) {
                 val sub4 = word.substring(i, i + 4)
                 when (sub4) {
-                    "tion" -> { sb.append("ʃən"); i += 4; continue }
-                    "sion" -> { sb.append("ʒən"); i += 4; continue }
+                    "tion" -> {
+                        sb.append("ʃən")
+                        i += 4
+                        continue
+                    }
+
+                    "sion" -> {
+                        sb.append("ʒən")
+                        i += 4
+                        continue
+                    }
                 }
             }
 
@@ -208,10 +237,29 @@ object EnglishG2P {
             if (i + 3 <= len) {
                 val sub3 = word.substring(i, i + 3)
                 when (sub3) {
-                    "ing" -> { sb.append("ɪŋ"); i += 3; continue }
-                    "tch" -> { sb.append("tʃ"); i += 3; continue }
-                    "all" -> { sb.append("ɔl"); i += 3; continue }
-                    "igh" -> { sb.append("aɪ"); i += 3; continue }
+                    "ing" -> {
+                        sb.append("ɪŋ")
+                        i += 3
+                        continue
+                    }
+
+                    "tch" -> {
+                        sb.append("tʃ")
+                        i += 3
+                        continue
+                    }
+
+                    "all" -> {
+                        sb.append("ɔl")
+                        i += 3
+                        continue
+                    }
+
+                    "igh" -> {
+                        sb.append("aɪ")
+                        i += 3
+                        continue
+                    }
                 }
             }
 
@@ -219,51 +267,177 @@ object EnglishG2P {
             if (i + 2 <= len) {
                 val sub2 = word.substring(i, i + 2)
                 when (sub2) {
-                    "th" -> { sb.append("θ"); i += 2; continue }
-                    "sh" -> { sb.append("ʃ"); i += 2; continue }
-                    "ch" -> { sb.append("tʃ"); i += 2; continue }
-                    "ph" -> { sb.append("f"); i += 2; continue }
-                    "wh" -> { sb.append("w"); i += 2; continue }
-                    "ck" -> { sb.append("k"); i += 2; continue }
-                    "ng" -> { sb.append("ŋ"); i += 2; continue }
-                    "qu" -> { sb.append("kw"); i += 2; continue }
-                    "wr" -> { sb.append("ɹ"); i += 2; continue }
-                    "kn" -> { sb.append("n"); i += 2; continue }
-                    "ee", "ea" -> { sb.append("i"); i += 2; continue }
-                    "oo" -> { sb.append("u"); i += 2; continue }
-                    "ai", "ay" -> { sb.append("eɪ"); i += 2; continue }
-                    "oi", "oy" -> { sb.append("ɔɪ"); i += 2; continue }
-                    "oa" -> { sb.append("oʊ"); i += 2; continue }
-                    "ou", "ow" -> { sb.append("aʊ"); i += 2; continue }
-                    "au", "aw" -> { sb.append("ɔ"); i += 2; continue }
-                    "er", "ir", "ur" -> { sb.append("ɚ"); i += 2; continue }
-                    "ar" -> { sb.append("ɑɹ"); i += 2; continue }
-                    "or" -> { sb.append("ɔɹ"); i += 2; continue }
+                    "th" -> {
+                        sb.append("θ")
+                        i += 2
+                        continue
+                    }
+
+                    "sh" -> {
+                        sb.append("ʃ")
+                        i += 2
+                        continue
+                    }
+
+                    "ch" -> {
+                        sb.append("tʃ")
+                        i += 2
+                        continue
+                    }
+
+                    "ph" -> {
+                        sb.append("f")
+                        i += 2
+                        continue
+                    }
+
+                    "wh" -> {
+                        sb.append("w")
+                        i += 2
+                        continue
+                    }
+
+                    "ck" -> {
+                        sb.append("k")
+                        i += 2
+                        continue
+                    }
+
+                    "ng" -> {
+                        sb.append("ŋ")
+                        i += 2
+                        continue
+                    }
+
+                    "qu" -> {
+                        sb.append("kw")
+                        i += 2
+                        continue
+                    }
+
+                    "wr" -> {
+                        sb.append("ɹ")
+                        i += 2
+                        continue
+                    }
+
+                    "kn" -> {
+                        sb.append("n")
+                        i += 2
+                        continue
+                    }
+
+                    "ee", "ea" -> {
+                        sb.append("i")
+                        i += 2
+                        continue
+                    }
+
+                    "oo" -> {
+                        sb.append("u")
+                        i += 2
+                        continue
+                    }
+
+                    "ai", "ay" -> {
+                        sb.append("eɪ")
+                        i += 2
+                        continue
+                    }
+
+                    "oi", "oy" -> {
+                        sb.append("ɔɪ")
+                        i += 2
+                        continue
+                    }
+
+                    "oa" -> {
+                        sb.append("oʊ")
+                        i += 2
+                        continue
+                    }
+
+                    "ou", "ow" -> {
+                        sb.append("aʊ")
+                        i += 2
+                        continue
+                    }
+
+                    "au", "aw" -> {
+                        sb.append("ɔ")
+                        i += 2
+                        continue
+                    }
+
+                    "er", "ir", "ur" -> {
+                        sb.append("ɚ")
+                        i += 2
+                        continue
+                    }
+
+                    "ar" -> {
+                        sb.append("ɑɹ")
+                        i += 2
+                        continue
+                    }
+
+                    "or" -> {
+                        sb.append("ɔɹ")
+                        i += 2
+                        continue
+                    }
                 }
             }
 
             // Single letters
             val c = word[i]
             when (c) {
-                'a' -> sb.append("æ")
-                'e' -> sb.append("ɛ")
-                'i' -> sb.append("ɪ")
-                'o' -> sb.append("ɑ")
-                'u' -> sb.append("ʌ")
-                'r' -> sb.append("ɹ")
+                'a' -> {
+                    sb.append("æ")
+                }
+
+                'e' -> {
+                    sb.append("ɛ")
+                }
+
+                'i' -> {
+                    sb.append("ɪ")
+                }
+
+                'o' -> {
+                    sb.append("ɑ")
+                }
+
+                'u' -> {
+                    sb.append("ʌ")
+                }
+
+                'r' -> {
+                    sb.append("ɹ")
+                }
+
                 'c' -> {
                     val next = if (i + 1 < len) word[i + 1] else ' '
                     if (next in listOf('e', 'i', 'y')) sb.append("s") else sb.append("k")
                 }
+
                 'g' -> {
                     val next = if (i + 1 < len) word[i + 1] else ' '
                     if (next in listOf('e', 'i', 'y')) sb.append("dʒ") else sb.append("ɡ")
                 }
-                'x' -> sb.append("ks")
+
+                'x' -> {
+                    sb.append("ks")
+                }
+
                 'y' -> {
                     if (i == 0) sb.append("j") else sb.append("i")
                 }
-                in 'a'..'z' -> sb.append(c)
+
+                in 'a'..'z' -> {
+                    sb.append(c)
+                }
+
                 else -> {}
             }
             i++
@@ -295,9 +469,7 @@ object EnglishG2P {
         return result
     }
 
-    private fun isPunctuation(str: String): Boolean {
-        return str.length == 1 && str[0] in listOf('.', ',', '!', '?', ';', ':')
-    }
+    private fun isPunctuation(str: String): Boolean = str.length == 1 && str[0] in listOf('.', ',', '!', '?', ';', ':')
 
     private fun normalizeNumbers(text: String): String {
         // First split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
@@ -312,10 +484,29 @@ object EnglishG2P {
         if (n == 0L) return "zero"
         if (n < 0L) return "minus " + numberToWords(-n)
 
-        val units = arrayOf(
-            "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
-            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"
-        )
+        val units =
+            arrayOf(
+                "",
+                "one",
+                "two",
+                "three",
+                "four",
+                "five",
+                "six",
+                "seven",
+                "eight",
+                "nine",
+                "ten",
+                "eleven",
+                "twelve",
+                "thirteen",
+                "fourteen",
+                "fifteen",
+                "sixteen",
+                "seventeen",
+                "eighteen",
+                "nineteen",
+            )
         val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 
         return when {

@@ -2,9 +2,14 @@ package org.bindx.runtime.storage
 
 import android.content.Context
 import android.content.SharedPreferences
-import org.bindx.core.Modality
 import io.mockk.every
 import io.mockk.mockk
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.io.path.createTempDirectory
+import org.bindx.core.Modality
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,15 +17,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.io.path.createTempDirectory
 
 class SafModelLoaderTest {
-
-    private val piperSidecarJson = """
+    private val piperSidecarJson =
+        """
         {
           "audio": { "sample_rate": 22050, "quality": "medium" },
           "espeak": { "voice": "en-us" },
@@ -28,14 +28,15 @@ class SafModelLoaderTest {
           "piper_version": "1.0.0",
           "dataset": "lessac"
         }
-    """.trimIndent()
+        """.trimIndent()
 
     @Test
     fun `onnx json sidecar keys include the weight basename`() {
-        val keys = ModelModalityClassifier.sidecarLookupKeys(
-            id = "en_US-lessac-medium.onnx",
-            jsonFileName = "en_US-lessac-medium.onnx.json"
-        )
+        val keys =
+            ModelModalityClassifier.sidecarLookupKeys(
+                id = "en_US-lessac-medium.onnx",
+                jsonFileName = "en_US-lessac-medium.onnx.json",
+            )
         assertTrue(keys.contains("en_US-lessac-medium"))
         assertTrue(keys.contains("en_US-lessac-medium.onnx"))
     }
@@ -48,9 +49,10 @@ class SafModelLoaderTest {
 
     @Test
     fun `explicit sidecar modality is trusted`() {
-        val json = JSONObject(
-            """{"modality":"TEXT_LLM","engine":"LLAMA_CPP"}"""
-        )
+        val json =
+            JSONObject(
+                """{"modality":"TEXT_LLM","engine":"LLAMA_CPP"}""",
+            )
         assertEquals(Modality.TEXT_LLM, ModelModalityClassifier.classifyFromSidecar(json))
     }
 
@@ -63,7 +65,7 @@ class SafModelLoaderTest {
     fun `weights without sidecar or file metadata stay unclassified`() {
         assertEquals(
             Modality.UNCLASSIFIED,
-            ModelModalityClassifier.resolveModality(null, null, hasProjector = false)
+            ModelModalityClassifier.resolveModality(null, null, hasProjector = false),
         )
         assertFalse(Modality.isUsable(Modality.UNCLASSIFIED))
     }
@@ -92,7 +94,7 @@ class SafModelLoaderTest {
             File(dir, "en_US-lessac-medium.onnx.json").writeText(piperSidecarJson)
             File(dir, "en_US-ryan-medium.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
             File(dir, "en_US-ryan-medium.onnx.json").writeText(
-                piperSidecarJson.replace("\"dataset\": \"lessac\"", "\"dataset\": \"ryan\"")
+                piperSidecarJson.replace("\"dataset\": \"lessac\"", "\"dataset\": \"ryan\""),
             )
             File(dir, "orphan-voice.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
             File(dir, "piper-en_US-lessac-low.onnx").writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -104,7 +106,7 @@ class SafModelLoaderTest {
                   "engine": "PIPER",
                   "tier": "NANO"
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
             File(dir, "qwen2.5-0.5b-instruct-q4_k_m.gguf").writeBytes(byteArrayOf(1, 2, 3, 4))
             File(dir, "qwen2.5-0.5b-instruct-q4_k_m.json").writeText(
@@ -116,7 +118,7 @@ class SafModelLoaderTest {
                   "tier": "NANO",
                   "engine": "LLAMA_CPP"
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
 
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
@@ -145,7 +147,6 @@ class SafModelLoaderTest {
         }
     }
 
-
     @Test
     fun `dedupeFolderUris collapses file and content aliases of the same path`() {
         val fileUri = "file:///sdcard/Documents/LLM Models"
@@ -156,11 +157,11 @@ class SafModelLoaderTest {
         assertTrue(out.single().startsWith("content://"))
         assertEquals(
             SafModelLoader.normalizeFolderUriKey(fileUri),
-            SafModelLoader.normalizeFolderUriKey(contentUri)
+            SafModelLoader.normalizeFolderUriKey(contentUri),
         )
         assertEquals(
             SafModelLoader.formatDisplayPath(fileUri),
-            SafModelLoader.formatDisplayPath(contentUri)
+            SafModelLoader.formatDisplayPath(contentUri),
         )
     }
 
@@ -192,16 +193,22 @@ class SafModelLoaderTest {
         assertEquals(1, out.size)
     }
 
-    private fun writeMinimalGguf(file: File, architecture: String) {
+    private fun writeMinimalGguf(
+        file: File,
+        architecture: String,
+    ) {
         val out = ByteArrayOutputStream()
+
         fun u32(v: Int) {
             val buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v)
             out.write(buf.array())
         }
+
         fun u64(v: Long) {
             val buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v)
             out.write(buf.array())
         }
+
         fun str(s: String) {
             val bytes = s.toByteArray(Charsets.UTF_8)
             u64(bytes.size.toLong())
@@ -222,38 +229,40 @@ class SafModelLoaderTest {
         assertEquals(
             8192,
             ModelModalityClassifier.parseContextWindow(
-                JSONObject("""{"context_length": 8192}""")
-            )
+                JSONObject("""{"context_length": 8192}"""),
+            ),
         )
         assertEquals(
             16384,
             ModelModalityClassifier.parseContextWindow(
-                JSONObject("""{"n_ctx": 16384}""")
-            )
+                JSONObject("""{"n_ctx": 16384}"""),
+            ),
         )
         assertEquals(
             4096,
             ModelModalityClassifier.parseContextWindow(
-                JSONObject("""{"context_window": 4096, "context_length": 8192}""")
-            )
+                JSONObject("""{"context_window": 4096, "context_length": 8192}"""),
+            ),
         )
         assertEquals(
             0,
-            ModelModalityClassifier.parseContextWindow(JSONObject("""{"context_window": 0}"""))
+            ModelModalityClassifier.parseContextWindow(JSONObject("""{"context_window": 0}""")),
         )
     }
 
     @Test
     fun `modalitiesCsvFromSidecar supports array and any-to-any`() {
-        val multi = ModelModalityClassifier.modalitiesCsvFromSidecar(
-            JSONObject("""{"modalities": ["TEXT_LLM", "VISION"], "modality": "TEXT_LLM"}""")
-        )
+        val multi =
+            ModelModalityClassifier.modalitiesCsvFromSidecar(
+                JSONObject("""{"modalities": ["TEXT_LLM", "VISION"], "modality": "TEXT_LLM"}"""),
+            )
         assertTrue(multi.contains("TEXT_LLM"))
         assertTrue(multi.contains("VISION"))
 
-        val omni = ModelModalityClassifier.modalitiesCsvFromSidecar(
-            JSONObject("""{"modality": "TEXT_LLM", "omni": true}""")
-        )
+        val omni =
+            ModelModalityClassifier.modalitiesCsvFromSidecar(
+                JSONObject("""{"modality": "TEXT_LLM", "omni": true}"""),
+            )
         assertTrue(omni.contains("ANY_TO_ANY"))
     }
 
@@ -283,7 +292,7 @@ class SafModelLoaderTest {
                         }
                     }
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
             File(qwenSubdir, "metadata.json").writeText(
                 """
@@ -293,7 +302,7 @@ class SafModelLoaderTest {
                     "runtime": "geniex_qairt",
                     "precision": "w4a16"
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
 
             val loader = SafModelLoader(mockk<Context>(relaxed = true))
@@ -347,7 +356,9 @@ class SafModelLoaderTest {
             // Subfolder with 4-part GenieX model
             val subDir = File(rootDir, "qwen3_4b-geniex_qairt-w4a16").apply { mkdirs() }
             File(subDir, "metadata.json").apply {
-                writeText("""{"model_id":"qwen3_4b","name":"Qwen3-4B","model_files":{"part1_of_4.bin":{},"part2_of_4.bin":{},"part3_of_4.bin":{},"part4_of_4.bin":{}}}""")
+                writeText(
+                    """{"model_id":"qwen3_4b","name":"Qwen3-4B","model_files":{"part1_of_4.bin":{},"part2_of_4.bin":{},"part3_of_4.bin":{},"part4_of_4.bin":{}}}""",
+                )
             }
             File(subDir, "part1_of_4.bin").apply { writeBytes(ByteArray(2000)) }
             File(subDir, "part2_of_4.bin").apply { writeBytes(ByteArray(2000)) }
@@ -396,40 +407,47 @@ class SafModelLoaderTest {
         every { disabledPrefs.contains("enabled-model") } returns false
 
         val loader = SafModelLoader(context)
-        val input = listOf(
-            org.bindx.runtime.data.db.LocalModelEntity(
-                modelId = "disabled-model",
-                displayName = "Disabled Model",
-                modality = Modality.TEXT_LLM,
-                tier = "NANO",
-                contextWindow = 2048,
-                fileUriString = "file:///models/disabled.gguf",
-                sizeBytes = 1000L,
-                isAvailable = true
-            ),
-            org.bindx.runtime.data.db.LocalModelEntity(
-                modelId = "enabled-model",
-                displayName = "Enabled Model",
-                modality = Modality.TEXT_LLM,
-                tier = "NANO",
-                contextWindow = 2048,
-                fileUriString = "file:///models/enabled.gguf",
-                sizeBytes = 1000L,
-                isAvailable = true
+        val input =
+            listOf(
+                org.bindx.runtime.data.db.LocalModelEntity(
+                    modelId = "disabled-model",
+                    displayName = "Disabled Model",
+                    modality = Modality.TEXT_LLM,
+                    tier = "NANO",
+                    contextWindow = 2048,
+                    fileUriString = "file:///models/disabled.gguf",
+                    sizeBytes = 1000L,
+                    isAvailable = true,
+                ),
+                org.bindx.runtime.data.db.LocalModelEntity(
+                    modelId = "enabled-model",
+                    displayName = "Enabled Model",
+                    modality = Modality.TEXT_LLM,
+                    tier = "NANO",
+                    contextWindow = 2048,
+                    fileUriString = "file:///models/enabled.gguf",
+                    sizeBytes = 1000L,
+                    isAvailable = true,
+                ),
             )
-        )
 
         val output = loader.applyUserOverrides(input)
         assertFalse(output.first { it.modelId == "disabled-model" }.isAvailable)
         assertTrue(output.first { it.modelId == "enabled-model" }.isAvailable)
     }
 
-    private fun writeMinimalLiteRtLm(file: File, vision: Boolean = false, audio: Boolean = false) {
+    private fun writeMinimalLiteRtLm(
+        file: File,
+        vision: Boolean = false,
+        audio: Boolean = false,
+    ) {
         val out = ByteArrayOutputStream()
+
         fun u32(v: Int) {
             val buf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v)
             out.write(buf.array())
         }
+
         fun u64(v: Long) {
             val buf = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(v)
             out.write(buf.array())
@@ -440,7 +458,7 @@ class SafModelLoaderTest {
         u32(1) // version
         u32(5) // flags/subgraph count
         u64(0) // offset to metadata
-        
+
         // Metadata payload
         val metaStrings = mutableListOf("tf_lite_prefill_decode", "tf_lite_embedder", "The ODML Authors")
         if (vision) {
@@ -457,7 +475,10 @@ class SafModelLoaderTest {
         file.writeBytes(out.toByteArray())
     }
 
-    private fun writeMinimalZipLiteRt(file: File, vision: Boolean = false) {
+    private fun writeMinimalZipLiteRt(
+        file: File,
+        vision: Boolean = false,
+    ) {
         val out = java.io.FileOutputStream(file)
         val zos = java.util.zip.ZipOutputStream(out)
         zos.putNextEntry(java.util.zip.ZipEntry("manifest.json"))
@@ -488,7 +509,10 @@ class SafModelLoaderTest {
             val model = models[0]
             assertEquals(Modality.TEXT_LLM, model.modality)
             assertTrue("Expected modalitiesCsv to contain VISION: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.VISION))
-            assertTrue("Expected modalitiesCsv to contain TEXT_LLM: ${model.modalitiesCsv}", model.modalitiesCsv.contains(Modality.TEXT_LLM))
+            assertTrue(
+                "Expected modalitiesCsv to contain TEXT_LLM: ${model.modalitiesCsv}",
+                model.modalitiesCsv.contains(Modality.TEXT_LLM),
+            )
             assertNull("Monolithic .litertlm must have null pairedProjectorUriString", model.pairedProjectorUriString)
             assertTrue(model.isAvailable)
         } finally {
@@ -559,25 +583,27 @@ class SafModelLoaderTest {
 
     @Test
     fun `huggingface model_index json classifies as TEXT_TO_IMAGE`() {
-        val hfJson = JSONObject(
-            """
-            {
-              "_class_name": "StableDiffusionPipeline",
-              "_diffusers_version": "0.24.0.dev0",
-              "scheduler": ["diffusers", "EulerDiscreteScheduler"],
-              "unet": ["diffusers", "UNet2DConditionModel"]
-            }
-            """.trimIndent()
-        )
+        val hfJson =
+            JSONObject(
+                """
+                {
+                  "_class_name": "StableDiffusionPipeline",
+                  "_diffusers_version": "0.24.0.dev0",
+                  "scheduler": ["diffusers", "EulerDiscreteScheduler"],
+                  "unet": ["diffusers", "UNet2DConditionModel"]
+                }
+                """.trimIndent(),
+            )
         val modality = ModelModalityClassifier.classifyFromSidecar(hfJson)
         assertEquals(Modality.TEXT_TO_IMAGE, modality)
     }
 
     @Test
     fun `huggingface pipeline_tag text-to-image classifies as TEXT_TO_IMAGE`() {
-        val hfJson = JSONObject(
-            """{"pipeline_tag": "text-to-image"}"""
-        )
+        val hfJson =
+            JSONObject(
+                """{"pipeline_tag": "text-to-image"}""",
+            )
         val modality = ModelModalityClassifier.classifyFromSidecar(hfJson)
         assertEquals(Modality.TEXT_TO_IMAGE, modality)
     }
@@ -592,7 +618,7 @@ class SafModelLoaderTest {
                   "_class_name": "StableDiffusionPipeline",
                   "_diffusers_version": "0.24.0.dev0"
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
             File(dir, "sd_turbo-f16-q4_0.gguf").writeBytes(byteArrayOf(0, 1, 2, 3))
 
@@ -611,22 +637,23 @@ class SafModelLoaderTest {
 
     @Test
     fun `qualcomm ai hub metadata with use_case Image Generation classifies as Modality IMAGE_DIFFUSION`() {
-        val json = JSONObject(
-            """
-            {
-              "model_id": "stable_diffusion_v1_5",
-              "model_name": "Stable-Diffusion-v1.5",
-              "runtime": "qnn_context_binary",
-              "precision": "w8a16",
-              "use_case": "Image Generation",
-              "model_files": {
-                "text_encoder.bin": {},
-                "unet.bin": {},
-                "vae.bin": {}
-              }
-            }
-            """.trimIndent()
-        )
+        val json =
+            JSONObject(
+                """
+                {
+                  "model_id": "stable_diffusion_v1_5",
+                  "model_name": "Stable-Diffusion-v1.5",
+                  "runtime": "qnn_context_binary",
+                  "precision": "w8a16",
+                  "use_case": "Image Generation",
+                  "model_files": {
+                    "text_encoder.bin": {},
+                    "unet.bin": {},
+                    "vae.bin": {}
+                  }
+                }
+                """.trimIndent(),
+            )
         val modality = ModelModalityClassifier.classifyFromSidecar(json)
         assertEquals(Modality.IMAGE_DIFFUSION, modality)
     }
@@ -649,7 +676,7 @@ class SafModelLoaderTest {
                     "vae.bin": {}
                   }
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
             File(dir, "text_encoder.bin").writeBytes(byteArrayOf(1, 2, 3))
             File(dir, "unet.bin").writeBytes(byteArrayOf(4, 5, 6))
@@ -671,5 +698,3 @@ class SafModelLoaderTest {
         }
     }
 }
-
-

@@ -4,9 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -45,7 +45,7 @@ fun ChatMessageItem(
     initiallyExpandedThinking: Boolean = true,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val node = item.node
     val isUser = node.sender == "USER"
@@ -55,7 +55,7 @@ fun ChatMessageItem(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
     ) {
         if (isUser) {
             // USER MESSAGE BUBBLE
@@ -64,10 +64,10 @@ fun ChatMessageItem(
                     topStart = 18.dp,
                     topEnd = 18.dp,
                     bottomStart = 18.dp,
-                    bottomEnd = 4.dp
+                    bottomEnd = 4.dp,
                 ),
                 color = Color(0xFF1E3A5F),
-                modifier = Modifier.widthIn(max = 320.dp)
+                modifier = Modifier.widthIn(max = 320.dp),
             ) {
                 Column(modifier = Modifier.padding(12.dp)) {
                     // Attachments preview inside bubble
@@ -75,7 +75,7 @@ fun ChatMessageItem(
                         DisableSelection {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(bottom = 6.dp)
+                                modifier = Modifier.padding(bottom = 6.dp),
                             ) {
                                 for (att in node.attachments) {
                                     if (att.mimeType.startsWith("image/") && !att.uriString.isNullOrBlank()) {
@@ -85,21 +85,21 @@ fun ChatMessageItem(
                                             detailLines = ImagePanelDetails.linesForUpload(
                                                 att.sourceKind,
                                                 att.sourceLabel,
-                                                att.name
-                                            )
+                                                att.name,
+                                            ),
                                         )
                                     } else {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
                                                 .background(Color(0xFF122238), RoundedCornerShape(8.dp))
-                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
                                         ) {
                                             Icon(
                                                 if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
                                                 contentDescription = null,
                                                 tint = Color(0xFF80D8FF),
-                                                modifier = Modifier.size(14.dp)
+                                                modifier = Modifier.size(14.dp),
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
@@ -114,14 +114,14 @@ fun ChatMessageItem(
                         ConversationalClipboardManager.tagBubbleText(
                             bubbleId = "user_${node.id}",
                             speakerLabel = "User",
-                            text = node.text
+                            text = node.text,
                         )
                     }
                     Text(
                         text = taggedUserText,
                         color = Color.White,
                         fontSize = 14.sp,
-                        lineHeight = 20.sp
+                        lineHeight = 20.sp,
                     )
                 }
             }
@@ -130,12 +130,12 @@ fun ChatMessageItem(
             DisableSelection {
                 Row(
                     modifier = Modifier.padding(top = 2.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (item.branchTotal > 1) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 6.dp)
+                            modifier = Modifier.padding(end = 6.dp),
                         ) {
                             IconButton(
                                 onClick = {
@@ -144,20 +144,20 @@ fun ChatMessageItem(
                                     }
                                 },
                                 enabled = item.branchIndex > 1,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
                                     Icons.Default.ChevronLeft,
                                     contentDescription = "Previous Branch",
                                     tint = if (item.branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
 
                             Text(
                                 text = "${item.branchIndex}/${item.branchTotal}",
                                 fontSize = 11.sp,
-                                color = Color(0xFF9E9E9E)
+                                color = Color(0xFF9E9E9E),
                             )
 
                             IconButton(
@@ -167,13 +167,13 @@ fun ChatMessageItem(
                                     }
                                 },
                                 enabled = item.branchIndex < item.branchTotal,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
                                     Icons.Default.ChevronRight,
                                     contentDescription = "Next Branch",
                                     tint = if (item.branchIndex < item.branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }
@@ -181,13 +181,13 @@ fun ChatMessageItem(
 
                     IconButton(
                         onClick = { onEditPrompt(node.id, node.text) },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(24.dp),
                     ) {
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = "Edit Prompt to Branch",
                             tint = Color(0xFF9E9E9E),
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
@@ -196,9 +196,9 @@ fun ChatMessageItem(
             // ASSISTANT MESSAGE
             val rawRoute = node.route ?: "Assistant"
             val isCloud = rawRoute.contains("Cloud", ignoreCase = true) ||
-                    rawRoute.contains("Internet", ignoreCase = true) ||
-                    rawRoute.contains("Gateway", ignoreCase = true) ||
-                    rawRoute.contains("Gemini", ignoreCase = true)
+                rawRoute.contains("Internet", ignoreCase = true) ||
+                rawRoute.contains("Gateway", ignoreCase = true) ||
+                rawRoute.contains("Gemini", ignoreCase = true)
             val cleanRoute = rawRoute
                 .substringBefore(" | Gen:") // ENG-05.2.1: progress belongs in bubble, not model title
                 .replace("(Local CPU)", "• CPU")
@@ -210,25 +210,25 @@ fun ChatMessageItem(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(end = 24.dp)
+                    .padding(end = 24.dp),
             ) {
                 // Header with subtle privacy badge & route
                 DisableSelection {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp)
+                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Default.Hub,
                                     contentDescription = null,
                                     tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
-                                    modifier = Modifier.size(12.dp)
+                                    modifier = Modifier.size(12.dp),
                                 )
                             }
                         }
@@ -240,20 +240,20 @@ fun ChatMessageItem(
                             color = Color(0xFF90A4AE),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     if (isCloud) Icons.Default.Cloud else Icons.Default.Shield,
                                     contentDescription = if (isCloud) "Cloud" else "On-Device",
                                     tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(11.dp),
                                 )
                             }
                         }
@@ -267,7 +267,7 @@ fun ChatMessageItem(
                         initiallyExpanded = initiallyExpandedThinking,
                         isStillThinking = node.isGenerating && node.text.isBlank(),
                         bubbleId = "think_${node.id}",
-                        speakerLabel = "Thinking Process"
+                        speakerLabel = "Thinking Process",
                     )
                 }
 
@@ -278,12 +278,12 @@ fun ChatMessageItem(
                             topStart = 4.dp,
                             topEnd = 16.dp,
                             bottomStart = 16.dp,
-                            bottomEnd = 16.dp
+                            bottomEnd = 16.dp,
                         ),
                         color = if (node.isError) Color(0xFF2D1B1B) else Color(0xFF212121),
                         contentColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
                         border = if (node.isError) BorderStroke(1.dp, Color(0xFFEF5350).copy(alpha = 0.5f)) else null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             val cleanModelName = cleanRoute.ifBlank { "Assistant" }
@@ -294,7 +294,7 @@ fun ChatMessageItem(
                                 bubbleId = "ai_${node.id}",
                                 speakerLabel = cleanModelName,
                                 latencyMs = node.latencyMs,
-                                showMetrics = showMetrics
+                                showMetrics = showMetrics,
                             )
                         }
                     }
@@ -305,7 +305,7 @@ fun ChatMessageItem(
                         DisableSelection {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                                modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                             ) {
                                 val loadMs = node.loadDurationMs
                                 val genMs = if (loadMs > 0L) (node.latencyMs - loadMs).coerceAtLeast(0L) else node.latencyMs
@@ -319,7 +319,7 @@ fun ChatMessageItem(
                                     text = metricsText,
                                     fontSize = 11.sp,
                                     color = Color(0xFF78909C),
-                                    fontWeight = FontWeight.Normal
+                                    fontWeight = FontWeight.Normal,
                                 )
                             }
                         }
@@ -327,24 +327,24 @@ fun ChatMessageItem(
                 } else if (node.isGenerating && node.thinkingText.isNullOrBlank()) {
                     // Engaging cycling generating placeholder
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
-                            cleanRoute.contains("diffusion", ignoreCase = true) ||
-                            cleanRoute.contains("sdm", ignoreCase = true)
+                        cleanRoute.contains("diffusion", ignoreCase = true) ||
+                        cleanRoute.contains("sdm", ignoreCase = true)
                     DisableSelection {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            modifier = Modifier.padding(vertical = 6.dp),
                         ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(14.dp),
                                 strokeWidth = 2.dp,
-                                color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6)
+                                color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             EngagingStatusText(
                                 isImage = isImage,
                                 fontSize = 12.sp,
                                 color = Color(0xFFB0BEC5),
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                     }
@@ -358,7 +358,7 @@ fun ChatMessageItem(
                         Row(
                             modifier = Modifier.padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             IconButton(
                                 onClick = {
@@ -367,7 +367,7 @@ fun ChatMessageItem(
                                     clipboard.setPrimaryClip(clip)
                                     Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
                                 },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
                             }
@@ -387,52 +387,55 @@ fun ChatMessageItem(
                                         .size(28.dp)
                                         .combinedClickable(
                                             onClick = { onSpeakToggle(node.id, speakableText) },
-                                            onLongClick = { onSpeakRestart(node.id, speakableText) }
+                                            onLongClick = { onSpeakRestart(node.id, speakableText) },
                                         ),
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     when {
                                         isLoadingThis -> CircularProgressIndicator(
                                             modifier = Modifier.size(14.dp),
                                             strokeWidth = 2.dp,
-                                            color = speakTint
+                                            color = speakTint,
                                         )
+
                                         isPlayingThis -> Icon(
                                             Icons.Default.Pause,
                                             contentDescription = "Pause playback",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(16.dp),
                                         )
+
                                         isPausedThis -> Icon(
                                             Icons.Default.PlayArrow,
                                             contentDescription = "Resume playback",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(16.dp),
                                         )
+
                                         else -> Icon(
                                             Icons.Default.VolumeUp,
                                             contentDescription = "Read aloud",
                                             tint = speakTint,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(16.dp),
                                         )
                                     }
                                 }
                                 IconButton(
                                     onClick = { onSpeakRestart(node.id, speakableText) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(28.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.Replay,
                                         contentDescription = "Restart from beginning",
                                         tint = speakTint,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
 
                             IconButton(
                                 onClick = { onRetry(node.id) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
                             }
@@ -444,7 +447,6 @@ fun ChatMessageItem(
     }
 }
 
-
 /** Strip image markdown / data URIs / progress markers; leftover prose is speakable. */
 internal fun speakableTranscriptText(raw: String): String {
     var s = raw
@@ -454,4 +456,3 @@ internal fun speakableTranscriptText(raw: String): String {
     s = s.replace(Regex("""\*[^*\n]+\*"""), " ")
     return s.replace(Regex("""\s+"""), " ").trim()
 }
-

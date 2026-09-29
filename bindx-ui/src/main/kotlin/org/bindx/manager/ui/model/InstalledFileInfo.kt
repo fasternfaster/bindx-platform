@@ -5,5 +5,5 @@ import androidx.documentfile.provider.DocumentFile
 data class InstalledFileInfo(
     val name: String,
     val sizeBytes: Long,
-    val documentFile: DocumentFile
+    val documentFile: DocumentFile,
 )

@@ -11,12 +11,11 @@ internal data class SherpaPackInfo(
     val totalSize: Long,
     val complete: Boolean,
     val missing: List<String>,
-    val componentUris: Set<String>
+    val componentUris: Set<String>,
 )
 
 internal object SherpaPackGrouper {
-    fun isComponent(name: String) =
-        isEncoder(name) || isDecoder(name) || isJoiner(name) || isTokens(name)
+    fun isComponent(name: String) = isEncoder(name) || isDecoder(name) || isJoiner(name) || isTokens(name)
 
     fun group(scannedFiles: List<ScannedFile>): Map<String, SherpaPackInfo> {
         val sherpaPacksByDir = mutableMapOf<String, SherpaPackInfo>()
@@ -41,40 +40,42 @@ internal object SherpaPackGrouper {
 
             val components = enc + dec + joi + tok
             val anchor = components.firstOrNull() ?: return@forEach
-            val directoryUri = when {
-                anchor.uriString.contains("://") && anchor.uriString.contains("/") ->
-                    anchor.uriString.substringBeforeLast('/')
-                else ->
-                    anchor.uriString.substringBeforeLast('\\').substringBeforeLast('/')
-            }
+            val directoryUri =
+                when {
+                    anchor.uriString.contains("://") && anchor.uriString.contains("/") -> {
+                        anchor.uriString.substringBeforeLast('/')
+                    }
+
+                    else -> {
+                        anchor.uriString.substringBeforeLast('\\').substringBeforeLast('/')
+                    }
+                }
             val totalSize = components.sumOf { it.length }
-            val info = SherpaPackInfo(
-                dirKey = dirKey,
-                parentDirName = anchor.parentDirName,
-                directoryUri = directoryUri,
-                totalSize = totalSize,
-                complete = complete,
-                missing = missing,
-                componentUris = components.map { it.uriString }.toSet()
-            )
+            val info =
+                SherpaPackInfo(
+                    dirKey = dirKey,
+                    parentDirName = anchor.parentDirName,
+                    directoryUri = directoryUri,
+                    totalSize = totalSize,
+                    complete = complete,
+                    missing = missing,
+                    componentUris = components.map { it.uriString }.toSet(),
+                )
             sherpaPacksByDir[dirKey] = info
             anchor.parentDirName?.let { sherpaPacksByDir.putIfAbsent(it, info) }
             android.util.Log.i(
                 "SafModelLoader",
-                "Sherpa pack dirKey=$dirKey complete=$complete missing=$missing size=$totalSize uri=$directoryUri"
+                "Sherpa pack dirKey=$dirKey complete=$complete missing=$missing size=$totalSize uri=$directoryUri",
             )
         }
         return sherpaPacksByDir
     }
 
-    private fun isEncoder(name: String) =
-        name.endsWith(".onnx", ignoreCase = true) && name.contains("encoder", ignoreCase = true)
+    private fun isEncoder(name: String) = name.endsWith(".onnx", ignoreCase = true) && name.contains("encoder", ignoreCase = true)
 
-    private fun isDecoder(name: String) =
-        name.endsWith(".onnx", ignoreCase = true) && name.contains("decoder", ignoreCase = true)
+    private fun isDecoder(name: String) = name.endsWith(".onnx", ignoreCase = true) && name.contains("decoder", ignoreCase = true)
 
-    private fun isJoiner(name: String) =
-        name.endsWith(".onnx", ignoreCase = true) && name.contains("joiner", ignoreCase = true)
+    private fun isJoiner(name: String) = name.endsWith(".onnx", ignoreCase = true) && name.contains("joiner", ignoreCase = true)
 
     private fun isTokens(name: String): Boolean {
         val lower = name.lowercase()

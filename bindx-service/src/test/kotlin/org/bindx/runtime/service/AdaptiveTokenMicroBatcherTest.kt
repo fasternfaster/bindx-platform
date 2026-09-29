@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AdaptiveTokenMicroBatcherTest {
-
     @Test
     fun `flushes when reaching max batch token count`() {
         val flushed = mutableListOf<String>()
@@ -60,13 +59,14 @@ class AdaptiveTokenMicroBatcherTest {
         val flushed = mutableListOf<String>()
         var now = 1_000L
         val manual = ManualSchedule()
-        val batcher = batcher(
-            maxBatchTokens = 10,
-            maxFlushDelayMs = 25L,
-            clock = { now },
-            manual = manual,
-            flushed = flushed
-        )
+        val batcher =
+            batcher(
+                maxBatchTokens = 10,
+                maxFlushDelayMs = 25L,
+                clock = { now },
+                manual = manual,
+                flushed = flushed,
+            )
 
         batcher.offer("First")
         assertEquals(0, flushed.size)
@@ -81,13 +81,14 @@ class AdaptiveTokenMicroBatcherTest {
         val flushed = mutableListOf<String>()
         var now = 1_000L
         val manual = ManualSchedule()
-        val batcher = batcher(
-            maxBatchTokens = 10,
-            maxFlushDelayMs = 25L,
-            clock = { now },
-            manual = manual,
-            flushed = flushed
-        )
+        val batcher =
+            batcher(
+                maxBatchTokens = 10,
+                maxFlushDelayMs = 25L,
+                clock = { now },
+                manual = manual,
+                flushed = flushed,
+            )
 
         batcher.offer("One")
         now = 1_025L
@@ -103,13 +104,14 @@ class AdaptiveTokenMicroBatcherTest {
         val flushed = mutableListOf<String>()
         var now = 1_000L
         val manual = ManualSchedule()
-        val batcher = batcher(
-            maxBatchTokens = 10,
-            maxFlushDelayMs = 25L,
-            clock = { now },
-            manual = manual,
-            flushed = flushed
-        )
+        val batcher =
+            batcher(
+                maxBatchTokens = 10,
+                maxFlushDelayMs = 25L,
+                clock = { now },
+                manual = manual,
+                flushed = flushed,
+            )
 
         batcher.offer("skip")
         now = 1_025L
@@ -132,24 +134,25 @@ class AdaptiveTokenMicroBatcherTest {
         maxFlushDelayMs: Long,
         clock: () -> Long = { 1_000L },
         manual: ManualSchedule = ManualSchedule(),
-        flushed: MutableList<String>
-    ): AdaptiveTokenMicroBatcher {
-        return AdaptiveTokenMicroBatcher(
-            maxBatchTokens = maxBatchTokens,
-            maxFlushDelayMs = maxFlushDelayMs,
-            clock = clock,
-            schedule = manual::schedule
-        ) { chunk ->
-            flushed.add(chunk)
-            true
-        }
+        flushed: MutableList<String>,
+    ): AdaptiveTokenMicroBatcher = AdaptiveTokenMicroBatcher(
+        maxBatchTokens = maxBatchTokens,
+        maxFlushDelayMs = maxFlushDelayMs,
+        clock = clock,
+        schedule = manual::schedule,
+    ) { chunk ->
+        flushed.add(chunk)
+        true
     }
 
     private class ManualSchedule {
         private var generation = 0
         private var pending: (() -> Unit)? = null
 
-        fun schedule(delayMs: Long, task: () -> Unit): () -> Unit {
+        fun schedule(
+            delayMs: Long,
+            task: () -> Unit,
+        ): () -> Unit {
             val gen = ++generation
             pending = task
             return {

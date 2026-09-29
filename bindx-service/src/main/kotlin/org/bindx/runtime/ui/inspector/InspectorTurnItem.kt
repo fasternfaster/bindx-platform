@@ -26,11 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.data.db.AppliedImageGenSettings
-import org.bindx.runtime.data.db.InferenceAuditLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.bindx.runtime.data.db.AppliedImageGenSettings
+import org.bindx.runtime.data.db.InferenceAuditLog
 
 @Composable
 fun NormalChatTurnItem(
@@ -43,7 +43,7 @@ fun NormalChatTurnItem(
     showVoiceDetails: Boolean = false,
     sessionId: String? = null,
     sessionHeader: String? = null,
-    isSystemPromptSameAsPrevious: Boolean = false
+    isSystemPromptSameAsPrevious: Boolean = false,
 ) {
     // 1. Separate System Prompt from User Prompt
     var showHiddenSystem by remember { mutableStateOf(false) }
@@ -55,11 +55,15 @@ fun NormalChatTurnItem(
         log.systemPrompt
     } else if (hasSystemInPrompt) {
         rawPrompt.substringAfter("System: ").substringBefore("\n\n").trim()
-    } else null
+    } else {
+        null
+    }
 
     val rawUserPrompt = if (hasSystemInPrompt && rawPrompt.contains("\n\n")) {
         rawPrompt.substringAfter("\n\n").trim()
-    } else rawPrompt
+    } else {
+        rawPrompt
+    }
 
     val (previousContext, currentPrompt) = parsePromptContext(rawUserPrompt)
 
@@ -74,7 +78,7 @@ fun NormalChatTurnItem(
             .background(Color(0xFF10151C), RoundedCornerShape(10.dp))
             .border(BorderStroke(1.dp, Color(0xFF1E2836)), RoundedCornerShape(10.dp))
             .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // A. Optional System Prompt (if present and not identical to previous turn in session)
         if (!systemText.isNullOrBlank() && !isSystemPromptSameAsPrevious) {
@@ -84,11 +88,11 @@ fun NormalChatTurnItem(
                         shape = RoundedCornerShape(6.dp),
                         color = Color(0xFF1C2530),
                         border = BorderStroke(1.dp, Color(0xFF2C394A)),
-                        modifier = Modifier.clickable { showHiddenSystem = true }
+                        modifier = Modifier.clickable { showHiddenSystem = true },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(12.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -101,7 +105,7 @@ fun NormalChatTurnItem(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFF1B2633),
                     border = BorderStroke(1.dp, Color(0xFF334458)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(8.dp)) {
                         DisableSelection {
@@ -110,7 +114,7 @@ fun NormalChatTurnItem(
                                     .fillMaxWidth()
                                     .clickable { if (hideSystemPrompts) showHiddenSystem = false },
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(13.dp))
@@ -129,7 +133,7 @@ fun NormalChatTurnItem(
                                 speakerLabel = "System Prompt",
                                 sessionId = sessionId,
                                 sessionHeader = sessionHeader,
-                                text = systemText
+                                text = systemText,
                             )
                         }
                         Text(taggedSystem, fontSize = 11.sp, color = Color(0xFFCFD8DC))
@@ -144,7 +148,7 @@ fun NormalChatTurnItem(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFF131D28),
                 border = BorderStroke(1.dp, Color(0xFF223244)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     DisableSelection {
@@ -153,23 +157,23 @@ fun NormalChatTurnItem(
                                 .fillMaxWidth()
                                 .clickable { isPreviousContextExpanded = !isPreviousContextExpanded },
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f, fill = false),
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
                                     color = Color(0xFF1B2836),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             Icons.Default.History,
                                             contentDescription = null,
                                             tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(10.dp)
+                                            modifier = Modifier.size(10.dp),
                                         )
                                     }
                                 }
@@ -180,14 +184,14 @@ fun NormalChatTurnItem(
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFF80D8FF),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             Icon(
                                 if (isPreviousContextExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = null,
                                 tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -200,14 +204,14 @@ fun NormalChatTurnItem(
                                 speakerLabel = "Previous Context",
                                 sessionId = sessionId,
                                 sessionHeader = sessionHeader,
-                                text = previousContext
+                                text = previousContext,
                             )
                         }
                         Text(
                             text = taggedContext,
                             fontSize = 11.sp,
                             color = Color(0xFFCFD8DC),
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
                         )
                     }
                 }
@@ -217,13 +221,13 @@ fun NormalChatTurnItem(
         // C. User Prompt Bubble (Right-biased normal chat bubble)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.End,
         ) {
             Surface(
                 shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 2.dp),
                 color = Color(0xFF1B3A57),
                 border = BorderStroke(1.dp, Color(0xFF2C537A)),
-                modifier = Modifier.widthIn(max = 280.dp)
+                modifier = Modifier.widthIn(max = 280.dp),
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     DisableSelection {
@@ -232,7 +236,7 @@ fun NormalChatTurnItem(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF80D8FF),
-                            modifier = Modifier.padding(bottom = 2.dp)
+                            modifier = Modifier.padding(bottom = 2.dp),
                         )
                     }
                     InspectorRichMediaContent(
@@ -242,7 +246,7 @@ fun NormalChatTurnItem(
                         bubbleId = "user_${log.id}",
                         speakerLabel = "User",
                         sessionId = sessionId,
-                        sessionHeader = sessionHeader
+                        sessionHeader = sessionHeader,
                     )
                     // User-turn STT: always attach chrome when coalesce found a preceding STT row.
                     // Speak bar when mic WAV exists; otherwise show retention hint (Keep user voice).
@@ -251,7 +255,7 @@ fun NormalChatTurnItem(
                         DisableSelection {
                             SttVoiceChrome(
                                 stt = precedingStt,
-                                showDetails = showVoiceDetails
+                                showDetails = showVoiceDetails,
                             )
                         }
                     }
@@ -264,34 +268,34 @@ fun NormalChatTurnItem(
             shape = RoundedCornerShape(topStart = 2.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 14.dp),
             color = Color(0xFF152019),
             border = BorderStroke(1.dp, Color(0xFF223629)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
                 // Assistant Header with Hub mesh icon & route
                 val isCloud = log.routeUsed.contains("Cloud", ignoreCase = true) ||
-                        log.routeUsed.contains("Internet", ignoreCase = true) ||
-                        log.routeUsed.contains("Gateway", ignoreCase = true)
+                    log.routeUsed.contains("Internet", ignoreCase = true) ||
+                    log.routeUsed.contains("Gateway", ignoreCase = true)
                 DisableSelection {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false),
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
                                 color = if (isCloud) Color(0xFF3E2723) else Color(0xFF203828),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.Hub,
                                         contentDescription = null,
                                         tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
-                                        modifier = Modifier.size(10.dp)
+                                        modifier = Modifier.size(10.dp),
                                     )
                                 }
                             }
@@ -302,14 +306,14 @@ fun NormalChatTurnItem(
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(log.timestamp)),
                             fontSize = 10.sp,
-                            color = Color(0xFF78909C)
+                            color = Color(0xFF78909C),
                         )
                     }
                 }
@@ -323,11 +327,11 @@ fun NormalChatTurnItem(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFF1E2830),
                                 border = BorderStroke(1.dp, Color(0xFF2C3946)),
-                                modifier = Modifier.clickable { showHiddenThinking = true }
+                                modifier = Modifier.clickable { showHiddenThinking = true },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -340,7 +344,7 @@ fun NormalChatTurnItem(
                             shape = RoundedCornerShape(6.dp),
                             color = Color(0xFF141C22),
                             border = BorderStroke(1.dp, Color(0xFF263644)),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Column(modifier = Modifier.padding(8.dp)) {
                                 DisableSelection {
@@ -349,7 +353,7 @@ fun NormalChatTurnItem(
                                             .fillMaxWidth()
                                             .clickable { if (hideThinkingTraces) showHiddenThinking = false },
                                         horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
@@ -368,7 +372,7 @@ fun NormalChatTurnItem(
                                         speakerLabel = "Thinking Process",
                                         sessionId = sessionId,
                                         sessionHeader = sessionHeader,
-                                        text = thinkingText
+                                        text = thinkingText,
                                     )
                                 }
                                 Text(taggedThinking, fontSize = 11.sp, color = Color(0xFFB0BEC5), lineHeight = 15.sp)
@@ -381,7 +385,7 @@ fun NormalChatTurnItem(
                 Spacer(modifier = Modifier.height(6.dp))
                 val cleanModel = log.routeUsed.replace("Local ", "").trim().ifBlank { "Assistant" }
                 val isImageTurn = log.modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
-                        log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
+                    log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
                 val appliedImage = remember(log.id, log.appliedParamsJson) {
                     AppliedImageGenSettings.fromJson(log.appliedParamsJson)
                 }
@@ -394,7 +398,7 @@ fun NormalChatTurnItem(
                     sessionId = sessionId,
                     sessionHeader = sessionHeader,
                     durationMs = log.durationMs,
-                    detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList()
+                    detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList(),
                 )
 
                 // Footer metrics: duration, speed, token counts
@@ -407,13 +411,20 @@ fun NormalChatTurnItem(
                     log.appliedParamsJson
                         ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
                         ?: 0L
-                } catch (_: Exception) { 0L }
+                } catch (_: Exception) {
+                    0L
+                }
                 val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
                     String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
-                } else null
+                } else {
+                    null
+                }
                 val timingLabel = buildString {
-                    if (loadMs > 0L) append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
-                    else append("⏱️ ${log.durationMs}ms")
+                    if (loadMs > 0L) {
+                        append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
+                    } else {
+                        append("⏱️ ${log.durationMs}ms")
+                    }
                     if (tokensPerSec != null) append(" • ⚡ $tokensPerSec")
                 }
 
@@ -421,17 +432,17 @@ fun NormalChatTurnItem(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = timingLabel,
                             fontSize = 10.sp,
-                            color = Color(0xFF81C784)
+                            color = Color(0xFF81C784),
                         )
                         Text(
                             text = if (isImageTurn) "Image Generation" else "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
                             fontSize = 10.sp,
-                            color = Color(0xFF78909C)
+                            color = Color(0xFF78909C),
                         )
                     }
                 }
@@ -447,7 +458,7 @@ fun NormalChatTurnItem(
                         VoiceChromeRow(
                             ttsChunks = ttsChunks,
                             precedingStt = null,
-                            showDetails = showVoiceDetails
+                            showDetails = showVoiceDetails,
                         )
                     }
                 }
@@ -455,8 +466,6 @@ fun NormalChatTurnItem(
         }
     }
 }
-
-
 
 /**
  * Compact TTS/STT row when not attached to a text turn.
@@ -467,7 +476,7 @@ fun CompactVoiceTurnItem(
     chunks: List<InferenceAuditLog>,
     showVoiceDetails: Boolean = true,
     sessionId: String? = null,
-    sessionHeader: String? = null
+    sessionHeader: String? = null,
 ) {
     if (chunks.isEmpty()) return
     val primary = chunks.first()
@@ -486,13 +495,13 @@ fun CompactVoiceTurnItem(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start
+        horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.Start,
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = bg,
             border = BorderStroke(1.dp, border),
-            modifier = Modifier.widthIn(max = 340.dp)
+            modifier = Modifier.widthIn(max = 340.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 val voiceSpeaker = if (isTts) primary.routeUsed.replace("Local ", "").trim().ifBlank { "TTS" } else "User Voice"
@@ -503,14 +512,14 @@ fun CompactVoiceTurnItem(
                         speakerLabel = voiceSpeaker,
                         sessionId = sessionId,
                         sessionHeader = sessionHeader,
-                        text = displayText
+                        text = displayText,
                     )
                 }
                 Text(
                     text = taggedVoice,
                     fontSize = if (spokenText.isNotBlank()) 13.sp else 12.sp,
                     color = if (spokenText.isNotBlank()) (if (isTts) Color(0xFFE8F5E9) else Color.White) else Color.Gray,
-                    lineHeight = 18.sp
+                    lineHeight = 18.sp,
                 )
 
                 DisableSelection {
@@ -519,13 +528,13 @@ fun CompactVoiceTurnItem(
                         VoiceChromeRow(
                             ttsChunks = chunks,
                             precedingStt = null,
-                            showDetails = showVoiceDetails
+                            showDetails = showVoiceDetails,
                         )
                     } else {
                         VoiceChromeRow(
                             ttsChunks = emptyList(),
                             precedingStt = primary,
-                            showDetails = showVoiceDetails
+                            showDetails = showVoiceDetails,
                         )
                     }
                     if (!showVoiceDetails) {
@@ -533,7 +542,7 @@ fun CompactVoiceTurnItem(
                             timeLabel,
                             fontSize = 10.sp,
                             color = Color(0xFF78909C),
-                            modifier = Modifier.padding(top = 2.dp)
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -546,7 +555,7 @@ fun CompactVoiceTurnItem(
 fun VoiceChromeRow(
     ttsChunks: List<InferenceAuditLog>,
     precedingStt: InferenceAuditLog?,
-    showDetails: Boolean = false
+    showDetails: Boolean = false,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (ttsChunks.isNotEmpty()) {
@@ -561,7 +570,7 @@ fun VoiceChromeRow(
 @Composable
 fun TtsVoiceChrome(
     ttsChunks: List<InferenceAuditLog>,
-    showDetails: Boolean
+    showDetails: Boolean,
 ) {
     if (ttsChunks.isEmpty()) return
     val hints = ttsChunks.flatMap { extractAudioPathHints(it.responseText) }
@@ -573,17 +582,17 @@ fun TtsVoiceChrome(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
                     Icons.Default.RecordVoiceOver,
                     contentDescription = null,
                     tint = Color(0xFF81C784),
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(14.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -592,11 +601,11 @@ fun TtsVoiceChrome(
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF81C784),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             InspectorSpeakBar(
-                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } }
+                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } },
             )
         }
         val avgLabel = if (ttsChunks.size > 1) "Avg tokens/sec" else "Tokens/sec"
@@ -614,16 +623,16 @@ fun TtsVoiceChrome(
                     if (spoken.isNotEmpty()) add("  text: $spoken")
                     extractAudioPathHints(c.responseText).forEach { add("  file: $it") }
                 }
-            }
+            },
         )
     } else {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.End,
         ) {
             InspectorSpeakBar(
-                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } }
+                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } },
             )
         }
     }
@@ -632,7 +641,7 @@ fun TtsVoiceChrome(
 @Composable
 fun SttVoiceChrome(
     stt: InferenceAuditLog,
-    showDetails: Boolean
+    showDetails: Boolean,
 ) {
     val hints = extractAudioPathHints(stt.promptText) + extractAudioPathHints(stt.responseText)
     val hasReplay = hints.isNotEmpty()
@@ -643,10 +652,12 @@ fun SttVoiceChrome(
             extractAudioPathHints(stt.promptText).isNotEmpty() ||
                 stt.promptText!!.contains("data:audio")
             ) -> stt.promptText!!
+
         !stt.responseText.isNullOrBlank() && (
             extractAudioPathHints(stt.responseText).isNotEmpty() ||
                 stt.responseText!!.contains("data:audio")
             ) -> stt.responseText!!
+
         else -> hints.joinToString(" ") { "file:$it" }
     }
     if (showDetails) {
@@ -654,17 +665,17 @@ fun SttVoiceChrome(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
                     Icons.Default.Mic,
                     contentDescription = null,
                     tint = Color(0xFF80D8FF),
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(14.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
@@ -673,7 +684,7 @@ fun SttVoiceChrome(
                     fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF80D8FF),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -698,17 +709,16 @@ fun SttVoiceChrome(
                 if (transcript.isNotEmpty()) add("Transcript: $transcript")
                 hints.forEach { add("file: $it") }
                 add("Note: $retainedNote")
-            }
+            },
         )
     } else if (hasReplay) {
         // Voice details OFF: compact speaker / pause / replay only.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.End,
         ) {
             InspectorSpeakBar(audioHints = hints)
         }
     }
 }
-

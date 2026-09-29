@@ -17,7 +17,7 @@ import org.bindx.chat.data.SessionSummary
 
 class SessionCoordinator(
     private val context: Context,
-    private val sessionManager: ChatSessionManager
+    private val sessionManager: ChatSessionManager,
 ) {
     var conversationTree: ConversationTree by mutableStateOf(ConversationTree())
         private set
@@ -51,7 +51,10 @@ class SessionCoordinator(
         refreshDisplayMessages()
     }
 
-    fun renameSession(sessionId: String, newTitle: String) {
+    fun renameSession(
+        sessionId: String,
+        newTitle: String,
+    ) {
         sessionManager.renameSession(sessionId, newTitle)
         if (conversationTree.sessionId == sessionId) {
             conversationTree.title = newTitle
@@ -59,7 +62,10 @@ class SessionCoordinator(
         refreshSessions()
     }
 
-    fun deleteSession(sessionId: String, onDeletedCurrent: () -> Unit) {
+    fun deleteSession(
+        sessionId: String,
+        onDeletedCurrent: () -> Unit,
+    ) {
         sessionManager.deleteSession(sessionId)
         sessionsList.removeAll { it.id == sessionId }
         if (conversationTree.sessionId == sessionId) {
@@ -68,28 +74,53 @@ class SessionCoordinator(
     }
 
     fun copySessionText(sessionId: String) {
-        val tree: ConversationTree = if (conversationTree.sessionId == sessionId) conversationTree else sessionManager.loadSessionTree(sessionId) ?: return
+        val tree: ConversationTree =
+            if (conversationTree.sessionId ==
+                sessionId
+            ) {
+                conversationTree
+            } else {
+                sessionManager.loadSessionTree(sessionId) ?: return
+            }
         val displayThread = tree.getActiveDisplayThread()
         if (displayThread.isEmpty()) {
             Toast.makeText(context, "No messages in conversation", Toast.LENGTH_SHORT).show()
             return
         }
-        val formatted: String = buildString {
-            for ((index, item) in displayThread.withIndex()) {
-                val node = item.node
-                val speaker: String = if (node.sender == "USER") "User" else {
-                    node.route?.replace("(Local CPU)", "")?.replace("(Local NPU)", "")?.replace("(Local)", "")?.replace("Local ", "")?.trim()?.ifBlank { "Assistant" } ?: "Assistant"
+        val formatted: String =
+            buildString {
+                for ((index, item) in displayThread.withIndex()) {
+                    val node = item.node
+                    val speaker: String =
+                        if (node.sender == "USER") {
+                            "User"
+                        } else {
+                            node.route
+                                ?.replace(
+                                    "(Local CPU)",
+                                    "",
+                                )?.replace("(Local NPU)", "")
+                                ?.replace("(Local)", "")
+                                ?.replace("Local ", "")
+                                ?.trim()
+                                ?.ifBlank {
+                                    "Assistant"
+                                }
+                                ?: "Assistant"
+                        }
+                    if (index > 0) append("\n\n")
+                    append("$speaker:\n${node.text.trim()}")
                 }
-                if (index > 0) append("\n\n")
-                append("$speaker:\n${node.text.trim()}")
             }
-        }
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText(tree.title.ifBlank { "Conversation" }, formatted))
         Toast.makeText(context, "Full conversation copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
-    fun selectBranch(parentId: String?, branchIndex: Int) {
+    fun selectBranch(
+        parentId: String?,
+        branchIndex: Int,
+    ) {
         conversationTree.selectBranch(parentId, branchIndex)
         refreshDisplayMessages()
     }

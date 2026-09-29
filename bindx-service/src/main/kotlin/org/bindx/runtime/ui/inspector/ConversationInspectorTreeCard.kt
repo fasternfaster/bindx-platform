@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
@@ -15,13 +16,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
-import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,7 +37,7 @@ import org.bindx.runtime.ui.components.AppIconImage
 @Composable
 fun ConversationInspectorTreeCard(
     auditLogs: List<InferenceAuditLog>,
-    defaultExpanded: Boolean = true
+    defaultExpanded: Boolean = true,
 ) {
     val context = LocalContext.current
     var isExpanded by remember { mutableStateOf(defaultExpanded) }
@@ -63,11 +63,13 @@ fun ConversationInspectorTreeCard(
                     sess == null -> navState = InspectorNav.Sessions(nav.packageName, nav.appName)
                 }
             }
+
             is InspectorNav.Sessions -> {
                 if (appRollups.none { it.packageName == nav.packageName }) {
                     navState = InspectorNav.Apps
                 }
             }
+
             else -> Unit
         }
     }
@@ -76,7 +78,7 @@ fun ConversationInspectorTreeCard(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF18202A)),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, Color(0xFF2C3847)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Header: Always visible, shows rolled up count and expand toggle
@@ -85,20 +87,20 @@ fun ConversationInspectorTreeCard(
                     .fillMaxWidth()
                     .clickable { isExpanded = !isExpanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF1E2E44),
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Default.Forum,
                                 contentDescription = null,
                                 tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -108,13 +110,13 @@ fun ConversationInspectorTreeCard(
                             text = "Conversation Inspector",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
                         )
                         val totalSessions = appRollups.sumOf { it.sessions.size }
                         Text(
                             text = "$totalSessions session${if (totalSessions == 1) "" else "s"} across ${appRollups.size} app${if (appRollups.size == 1) "" else "s"}",
                             fontSize = 11.sp,
-                            color = Color(0xFF90A4AE)
+                            color = Color(0xFF90A4AE),
                         )
                     }
                 }
@@ -124,7 +126,7 @@ fun ConversationInspectorTreeCard(
                         if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
                         tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -139,7 +141,7 @@ fun ConversationInspectorTreeCard(
                         text = "No conversation activity recorded yet. Inferences from spoke apps will be logged here.",
                         fontSize = 12.sp,
                         color = Color.Gray,
-                        modifier = Modifier.padding(vertical = 8.dp)
+                        modifier = Modifier.padding(vertical = 8.dp),
                     )
                 } else {
                     when (val nav = navState) {
@@ -148,18 +150,18 @@ fun ConversationInspectorTreeCard(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
                                     text = "Connected Applications (${appRollups.size})",
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 12.sp,
-                                    color = Color(0xFF80D8FF)
+                                    color = Color(0xFF80D8FF),
                                 )
                                 Text(
                                     text = "Sorted by most recent",
                                     fontSize = 10.sp,
-                                    color = Color(0xFF78909C)
+                                    color = Color(0xFF78909C),
                                 )
                             }
                             Spacer(modifier = Modifier.height(8.dp))
@@ -174,11 +176,11 @@ fun ConversationInspectorTreeCard(
                                             .fillMaxWidth()
                                             .clickable {
                                                 navState = InspectorNav.Sessions(appItem.packageName, appItem.appName)
-                                            }
+                                            },
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             AppIconImage(packageName = appItem.packageName, modifier = Modifier.size(38.dp))
                                             Spacer(modifier = Modifier.width(10.dp))
@@ -186,19 +188,19 @@ fun ConversationInspectorTreeCard(
                                                 Row(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
+                                                    verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Text(
                                                         text = appItem.appName,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color.White,
-                                                        fontSize = 13.sp
+                                                        fontSize = 13.sp,
                                                     )
                                                     Text(
                                                         text = formatRelativeTime(appItem.lastUsedTimestamp),
                                                         fontSize = 10.sp,
                                                         color = Color(0xFF80D8FF),
-                                                        fontWeight = FontWeight.Medium
+                                                        fontWeight = FontWeight.Medium,
                                                     )
                                                 }
                                                 Text(
@@ -206,41 +208,41 @@ fun ConversationInspectorTreeCard(
                                                     fontSize = 10.sp,
                                                     color = Color(0xFF78909C),
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Spacer(modifier = Modifier.height(4.dp))
                                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                                     Surface(
                                                         shape = RoundedCornerShape(4.dp),
-                                                        color = Color(0xFF18283A)
+                                                        color = Color(0xFF18283A),
                                                     ) {
                                                         Text(
                                                             text = "💬 ${appItem.sessionCount} session${if (appItem.sessionCount == 1) "" else "s"}",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF80D8FF),
-                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                                         )
                                                     }
                                                     Surface(
                                                         shape = RoundedCornerShape(4.dp),
-                                                        color = Color(0xFF1A2E22)
+                                                        color = Color(0xFF1A2E22),
                                                     ) {
                                                         Text(
                                                             text = "📨 ${appItem.messageCount} msg${if (appItem.messageCount == 1) "" else "s"}",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFF00E676),
-                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                                         )
                                                     }
                                                     Surface(
                                                         shape = RoundedCornerShape(4.dp),
-                                                        color = Color(0xFF262035)
+                                                        color = Color(0xFF262035),
                                                     ) {
                                                         Text(
                                                             text = "⚡ ${appItem.totalTokens} tok",
                                                             fontSize = 10.sp,
                                                             color = Color(0xFFB388FF),
-                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                                         )
                                                     }
                                                 }
@@ -250,7 +252,7 @@ fun ConversationInspectorTreeCard(
                                                 Icons.AutoMirrored.Filled.ArrowForwardIos,
                                                 contentDescription = "View Sessions",
                                                 tint = Color(0xFF78909C),
-                                                modifier = Modifier.size(12.dp)
+                                                modifier = Modifier.size(12.dp),
                                             )
                                         }
                                     }
@@ -272,17 +274,17 @@ fun ConversationInspectorTreeCard(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 IconButton(
                                     onClick = { navState = InspectorNav.Apps },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(28.dp),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Back to Apps",
                                         tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -293,12 +295,12 @@ fun ConversationInspectorTreeCard(
                                         text = nav.appName,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
                                     )
                                     Text(
                                         text = "${sessions.size} Sessions recorded • Tap to expand",
                                         fontSize = 11.sp,
-                                        color = Color(0xFF80D8FF)
+                                        color = Color(0xFF80D8FF),
                                     )
                                 }
                             }
@@ -310,14 +312,14 @@ fun ConversationInspectorTreeCard(
                                 text = "Filters — colorful = shown; tap to hide Think, System, Voice details, or Silence/test",
                                 fontSize = 10.sp,
                                 color = Color(0xFF78909C),
-                                modifier = Modifier.padding(bottom = 4.dp)
+                                modifier = Modifier.padding(bottom = 4.dp),
                             )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FilterChip(
                                     selected = !hideThinkingTraces,
@@ -327,7 +329,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.Psychology,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -336,8 +338,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF1E2830),
                                         selectedLabelColor = Color(0xFFFFD54F),
-                                        selectedLeadingIconColor = Color(0xFFFFD54F)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFFFFD54F),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideSystemPrompts,
@@ -347,7 +349,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.Settings,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -356,8 +358,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF1C2530),
                                         selectedLabelColor = Color(0xFF80D8FF),
-                                        selectedLeadingIconColor = Color(0xFF80D8FF)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFF80D8FF),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideVoiceModalities,
@@ -367,7 +369,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.RecordVoiceOver,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -376,8 +378,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF152019),
                                         selectedLabelColor = Color(0xFF81C784),
-                                        selectedLeadingIconColor = Color(0xFF81C784)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFF81C784),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideNonTurnStt,
@@ -387,7 +389,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.MicOff,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -396,8 +398,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF2A1F14),
                                         selectedLabelColor = Color(0xFFFFB74D),
-                                        selectedLeadingIconColor = Color(0xFFFFB74D)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFFFFB74D),
+                                    ),
                                 )
                             }
 
@@ -422,7 +424,7 @@ fun ConversationInspectorTreeCard(
                                                     colors = CardDefaults.cardColors(containerColor = Color(0xFF121922)),
                                                     shape = RoundedCornerShape(10.dp),
                                                     border = BorderStroke(1.dp, Color(0xFF222E3C)),
-                                                    modifier = Modifier.fillMaxWidth()
+                                                    modifier = Modifier.fillMaxWidth(),
                                                 ) {
                                                     Column(modifier = Modifier.padding(10.dp)) {
                                                         // Session Header Row (Clickable expand toggle)
@@ -432,7 +434,7 @@ fun ConversationInspectorTreeCard(
                                                                 .clickable {
                                                                     expandedSessionIds[sess.sessionId] = !isSessExpanded
                                                                 },
-                                                            verticalAlignment = if (isSessExpanded) Alignment.Top else Alignment.CenterVertically
+                                                            verticalAlignment = if (isSessExpanded) Alignment.Top else Alignment.CenterVertically,
                                                         ) {
                                                             Icon(
                                                                 if (isSessExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -440,13 +442,13 @@ fun ConversationInspectorTreeCard(
                                                                 tint = Color(0xFF80D8FF),
                                                                 modifier = Modifier
                                                                     .size(20.dp)
-                                                                    .then(if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier)
+                                                                    .then(if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier),
                                                             )
                                                             Spacer(modifier = Modifier.width(8.dp))
                                                             Column(modifier = Modifier.weight(1f)) {
                                                                 Row(
                                                                     modifier = Modifier.fillMaxWidth(),
-                                                                    verticalAlignment = if (isSessExpanded) Alignment.Top else Alignment.CenterVertically
+                                                                    verticalAlignment = if (isSessExpanded) Alignment.Top else Alignment.CenterVertically,
                                                                 ) {
                                                                     Text(
                                                                         text = if (isSessExpanded) sess.sessionTitle else sess.promptPreview,
@@ -455,20 +457,20 @@ fun ConversationInspectorTreeCard(
                                                                         fontSize = 13.sp,
                                                                         maxLines = if (isSessExpanded) Int.MAX_VALUE else 1,
                                                                         overflow = if (isSessExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-                                                                        modifier = Modifier.weight(1f, fill = false)
+                                                                        modifier = Modifier.weight(1f, fill = false),
                                                                     )
                                                                     Spacer(modifier = Modifier.width(6.dp))
                                                                     Surface(
                                                                         shape = RoundedCornerShape(4.dp),
                                                                         color = Color(0xFF1B3828),
-                                                                        modifier = if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier
+                                                                        modifier = if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier,
                                                                     ) {
                                                                         Text(
                                                                             text = "${sess.messageCount} msg${if (sess.messageCount == 1) "" else "s"}",
                                                                             fontSize = 9.sp,
                                                                             color = Color(0xFF00E676),
                                                                             fontWeight = FontWeight.Bold,
-                                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                                                         )
                                                                     }
                                                                 }
@@ -478,7 +480,7 @@ fun ConversationInspectorTreeCard(
                                                                     fontSize = 10.sp,
                                                                     color = Color(0xFF90A4AE),
                                                                     maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis
+                                                                    overflow = TextOverflow.Ellipsis,
                                                                 )
                                                             }
                                                             Spacer(modifier = Modifier.width(6.dp))
@@ -491,18 +493,18 @@ fun ConversationInspectorTreeCard(
                                                                         logs = sess.logs,
                                                                         sessionTitle = sess.sessionTitle,
                                                                         sessionId = sess.sessionId,
-                                                                        startTimestamp = sess.startTimestamp
+                                                                        startTimestamp = sess.startTimestamp,
                                                                     )
                                                                 },
                                                                 modifier = Modifier
                                                                     .size(32.dp)
-                                                                    .then(if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier)
+                                                                    .then(if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier),
                                                             ) {
                                                                 Icon(
                                                                     Icons.Default.ContentCopy,
                                                                     contentDescription = "Copy session transcript",
                                                                     tint = Color(0xFF80D8FF),
-                                                                    modifier = Modifier.size(16.dp)
+                                                                    modifier = Modifier.size(16.dp),
                                                                 )
                                                             }
                                                         }
@@ -524,8 +526,8 @@ fun ConversationInspectorTreeCard(
                                                                         is ChatDisplayTurn.TextTurn -> {
                                                                             val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
                                                                             val isSameSystem = prevTurn != null &&
-                                                                                    !turn.log.systemPrompt.isNullOrBlank() &&
-                                                                                    turn.log.systemPrompt == prevTurn.log.systemPrompt
+                                                                                !turn.log.systemPrompt.isNullOrBlank() &&
+                                                                                turn.log.systemPrompt == prevTurn.log.systemPrompt
                                                                             NormalChatTurnItem(
                                                                                 log = turn.log,
                                                                                 hideThinkingTraces = hideThinkingTraces,
@@ -535,9 +537,10 @@ fun ConversationInspectorTreeCard(
                                                                                 showVoiceDetails = showVoiceDetails,
                                                                                 sessionId = sess.sessionId,
                                                                                 sessionHeader = sessionHeaderLabel,
-                                                                                isSystemPromptSameAsPrevious = isSameSystem
+                                                                                isSystemPromptSameAsPrevious = isSameSystem,
                                                                             )
                                                                         }
+
                                                                         is ChatDisplayTurn.VoiceTurn -> {
                                                                             val isStt = turn.chunks.firstOrNull()
                                                                                 ?.modality?.equals("STT", ignoreCase = true) == true
@@ -546,7 +549,7 @@ fun ConversationInspectorTreeCard(
                                                                                     chunks = turn.chunks,
                                                                                     showVoiceDetails = showVoiceDetails || isStt,
                                                                                     sessionId = sess.sessionId,
-                                                                                    sessionHeader = sessionHeaderLabel
+                                                                                    sessionHeader = sessionHeaderLabel,
                                                                                 )
                                                                             }
                                                                         }
@@ -574,17 +577,17 @@ fun ConversationInspectorTreeCard(
                             // Breadcrumb header with Back button & Preserved Session Context
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 IconButton(
                                     onClick = { navState = InspectorNav.Sessions(nav.packageName, nav.appName) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.size(28.dp),
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Back to Sessions",
                                         tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
@@ -597,12 +600,12 @@ fun ConversationInspectorTreeCard(
                                         color = Color.White,
                                         fontSize = 13.sp,
                                         maxLines = 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         text = "${nav.appName} • ID: ${nav.sessionId.take(8)} • 🕒 $sessionTime",
                                         fontSize = 10.sp,
-                                        color = Color(0xFF00E676)
+                                        color = Color(0xFF00E676),
                                     )
                                 }
                                 if (sessionLogs.isNotEmpty()) {
@@ -613,16 +616,16 @@ fun ConversationInspectorTreeCard(
                                                 logs = sessionLogs,
                                                 sessionTitle = targetSession?.sessionTitle,
                                                 sessionId = nav.sessionId,
-                                                startTimestamp = targetSession?.startTimestamp
+                                                startTimestamp = targetSession?.startTimestamp,
                                             )
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(32.dp),
                                     ) {
                                         Icon(
                                             Icons.Default.ContentCopy,
                                             contentDescription = "Copy conversation transcript",
                                             tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -635,14 +638,14 @@ fun ConversationInspectorTreeCard(
                                 text = "Filters — colorful = shown; tap to hide Think, System, Voice details, or Silence/test",
                                 fontSize = 10.sp,
                                 color = Color(0xFF78909C),
-                                modifier = Modifier.padding(bottom = 4.dp)
+                                modifier = Modifier.padding(bottom = 4.dp),
                             )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FilterChip(
                                     selected = !hideThinkingTraces,
@@ -652,7 +655,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.Psychology,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -661,8 +664,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF1E2830),
                                         selectedLabelColor = Color(0xFFFFD54F),
-                                        selectedLeadingIconColor = Color(0xFFFFD54F)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFFFFD54F),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideSystemPrompts,
@@ -672,7 +675,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.Settings,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -681,8 +684,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF1C2530),
                                         selectedLabelColor = Color(0xFF80D8FF),
-                                        selectedLeadingIconColor = Color(0xFF80D8FF)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFF80D8FF),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideVoiceModalities,
@@ -692,7 +695,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.RecordVoiceOver,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -701,8 +704,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF152019),
                                         selectedLabelColor = Color(0xFF81C784),
-                                        selectedLeadingIconColor = Color(0xFF81C784)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFF81C784),
+                                    ),
                                 )
                                 FilterChip(
                                     selected = !hideNonTurnStt,
@@ -712,7 +715,7 @@ fun ConversationInspectorTreeCard(
                                         Icon(
                                             Icons.Default.MicOff,
                                             contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
@@ -721,8 +724,8 @@ fun ConversationInspectorTreeCard(
                                         iconColor = Color(0xFF90A4AE),
                                         selectedContainerColor = Color(0xFF2A1F14),
                                         selectedLabelColor = Color(0xFFFFB74D),
-                                        selectedLeadingIconColor = Color(0xFFFFB74D)
-                                    )
+                                        selectedLeadingIconColor = Color(0xFFFFB74D),
+                                    ),
                                 )
                             }
 
@@ -746,8 +749,8 @@ fun ConversationInspectorTreeCard(
                                                 is ChatDisplayTurn.TextTurn -> {
                                                     val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
                                                     val isSameSystem = prevTurn != null &&
-                                                            !turn.log.systemPrompt.isNullOrBlank() &&
-                                                            turn.log.systemPrompt == prevTurn.log.systemPrompt
+                                                        !turn.log.systemPrompt.isNullOrBlank() &&
+                                                        turn.log.systemPrompt == prevTurn.log.systemPrompt
                                                     NormalChatTurnItem(
                                                         log = turn.log,
                                                         hideThinkingTraces = hideThinkingTraces,
@@ -757,9 +760,10 @@ fun ConversationInspectorTreeCard(
                                                         showVoiceDetails = showVoiceDetails,
                                                         sessionId = nav.sessionId,
                                                         sessionHeader = sessionHeaderLabel,
-                                                        isSystemPromptSameAsPrevious = isSameSystem
+                                                        isSystemPromptSameAsPrevious = isSameSystem,
                                                     )
                                                 }
+
                                                 is ChatDisplayTurn.VoiceTurn -> {
                                                     val isStt = turn.chunks.firstOrNull()
                                                         ?.modality?.equals("STT", ignoreCase = true) == true
@@ -768,7 +772,7 @@ fun ConversationInspectorTreeCard(
                                                             chunks = turn.chunks,
                                                             showVoiceDetails = showVoiceDetails || isStt,
                                                             sessionId = nav.sessionId,
-                                                            sessionHeader = sessionHeaderLabel
+                                                            sessionHeader = sessionHeaderLabel,
                                                         )
                                                     }
                                                 }
@@ -790,13 +794,13 @@ private fun copyInspectorTranscript(
     logs: List<InferenceAuditLog>,
     sessionTitle: String? = null,
     sessionId: String? = null,
-    startTimestamp: Long? = null
+    startTimestamp: Long? = null,
 ) {
     val formatted = formatInspectorTranscript(
         logs = logs,
         sessionTitle = sessionTitle,
         sessionId = sessionId,
-        startTimestamp = startTimestamp
+        startTimestamp = startTimestamp,
     )
     if (formatted.isBlank()) {
         Toast.makeText(context, "No messages to copy", Toast.LENGTH_SHORT).show()
@@ -807,4 +811,3 @@ private fun copyInspectorTranscript(
     clipboard?.setPrimaryClip(clip)
     Toast.makeText(context, "Conversation copied to clipboard", Toast.LENGTH_SHORT).show()
 }
-

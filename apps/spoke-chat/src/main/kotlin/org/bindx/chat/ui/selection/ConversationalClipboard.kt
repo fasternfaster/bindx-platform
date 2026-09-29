@@ -11,7 +11,7 @@ import androidx.compose.ui.text.AnnotatedString
  * - Multi-bubble selection: injects "User:\n<text>\n\n<Model Name>:\n<text>" into the clipboard.
  */
 class ConversationalClipboardManager(
-    private val delegate: ClipboardManager
+    private val delegate: ClipboardManager,
 ) : ClipboardManager {
 
     override fun getText(): AnnotatedString? = delegate.getText()
@@ -67,7 +67,7 @@ class ConversationalClipboardManager(
         fun tagBubbleText(
             bubbleId: String,
             speakerLabel: String,
-            text: CharSequence
+            text: CharSequence,
         ): AnnotatedString {
             val builder = AnnotatedString.Builder()
             builder.pushStringAnnotation(tag = TAG_BUBBLE_INFO, annotation = "$bubbleId||$speakerLabel")

@@ -18,11 +18,11 @@ import org.bindx.runtime.data.db.AuthorizedApp
 fun AppItemRow(app: AuthorizedApp, onRevoke: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF262626)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(app.appName, fontWeight = FontWeight.SemiBold, color = Color.White)

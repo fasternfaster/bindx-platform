@@ -10,15 +10,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownTextTest {
-
     @Test
     fun parseMarkdownBlocksParsesHeadingsCorrectly() {
-        val markdown = """
+        val markdown =
+            """
             # Header 1
             ## Header 2
             ### Header 3
             Some paragraph text
-        """.trimIndent()
+            """.trimIndent()
 
         val blocks = parseMarkdownBlocks(markdown)
         assertEquals(4, blocks.size)

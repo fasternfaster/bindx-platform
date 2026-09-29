@@ -21,7 +21,7 @@ fun PrivacyDegradationDialog(
     hasLocalStt: Boolean = false,
     onAccept: (dontAskAgain: Boolean) -> Unit,
     onUpgradeInHub: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     var dontAskAgain by remember { mutableStateOf(false) }
     val platformStt = !hasLocalStt
@@ -30,8 +30,10 @@ fun PrivacyDegradationDialog(
     val headline = when {
         platformStt && platformTts ->
             "Voice recognition and speech synthesis will use your device's built-in platform speech engines."
+
         platformStt && !platformTts ->
             "Speech recognition will use Android system dictation (platform STT). Neural TTS remains on-device via BindX."
+
         else ->
             "Speech synthesis will fall back to your device's built-in platform TTS engine."
     }
@@ -39,8 +41,10 @@ fun PrivacyDegradationDialog(
     val detail = when {
         platformStt && platformTts ->
             "⚠️ Privacy Notice: Built-in system providers may transmit your voice and transcripts to external cloud servers (Google or Samsung) for recognition and synthesis.\n\nInstalling / enabling Hub neural STT and TTS keeps audio on-device. Chat uses Hub Whisper when it is installed; this notice appears only for the platform engines Chat is actually using."
+
         platformStt && !platformTts ->
             "⚠️ Privacy Notice: Android SpeechRecognizer / system dictation may leave the device (Google or Samsung cloud). Piper TTS stays local.\n\nThis notice appears only when Chat is not routing recognition through Hub Whisper."
+
         else ->
             "⚠️ Privacy Notice: Built-in system TTS providers may transmit text to external cloud servers (Google or Samsung) for synthesis."
     }
@@ -52,7 +56,7 @@ fun PrivacyDegradationDialog(
                 imageVector = Icons.Default.Security,
                 contentDescription = null,
                 tint = Color(0xFFFFA000),
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(32.dp),
             )
         },
         title = {
@@ -60,7 +64,7 @@ fun PrivacyDegradationDialog(
                 text = "Audio Privacy Notice",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
             )
         },
         text = {
@@ -69,13 +73,13 @@ fun PrivacyDegradationDialog(
                     text = headline,
                     fontSize = 14.sp,
                     color = Color.White,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = detail,
                     fontSize = 13.sp,
                     color = Color(0xFFB0BEC5),
-                    lineHeight = 19.sp
+                    lineHeight = 19.sp,
                 )
 
                 Row(
@@ -83,21 +87,21 @@ fun PrivacyDegradationDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { dontAskAgain = !dontAskAgain }
-                        .padding(top = 4.dp)
+                        .padding(top = 4.dp),
                 ) {
                     Checkbox(
                         checked = dontAskAgain,
                         onCheckedChange = { dontAskAgain = it },
                         colors = CheckboxDefaults.colors(
                             checkedColor = Color(0xFF00E676),
-                            checkmarkColor = Color.Black
-                        )
+                            checkmarkColor = Color.Black,
+                        ),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Don't ask again (change in Settings)",
                         fontSize = 12.sp,
-                        color = Color.LightGray
+                        color = Color.LightGray,
                     )
                 }
             }
@@ -105,7 +109,7 @@ fun PrivacyDegradationDialog(
         confirmButton = {
             Button(
                 onClick = { onAccept(dontAskAgain) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
             ) {
                 Text("Accept & Continue", color = Color.Black, fontWeight = FontWeight.Bold)
             }
@@ -120,6 +124,6 @@ fun PrivacyDegradationDialog(
                 }
             }
         },
-        containerColor = Color(0xFF1E1E1E)
+        containerColor = Color(0xFF1E1E1E),
     )
 }

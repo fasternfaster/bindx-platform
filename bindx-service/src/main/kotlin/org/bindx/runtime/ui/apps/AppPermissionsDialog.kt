@@ -29,7 +29,7 @@ fun AppPermissionsDialog(
     app: AuthorizedApp,
     onDismiss: () -> Unit,
     onSave: (AuthorizedApp) -> Unit,
-    onRevoke: (AuthorizedApp) -> Unit
+    onRevoke: (AuthorizedApp) -> Unit,
 ) {
     var allowedModalities by remember { mutableStateOf(app.allowedModalities) }
     var allowCloudFallback by remember { mutableStateOf(app.allowCloudFallback) }
@@ -41,7 +41,7 @@ fun AppPermissionsDialog(
         "TEXT_TO_IMAGE",
         "VISION",
         "TTS",
-        "STT"
+        "STT",
     )
 
     val configuration = LocalConfiguration.current
@@ -53,7 +53,7 @@ fun AppPermissionsDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             shape = RoundedCornerShape(20.dp),
@@ -61,12 +61,12 @@ fun AppPermissionsDialog(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = dialogMaxHeight)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 8.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AppIconImage(packageName = app.packageName, modifier = Modifier.size(32.dp))
@@ -83,19 +83,19 @@ fun AppPermissionsDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .heightIn(max = dialogMaxHeight - 180.dp)
+                        .heightIn(max = dialogMaxHeight - 180.dp),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
                             "Allowed Capabilities / Modalities:",
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 13.sp,
-                            color = Color.White
+                            color = Color.White,
                         )
                         for (modKey in modalitiesList) {
                             val isChecked = allowedModalities.split(",").map { it.trim() }.contains(modKey)
@@ -108,7 +108,7 @@ fun AppPermissionsDialog(
                                         if (isChecked) current.remove(modKey) else current.add(modKey)
                                         allowedModalities = current.joinToString(",")
                                     },
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Checkbox(
                                     checked = isChecked,
@@ -118,7 +118,7 @@ fun AppPermissionsDialog(
                                         if (checked) current.add(modKey) else current.remove(modKey)
                                         allowedModalities = current.joinToString(",")
                                     },
-                                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00E676))
+                                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF00E676)),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 ModalityChip(modality = modKey, compact = true)
@@ -130,7 +130,7 @@ fun AppPermissionsDialog(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -139,14 +139,14 @@ fun AppPermissionsDialog(
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = Color(0xFF3E2723)
+                                            color = Color(0xFF3E2723),
                                         ) {
                                             Text(
                                                 text = "☁️ Internet",
                                                 color = Color(0xFFFFB74D),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                             )
                                         }
                                     }
@@ -155,13 +155,13 @@ fun AppPermissionsDialog(
                                     "Routes via BindX Manager gateway over the Internet when local models cannot fulfill. (BindX has no direct internet access).",
                                     fontSize = 10.sp,
                                     color = Color.Gray,
-                                    lineHeight = 13.sp
+                                    lineHeight = 13.sp,
                                 )
                             }
                             Switch(
                                 checked = allowCloudFallback,
                                 onCheckedChange = { allowCloudFallback = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFB74D))
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFFB74D)),
                             )
                         }
 
@@ -170,7 +170,7 @@ fun AppPermissionsDialog(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Block Application", fontSize = 13.sp, color = Color(0xFFFF8A80), fontWeight = FontWeight.Medium)
@@ -179,7 +179,7 @@ fun AppPermissionsDialog(
                             Switch(
                                 checked = isBlocked,
                                 onCheckedChange = { isBlocked = it },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFF5252))
+                                colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFFFF5252)),
                             )
                         }
 
@@ -195,7 +195,7 @@ fun AppPermissionsDialog(
                                 onValueChange = { dailyQuota = it },
                                 valueRange = 5000f..200000f,
                                 steps = 38,
-                                colors = SliderDefaults.colors(thumbColor = Color(0xFF80D8FF), activeTrackColor = Color(0xFF80D8FF))
+                                colors = SliderDefaults.colors(thumbColor = Color(0xFF80D8FF), activeTrackColor = Color(0xFF80D8FF)),
                             )
                         }
                     }
@@ -211,24 +211,24 @@ fun AppPermissionsDialog(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color(0xFF1E2632).copy(alpha = 0f),
-                                            Color(0xFF1E2632)
-                                        )
-                                    )
+                                            Color(0xFF1E2632),
+                                        ),
+                                    ),
                                 ),
-                            contentAlignment = Alignment.BottomCenter
+                            contentAlignment = Alignment.BottomCenter,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Default.KeyboardArrowDown,
                                     contentDescription = "Scroll for more",
                                     tint = Color(0xFF80D8FF),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     "Scroll for more",
                                     fontSize = 10.sp,
                                     color = Color(0xFF80D8FF),
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
                                 )
                             }
                         }
@@ -243,23 +243,26 @@ fun AppPermissionsDialog(
                             allowedModalities = allowedModalities,
                             allowCloudFallback = allowCloudFallback,
                             dailyTokenQuota = dailyQuota.toLong(),
-                            isBlocked = isBlocked
+                            isBlocked = isBlocked,
                         )
                         onSave(updated)
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Save Permissions", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = { onRevoke(app); onDismiss() }) {
+                    TextButton(onClick = {
+                        onRevoke(app)
+                        onDismiss()
+                    }) {
                         Text("Revoke", color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(onClick = onDismiss) {

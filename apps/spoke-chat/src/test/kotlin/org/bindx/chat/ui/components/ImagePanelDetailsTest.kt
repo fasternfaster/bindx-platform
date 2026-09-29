@@ -5,12 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImagePanelDetailsTest {
-
     @Test
     fun extractsSettingsMarkerLines() {
-        val md = """<!--bindx:image-settings {"kind":"image","steps":20,"cfgScale":7.5,"seed":42,"negativePrompt":null,"inspectAllSteps":false,"width":512,"height":512} -->
+        val md =
+            """
+            <!--bindx:image-settings {"kind":"image","steps":20,"cfgScale":7.5,"seed":42,"negativePrompt":null,"inspectAllSteps":false,"width":512,"height":512} -->
 ![cat](data:image/png;base64,aaa)
-""".trimIndent()
+            """.trimIndent()
         val lines = ImagePanelDetails.toDisplayLines(md)
         assertTrue(lines.any { it == "Steps: 20" })
         assertTrue(lines.any { it.startsWith("CFG scale:") })

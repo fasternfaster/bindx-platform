@@ -6,6 +6,9 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
+import java.io.File
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,9 +22,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
-import java.io.File
-import java.util.Locale
-import kotlin.coroutines.resume
 
 /**
  * Neural (Piper) and platform TTS playback for Spoke.
@@ -63,10 +63,13 @@ internal class TtsPlayback(
 
     private var textToSpeech: TextToSpeech? = null
     private var ttsJob: Job? = null
+
     /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
     private var ttsGeneration: Long = 0L
+
     /** Inbox of sanitized sentence chunks for the current utterance (prefetch producer). */
     private var chunkInbox: Channel<String>? = null
+
     /** Chunks that arrived before beginUtterance opened the inbox (or after close). */
     private val pendingSpeakChunks = ArrayDeque<String>()
     private var isTtsInitialized = false
@@ -84,10 +87,12 @@ internal class TtsPlayback(
         playbackState = state
         when (state) {
             TtsPlaybackState.PLAYING -> VoiceCapture.event("tts_play_start")
+
             TtsPlaybackState.IDLE, TtsPlaybackState.PAUSED -> VoiceCapture.event(
                 "tts_play_end",
-                mapOf("state" to state.name)
+                mapOf("state" to state.name),
             )
+
             else -> Unit
         }
         val cb = onPlaybackStateChanged
@@ -280,8 +285,11 @@ internal class TtsPlayback(
                 if (myGeneration != ttsGeneration) return@launch
                 Log.w(TAG, "BindX TTS stream failed: ${e.message}; degrading to platform TTS")
                 val fallback = lastSpeakText
-                if (!fallback.isNullOrBlank()) speakWithPlatformTts(fallback, onDone)
-                else finishPlayback(onDone)
+                if (!fallback.isNullOrBlank()) {
+                    speakWithPlatformTts(fallback, onDone)
+                } else {
+                    finishPlayback(onDone)
+                }
             }
         }
     }
@@ -295,7 +303,7 @@ internal class TtsPlayback(
         client: BindXClient?,
         preferredVoice: String?,
         onDone: (() -> Unit)?,
-        myGeneration: Long
+        myGeneration: Long,
     ) {
         val wavQueue = Channel<String>(Channel.UNLIMITED)
         val producer = scope.launch {
@@ -371,7 +379,7 @@ internal class TtsPlayback(
         client: BindXClient?,
         chunk: String,
         preferredVoice: String?,
-        myGeneration: Long
+        myGeneration: Long,
     ): String? {
         val audioBuffer = StringBuilder()
         client?.prompt(chunk, modality = Modality.TTS, preferredModelId = preferredVoice, sessionId = host.auditSessionId)?.collect { token ->
@@ -387,7 +395,7 @@ internal class TtsPlayback(
         dataUri: String,
         onDone: (() -> Unit)?,
         generation: Long = ttsGeneration,
-        awaitCompletion: Boolean = false
+        awaitCompletion: Boolean = false,
     ) {
         if (generation != ttsGeneration) {
             Log.i(TAG, "Skip playWav for stale gen=$generation current=$ttsGeneration")
@@ -412,7 +420,7 @@ internal class TtsPlayback(
             Log.i(TAG, "Playing on-device neural WAV audio (${audioBytes.size} bytes)")
             Log.i(
                 TAG,
-                "TEST_CHAT_TTS_SUCCESS: session=$host.auditSessionId bytes=${audioBytes.size}"
+                "TEST_CHAT_TTS_SUCCESS: session=$host.auditSessionId bytes=${audioBytes.size}",
             )
             if (awaitCompletion) {
                 playWavAndAwait(tempFile, onDone, generation)
@@ -432,7 +440,9 @@ internal class TtsPlayback(
         if (generation != ttsGeneration) return true
         // Transcript speaker-icon replay must stay on MediaPlayer (SPOKE-04 replay isolation).
         if (!host.isContinuousMode) return false
-        val bytes = try { file.readBytes() } catch (e: Exception) {
+        val bytes = try {
+            file.readBytes()
+        } catch (e: Exception) {
             Log.w(TAG, "read WAV failed: ${e.message}")
             return false
         }
@@ -642,7 +652,9 @@ internal class TtsPlayback(
                 return
             }
             if (textToSpeech?.isSpeaking == true) {
-                try { textToSpeech?.stop() } catch (_: Exception) {}
+                try {
+                    textToSpeech?.stop()
+                } catch (_: Exception) {}
                 isTtsPlaying = false
                 isTtsPaused = true
                 notifyPlayback(TtsPlaybackState.PAUSED)
@@ -705,9 +717,7 @@ internal class TtsPlayback(
         speak(text, lastPreferredVoice, lastOnDone)
     }
 
-    fun cachedUtteranceMatches(text: String): Boolean {
-        return lastSpeakText == SpeechTextSanitizer.sanitizeForSpeech(text)
-    }
+    fun cachedUtteranceMatches(text: String): Boolean = lastSpeakText == SpeechTextSanitizer.sanitizeForSpeech(text)
 
     internal fun stopSpeakingLocked(bumpGeneration: Boolean = true, clearCache: Boolean = true) {
         isTtsPlaying = false
@@ -715,7 +725,9 @@ internal class TtsPlayback(
         if (bumpGeneration) ttsGeneration++ // invalidate any in-flight collect/play
         ttsJob?.cancel()
         ttsJob = null
-        try { chunkInbox?.close() } catch (_: Exception) {}
+        try {
+            chunkInbox?.close()
+        } catch (_: Exception) {}
         chunkInbox = null
         synchronized(pendingSpeakChunks) { pendingSpeakChunks.clear() }
         try {

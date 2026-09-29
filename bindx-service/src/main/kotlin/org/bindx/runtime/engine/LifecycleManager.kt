@@ -5,16 +5,16 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
-import org.bindx.core.Modality
-import org.bindx.runtime.service.BindXService
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import org.bindx.core.Modality
+import org.bindx.runtime.service.BindXService
 
 /**
  * Resident-model governor: keep last-used LLM + ONNX warm while jobs are active
@@ -35,7 +35,7 @@ class LifecycleManager(
     private val onnxEngine: OnnxEngine? = null,
     private val whisperEngine: WhisperEngine? = null,
     private val sdEngine: StableDiffusionEngine? = null,
-    idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS
+    idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
 ) {
     companion object {
         private const val TAG = "LifecycleManager"
@@ -43,8 +43,7 @@ class LifecycleManager(
         const val MIN_IDLE_TIMEOUT_MS = 30_000L
         const val MAX_IDLE_TIMEOUT_MS = 120_000L
 
-        fun clampIdleTimeoutMs(raw: Long): Long =
-            raw.coerceIn(MIN_IDLE_TIMEOUT_MS, MAX_IDLE_TIMEOUT_MS)
+        fun clampIdleTimeoutMs(raw: Long): Long = raw.coerceIn(MIN_IDLE_TIMEOUT_MS, MAX_IDLE_TIMEOUT_MS)
     }
 
     private val idleTimeoutMs = clampIdleTimeoutMs(idleTimeoutMs)
@@ -73,13 +72,11 @@ class LifecycleManager(
     var isAudioEnabled: Boolean = true
     var isVisionEnabled: Boolean = true
 
-    fun checkModalityAllowed(modality: String): Boolean {
-        return when (modality) {
-            Modality.TEXT_LLM -> isTextEnabled
-            Modality.STT, Modality.TTS -> isAudioEnabled
-            Modality.VISION, Modality.TEXT_TO_IMAGE -> isVisionEnabled
-            else -> true
-        }
+    fun checkModalityAllowed(modality: String): Boolean = when (modality) {
+        Modality.TEXT_LLM -> isTextEnabled
+        Modality.STT, Modality.TTS -> isAudioEnabled
+        Modality.VISION, Modality.TEXT_TO_IMAGE -> isVisionEnabled
+        else -> true
     }
 
     fun evictModel() {
@@ -106,9 +103,10 @@ class LifecycleManager(
 
         // 2. Explicitly call context.startForegroundService() with ongoing notification
         try {
-            val intent = Intent(context, BindXService::class.java).apply {
-                action = BindXService.ACTION_ELEVATE_FOREGROUND
-            }
+            val intent =
+                Intent(context, BindXService::class.java).apply {
+                    action = BindXService.ACTION_ELEVATE_FOREGROUND
+                }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 try {
                     context.startForegroundService(intent)
@@ -135,24 +133,25 @@ class LifecycleManager(
 
     private fun scheduleIdleUnload() {
         idleJob?.cancel()
-        idleJob = scope.launch {
-            Log.i(TAG, "Idle timer ${idleTimeoutMs}ms — keep LLM+ONNX warm until then")
-            delay(idleTimeoutMs)
-            if (activeInferences.get() == 0) {
-                Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
-                nativeEngine.unload()
-                onnxEngine?.unloadAll()
-                whisperEngine?.unload()
-                sdEngine?.unload()
-                isModelLoaded.set(false)
-                loadedModelId = null
-                loadedModelTier = null
-                loadedModelModality = null
-                loadedAccelerationPreference = null
+        idleJob =
+            scope.launch {
+                Log.i(TAG, "Idle timer ${idleTimeoutMs}ms — keep LLM+ONNX warm until then")
+                delay(idleTimeoutMs)
+                if (activeInferences.get() == 0) {
+                    Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
+                    nativeEngine.unload()
+                    onnxEngine?.unloadAll()
+                    whisperEngine?.unload()
+                    sdEngine?.unload()
+                    isModelLoaded.set(false)
+                    loadedModelId = null
+                    loadedModelTier = null
+                    loadedModelModality = null
+                    loadedAccelerationPreference = null
 
-                onIdleTimeout()
+                    onIdleTimeout()
+                }
             }
-        }
     }
 
     fun onIdleTimeout() {
@@ -168,9 +167,10 @@ class LifecycleManager(
 
         // Drop foreground so Android can reclaim process cleanly when truly idle
         try {
-            val intent = Intent(context, BindXService::class.java).apply {
-                action = BindXService.ACTION_DROP_FOREGROUND
-            }
+            val intent =
+                Intent(context, BindXService::class.java).apply {
+                    action = BindXService.ACTION_DROP_FOREGROUND
+                }
             context.startService(intent)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to dispatch ACTION_DROP_FOREGROUND: ${e.message}")
@@ -181,7 +181,7 @@ class LifecycleManager(
         modelId: String,
         modality: String,
         tier: String,
-        accel: AccelerationPreference = AccelerationPreference.AUTO
+        accel: AccelerationPreference = AccelerationPreference.AUTO,
     ) {
         isModelLoaded.set(true)
         loadedModelId = modelId

@@ -54,7 +54,9 @@ internal class HubStreamingStt(
     private val TAG = "SpokeAudioAssistant"
     internal var streamJob: Job? = null
     internal var pcmChannel: Channel<ByteArray>? = null
+
     @Volatile internal var utteranceDelivered: Boolean = false
+
     @Volatile internal var lastPartial: String? = null
 
     /**
@@ -88,7 +90,9 @@ internal class HubStreamingStt(
             if (onset < 0) return ShortArray(0)
             return pcm16.copyOfRange(onset, pcm16.size)
         } finally {
-            try { vad.close() } catch (_: Exception) {}
+            try {
+                vad.close()
+            } catch (_: Exception) {}
         }
     }
 
@@ -124,8 +128,8 @@ internal class HubStreamingStt(
             "stt_arm",
             mapOf(
                 "delayMs" to BARGE_IN_ARM_STT_DELAY_MS,
-                "prerollRawSamples" to prerollRaw.size
-            )
+                "prerollRawSamples" to prerollRaw.size,
+            ),
         )
         streamJob = scope.launch(Dispatchers.IO) {
             // Speech-gate barge preroll so TTS bleed is dropped but leading user words survive.
@@ -152,12 +156,12 @@ internal class HubStreamingStt(
                         mapOf(
                             "samples" to speechPreroll.size,
                             "rawSamples" to prerollRaw.size,
-                            "fromBarge" to fromBargeListen
-                        )
+                            "fromBarge" to fromBargeListen,
+                        ),
                     )
                     Log.i(
                         TAG,
-                        "Streaming Hub STT prepended speech preroll samples=${speechPreroll.size} (raw=${prerollRaw.size} fromBarge=$fromBargeListen)"
+                        "Streaming Hub STT prepended speech preroll samples=${speechPreroll.size} (raw=${prerollRaw.size} fromBarge=$fromBargeListen)",
                     )
                 } else {
                     VoiceCapture.event("preroll_gated_empty", mapOf("rawSamples" to prerollRaw.size))
@@ -181,7 +185,7 @@ internal class HubStreamingStt(
             val gate = SileroVadGate(
                 vad,
                 // Be sure the user stopped: long hangover so last syllable is not clipped.
-                endHangoverMs = if (fromBargeListen) 1500L else 1200L
+                endHangoverMs = if (fromBargeListen) 1500L else 1200L,
             )
             gate.markTtsPlaying(false)
             var sawSpeech = false
@@ -215,8 +219,11 @@ internal class HubStreamingStt(
                 val forward = gate.acceptPcm16(chunk)
                 if (forward) {
                     sawSpeech = true
-                    if (rms < HUB_STT_SPEECH_RMS) energySilenceMs += frameMs
-                    else energySilenceMs = 0
+                    if (rms < HUB_STT_SPEECH_RMS) {
+                        energySilenceMs += frameMs
+                    } else {
+                        energySilenceMs = 0
+                    }
                     // Hangover quiet: wait on Silero timer but do NOT write silence into STT/WAV.
                     val writeAudio = rms >= HUB_STT_SPEECH_RMS || !onsetSeeded
                     if (writeAudio) {
@@ -263,8 +270,8 @@ internal class HubStreamingStt(
                             AudioChunk(
                                 pcmData = bytes,
                                 sequenceNumber = seq++,
-                                timestampMs = System.currentTimeMillis()
-                            )
+                                timestampMs = System.currentTimeMillis(),
+                            ),
                         )
                     }
                     emit(
@@ -272,8 +279,8 @@ internal class HubStreamingStt(
                             pcmData = ByteArray(0),
                             isLast = true,
                             sequenceNumber = seq++,
-                            timestampMs = System.currentTimeMillis()
-                        )
+                            timestampMs = System.currentTimeMillis(),
+                        ),
                     )
                 }
 
@@ -282,7 +289,7 @@ internal class HubStreamingStt(
                     sessionId = host.auditSessionId,
                     prompt = "",
                     modality = Modality.STT,
-                    executionMode = ExecutionMode.INTERACTIVE
+                    executionMode = ExecutionMode.INTERACTIVE,
                 )
                 client.streamAudioEvents(chunkFlow, request).collect { event ->
                     when (event) {
@@ -293,13 +300,14 @@ internal class HubStreamingStt(
                                     firstPartialAt = System.currentTimeMillis()
                                     Log.i(
                                         TAG,
-                                        "TEST_STT_PARTIAL_LATENCY: durationMs=${firstPartialAt - onsetAt}"
+                                        "TEST_STT_PARTIAL_LATENCY: durationMs=${firstPartialAt - onsetAt}",
                                     )
                                 }
                                 VoiceCapture.event("partial", mapOf("text" to event.text))
                                 withContext(Dispatchers.Main) { host.onSpeechPartial(event.text) }
                             }
                         }
+
                         is AudioStreamEvent.FinalTranscript -> {
                             host.hubRecording = false
                             val streamed = event.text.trim()
@@ -335,12 +343,13 @@ internal class HubStreamingStt(
                                 withContext(Dispatchers.Main) { host.onError("No speech recognized.") }
                             }
                         }
+
                         is AudioStreamEvent.Error -> {
                             host.hubRecording = false
                             Log.e(TAG, "Streaming Hub STT error ${event.code}: ${event.message}")
                             VoiceCapture.event(
                                 "stt_error",
-                                mapOf("code" to event.code, "message" to event.message)
+                                mapOf("code" to event.code, "message" to event.message),
                             )
                             VoiceCapture.endTurn(context, "error")
                             withContext(Dispatchers.Main) {
@@ -358,9 +367,13 @@ internal class HubStreamingStt(
                 }
             } finally {
                 session.onPcmCaptured = null
-                try { vad.close() } catch (_: Exception) {}
+                try {
+                    vad.close()
+                } catch (_: Exception) {}
                 host.hubRecording = false
-                try { opened.close() } catch (_: Exception) {}
+                try {
+                    opened.close()
+                } catch (_: Exception) {}
                 VoiceCapture.event("stt_stop")
                 VoiceCapture.endTurn(context, "stream_closed")
                 Log.i(TAG, "TEST_SPEECH_RECOGNIZER_INVOCATIONS: 0")
@@ -372,9 +385,13 @@ internal class HubStreamingStt(
         host.hubRecording = false
         streamJob?.cancel()
         streamJob = null
-        try { pcmChannel?.close() } catch (_: Exception) {}
+        try {
+            pcmChannel?.close()
+        } catch (_: Exception) {}
         pcmChannel = null
-        try { host.voipSession()?.onPcmCaptured = null } catch (_: Exception) {}
+        try {
+            host.voipSession()?.onPcmCaptured = null
+        } catch (_: Exception) {}
     }
 
     private companion object {

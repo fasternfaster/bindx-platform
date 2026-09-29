@@ -15,8 +15,10 @@ import kotlin.math.sin
  * ```
  */
 class AecEchoIsolationReceiver : BroadcastReceiver() {
-
-    override fun onReceive(context: Context, intent: Intent?) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent?,
+    ) {
         if (intent?.action != ACTION) return
         val pending = goAsync()
         Thread({
@@ -36,7 +38,7 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
         Log.i(
             TAG,
             "TEST_VOIP_SESSION_OPEN: sessionId=${st.audioSessionId} aecAvail=${st.aecAvailable} " +
-                "aecOn=${st.aecEnabled} nsOn=${st.nsEnabled} modeComm=${st.modeInCommunication}"
+                "aecOn=${st.aecEnabled} nsOn=${st.nsEnabled} modeComm=${st.modeInCommunication}",
         )
         if (!st.aecAvailable) {
             Log.w(TAG, "TEST_AEC_ECHO_ISOLATION: SKIP aecAvailable=false (emulator or unsupported SoC)")
@@ -47,7 +49,7 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
             Log.e(
                 TAG,
                 "TEST_AEC_ECHO_ISOLATION: FAIL aecAttach=false (available but not enabled). " +
-                    "Reinstall Spoke Chat after MODIFY_AUDIO_SETTINGS / AEC attach fix."
+                    "Reinstall Spoke Chat after MODIFY_AUDIO_SETTINGS / AEC attach fix.",
             )
             session.close()
             return
@@ -78,13 +80,21 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
         Log.i(
             TAG,
             "TEST_AEC_ECHO_ISOLATION: dbOn=%.1f dbOff=%.1f deltaDb=%.1f pass=%s sessionId=%d".format(
-                dbOn, dbOff, delta, pass, st.audioSessionId
-            )
+                dbOn,
+                dbOff,
+                delta,
+                pass,
+                st.audioSessionId,
+            ),
         )
         session.close()
     }
 
-    private fun tonePcm16(durationMs: Int, freqHz: Double, amplitude: Double): ByteArray {
+    private fun tonePcm16(
+        durationMs: Int,
+        freqHz: Double,
+        amplitude: Double,
+    ): ByteArray {
         val n = VoipAudioSession.SAMPLE_RATE * durationMs / 1000
         val out = ByteArray(n * 2)
         val amp = (amplitude * 32767.0).coerceIn(0.0, 32767.0)

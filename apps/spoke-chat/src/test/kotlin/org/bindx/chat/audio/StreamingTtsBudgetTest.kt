@@ -5,17 +5,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamingTtsBudgetTest {
-
     private fun snap(
         avail: Long,
         llm: Long = 0L,
         low: Boolean = false,
-        override: String? = null
+        override: String? = null,
     ) = StreamingTtsSnapshot(
         availMemBytes = avail,
         lowMemory = low,
         loadedLlmSizeBytes = llm,
-        override = override
+        override = override,
     )
 
     @Test
@@ -27,25 +26,28 @@ class StreamingTtsBudgetTest {
 
     @Test
     fun gemmaSizedLlmIsSerial() {
-        val d = StreamingTtsBudget.decide(
-            snap(2L * 1024 * 1024 * 1024, llm = 3L * 1024 * 1024 * 1024)
-        )
+        val d =
+            StreamingTtsBudget.decide(
+                snap(2L * 1024 * 1024 * 1024, llm = 3L * 1024 * 1024 * 1024),
+            )
         assertEquals(StreamingTtsMode.SERIAL, d.mode)
     }
 
     @Test
     fun smallLlmAndHeadroomOverlaps() {
-        val d = StreamingTtsBudget.decide(
-            snap(2L * 1024 * 1024 * 1024, llm = 400L * 1024 * 1024)
-        )
+        val d =
+            StreamingTtsBudget.decide(
+                snap(2L * 1024 * 1024 * 1024, llm = 400L * 1024 * 1024),
+            )
         assertEquals(StreamingTtsMode.OVERLAP, d.mode)
     }
 
     @Test
     fun lowMemoryForcesSerial() {
-        val d = StreamingTtsBudget.decide(
-            snap(2L * 1024 * 1024 * 1024, llm = 400L * 1024 * 1024, low = true)
-        )
+        val d =
+            StreamingTtsBudget.decide(
+                snap(2L * 1024 * 1024 * 1024, llm = 400L * 1024 * 1024, low = true),
+            )
         assertEquals(StreamingTtsMode.SERIAL, d.mode)
     }
 

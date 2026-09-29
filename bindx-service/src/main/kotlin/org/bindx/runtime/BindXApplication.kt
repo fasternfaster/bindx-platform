@@ -5,22 +5,21 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
-import org.bindx.runtime.data.db.AppDatabase
-import org.bindx.runtime.data.db.LocalModelEntity
-import org.bindx.runtime.engine.LifecycleManager
-import org.bindx.runtime.engine.InferenceEngine
-import org.bindx.runtime.engine.EngineProvider
-import org.bindx.runtime.security.AppAuthenticator
-import org.bindx.runtime.storage.ModelModalityClassifier
-import org.bindx.runtime.privacy.AuditRetention
-import org.bindx.runtime.storage.SafModelLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.bindx.runtime.data.db.AppDatabase
+import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.EngineProvider
+import org.bindx.runtime.engine.InferenceEngine
+import org.bindx.runtime.engine.LifecycleManager
+import org.bindx.runtime.privacy.AuditRetention
+import org.bindx.runtime.security.AppAuthenticator
+import org.bindx.runtime.storage.ModelModalityClassifier
+import org.bindx.runtime.storage.SafModelLoader
 
 class BindXApplication : Application() {
-
     companion object {
         const val INFERENCE_CHANNEL_ID = "bindx_inference_channel"
         const val AUTH_CHANNEL_ID = "bindx_auth_channel"
@@ -33,20 +32,37 @@ class BindXApplication : Application() {
     val nativeEngine: InferenceEngine by lazy {
         EngineProvider.getEngine(this)
     }
-    val onnxEngine by lazy { org.bindx.runtime.engine.OnnxEngine(this) }
-    val piperTtsEngine by lazy { org.bindx.runtime.engine.PiperTtsEngine(this, onnxEngine) }
-    val whisperEngine by lazy { org.bindx.runtime.engine.WhisperEngine() }
-    val sherpaSttEngine by lazy { org.bindx.runtime.engine.SherpaSttEngine() }
-    val sdEngine by lazy { org.bindx.runtime.engine.StableDiffusionEngine() }
+    val onnxEngine by lazy {
+        org.bindx.runtime.engine
+            .OnnxEngine(this)
+    }
+    val piperTtsEngine by lazy {
+        org.bindx.runtime.engine
+            .PiperTtsEngine(this, onnxEngine)
+    }
+    val whisperEngine by lazy {
+        org.bindx.runtime.engine
+            .WhisperEngine()
+    }
+    val sherpaSttEngine by lazy {
+        org.bindx.runtime.engine
+            .SherpaSttEngine()
+    }
+    val sdEngine by lazy {
+        org.bindx.runtime.engine
+            .StableDiffusionEngine()
+    }
     val qnnEngine by lazy {
         (nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.qnnEngine
-            ?: org.bindx.runtime.engine.QnnEngine(this)
+            ?: org.bindx.runtime.engine
+                .QnnEngine(this)
     }
     val lifecycleManager by lazy {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
-        val timeout = LifecycleManager.clampIdleTimeoutMs(
-            prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
-        )
+        val timeout =
+            LifecycleManager.clampIdleTimeoutMs(
+                prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS),
+            )
         LifecycleManager(this, nativeEngine, onnxEngine, whisperEngine, sdEngine, idleTimeoutMs = timeout)
     }
     val safModelLoader by lazy { SafModelLoader(this) }
@@ -57,7 +73,12 @@ class BindXApplication : Application() {
      */
     suspend fun commitIndexedModels(discovered: List<LocalModelEntity>): List<LocalModelEntity> {
         val finalized = safModelLoader.applyUserOverrides(discovered)
-        android.util.Log.i("BindXApp", "commitIndexedModels: clearing localModelDao and inserting ${finalized.size} models: ${finalized.map { "${it.displayName} [${it.modelId}] (${it.sizeBytes} bytes)" }}")
+        android.util.Log.i(
+            "BindXApp",
+            "commitIndexedModels: clearing localModelDao and inserting ${finalized.size} models: ${finalized.map {
+                "${it.displayName} [${it.modelId}] (${it.sizeBytes} bytes)"
+            }}",
+        )
         database.localModelDao().clearAll()
         if (finalized.isNotEmpty()) {
             database.localModelDao().insertModels(finalized)
@@ -100,24 +121,26 @@ class BindXApplication : Application() {
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val inferenceChannel = NotificationChannel(
-                INFERENCE_CHANNEL_ID,
-                "AI Inference Daemon",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Notifies when on-device AI inference is actively processing"
-                setShowBadge(false)
-            }
+            val inferenceChannel =
+                NotificationChannel(
+                    INFERENCE_CHANNEL_ID,
+                    "AI Inference Daemon",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Notifies when on-device AI inference is actively processing"
+                    setShowBadge(false)
+                }
 
-            val authChannel = NotificationChannel(
-                AUTH_CHANNEL_ID,
-                "AI Authorization Requests",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Prompts you to approve apps requesting to use BindX"
-                enableVibration(true)
-                setShowBadge(true)
-            }
+            val authChannel =
+                NotificationChannel(
+                    AUTH_CHANNEL_ID,
+                    "AI Authorization Requests",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = "Prompts you to approve apps requesting to use BindX"
+                    enableVibration(true)
+                    setShowBadge(true)
+                }
 
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(inferenceChannel)

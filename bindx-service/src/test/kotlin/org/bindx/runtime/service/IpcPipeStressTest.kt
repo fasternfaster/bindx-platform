@@ -1,11 +1,11 @@
 package org.bindx.runtime.service
 
+import java.util.UUID
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextPipeHelper
 import org.junit.Assert.*
 import org.junit.Test
-import java.util.UUID
 
 /**
  * Unit test for TC-IPC-002 pipe transport. Runs without device via testDebugUnitTest.
@@ -41,7 +41,7 @@ class IpcPipeStressTest {
         val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = prompt, modality = Modality.TEXT_LLM)
         val piped = if (TextPipeHelper.shouldUsePipe(prompt)) TextPipeHelper.createPipedRequest(req) else req
         val resolved = TextPipeHelper.resolvePrompt(piped)
-        
+
         assertEquals(prompt, resolved)
         assertEquals(prompt.length, resolved.length)
     }
@@ -63,7 +63,7 @@ class IpcPipeStressTest {
 
         val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = prompt, modality = Modality.TEXT_LLM)
         val piped = TextPipeHelper.createPipedRequest(req)
-        
+
         assertTrue(piped.prompt.isEmpty())
         assertNotNull(piped.promptPipe)
 
@@ -77,7 +77,7 @@ class IpcPipeStressTest {
         val prompt = "a".repeat(1000000) // 1MB
         val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = prompt, modality = Modality.TEXT_LLM)
         val piped = TextPipeHelper.createPipedRequest(req)
-        
+
         // Simulate failure by closing write side early is handled by length prefix validation
         // The pipe should either succeed fully or throw, not return partial
         try {
@@ -98,7 +98,7 @@ class IpcPipeStressTest {
             requestId = UUID.randomUUID().toString(),
             prompt = prompt,
             systemPrompt = system,
-            modality = Modality.TEXT_LLM
+            modality = Modality.TEXT_LLM,
         )
         val piped = TextPipeHelper.pipeIfNeeded(req)
         assertTrue(piped.prompt.isEmpty())
@@ -118,7 +118,7 @@ class IpcPipeStressTest {
             requestId = UUID.randomUUID().toString(),
             prompt = prompt,
             systemPrompt = "stay",
-            modality = Modality.TEXT_LLM
+            modality = Modality.TEXT_LLM,
         )
         val piped = TextPipeHelper.pipeIfNeeded(req)
         assertEquals("stay", piped.systemPrompt)

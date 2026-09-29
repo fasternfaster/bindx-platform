@@ -6,40 +6,53 @@ data class DisplayMessage(
     val node: MessageNode,
     val branchIndex: Int,
     val branchTotal: Int,
-    val parentId: String?
+    val parentId: String?,
 )
 
 class ConversationTree(
     val sessionId: String = UUID.randomUUID().toString(),
     var title: String = "New Chat",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
 ) {
     val nodes = mutableMapOf<String, MessageNode>()
     val rootIds = mutableListOf<String>()
     var activeRootIndex = 0
 
-    fun addRootMessage(sender: String, text: String, thinkingText: String? = null, attachments: List<AttachmentItem> = emptyList()): MessageNode {
-        val root = MessageNode(
-            sender = sender,
-            text = text,
-            thinkingText = thinkingText,
-            attachments = attachments
-        )
+    fun addRootMessage(
+        sender: String,
+        text: String,
+        thinkingText: String? = null,
+        attachments: List<AttachmentItem> = emptyList(),
+    ): MessageNode {
+        val root =
+            MessageNode(
+                sender = sender,
+                text = text,
+                thinkingText = thinkingText,
+                attachments = attachments,
+            )
         nodes[root.id] = root
         rootIds.add(root.id)
         activeRootIndex = rootIds.lastIndex
         return root
     }
 
-    fun appendChild(parentId: String, sender: String, text: String, attachments: List<AttachmentItem> = emptyList(), route: String? = null): MessageNode {
+    fun appendChild(
+        parentId: String,
+        sender: String,
+        text: String,
+        attachments: List<AttachmentItem> = emptyList(),
+        route: String? = null,
+    ): MessageNode {
         val parent = nodes[parentId] ?: throw IllegalArgumentException("Parent node not found: $parentId")
-        val child = MessageNode(
-            parentId = parentId,
-            sender = sender,
-            text = text,
-            attachments = attachments,
-            route = route
-        )
+        val child =
+            MessageNode(
+                parentId = parentId,
+                sender = sender,
+                text = text,
+                attachments = attachments,
+                route = route,
+            )
         nodes[child.id] = child
         parent.childrenIds.add(child.id)
         parent.activeChildIndex = parent.childrenIds.lastIndex
@@ -49,16 +62,21 @@ class ConversationTree(
     /**
      * Branching: Editing an existing message creates a new sibling node under the same parent.
      */
-    fun branchMessage(nodeId: String, newText: String, attachments: List<AttachmentItem> = emptyList()): MessageNode {
+    fun branchMessage(
+        nodeId: String,
+        newText: String,
+        attachments: List<AttachmentItem> = emptyList(),
+    ): MessageNode {
         val target = nodes[nodeId] ?: throw IllegalArgumentException("Node not found: $nodeId")
         val parentId = target.parentId
 
         if (parentId == null) {
-            val newRoot = MessageNode(
-                sender = target.sender,
-                text = newText,
-                attachments = attachments
-            )
+            val newRoot =
+                MessageNode(
+                    sender = target.sender,
+                    text = newText,
+                    attachments = attachments,
+                )
             nodes[newRoot.id] = newRoot
             rootIds.add(newRoot.id)
             activeRootIndex = rootIds.lastIndex
@@ -66,19 +84,23 @@ class ConversationTree(
         }
 
         val parent = nodes[parentId] ?: throw IllegalArgumentException("Parent not found: $parentId")
-        val newBranch = MessageNode(
-            parentId = parentId,
-            sender = target.sender,
-            text = newText,
-            attachments = attachments
-        )
+        val newBranch =
+            MessageNode(
+                parentId = parentId,
+                sender = target.sender,
+                text = newText,
+                attachments = attachments,
+            )
         nodes[newBranch.id] = newBranch
         parent.childrenIds.add(newBranch.id)
         parent.activeChildIndex = parent.childrenIds.lastIndex
         return newBranch
     }
 
-    fun selectBranch(parentId: String?, index: Int) {
+    fun selectBranch(
+        parentId: String?,
+        index: Int,
+    ) {
         if (parentId == null) {
             if (index in 0 until rootIds.size) {
                 activeRootIndex = index
@@ -101,21 +123,22 @@ class ConversationTree(
         while (true) {
             val node = nodes[currentId] ?: break
             val parent = node.parentId?.let { nodes[it] }
-            val (branchIdx, branchTotal) = if (parent != null && parent.childrenIds.size > 1) {
-                Pair(parent.childrenIds.indexOf(node.id) + 1, parent.childrenIds.size)
-            } else if (parent == null && rootIds.size > 1) {
-                Pair(rootIds.indexOf(node.id) + 1, rootIds.size)
-            } else {
-                Pair(1, 1)
-            }
+            val (branchIdx, branchTotal) =
+                if (parent != null && parent.childrenIds.size > 1) {
+                    Pair(parent.childrenIds.indexOf(node.id) + 1, parent.childrenIds.size)
+                } else if (parent == null && rootIds.size > 1) {
+                    Pair(rootIds.indexOf(node.id) + 1, rootIds.size)
+                } else {
+                    Pair(1, 1)
+                }
 
             result.add(
                 DisplayMessage(
                     node = node,
                     branchIndex = branchIdx,
                     branchTotal = branchTotal,
-                    parentId = node.parentId
-                )
+                    parentId = node.parentId,
+                ),
             )
 
             if (node.childrenIds.isEmpty()) break
@@ -136,15 +159,17 @@ class ConversationTree(
         var total = 0
         for (item in thread) {
             val text = item.node.text
-            val isImage = item.node.generatedImageUri != null ||
-                text.contains("data:image/") ||
-                (text.startsWith("![") && text.contains("]("))
-            val estTokens = if (isImage) {
-                // Generated images should not calculate character-length / 4 on raw Base64 data
-                if (item.node.completionTokens in 1..64) item.node.completionTokens else 10
-            } else {
-                (text.length / 4).coerceAtLeast(1)
-            }
+            val isImage =
+                item.node.generatedImageUri != null ||
+                    text.contains("data:image/") ||
+                    (text.startsWith("![") && text.contains("]("))
+            val estTokens =
+                if (isImage) {
+                    // Generated images should not calculate character-length / 4 on raw Base64 data
+                    if (item.node.completionTokens in 1..64) item.node.completionTokens else 10
+                } else {
+                    (text.length / 4).coerceAtLeast(1)
+                }
             total += if (item.node.completionTokens > 0 && !isImage) item.node.completionTokens else estTokens
         }
         return total
@@ -161,11 +186,12 @@ class ConversationTree(
         val entries = mutableListOf<CompressedTurnEntry>()
 
         // Split into turns to compress and uncompressed active remainder
-        val (turnsToCompress, remainder) = if (thread.last().node.sender == "USER") {
-            Pair(thread.dropLast(1), thread.takeLast(1))
-        } else {
-            Pair(thread, emptyList())
-        }
+        val (turnsToCompress, remainder) =
+            if (thread.last().node.sender == "USER") {
+                Pair(thread.dropLast(1), thread.takeLast(1))
+            } else {
+                Pair(thread, emptyList())
+            }
 
         // If the first turn is already an existing anchor, preserve its prior entries
         var startIdx = 0
@@ -182,17 +208,18 @@ class ConversationTree(
             if (curr.sender == "USER") {
                 val nextNode = turnsToCompress.getOrNull(i + 1)?.node
                 val aiText = if (nextNode != null && nextNode.sender == "AI") nextNode.text else ""
-                val decisions = if (aiText.isNotBlank()) {
-                    ContextCompressor.extractDecisionsAndKeyAnswers(aiText)
-                } else {
-                    emptyList()
-                }
+                val decisions =
+                    if (aiText.isNotBlank()) {
+                        ContextCompressor.extractDecisionsAndKeyAnswers(aiText)
+                    } else {
+                        emptyList()
+                    }
                 entries.add(
                     CompressedTurnEntry(
                         userQuestion = curr.text,
                         attachments = curr.attachments.map { it.name },
-                        decisionsAndAnswers = decisions
-                    )
+                        decisionsAndAnswers = decisions,
+                    ),
                 )
                 i += if (nextNode != null && nextNode.sender == "AI") 2 else 1
             } else {
@@ -203,12 +230,13 @@ class ConversationTree(
         val anchorText = ContextCompressor.formatMemoryAnchor(entries)
 
         // Create new memory anchor root
-        val memoryRoot = MessageNode(
-            id = UUID.randomUUID().toString(),
-            sender = "AI",
-            text = anchorText,
-            route = "Context Memory Anchor"
-        )
+        val memoryRoot =
+            MessageNode(
+                id = UUID.randomUUID().toString(),
+                sender = "AI",
+                text = anchorText,
+                route = "Context Memory Anchor",
+            )
         nodes.clear()
         rootIds.clear()
 
@@ -219,11 +247,12 @@ class ConversationTree(
         // Reattach uncompressed active turns as children of the memory anchor
         var parentId = memoryRoot.id
         for (item in remainder) {
-            val reattachedNode = item.node.copy(
-                id = UUID.randomUUID().toString(),
-                parentId = parentId,
-                childrenIds = mutableListOf()
-            )
+            val reattachedNode =
+                item.node.copy(
+                    id = UUID.randomUUID().toString(),
+                    parentId = parentId,
+                    childrenIds = mutableListOf(),
+                )
             nodes[reattachedNode.id] = reattachedNode
             nodes[parentId]?.childrenIds?.add(reattachedNode.id)
             nodes[parentId]?.activeChildIndex = 0
@@ -232,55 +261,55 @@ class ConversationTree(
     }
 
     fun toJson(): String {
-        val obj = org.json.JSONObject().apply {
-            put("sessionId", sessionId)
-            put("title", title)
-            put("createdAt", createdAt)
-            put("activeRootIndex", activeRootIndex)
+        val obj =
+            org.json.JSONObject().apply {
+                put("sessionId", sessionId)
+                put("title", title)
+                put("createdAt", createdAt)
+                put("activeRootIndex", activeRootIndex)
 
-            val rootArr = org.json.JSONArray()
-            for (r in rootIds) rootArr.put(r)
-            put("rootIds", rootArr)
+                val rootArr = org.json.JSONArray()
+                for (r in rootIds) rootArr.put(r)
+                put("rootIds", rootArr)
 
-            val nodesArr = org.json.JSONArray()
-            for ((_, node) in nodes) {
-                nodesArr.put(node.toJson())
+                val nodesArr = org.json.JSONArray()
+                for ((_, node) in nodes) {
+                    nodesArr.put(node.toJson())
+                }
+                put("nodes", nodesArr)
             }
-            put("nodes", nodesArr)
-        }
         return obj.toString()
     }
 
     companion object {
-        fun fromJson(jsonStr: String): ConversationTree? {
-            return try {
-                val obj = org.json.JSONObject(jsonStr)
-                val tree = ConversationTree(
+        fun fromJson(jsonStr: String): ConversationTree? = try {
+            val obj = org.json.JSONObject(jsonStr)
+            val tree =
+                ConversationTree(
                     sessionId = obj.optString("sessionId", UUID.randomUUID().toString()),
                     title = obj.optString("title", "Conversation"),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                 )
-                tree.activeRootIndex = obj.optInt("activeRootIndex", 0)
+            tree.activeRootIndex = obj.optInt("activeRootIndex", 0)
 
-                val rootArr = obj.optJSONArray("rootIds")
-                if (rootArr != null) {
-                    for (i in 0 until rootArr.length()) {
-                        tree.rootIds.add(rootArr.getString(i))
-                    }
+            val rootArr = obj.optJSONArray("rootIds")
+            if (rootArr != null) {
+                for (i in 0 until rootArr.length()) {
+                    tree.rootIds.add(rootArr.getString(i))
                 }
-
-                val nodesArr = obj.optJSONArray("nodes")
-                if (nodesArr != null) {
-                    for (i in 0 until nodesArr.length()) {
-                        val nodeObj = nodesArr.getJSONObject(i)
-                        val node = MessageNode.fromJson(nodeObj)
-                        tree.nodes[node.id] = node
-                    }
-                }
-                tree
-            } catch (e: Exception) {
-                null
             }
+
+            val nodesArr = obj.optJSONArray("nodes")
+            if (nodesArr != null) {
+                for (i in 0 until nodesArr.length()) {
+                    val nodeObj = nodesArr.getJSONObject(i)
+                    val node = MessageNode.fromJson(nodeObj)
+                    tree.nodes[node.id] = node
+                }
+            }
+            tree
+        } catch (e: Exception) {
+            null
         }
     }
 }

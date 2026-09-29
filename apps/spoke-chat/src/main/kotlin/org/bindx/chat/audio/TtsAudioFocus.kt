@@ -21,8 +21,10 @@ internal class TtsAudioFocus(
     interface Host {
         /** Focus was taken by another app. Stop TTS. Do not arm the microphone here. */
         fun stopSpeaking()
+
         /** MediaPlayer only. System focus duck/restore does not change the VoIP track. */
         fun setMediaPlayerVolume(gain: Float)
+
         /** VoIP playback track. Nomination duck changes this together with the MediaPlayer. */
         fun setVoipVolume(gain: Float)
     }
@@ -31,18 +33,22 @@ internal class TtsAudioFocus(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+
     @Volatile private var nominatingDuck = false
 
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            -> {
                 Log.i(TAG, "Audio focus lost ($change); stopping TTS for mic handoff")
                 host.stopSpeaking()
             }
+
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 host.setMediaPlayerVolume(0.2f)
             }
+
             AudioManager.AUDIOFOCUS_GAIN -> {
                 host.setMediaPlayerVolume(1f)
             }
@@ -93,7 +99,7 @@ internal class TtsAudioFocus(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANT)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
+                    .build(),
             )
         } catch (e: Exception) {
             Log.d(TAG, "setAudioAttributes skipped: ${e.message}")
@@ -113,7 +119,7 @@ internal class TtsAudioFocus(
         if (nominatingDuck == active) return
         nominatingDuck = active
         val g = if (active) BARGE_IN_DUCK_VOLUME else 1f
-        Log.i(TAG, "Barge nominate duck=${active} gain=$g")
+        Log.i(TAG, "Barge nominate duck=$active gain=$g")
         setPlaybackGain(g)
     }
 

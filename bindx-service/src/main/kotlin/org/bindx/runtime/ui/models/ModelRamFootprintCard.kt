@@ -76,13 +76,13 @@ internal fun ModelRamFootprintCard(estimate: ModelRamEstimate) {
                 estimate.isHighPressure -> Color(0xFFFF5252)
                 estimate.isMildPressure -> Color(0xFFFFA000).copy(alpha = 0.6f)
                 else -> Color(0xFF333333)
-            }
-        )
+            },
+        ),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("Estimated RAM Footprint", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
                 Text(
@@ -93,27 +93,27 @@ internal fun ModelRamFootprintCard(estimate: ModelRamEstimate) {
                         estimate.isMildPressure -> Color(0xFFFFB74D)
                         else -> Color(0xFF00E676)
                     },
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
                 )
             }
             Text("• Weights: ${estimate.weightMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
             Text(
                 "• KV Cache: ${estimate.kvCacheMb} MB (calculated for ${estimate.contextTokens} tokens)",
                 fontSize = 11.sp,
-                color = Color(0xFFAAAAAA)
+                color = Color(0xFFAAAAAA),
             )
             Text("• Scratch Buffer: ${estimate.scratchMb} MB", fontSize = 11.sp, color = Color(0xFFAAAAAA))
             Text(
                 "• Device Free RAM: ${estimate.availRamMb} MB / ${estimate.totalRamMb} MB Total (${(estimate.ofTotal * 100).roundToInt()}% of total)",
                 fontSize = 11.sp,
-                color = Color(0xFF80D8FF)
+                color = Color(0xFF80D8FF),
             )
 
             if (estimate.isHighPressure) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x33FF5252)
+                    color = Color(0x33FF5252),
                 ) {
                     Text(
                         "⚠️ High memory pressure: estimated footprint is a large share of total device RAM " +
@@ -121,21 +121,21 @@ internal fun ModelRamFootprintCard(estimate: ModelRamEstimate) {
                             "Lower context size to reduce LMK risk.",
                         color = Color(0xFFFF8A80),
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(8.dp)
+                        modifier = Modifier.padding(8.dp),
                     )
                 }
             } else if (estimate.isMildPressure) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x33FFA000)
+                    color = Color(0x33FFA000),
                 ) {
                     Text(
                         "ℹ️ Footprint exceeds currently free RAM, but total device memory is ample " +
                             "(Android can reclaim). Usually fine — lower context only if you see kills or jank.",
                         color = Color(0xFFFFE0B2),
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(8.dp)
+                        modifier = Modifier.padding(8.dp),
                     )
                 }
             }

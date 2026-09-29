@@ -19,102 +19,117 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import org.bindx.client.BindXClient
+import java.io.File
 import org.bindx.chat.ui.ChatScreen
 import org.bindx.chat.viewmodel.ChatViewModel
-import java.io.File
+import org.bindx.client.BindXClient
 
 class MainActivity : ComponentActivity() {
-
     private val viewModel: ChatViewModel by viewModels()
 
     // Automated Voice Test Broadcast Receiver
-    private val testVoiceReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
-                "org.bindx.chat.TEST_VOICE_TURN" -> {
-                    val mockPrompt = intent.getStringExtra("mock_speech") ?: "Explain how quantum computing works in simple words."
-                    Log.i("SpokeChat", "Received TEST_VOICE_TURN intent with prompt: $mockPrompt")
-                    viewModel.simulateVoiceTurn(mockPrompt)
-                }
-                "org.bindx.chat.TEST_HUB_STT" -> {
-                    val phrase = intent.getStringExtra("text") ?: "Hello from BindX."
-                    Log.i("SpokeChat", "Received TEST_HUB_STT intent with text: $phrase")
-                    viewModel.testHubSttTurn(phrase)
-                }
-                "org.bindx.chat.TEST_PLATFORM_STT_FALLBACK" -> {
-                    val phrase = intent.getStringExtra("text") ?: "Platform speech fallback."
-                    Log.i("SpokeChat", "Received TEST_PLATFORM_STT_FALLBACK intent with text: $phrase")
-                    viewModel.testPlatformSttFallback(phrase)
-                }
-                "org.bindx.chat.TEST_STREAM_FIXTURE" -> {
-                    val path = intent.getStringExtra("fixture")
-                    Log.i("SpokeChat", "Received TEST_STREAM_FIXTURE path=$path")
-                    viewModel.injectStreamingSpeechFixture(path)
-                }
-                "org.bindx.chat.TEST_VOICE_CAPTURE" -> {
-                    val enable = intent.getBooleanExtra("enable", true)
-                    Log.i("SpokeChat", "Received TEST_VOICE_CAPTURE enable=$enable")
-                    org.bindx.chat.audio.VoiceCapture.setEnabled(this@MainActivity, enable)
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (enable) "Voice capture ON" else "Voice capture OFF",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                "org.bindx.chat.TEST_TTS_SPEAK" -> {
-                    val text = intent.getStringExtra("text") ?: "BindX neural speech synthesis is operational."
-                    val userPrompt = intent.getStringExtra("user_prompt")
-                    val voice = intent.getStringExtra("voice") ?: intent.getStringExtra("modelId")
-                    Log.i("SpokeChat", "Received TEST_TTS_SPEAK intent with text: $text, userPrompt: $userPrompt, voice: $voice")
-                    viewModel.postAssistantSpeech(text, userPrompt, voice)
+    private val testVoiceReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context?,
+                intent: Intent?,
+            ) {
+                when (intent?.action) {
+                    "org.bindx.chat.TEST_VOICE_TURN" -> {
+                        val mockPrompt = intent.getStringExtra("mock_speech") ?: "Explain how quantum computing works in simple words."
+                        Log.i("SpokeChat", "Received TEST_VOICE_TURN intent with prompt: $mockPrompt")
+                        viewModel.simulateVoiceTurn(mockPrompt)
+                    }
+
+                    "org.bindx.chat.TEST_HUB_STT" -> {
+                        val phrase = intent.getStringExtra("text") ?: "Hello from BindX."
+                        Log.i("SpokeChat", "Received TEST_HUB_STT intent with text: $phrase")
+                        viewModel.testHubSttTurn(phrase)
+                    }
+
+                    "org.bindx.chat.TEST_PLATFORM_STT_FALLBACK" -> {
+                        val phrase = intent.getStringExtra("text") ?: "Platform speech fallback."
+                        Log.i("SpokeChat", "Received TEST_PLATFORM_STT_FALLBACK intent with text: $phrase")
+                        viewModel.testPlatformSttFallback(phrase)
+                    }
+
+                    "org.bindx.chat.TEST_STREAM_FIXTURE" -> {
+                        val path = intent.getStringExtra("fixture")
+                        Log.i("SpokeChat", "Received TEST_STREAM_FIXTURE path=$path")
+                        viewModel.injectStreamingSpeechFixture(path)
+                    }
+
+                    "org.bindx.chat.TEST_VOICE_CAPTURE" -> {
+                        val enable = intent.getBooleanExtra("enable", true)
+                        Log.i("SpokeChat", "Received TEST_VOICE_CAPTURE enable=$enable")
+                        org.bindx.chat.audio.VoiceCapture
+                            .setEnabled(this@MainActivity, enable)
+                        Toast
+                            .makeText(
+                                this@MainActivity,
+                                if (enable) "Voice capture ON" else "Voice capture OFF",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                    }
+
+                    "org.bindx.chat.TEST_TTS_SPEAK" -> {
+                        val text = intent.getStringExtra("text") ?: "BindX neural speech synthesis is operational."
+                        val userPrompt = intent.getStringExtra("user_prompt")
+                        val voice = intent.getStringExtra("voice") ?: intent.getStringExtra("modelId")
+                        Log.i("SpokeChat", "Received TEST_TTS_SPEAK intent with text: $text, userPrompt: $userPrompt, voice: $voice")
+                        viewModel.postAssistantSpeech(text, userPrompt, voice)
+                    }
                 }
             }
         }
-    }
 
     // Attachment & Permission Launchers
     private var cameraUri: Uri? = null
 
-    private val openDocumentLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: SecurityException) {
+    private val openDocumentLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+            }
+            viewModel.handlePickedUri(uri)
         }
-        viewModel.handlePickedUri(uri)
-    }
 
-    private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { viewModel.handleImageUri(it) }
-    }
-
-    private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val uri = cameraUri
-        cameraUri = null
-        if (saved && uri != null) viewModel.handleImageUri(uri, fromCamera = true)
-    }
-
-    private val requestRecordAudioLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-        if (isGranted) {
-            viewModel.startVoiceMode()
-        } else {
-            Toast.makeText(this, "Microphone permission required for speech dictation", Toast.LENGTH_SHORT).show()
+    private val pickImageLauncher =
+        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            uri?.let { viewModel.handleImageUri(it) }
         }
-    }
+
+    private val takePictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            val uri = cameraUri
+            cameraUri = null
+            if (saved && uri != null) viewModel.handleImageUri(uri, fromCamera = true)
+        }
+
+    private val requestRecordAudioLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            if (isGranted) {
+                viewModel.startVoiceMode()
+            } else {
+                Toast.makeText(this, "Microphone permission required for speech dictation", Toast.LENGTH_SHORT).show()
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Register test broadcast receiver
-        val filter = IntentFilter().apply {
-            addAction("org.bindx.chat.TEST_VOICE_TURN")
-            addAction("org.bindx.chat.TEST_HUB_STT")
-            addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
-            addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
-            addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
-            addAction("org.bindx.chat.TEST_TTS_SPEAK")
-        }
+        val filter =
+            IntentFilter().apply {
+                addAction("org.bindx.chat.TEST_VOICE_TURN")
+                addAction("org.bindx.chat.TEST_HUB_STT")
+                addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
+                addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
+                addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
+                addAction("org.bindx.chat.TEST_TTS_SPEAK")
+            }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.registerReceiver(this, testVoiceReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
         } else {
@@ -135,11 +150,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onMicClick = {
                         viewModel.toggleVoiceListening(
-                            hasMicPermission = ContextCompat.checkSelfPermission(
-                                this,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED,
-                            requestPermission = { requestRecordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                            hasMicPermission =
+                                ContextCompat.checkSelfPermission(
+                                    this,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED,
+                            requestPermission = { requestRecordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         )
                     },
                     onOpenBindXApp = {
@@ -152,7 +168,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onInstallHubApp = {
                         BindXClient.openInstallPage(this)
-                    }
+                    },
                 )
             }
         }
@@ -205,6 +221,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         try {
             unregisterReceiver(testVoiceReceiver)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 }

@@ -10,13 +10,13 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig as LiteRtEngineConfig
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
 import org.bindx.runtime.common.UriUtils
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.ByteBuffer
 
 /**
  * LiteRT-LM hardware-accelerated inference engine for .litertlm model bundles.
@@ -25,8 +25,9 @@ import java.nio.ByteBuffer
  * Tier 2: Qualcomm Adreno GPU (via OpenCL/MLDrift dynamic compilation)
  * Tier 3: CPU (via NEON / KleidiAI vectorization)
  */
-class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
-
+class LiteRtLlmEngine(
+    private val context: Context,
+) : InferenceEngine {
     companion object {
         private const val TAG = "LiteRtLlmEngine"
 
@@ -62,13 +63,15 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
 
-    fun isAvailable(): Boolean {
-        return true
-    }
+    fun isAvailable(): Boolean = true
 
     fun getActiveBackendName(): String = activeBackendName
 
-    override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+    override fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        params: EngineConfig,
+    ): Boolean {
         unload()
         activeConfig = params
 
@@ -89,7 +92,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             Log.w(
                 TAG,
                 "Capping LiteRT maxNumTokens $requestedMax -> $maxTokens for modelSize=$fileSize " +
-                    "(prevents LMKD during GPU/CPU init with huge KV)"
+                    "(prevents LMKD during GPU/CPU init with huge KV)",
             )
         }
         val litertCacheDir = java.io.File(context.cacheDir, "litert_cache").apply { mkdirs() }
@@ -99,7 +102,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             Log.w(
                 TAG,
                 "Skipping GPU/NPU for this load: availMem too tight for modelSize=$fileSize " +
-                    "(+${ACCEL_LOAD_MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize."
+                    "(+${ACCEL_LOAD_MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize.",
             )
         }
 
@@ -108,7 +111,11 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
          * GPU/NPU fallback does not leak a multi-GB resident model (LMKD kill).
          * Only publish to activeEngine/activeConversation after full success.
          */
-        fun tryBackend(label: String, backendName: String, buildEngine: () -> Engine): Boolean {
+        fun tryBackend(
+            label: String,
+            backendName: String,
+            buildEngine: () -> Engine,
+        ): Boolean {
             var engine: Engine? = null
             return try {
                 Log.i(TAG, "Attempting LiteRT-LM with $label...")
@@ -139,20 +146,20 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
                 return false
             }
             return tryBackend(
-            label = "Backend.GPU() (Adreno OpenCL/MLDrift)",
-            backendName = "Qualcomm Adreno GPU"
-        ) {
-            val gpu = Backend.GPU()
-            Engine(
-                LiteRtEngineConfig(
-                    modelPath = modelPath,
-                    backend = gpu,
-                    visionBackend = gpu,
-                    maxNumTokens = maxTokens,
-                    cacheDir = cacheDir
+                label = "Backend.GPU() (Adreno OpenCL/MLDrift)",
+                backendName = "Qualcomm Adreno GPU",
+            ) {
+                val gpu = Backend.GPU()
+                Engine(
+                    LiteRtEngineConfig(
+                        modelPath = modelPath,
+                        backend = gpu,
+                        visionBackend = gpu,
+                        maxNumTokens = maxTokens,
+                        cacheDir = cacheDir,
+                    ),
                 )
-            )
-        }
+            }
         }
 
         fun tryNpu(): Boolean {
@@ -167,7 +174,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             val nativeLibDir = context.applicationInfo.nativeLibraryDir
             return tryBackend(
                 label = "Backend.NPU('$nativeLibDir')",
-                backendName = "Qualcomm Hexagon NPU"
+                backendName = "Qualcomm Hexagon NPU",
             ) {
                 val npu = Backend.NPU(nativeLibDir)
                 Engine(
@@ -176,15 +183,15 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
                         backend = npu,
                         visionBackend = npu,
                         maxNumTokens = maxTokens,
-                        cacheDir = cacheDir
-                    )
+                        cacheDir = cacheDir,
+                    ),
                 )
             }
         }
 
         fun tryCpu(): Boolean = tryBackend(
             label = "Backend.CPU()",
-            backendName = "CPU"
+            backendName = "CPU",
         ) {
             val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
             Engine(
@@ -193,34 +200,38 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
                     backend = cpu,
                     visionBackend = cpu,
                     maxNumTokens = maxTokens,
-                    cacheDir = cacheDir
-                )
+                    cacheDir = cacheDir,
+                ),
             )
         }
 
-        val success = when (pref) {
-            AccelerationPreference.CPU_ONLY -> {
-                Log.i(TAG, "User preference CPU_ONLY: bypassing GPU and NPU delegates directly.")
-                tryCpu()
-            }
-            AccelerationPreference.PREFER_GPU -> {
-                Log.i(TAG, "User preference PREFER_GPU: trying GPU first -> CPU fallback.")
-                tryGpu() || tryCpu()
-            }
-            AccelerationPreference.PREFER_NPU -> {
-                Log.i(TAG, "User preference PREFER_NPU: trying NPU first -> GPU -> CPU fallback.")
-                tryNpu() || tryGpu() || tryCpu()
-            }
-            AccelerationPreference.AUTO -> {
-                val hasAuxNpu = hasTfLiteAux(modelPath)
-                Log.i(TAG, "AUTO preference heuristic: hasTfLiteAux=$hasAuxNpu, isFlagshipSnapdragon=$isFlagshipSnapdragon")
-                if (isFlagshipSnapdragon && hasAuxNpu) {
+        val success =
+            when (pref) {
+                AccelerationPreference.CPU_ONLY -> {
+                    Log.i(TAG, "User preference CPU_ONLY: bypassing GPU and NPU delegates directly.")
+                    tryCpu()
+                }
+
+                AccelerationPreference.PREFER_GPU -> {
+                    Log.i(TAG, "User preference PREFER_GPU: trying GPU first -> CPU fallback.")
+                    tryGpu() || tryCpu()
+                }
+
+                AccelerationPreference.PREFER_NPU -> {
+                    Log.i(TAG, "User preference PREFER_NPU: trying NPU first -> GPU -> CPU fallback.")
                     tryNpu() || tryGpu() || tryCpu()
-                } else {
-                    tryGpu() || (isFlagshipSnapdragon && tryNpu()) || tryCpu()
+                }
+
+                AccelerationPreference.AUTO -> {
+                    val hasAuxNpu = hasTfLiteAux(modelPath)
+                    Log.i(TAG, "AUTO preference heuristic: hasTfLiteAux=$hasAuxNpu, isFlagshipSnapdragon=$isFlagshipSnapdragon")
+                    if (isFlagshipSnapdragon && hasAuxNpu) {
+                        tryNpu() || tryGpu() || tryCpu()
+                    } else {
+                        tryGpu() || (isFlagshipSnapdragon && tryNpu()) || tryCpu()
+                    }
                 }
             }
-        }
 
         if (success) return true
 
@@ -238,55 +249,65 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         rgba: ByteBuffer,
         width: Int,
         height: Int,
-        callback: TokenListener
+        callback: TokenListener,
     ): Boolean {
         val jpeg = encodeJpeg(rgba, width, height)
-        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x${height} jpeg=${jpeg.size}")
+        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x$height jpeg=${jpeg.size}")
         return stream(prompt, jpeg, callback)
     }
 
-    override fun streamInference(prompt: String, callback: TokenListener) {
+    override fun streamInference(
+        prompt: String,
+        callback: TokenListener,
+    ) {
         stream(prompt, null, callback)
     }
 
-    private fun stream(prompt: String, imageJpeg: ByteArray?, callback: TokenListener): Boolean {
+    private fun stream(
+        prompt: String,
+        imageJpeg: ByteArray?,
+        callback: TokenListener,
+    ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
-        val conversation = activeConversation ?: run {
-            Log.e(TAG, "Cannot stream inference: activeConversation is null")
-            throw InferenceException("LiteRtLlmEngine is not ready: no active conversation.")
-        }
+        val conversation =
+            activeConversation ?: run {
+                Log.e(TAG, "Cannot stream inference: activeConversation is null")
+                throw InferenceException("LiteRtLlmEngine is not ready: no active conversation.")
+            }
         val config = activeConfig ?: EngineConfig()
 
         fun collectFromConversation(conv: Conversation): Boolean {
             var shouldContinue = true
             var receivedTokens = 0
             val text = prompt.ifBlank { "Describe this image." }
-            val messages = if (imageJpeg == null) {
-                conv.sendMessageAsync(text)
-            } else {
-                conv.sendMessageAsync(
-                    Contents.of(
-                        Content.ImageBytes(imageJpeg),
-                        Content.Text(text)
+            val messages =
+                if (imageJpeg == null) {
+                    conv.sendMessageAsync(text)
+                } else {
+                    conv.sendMessageAsync(
+                        Contents.of(
+                            Content.ImageBytes(imageJpeg),
+                            Content.Text(text),
+                        ),
                     )
-                )
-            }
+                }
             runBlocking(Dispatchers.IO) {
                 messages.collect { message ->
-                        if (shouldContinue) {
-                            val piece = message.contents.contents
+                    if (shouldContinue) {
+                        val piece =
+                            message.contents.contents
                                 .filterIsInstance<Content.Text>()
                                 .joinToString("") { it.text }
-                            if (piece.isNotEmpty()) {
-                                receivedTokens++
-                                val keepGoing = callback.onToken(piece)
-                                if (!keepGoing) {
-                                    shouldContinue = false
-                                    conv.cancelProcess()
-                                }
+                        if (piece.isNotEmpty()) {
+                            receivedTokens++
+                            val keepGoing = callback.onToken(piece)
+                            if (!keepGoing) {
+                                shouldContinue = false
+                                conv.cancelProcess()
                             }
                         }
                     }
+                }
             }
             return receivedTokens > 0
         }
@@ -294,7 +315,8 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         return try {
             collectFromConversation(conversation)
         } catch (e: Exception) {
-            val isSamplerOrOpenClError = e.message?.contains("OpenCL", ignoreCase = true) == true ||
+            val isSamplerOrOpenClError =
+                e.message?.contains("OpenCL", ignoreCase = true) == true ||
                     e.message?.contains("sampler", ignoreCase = true) == true
             if (isSamplerOrOpenClError) {
                 Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
@@ -317,14 +339,18 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         }
     }
 
-    private fun encodeJpeg(rgba: ByteBuffer, width: Int, height: Int): ByteArray {
+    private fun encodeJpeg(
+        rgba: ByteBuffer,
+        width: Int,
+        height: Int,
+    ): ByteArray {
         if (width <= 0 || height <= 0) {
             throw InferenceException("Image size must be positive")
         }
         val pixels = width * height
         val src = rgba.duplicate()
         if (src.remaining() < pixels * 4) {
-            throw InferenceException("RGBA byte count ${src.remaining()} is short for ${width}x${height}")
+            throw InferenceException("RGBA byte count ${src.remaining()} is short for ${width}x$height")
         }
         val argb = IntArray(pixels)
         var i = 0
@@ -348,23 +374,27 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         }
     }
 
-    private fun createConversationWithConfig(engine: Engine, params: EngineConfig, topKOverride: Int? = null): Conversation {
-        return try {
-            val topK = topKOverride ?: if (params.topK > 0) params.topK else 40
-            val sampler = com.google.ai.edge.litertlm.SamplerConfig(
+    private fun createConversationWithConfig(
+        engine: Engine,
+        params: EngineConfig,
+        topKOverride: Int? = null,
+    ): Conversation = try {
+        val topK = topKOverride ?: if (params.topK > 0) params.topK else 40
+        val sampler =
+            com.google.ai.edge.litertlm.SamplerConfig(
                 topK,
                 params.topP.toDouble(),
                 params.temperature.toDouble(),
-                0
+                0,
             )
-            val convConfig = com.google.ai.edge.litertlm.ConversationConfig(
-                samplerConfig = sampler
+        val convConfig =
+            com.google.ai.edge.litertlm.ConversationConfig(
+                samplerConfig = sampler,
             )
-            engine.createConversation(convConfig)
-        } catch (t: Throwable) {
-            Log.w(TAG, "createConversation with custom SamplerConfig failed (${t.message}). Using default conversation.", t)
-            engine.createConversation()
-        }
+        engine.createConversation(convConfig)
+    } catch (t: Throwable) {
+        Log.w(TAG, "createConversation with custom SamplerConfig failed (${t.message}). Using default conversation.", t)
+        engine.createConversation()
     }
 
     override fun unload() {
@@ -387,17 +417,19 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         }
     }
 
-    override fun isReady(): Boolean {
-        return activeEngine != null && activeConversation != null
-    }
+    override fun isReady(): Boolean = activeEngine != null && activeConversation != null
 
-    private fun capMaxNumTokens(requested: Int?, modelSizeBytes: Long): Int? {
+    private fun capMaxNumTokens(
+        requested: Int?,
+        modelSizeBytes: Long,
+    ): Int? {
         if (requested == null || requested <= 0) return requested
-        val hardCap = when {
-            modelSizeBytes >= LARGE_MODEL_BYTES -> MAX_TOKENS_LARGE_MODEL
-            modelSizeBytes >= MID_MODEL_BYTES -> MAX_TOKENS_MID_MODEL
-            else -> MAX_TOKENS_TINY_MODEL
-        }
+        val hardCap =
+            when {
+                modelSizeBytes >= LARGE_MODEL_BYTES -> MAX_TOKENS_LARGE_MODEL
+                modelSizeBytes >= MID_MODEL_BYTES -> MAX_TOKENS_MID_MODEL
+                else -> MAX_TOKENS_TINY_MODEL
+            }
         return requested.coerceAtMost(hardCap)
     }
 
@@ -412,13 +444,14 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             Log.w(
                 TAG,
                 "Accelerator affordance: modelSize=$modelSizeBytes >= ${LARGE_MODEL_BYTES}; " +
-                    "forcing CPU-only (GPU/NPU OpenCL peak LMKD on this class)"
+                    "forcing CPU-only (GPU/NPU OpenCL peak LMKD on this class)",
             )
             return false
         }
         return try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                ?: return true
+            val am =
+                context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    ?: return true
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
             // Mid-size models: GPU still copies weights; require model + margin headroom.
@@ -427,7 +460,7 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
             Log.i(
                 TAG,
                 "Accelerator affordance: availMem=${info.availMem} lowMemory=${info.lowMemory} " +
-                    "need=$need modelSize=$modelSizeBytes -> $ok"
+                    "need=$need modelSize=$modelSizeBytes -> $ok",
             )
             ok
         } catch (t: Throwable) {
@@ -436,7 +469,10 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         }
     }
 
-    private fun resolveModelPath(fd: Int, params: EngineConfig): String? {
+    private fun resolveModelPath(
+        fd: Int,
+        params: EngineConfig,
+    ): String? {
         // Direct file path if URI is file://
         params.modelUri?.let { rawUri ->
             if (rawUri.startsWith("file://") || rawUri.startsWith("/")) {
@@ -457,11 +493,12 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         // Search well-known directories if path cannot be resolved from FD
         params.modelUri?.let { rawUri ->
             val fileName = rawUri.substringAfterLast('/')
-            val candidates = listOf(
-                File("/sdcard/Documents/LLM Models", fileName),
-                File(context.getExternalFilesDir(null), "models/$fileName"),
-                File("/sdcard/Android/data/org.bindx.runtime/files/models", fileName)
-            )
+            val candidates =
+                listOf(
+                    File("/sdcard/Documents/LLM Models", fileName),
+                    File(context.getExternalFilesDir(null), "models/$fileName"),
+                    File("/sdcard/Android/data/org.bindx.runtime/files/models", fileName),
+                )
             for (c in candidates) {
                 if (c.exists()) return c.absolutePath
             }

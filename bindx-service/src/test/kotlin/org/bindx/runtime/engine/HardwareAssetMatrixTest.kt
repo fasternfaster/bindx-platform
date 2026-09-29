@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HardwareAssetMatrixTest {
-
     @Test
     fun testSnapdragonFlagshipSoCRegex() {
         assertTrue(HardwareAssetMatrix.isSnapdragonFlagship("SM8550")) // 8 Gen 2
@@ -22,12 +21,13 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testTier1FullyAccelerated() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "content://saf/model.serialized.bin",
-            hasSidecar = true,
-            socModel = "SM8650",
-            isQnnActive = true
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.serialized.bin",
+                hasSidecar = true,
+                socModel = "SM8650",
+                isQnnActive = true,
+            )
         assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
         assertEquals("🟢 NPU (HTP)", report.badge)
         assertTrue(report.userMessage.contains("Hexagon NPU"))
@@ -35,12 +35,13 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testTier2SubOptimalFallbackOnSnapdragon() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "content://saf/model.gguf",
-            hasSidecar = true,
-            socModel = "SM8750",
-            isQnnActive = false
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.gguf",
+                hasSidecar = true,
+                socModel = "SM8750",
+                isQnnActive = false,
+            )
         assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
         assertEquals("🟡 CPU Fallback", report.badge)
         assertTrue(report.userMessage.contains("Compatibility Mode"))
@@ -48,12 +49,13 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testTier3PlatformNativeOnTensorOrStandard() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "content://saf/model.gguf",
-            hasSidecar = true,
-            socModel = "TENSOR_G4",
-            isQnnActive = false
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.gguf",
+                hasSidecar = true,
+                socModel = "TENSOR_G4",
+                isQnnActive = false,
+            )
         assertEquals(OptimizationTier.PLATFORM_NATIVE, report.tier)
         assertEquals("🟢 CPU (KleidiAI)", report.badge)
         assertTrue(report.userMessage.contains("Platform Optimized"))
@@ -62,35 +64,38 @@ class HardwareAssetMatrixTest {
     @Test
     fun testTier1FullyAcceleratedStaticCatalog() {
         // When browsing in catalog without active inference
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///sdcard/Documents/LLM%20Models/qwen3_4b-geniex_qairt-w4a16/part1_of_4.bin",
-            hasSidecar = true,
-            socModel = "SM8750"
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM%20Models/qwen3_4b-geniex_qairt-w4a16/part1_of_4.bin",
+                hasSidecar = true,
+                socModel = "SM8750",
+            )
         assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
         assertEquals("🟢 NPU (HTP)", report.badge)
     }
 
     @Test
     fun testWhisperNonLlmDoesNotRouteToHexagonNpu() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///sdcard/Documents/LLM%20Models/whisper-tiny.en.bin",
-            hasSidecar = true,
-            socModel = "SM8750",
-            modality = "STT"
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM%20Models/whisper-tiny.en.bin",
+                hasSidecar = true,
+                socModel = "SM8750",
+                modality = "STT",
+            )
         assertEquals(OptimizationTier.PLATFORM_NATIVE, report.tier)
         assertEquals("🟢 CPU (KleidiAI)", report.badge)
     }
 
     @Test
     fun testTier1LiteRtLlmFullyAcceleratedOnSnapdragon() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
-            hasSidecar = true,
-            socModel = "SM8750",
-            isQnnActive = true
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+                hasSidecar = true,
+                socModel = "SM8750",
+                isQnnActive = true,
+            )
         assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
         assertEquals("🟢 NPU (LiteRT)", report.badge)
         assertTrue(report.userMessage.contains("LiteRT-LM"))
@@ -98,12 +103,13 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testTier2LiteRtLlmGpuAcceleratedOnSnapdragon() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
-            hasSidecar = true,
-            socModel = "SM8750",
-            activeBackend = "Qualcomm Adreno GPU"
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+                hasSidecar = true,
+                socModel = "SM8750",
+                activeBackend = "Qualcomm Adreno GPU",
+            )
         assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
         assertEquals("🟢 GPU (LiteRT)", report.badge)
         assertTrue(report.userMessage.contains("Adreno GPU"))
@@ -111,24 +117,26 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testLiteRtLlmCpuFallbackWhenNpuFails() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
-            hasSidecar = true,
-            socModel = "SM8750",
-            activeBackend = "CPU"
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+                hasSidecar = true,
+                socModel = "SM8750",
+                activeBackend = "CPU",
+            )
         assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
         assertEquals("🟡 CPU Fallback", report.badge)
     }
 
     @Test
     fun testMissingSidecarWarning() {
-        val report = HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "content://saf/model.gguf",
-            hasSidecar = false,
-            socModel = "TENSOR_G4",
-            isQnnActive = false
-        )
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.gguf",
+                hasSidecar = false,
+                socModel = "TENSOR_G4",
+                isQnnActive = false,
+            )
         assertFalse(report.hasSidecar)
         assertTrue(report.sidecarWarning?.contains("Missing metadata sidecar") == true)
     }

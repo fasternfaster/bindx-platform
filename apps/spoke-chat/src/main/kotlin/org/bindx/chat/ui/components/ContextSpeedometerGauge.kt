@@ -7,8 +7,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,17 +30,23 @@ fun ContextSpeedometerGauge(
     maxContextTokens: Int = 2048,
     modelName: String = "Assistant",
     onCompressContext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val fraction = (usedTokens.toFloat() / maxContextTokens.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
     var showDetailsDialog by remember { mutableStateOf(false) }
 
     // Dynamic color calculation based on load
     val targetColor = when {
-        fraction < 0.50f -> Color(0xFF00E676) // Green (Cruising)
-        fraction < 0.75f -> Color(0xFFFFEA00) // Yellow (Moderate)
-        fraction < 0.90f -> Color(0xFFFF9100) // Amber / Orange (High)
-        else -> Color(0xFFFF1744)             // Redline (Critical)
+        fraction < 0.50f -> Color(0xFF00E676)
+
+        // Green (Cruising)
+        fraction < 0.75f -> Color(0xFFFFEA00)
+
+        // Yellow (Moderate)
+        fraction < 0.90f -> Color(0xFFFF9100)
+
+        // Amber / Orange (High)
+        else -> Color(0xFFFF1744) // Redline (Critical)
     }
 
     val animatedColor by animateColorAsState(targetColor, animationSpec = tween(600), label = "gaugeColor")
@@ -62,12 +68,12 @@ fun ContextSpeedometerGauge(
                         text = "Used: $usedTokens / $maxContextTokens tokens (${(fraction * 100).toInt()}%)",
                         color = animatedColor,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
+                        fontSize = 15.sp,
                     )
                     Text(
                         text = "Active Model: $modelName",
                         color = Color(0xFFCCCCCC),
-                        fontSize = 13.sp
+                        fontSize = 13.sp,
                     )
                     val statusDesc = when {
                         fraction < 0.50f -> "Plenty of context remaining. Conversations flow naturally."
@@ -84,7 +90,7 @@ fun ContextSpeedometerGauge(
                         showDetailsDialog = false
                         onCompressContext()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E88E5)),
                 ) {
                     Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -95,14 +101,14 @@ fun ContextSpeedometerGauge(
                 TextButton(onClick = { showDetailsDialog = false }) {
                     Text("Close", color = Color.Gray)
                 }
-            }
+            },
         )
     }
 
     // Mini analog speedometer dial
     IconButton(
         onClick = { showDetailsDialog = true },
-        modifier = modifier
+        modifier = modifier,
     ) {
         Canvas(modifier = Modifier.size(30.dp)) {
             val strokeWidth = 3.5.dp.toPx()
@@ -119,7 +125,7 @@ fun ContextSpeedometerGauge(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
             )
 
             // Active glowing swept arc
@@ -130,7 +136,7 @@ fun ContextSpeedometerGauge(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
             )
 
             // Center needle pivot & indicator
@@ -140,7 +146,7 @@ fun ContextSpeedometerGauge(
             val needleLength = (size.width / 2) - 4.dp.toPx()
             val needleEnd = Offset(
                 x = (center.x + needleLength * cos(rad)).toFloat(),
-                y = (center.y + needleLength * sin(rad)).toFloat()
+                y = (center.y + needleLength * sin(rad)).toFloat(),
             )
 
             // Needle line
@@ -149,14 +155,14 @@ fun ContextSpeedometerGauge(
                 start = center,
                 end = needleEnd,
                 strokeWidth = 2.dp.toPx(),
-                cap = StrokeCap.Round
+                cap = StrokeCap.Round,
             )
 
             // Center hub
             drawCircle(
                 color = animatedColor,
                 radius = 2.5.dp.toPx(),
-                center = center
+                center = center,
             )
         }
     }

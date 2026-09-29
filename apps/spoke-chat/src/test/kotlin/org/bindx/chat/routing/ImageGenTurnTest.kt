@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImageGenTurnTest {
-
     @Test
     fun slashCommandsAreCurrentTurnOnly() {
         assertTrue(ImageGenTurn.isSlashCommand("/image a cat"))

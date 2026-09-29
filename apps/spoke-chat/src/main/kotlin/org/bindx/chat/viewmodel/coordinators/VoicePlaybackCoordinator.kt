@@ -9,17 +9,26 @@ import org.bindx.chat.viewmodel.VoiceCoordinator
 
 class VoicePlaybackCoordinator(
     private val voiceCoordinator: VoiceCoordinator,
-    private val preferredVoiceProvider: () -> String?
+    private val preferredVoiceProvider: () -> String?,
 ) {
     var ttsPlayingNodeId: String? by mutableStateOf<String?>(null)
         private set
 
-    fun toggleSpeakMessage(nodeId: String, text: String) {
+    fun toggleSpeakMessage(
+        nodeId: String,
+        text: String,
+    ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
         if (ttsPlayingNodeId == nodeId) {
             when (voiceCoordinator.ttsPlaybackState) {
-                TtsPlaybackState.PLAYING, TtsPlaybackState.LOADING -> assistant.pauseSpeaking()
-                TtsPlaybackState.PAUSED -> assistant.resumeSpeaking()
+                TtsPlaybackState.PLAYING, TtsPlaybackState.LOADING -> {
+                    assistant.pauseSpeaking()
+                }
+
+                TtsPlaybackState.PAUSED -> {
+                    assistant.resumeSpeaking()
+                }
+
                 TtsPlaybackState.IDLE -> {
                     ttsPlayingNodeId = nodeId
                     assistant.speak(text, preferredVoiceProvider()) {
@@ -35,7 +44,10 @@ class VoicePlaybackCoordinator(
         }
     }
 
-    fun restartSpeakMessage(nodeId: String, text: String) {
+    fun restartSpeakMessage(
+        nodeId: String,
+        text: String,
+    ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
         ttsPlayingNodeId = nodeId
         if (assistant.cachedUtteranceMatches(text)) {
@@ -47,7 +59,11 @@ class VoicePlaybackCoordinator(
         }
     }
 
-    fun speak(text: String, voice: String? = null, onDone: (() -> Unit)? = null) {
+    fun speak(
+        text: String,
+        voice: String? = null,
+        onDone: (() -> Unit)? = null,
+    ) {
         voiceCoordinator.speak(text, voice ?: preferredVoiceProvider(), onDone)
     }
 
@@ -57,16 +73,22 @@ class VoicePlaybackCoordinator(
         userPrompt: String?,
         voice: String?,
         onRefresh: () -> Unit,
-        onSave: () -> Unit
+        onSave: () -> Unit,
     ) {
         if (!userPrompt.isNullOrBlank()) {
             val lastNode = conversationTree.findLastNode()
-            if (lastNode == null) conversationTree.addRootMessage("USER", userPrompt)
-            else conversationTree.appendChild(lastNode.id, "USER", userPrompt)
+            if (lastNode == null) {
+                conversationTree.addRootMessage("USER", userPrompt)
+            } else {
+                conversationTree.appendChild(lastNode.id, "USER", userPrompt)
+            }
         }
         val lastNode = conversationTree.findLastNode()
-        if (lastNode == null) conversationTree.addRootMessage("AI", text)
-        else conversationTree.appendChild(lastNode.id, "AI", text)
+        if (lastNode == null) {
+            conversationTree.addRootMessage("AI", text)
+        } else {
+            conversationTree.appendChild(lastNode.id, "AI", text)
+        }
         onRefresh()
         onSave()
         voiceCoordinator.speak(text, voice ?: preferredVoiceProvider())

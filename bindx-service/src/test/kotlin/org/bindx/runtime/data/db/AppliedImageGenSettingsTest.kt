@@ -7,18 +7,18 @@ import org.junit.Test
 
 /** SPOKE-03.8 — applied image settings JSON round-trip and Inspector display lines. */
 class AppliedImageGenSettingsTest {
-
     @Test
     fun `round trip preserves applied diffusion flags`() {
-        val original = AppliedImageGenSettings(
-            steps = 20,
-            cfgScale = 7.5f,
-            seed = 42L,
-            negativePrompt = "blurry, low quality",
-            inspectAllSteps = true,
-            width = 512,
-            height = 512
-        )
+        val original =
+            AppliedImageGenSettings(
+                steps = 20,
+                cfgScale = 7.5f,
+                seed = 42L,
+                negativePrompt = "blurry, low quality",
+                inspectAllSteps = true,
+                width = 512,
+                height = 512,
+            )
         val parsed = AppliedImageGenSettings.fromJson(original.toJson())
         requireNotNull(parsed)
         assertEquals(20, parsed.steps)
@@ -32,13 +32,14 @@ class AppliedImageGenSettingsTest {
 
     @Test
     fun `null and blank negative prompt serialize as none`() {
-        val blankNeg = AppliedImageGenSettings(
-            steps = 8,
-            cfgScale = 1f,
-            seed = 1L,
-            negativePrompt = "  ",
-            inspectAllSteps = false
-        )
+        val blankNeg =
+            AppliedImageGenSettings(
+                steps = 8,
+                cfgScale = 1f,
+                seed = 1L,
+                negativePrompt = "  ",
+                inspectAllSteps = false,
+            )
         val parsed = AppliedImageGenSettings.fromJson(blankNeg.toJson())
         requireNotNull(parsed)
         assertNull(parsed.negativePrompt)

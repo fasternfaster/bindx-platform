@@ -4,9 +4,9 @@ import android.os.Build
 import org.bindx.runtime.common.UriUtils
 
 enum class OptimizationTier {
-    FULLY_ACCELERATED,    // Tier 1: .serialized.bin on Hexagon HTP NPU, or .litertlm on NPU/GPU
+    FULLY_ACCELERATED, // Tier 1: .serialized.bin on Hexagon HTP NPU, or .litertlm on NPU/GPU
     SUB_OPTIMAL_FALLBACK, // Tier 2: .gguf on NPU-capable device, or failed accelerator fallback
-    PLATFORM_NATIVE       // Tier 3: .gguf on Tensor/MediaTek/Exynos/standard SoC
+    PLATFORM_NATIVE, // Tier 3: .gguf on Tensor/MediaTek/Exynos/standard SoC
 }
 
 data class OptimizationReport(
@@ -15,29 +15,23 @@ data class OptimizationReport(
     val userMessage: String,
     val isNpuCapable: Boolean,
     val hasSidecar: Boolean,
-    val sidecarWarning: String? = null
+    val sidecarWarning: String? = null,
 ) {
     /**
      * Compact label used for display in inspector and AIDL onRoutingDecided.
      */
-    fun formatRouteLabel(modelName: String): String {
-        return "$modelName ($badge)"
-    }
+    fun formatRouteLabel(modelName: String): String = "$modelName ($badge)"
 }
 
 object HardwareAssetMatrix {
     private val SNAPDRAGON_FLAGSHIP_REGEX = Regex(".*(SM8550|SM8650|SM8750).*", RegexOption.IGNORE_CASE)
 
-    fun isSnapdragonFlagship(socModel: String = getSocModel()): Boolean {
-        return socModel.matches(SNAPDRAGON_FLAGSHIP_REGEX)
-    }
+    fun isSnapdragonFlagship(socModel: String = getSocModel()): Boolean = socModel.matches(SNAPDRAGON_FLAGSHIP_REGEX)
 
-    fun getSocModel(): String {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Build.SOC_MODEL.uppercase()
-        } else {
-            Build.HARDWARE.uppercase()
-        }
+    fun getSocModel(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Build.SOC_MODEL.uppercase()
+    } else {
+        Build.HARDWARE.uppercase()
     }
 
     fun evaluate(
@@ -46,74 +40,103 @@ object HardwareAssetMatrix {
         socModel: String = getSocModel(),
         isQnnActive: Boolean? = null,
         modality: String? = null,
-        activeBackend: String? = null
+        activeBackend: String? = null,
     ): OptimizationReport {
         val isFlagshipSnapdragon = isSnapdragonFlagship(socModel)
-        val clean = UriUtils.decodeUri(
-            modelUriOrPath.substringBefore('?').substringBefore('#')
-        )
-        val isNonLlm = modality.equals("STT", ignoreCase = true) ||
+        val clean =
+            UriUtils.decodeUri(
+                modelUriOrPath.substringBefore('?').substringBefore('#'),
+            )
+        val isNonLlm =
+            modality.equals("STT", ignoreCase = true) ||
                 modality.equals("TTS", ignoreCase = true) ||
                 modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
                 (modality != null && !modality.equals("TEXT_LLM", ignoreCase = true) && !modality.equals("VISION", ignoreCase = true))
 
-        val isLiteRtBundle = !isNonLlm && (
-            clean.endsWith(".litertlm", ignoreCase = true) ||
-            clean.endsWith(".tflite", ignoreCase = true)
-        )
+        val isLiteRtBundle =
+            !isNonLlm && (
+                clean.endsWith(".litertlm", ignoreCase = true) ||
+                    clean.endsWith(".tflite", ignoreCase = true)
+                )
 
-        val isGenieOrNpuBundle = clean.endsWith("genie_config.json", ignoreCase = true) ||
+        val isGenieOrNpuBundle =
+            clean.endsWith("genie_config.json", ignoreCase = true) ||
                 clean.contains("geniex", ignoreCase = true) ||
                 clean.contains("qairt", ignoreCase = true) ||
                 clean.contains("qwen3_4b", ignoreCase = true)
 
-        val isSerializedBin = !isNonLlm && (
-            clean.endsWith(".bin", ignoreCase = true) ||
-            clean.endsWith(".serialized.bin", ignoreCase = true) ||
-            isGenieOrNpuBundle
-        )
+        val isSerializedBin =
+            !isNonLlm && (
+                clean.endsWith(".bin", ignoreCase = true) ||
+                    clean.endsWith(".serialized.bin", ignoreCase = true) ||
+                    isGenieOrNpuBundle
+                )
 
         val isNpuModel = isSerializedBin || isLiteRtBundle
         val isGpuActive = activeBackend?.contains("GPU", ignoreCase = true) == true
-        val isExplicitCpu = activeBackend?.equals("CPU", ignoreCase = true) == true ||
+        val isExplicitCpu =
+            activeBackend?.equals("CPU", ignoreCase = true) == true ||
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
 
-        val tier = when {
-            isNonLlm -> OptimizationTier.PLATFORM_NATIVE
-            isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
-            isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
-            isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
-            isFlagshipSnapdragon && isNpuModel && isQnnActive == false -> OptimizationTier.SUB_OPTIMAL_FALLBACK
-            isFlagshipSnapdragon && !isNpuModel -> OptimizationTier.SUB_OPTIMAL_FALLBACK
-            else -> OptimizationTier.PLATFORM_NATIVE
-        }
-
-        val badge = when (tier) {
-            OptimizationTier.FULLY_ACCELERATED -> when {
-                isGpuActive -> "🟢 GPU (LiteRT)"
-                isLiteRtBundle -> "🟢 NPU (LiteRT)"
-                else -> "🟢 NPU (HTP)"
+        val tier =
+            when {
+                isNonLlm -> OptimizationTier.PLATFORM_NATIVE
+                isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
+                isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+                isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
+                isFlagshipSnapdragon && isNpuModel && isQnnActive == false -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+                isFlagshipSnapdragon && !isNpuModel -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+                else -> OptimizationTier.PLATFORM_NATIVE
             }
-            OptimizationTier.SUB_OPTIMAL_FALLBACK -> "🟡 CPU Fallback"
-            OptimizationTier.PLATFORM_NATIVE -> "🟢 CPU (KleidiAI)"
-        }
 
-        val userMessage = when (tier) {
-            OptimizationTier.FULLY_ACCELERATED -> when {
-                isGpuActive -> "Hardware Accelerated: Executing on Qualcomm Adreno GPU via LiteRT-LM OpenCL."
-                isLiteRtBundle -> "Hardware Accelerated: Executing on Qualcomm Hexagon NPU via LiteRT-LM."
-                else -> "Hardware Accelerated: Executing full graph on Qualcomm Hexagon NPU."
+        val badge =
+            when (tier) {
+                OptimizationTier.FULLY_ACCELERATED -> {
+                    when {
+                        isGpuActive -> "🟢 GPU (LiteRT)"
+                        isLiteRtBundle -> "🟢 NPU (LiteRT)"
+                        else -> "🟢 NPU (HTP)"
+                    }
+                }
+
+                OptimizationTier.SUB_OPTIMAL_FALLBACK -> {
+                    "🟡 CPU Fallback"
+                }
+
+                OptimizationTier.PLATFORM_NATIVE -> {
+                    "🟢 CPU (KleidiAI)"
+                }
             }
-            OptimizationTier.SUB_OPTIMAL_FALLBACK ->
-                if (isNpuModel) "Compatibility Mode: Your device supports NPU/GPU acceleration, but this model is running in CPU fallback mode."
-                else "Compatibility Mode: Your device supports NPU acceleration, but this model is GGUF format. Running on CPU cores."
-            OptimizationTier.PLATFORM_NATIVE ->
-                "Platform Optimized: Running on CPU with Arm KleidiAI / NEON vectorization."
-        }
 
-        val sidecarWarning = if (!hasSidecar) {
-            "Unmanaged Asset: Missing metadata sidecar. Operating on inferred parameters (2048 ctx, defaults)."
-        } else null
+        val userMessage =
+            when (tier) {
+                OptimizationTier.FULLY_ACCELERATED -> {
+                    when {
+                        isGpuActive -> "Hardware Accelerated: Executing on Qualcomm Adreno GPU via LiteRT-LM OpenCL."
+                        isLiteRtBundle -> "Hardware Accelerated: Executing on Qualcomm Hexagon NPU via LiteRT-LM."
+                        else -> "Hardware Accelerated: Executing full graph on Qualcomm Hexagon NPU."
+                    }
+                }
+
+                OptimizationTier.SUB_OPTIMAL_FALLBACK -> {
+                    if (isNpuModel) {
+                        "Compatibility Mode: Your device supports NPU/GPU acceleration, but this model is running in CPU fallback mode."
+                    } else {
+                        "Compatibility Mode: Your device supports NPU acceleration, but this model is GGUF format. Running on CPU cores."
+                    }
+                }
+
+                OptimizationTier.PLATFORM_NATIVE -> {
+                    "Platform Optimized: Running on CPU with Arm KleidiAI / NEON vectorization."
+                }
+            }
+
+        val sidecarWarning =
+            if (!hasSidecar) {
+                "Unmanaged Asset: Missing metadata sidecar. Operating on inferred parameters (2048 ctx, defaults)."
+            } else {
+                null
+            }
 
         return OptimizationReport(
             tier = tier,
@@ -121,7 +144,7 @@ object HardwareAssetMatrix {
             userMessage = userMessage,
             isNpuCapable = isFlagshipSnapdragon,
             hasSidecar = hasSidecar,
-            sidecarWarning = sidecarWarning
+            sidecarWarning = sidecarWarning,
         )
     }
 }

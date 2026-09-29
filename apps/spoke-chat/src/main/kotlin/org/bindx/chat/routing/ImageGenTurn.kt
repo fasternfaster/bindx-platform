@@ -17,7 +17,5 @@ object ImageGenTurn {
     }
 
     /** Strip a leading /image or /draw from historical user text used as LLM context. */
-    fun stripSlashPrefix(text: String): String {
-        return SLASH.replace(text.trim(), "").trim()
-    }
+    fun stripSlashPrefix(text: String): String = SLASH.replace(text.trim(), "").trim()
 }

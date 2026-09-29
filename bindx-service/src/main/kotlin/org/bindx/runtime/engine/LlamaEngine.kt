@@ -3,12 +3,13 @@ package org.bindx.runtime.engine
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import org.bindx.runtime.storage.SafModelLoader
 import java.io.File
 import java.nio.ByteBuffer
+import org.bindx.runtime.storage.SafModelLoader
 
-class LlamaEngine(private val context: Context? = null) : InferenceEngine {
-
+class LlamaEngine(
+    private val context: Context? = null,
+) : InferenceEngine {
     companion object {
         private const val TAG = "LlamaEngine"
 
@@ -33,7 +34,11 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
-    override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+    override fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        params: EngineConfig,
+    ): Boolean {
         activeConfig = params
         residentProjectorUri = null
         val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount)
@@ -47,22 +52,23 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
 
     fun loadedProjectorUri(): String? = residentProjectorUri
 
-    fun isMmprojResident(): Boolean {
-        return try {
-            isMmprojResidentNative()
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
+    fun isMmprojResident(): Boolean = try {
+        isMmprojResidentNative()
+    } catch (_: UnsatisfiedLinkError) {
+        false
     }
 
-    override fun streamInference(prompt: String, callback: TokenListener) {
+    override fun streamInference(
+        prompt: String,
+        callback: TokenListener,
+    ) {
         generate(
             prompt = prompt,
             maxTokens = 2048,
             temperature = activeConfig.temperature,
             topK = 40,
             topP = activeConfig.topP,
-            listener = callback
+            listener = callback,
         )
     }
 
@@ -93,28 +99,32 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
             unload()
             return false
         }
-        val fd = try {
-            SafModelLoader(loaderContext).openNativeFd(uri)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to open mmproj URI $uriString: ${e.message}")
-            unload()
-            return false
-        }
+        val fd =
+            try {
+                SafModelLoader(loaderContext).openNativeFd(uri)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open mmproj URI $uriString: ${e.message}")
+                unload()
+                return false
+            }
         return finishProjectorLoad(loadMmproj(null, fd))
     }
 
-    private fun loadMmproj(path: String?, fd: Int): Boolean {
-        return try {
-            loadMmprojNative(path, fd)
-        } catch (_: UnsatisfiedLinkError) {
-            if (fd >= 0) {
-                try {
-                    android.os.ParcelFileDescriptor.adoptFd(fd).close()
-                } catch (_: Exception) {
-                }
+    private fun loadMmproj(
+        path: String?,
+        fd: Int,
+    ): Boolean = try {
+        loadMmprojNative(path, fd)
+    } catch (_: UnsatisfiedLinkError) {
+        if (fd >= 0) {
+            try {
+                android.os.ParcelFileDescriptor
+                    .adoptFd(fd)
+                    .close()
+            } catch (_: Exception) {
             }
-            false
         }
+        false
     }
 
     private fun finishProjectorLoad(ok: Boolean): Boolean {
@@ -122,29 +132,28 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         return ok
     }
 
-    override fun isReady(): Boolean {
-        return isResident()
-    }
+    override fun isReady(): Boolean = isResident()
 
     fun loadModel(
         path: String?,
         fd: Int,
         fileSize: Long,
         nCtx: Int = 4096,
-        nThreads: Int = 4
-    ): Boolean {
-        return try {
-            loadModelNative(path, fd, fileSize, nCtx, nThreads)
-        } catch (_: UnsatisfiedLinkError) {
-            mockLoaded = true
-            mockSize = fileSize
-            true
-        }
+        nThreads: Int = 4,
+    ): Boolean = try {
+        loadModelNative(path, fd, fileSize, nCtx, nThreads)
+    } catch (_: UnsatisfiedLinkError) {
+        mockLoaded = true
+        mockSize = fileSize
+        true
     }
 
-    fun loadModel(fd: Int, fileSize: Long, nCtx: Int = 4096, nThreads: Int = 4): Boolean {
-        return loadModel(null, fd, fileSize, nCtx, nThreads)
-    }
+    fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        nCtx: Int = 4096,
+        nThreads: Int = 4,
+    ): Boolean = loadModel(null, fd, fileSize, nCtx, nThreads)
 
     /**
      * Generate tokens with Edge Gallery–class sampling params.
@@ -159,44 +168,38 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         frameWidth: Int = 0,
         frameHeight: Int = 0,
         applyChatTemplate: Boolean = true,
-        listener: TokenListener
-    ): Boolean {
-        return try {
-            generateTokens(
-                prompt,
-                maxTokens,
-                temperature,
-                topK,
-                topP,
-                frame,
-                frameWidth,
-                frameHeight,
-                applyChatTemplate,
-                listener
-            )
-        } catch (_: UnsatisfiedLinkError) {
-            val tokens = "On-device AI response for: $prompt".split(" ")
-            for (t in tokens) {
-                if (!listener.onToken("$t ")) break
-            }
-            true
+        listener: TokenListener,
+    ): Boolean = try {
+        generateTokens(
+            prompt,
+            maxTokens,
+            temperature,
+            topK,
+            topP,
+            frame,
+            frameWidth,
+            frameHeight,
+            applyChatTemplate,
+            listener,
+        )
+    } catch (_: UnsatisfiedLinkError) {
+        val tokens = "On-device AI response for: $prompt".split(" ")
+        for (t in tokens) {
+            if (!listener.onToken("$t ")) break
         }
+        true
     }
 
-    fun isResident(): Boolean {
-        return try {
-            isModelResident()
-        } catch (_: UnsatisfiedLinkError) {
-            mockLoaded
-        }
+    fun isResident(): Boolean = try {
+        isModelResident()
+    } catch (_: UnsatisfiedLinkError) {
+        mockLoaded
     }
 
-    fun getLoadedSize(): Long {
-        return try {
-            getResidentSize()
-        } catch (_: UnsatisfiedLinkError) {
-            mockSize
-        }
+    fun getLoadedSize(): Long = try {
+        getResidentSize()
+    } catch (_: UnsatisfiedLinkError) {
+        mockSize
     }
 
     fun initEnvironment(nativeLibraryDir: String) {
@@ -208,24 +211,30 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
     }
 
     private external fun setNativeLibraryDirNative(nativeLibraryDir: String)
+
     private external fun loadModelNative(
         path: String?,
         fileDescriptor: Int,
         fileSize: Long,
         nCtx: Int,
-        nThreads: Int
+        nThreads: Int,
     ): Boolean
-    fun getChatTemplate(): String? {
-        return try {
-            getChatTemplateNative()
-        } catch (_: UnsatisfiedLinkError) {
-            null
-        }
+
+    fun getChatTemplate(): String? = try {
+        getChatTemplateNative()
+    } catch (_: UnsatisfiedLinkError) {
+        null
     }
 
     private external fun getChatTemplateNative(): String?
-    private external fun loadMmprojNative(path: String?, fileDescriptor: Int): Boolean
+
+    private external fun loadMmprojNative(
+        path: String?,
+        fileDescriptor: Int,
+    ): Boolean
+
     private external fun isMmprojResidentNative(): Boolean
+
     private external fun generateTokens(
         prompt: String,
         maxTokens: Int,
@@ -236,9 +245,12 @@ class LlamaEngine(private val context: Context? = null) : InferenceEngine {
         frameWidth: Int,
         frameHeight: Int,
         applyChatTemplate: Boolean,
-        listener: TokenListener
+        listener: TokenListener,
     ): Boolean
+
     private external fun unloadModel()
+
     private external fun isModelResident(): Boolean
+
     private external fun getResidentSize(): Long
 }

@@ -7,8 +7,9 @@ import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
 
-class QnnEngine(private val context: Context? = null) : InferenceEngine {
-
+class QnnEngine(
+    private val context: Context? = null,
+) : InferenceEngine {
     companion object {
         private const val TAG = "QnnEngine"
         private var isNativeLoaded = false
@@ -41,17 +42,18 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
 
             // 2. System DSP and FastRPC paths
             // Directly targets existing Hexagon V79 driver on device (/vendor/lib64/rfs/dsp/snap/)
-            val systemDspPaths = listOf(
-                "/vendor/lib64/rfs/dsp/snap",
-                "/vendor/lib64/snap",
-                "/vendor/lib64/hw/audio",
-                "/vendor/dsp/cdsp",
-                "/vendor/lib/rfsa/adsp",
-                "/system/lib/rfsa/adsp",
-                "/system/vendor/lib64/snap",
-                "/vendor/lib64",
-                "/system/lib64"
-            )
+            val systemDspPaths =
+                listOf(
+                    "/vendor/lib64/rfs/dsp/snap",
+                    "/vendor/lib64/snap",
+                    "/vendor/lib64/hw/audio",
+                    "/vendor/dsp/cdsp",
+                    "/vendor/lib/rfsa/adsp",
+                    "/system/lib/rfsa/adsp",
+                    "/system/vendor/lib64/snap",
+                    "/vendor/lib64",
+                    "/system/lib64",
+                )
             for (p in systemDspPaths) {
                 val f = File(p)
                 if (f.exists() && f.isDirectory) {
@@ -165,7 +167,11 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
-    override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+    override fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        params: EngineConfig,
+    ): Boolean {
         if (!isAvailable()) {
             mockLoaded = true
             return true
@@ -178,7 +184,10 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
-    override fun streamInference(prompt: String, callback: TokenListener) {
+    override fun streamInference(
+        prompt: String,
+        callback: TokenListener,
+    ) {
         if (!isAvailable()) {
             val tokens = "QNN HTP NPU mock response for: $prompt".split(" ")
             for (t in tokens) {
@@ -213,17 +222,18 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         cfgScale: Float = 7.5f,
         negativePrompt: String = "",
         inspectAllSteps: Boolean = false,
-        progressListener: DiffusionProgressListener? = null
+        progressListener: DiffusionProgressListener? = null,
     ): Bitmap? {
         if (!isAvailable()) {
             val width = 512
             val height = 512
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(bitmap)
-            val paint = android.graphics.Paint().apply {
-                color = android.graphics.Color.WHITE
-                textSize = 28f
-            }
+            val paint =
+                android.graphics.Paint().apply {
+                    color = android.graphics.Color.WHITE
+                    textSize = 28f
+                }
             canvas.drawColor(android.graphics.Color.DKGRAY)
             canvas.drawText("QNN Mock SD: $prompt", 20f, 256f, paint)
             // Simulate sparse progress for UI development without NPU
@@ -231,26 +241,30 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
             val interval = maxOf(1, total / 5)
             for (s in 0 until total) {
                 val wantPreview = inspectAllSteps || (s + 1) % interval == 0 || s == 0
-                val preview = if (wantPreview) {
-                    val previewBmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    val c = android.graphics.Canvas(previewBmp)
-                    c.drawColor(android.graphics.Color.rgb(40 + s * 10, 40, 80))
-                    c.drawText("preview ${s + 1}/$total", 20f, 256f, paint)
-                    val buf = ByteArray(width * height * 4)
-                    previewBmp.copyPixelsToBuffer(ByteBuffer.wrap(buf))
-                    previewBmp.recycle()
-                    buf
-                } else null
+                val preview =
+                    if (wantPreview) {
+                        val previewBmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        val c = android.graphics.Canvas(previewBmp)
+                        c.drawColor(android.graphics.Color.rgb(40 + s * 10, 40, 80))
+                        c.drawText("preview ${s + 1}/$total", 20f, 256f, paint)
+                        val buf = ByteArray(width * height * 4)
+                        previewBmp.copyPixelsToBuffer(ByteBuffer.wrap(buf))
+                        previewBmp.recycle()
+                        buf
+                    } else {
+                        null
+                    }
                 if (progressListener?.onProgress(s, total, preview) == false) break
             }
             return bitmap
         }
-        val rgbaBytes = try {
-            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
-        } catch (t: Throwable) {
-            Log.e(TAG, "Exception in generateImageNative: ${t.message}", t)
-            null
-        } ?: return null
+        val rgbaBytes =
+            try {
+                generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
+            } catch (t: Throwable) {
+                Log.e(TAG, "Exception in generateImageNative: ${t.message}", t)
+                null
+            } ?: return null
 
         return try {
             val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
@@ -262,12 +276,10 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
-    fun isDiffusionResident(): Boolean {
-        return try {
-            isDiffusionResidentNative()
-        } catch (_: UnsatisfiedLinkError) {
-            mockLoaded
-        }
+    fun isDiffusionResident(): Boolean = try {
+        isDiffusionResidentNative()
+    } catch (_: UnsatisfiedLinkError) {
+        mockLoaded
     }
 
     fun unloadDiffusionModel() {
@@ -287,12 +299,10 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         }
     }
 
-    override fun isReady(): Boolean {
-        return try {
-            isResidentNative() || isDiffusionResidentNative()
-        } catch (_: UnsatisfiedLinkError) {
-            mockLoaded
-        }
+    override fun isReady(): Boolean = try {
+        isResidentNative() || isDiffusionResidentNative()
+    } catch (_: UnsatisfiedLinkError) {
+        mockLoaded
     }
 
     fun initEnvironment(nativeLibraryDir: String) {
@@ -304,9 +314,18 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
     }
 
     private external fun initEnvironmentNative(nativeLibraryDir: String)
+
     private external fun isBackendAvailableNative(): Boolean
-    private external fun loadModelNative(fd: Int, fileSize: Long, nCtx: Int, nThreads: Int): Boolean
+
+    private external fun loadModelNative(
+        fd: Int,
+        fileSize: Long,
+        nCtx: Int,
+        nThreads: Int,
+    ): Boolean
+
     private external fun loadDiffusionModelNative(dirPath: String): Boolean
+
     private external fun generateImageNative(
         prompt: String,
         steps: Int,
@@ -314,11 +333,19 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         cfgScale: Float,
         negativePrompt: String,
         inspectAllSteps: Boolean,
-        progressListener: DiffusionProgressListener?
+        progressListener: DiffusionProgressListener?,
     ): ByteArray?
+
     private external fun unloadDiffusionModelNative()
+
     private external fun isDiffusionResidentNative(): Boolean
-    private external fun streamInferenceNative(prompt: String, listener: TokenListener): Boolean
+
+    private external fun streamInferenceNative(
+        prompt: String,
+        listener: TokenListener,
+    ): Boolean
+
     private external fun unloadNative()
+
     private external fun isResidentNative(): Boolean
 }

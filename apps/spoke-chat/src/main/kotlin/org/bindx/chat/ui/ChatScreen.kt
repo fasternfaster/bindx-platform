@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
@@ -24,11 +24,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.core.Modality
+import kotlinx.coroutines.launch
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.viewmodel.ChatViewModel
-import kotlinx.coroutines.launch
+import org.bindx.core.Modality
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,7 +40,7 @@ fun ChatScreen(
     onMicClick: () -> Unit,
     onOpenBindXApp: () -> Unit,
     onInstallHubApp: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -60,496 +60,496 @@ fun ChatScreen(
     val fullscreenHost = remember { FullscreenImageHostState() }
 
     CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null,
-        drawerContent = {
-            ChatDrawerContent(
-                sessions = viewModel.sessionsList,
-                currentSessionId = viewModel.conversationTree.sessionId,
-                onNewChatClick = {
-                    scope.launch { drawerState.close() }
-                    viewModel.startNewChat()
-                },
-                onSelectSession = { sessionId ->
-                    scope.launch { drawerState.close() }
-                    viewModel.loadSession(sessionId)
-                },
-                onRenameSession = { sessionId, newTitle ->
-                    viewModel.renameSession(sessionId, newTitle)
-                },
-                onDeleteSession = { sessionId ->
-                    viewModel.deleteSession(sessionId)
-                },
-                onCopySessionText = { sessionId ->
-                    viewModel.copySessionText(sessionId, context)
-                },
-                onOpenBindX = onOpenBindXApp,
-                onOpenSettings = {
-                    scope.launch { drawerState.close() }
-                    viewModel.showSettingsSheet = true
-                }
-            )
-        }
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = modifier,
-            topBar = {
-                ChatTopAppBar(
-                    currentModelName = viewModel.currentModelName,
-                    isHubInstalled = viewModel.isHubInstalled,
-                    availableModelsCount = viewModel.availableModels.size,
-                    isHubConnected = viewModel.hubClient != null,
-                    usedTokens = viewModel.conversationTree.calculateActiveTokens(),
-                    maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
-                    isLoadingModels = viewModel.isLoadingModels,
-                    onMenuClick = { scope.launch { drawerState.open() } },
-                    onModelPillClick = {
-                        if (!viewModel.isHubInstalled) {
-                            onInstallHubApp()
-                        } else {
-                            showModelSheet = true
-                        }
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null,
+            drawerContent = {
+                ChatDrawerContent(
+                    sessions = viewModel.sessionsList,
+                    currentSessionId = viewModel.conversationTree.sessionId,
+                    onNewChatClick = {
+                        scope.launch { drawerState.close() }
+                        viewModel.startNewChat()
                     },
-                    onCompressContext = {
-                        viewModel.compressActiveContext()
-                        Toast.makeText(context, "Context compressed into memory anchor", Toast.LENGTH_SHORT).show()
+                    onSelectSession = { sessionId ->
+                        scope.launch { drawerState.close() }
+                        viewModel.loadSession(sessionId)
                     },
-                    onNewChatClick = { viewModel.startNewChat() },
-                    isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
-                    hasLocalTts = viewModel.hasLocalTts,
-                    hasLocalStt = viewModel.hasLocalStt,
-                    onOpenSettings = { viewModel.showSettingsSheet = true }
+                    onRenameSession = { sessionId, newTitle ->
+                        viewModel.renameSession(sessionId, newTitle)
+                    },
+                    onDeleteSession = { sessionId ->
+                        viewModel.deleteSession(sessionId)
+                    },
+                    onCopySessionText = { sessionId ->
+                        viewModel.copySessionText(sessionId, context)
+                    },
+                    onOpenBindX = onOpenBindXApp,
+                    onOpenSettings = {
+                        scope.launch { drawerState.close() }
+                        viewModel.showSettingsSheet = true
+                    },
                 )
             },
-            bottomBar = {
-                ChatInputDock(
-                    inputText = inputText,
-                    onInputChange = { inputText = it },
-                    attachments = viewModel.pendingAttachments,
-                    onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
-                    onAttachImageClick = {
-                        if (!viewModel.hasLocalVision) {
-                            viewModel.showMissingCapabilityDialog(
-                                Modality.VISION,
-                                "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected."
-                            )
-                        } else {
-                            onAttachImageClick()
-                        }
-                    },
-                    onTakePhotoClick = {
-                        if (!viewModel.hasLocalVision) {
-                            viewModel.showMissingCapabilityDialog(
-                                Modality.VISION,
-                                "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected."
-                            )
-                        } else {
-                            onTakePhotoClick()
-                        }
-                    },
-                    onAttachFileClick = onAttachFileClick,
-                    isListening = viewModel.isListening,
-                    onMicClick = onMicClick,
-                    isGenerating = viewModel.isGenerating,
-                    onSendClick = {
-                        val prompt = inputText.trim()
-                        if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                            inputText = ""
-                            viewModel.sendMessage(prompt)
-                        }
-                    },
-                    onStopClick = { viewModel.stopGeneration() },
-                    hasLocalVision = viewModel.hasLocalVision,
-                    modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                )
-            },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = Color(0xFF121212)
-        ) { innerPadding ->
-            CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
-                val scrollState = rememberScrollState()
-
-                LaunchedEffect(viewModel.displayMessages.size) {
-                    if (viewModel.displayMessages.isNotEmpty()) {
-                        scrollState.animateScrollTo(scrollState.maxValue)
-                    }
-                }
-
-                val imeInsets = WindowInsets.ime
-                LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
-                    if (viewModel.displayMessages.isNotEmpty()) {
-                        scrollState.animateScrollTo(scrollState.maxValue)
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                ) {
-                // Nano / low-tier banner removed — Sample Chat works on Nano.
-                // Missing BindX banner or No Models banner or empty greeting state
-                if (!viewModel.isHubInstalled) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF1E1E1E),
-                            border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF5252),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    "BindX Daemon Required",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    "Spoke Chat relies entirely on the BindX on-device daemon for 100% private, offline neural intelligence with zero cloud tracking. BindX is not installed on this device.",
-                                    fontSize = 13.sp,
-                                    color = Color(0xFFB0BEC5),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    lineHeight = 18.sp
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Button(
-                                    onClick = onInstallHubApp,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Install BindX Daemon", fontWeight = FontWeight.Bold)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
+                    modifier = modifier,
+                    topBar = {
+                        ChatTopAppBar(
+                            currentModelName = viewModel.currentModelName,
+                            isHubInstalled = viewModel.isHubInstalled,
+                            availableModelsCount = viewModel.availableModels.size,
+                            isHubConnected = viewModel.hubClient != null,
+                            usedTokens = viewModel.conversationTree.calculateActiveTokens(),
+                            maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
+                            isLoadingModels = viewModel.isLoadingModels,
+                            onMenuClick = { scope.launch { drawerState.open() } },
+                            onModelPillClick = {
+                                if (!viewModel.isHubInstalled) {
+                                    onInstallHubApp()
+                                } else {
+                                    showModelSheet = true
                                 }
-                            }
-                        }
-                    }
-                } else if (!viewModel.isLoadingModels && viewModel.availableModels.isEmpty() && viewModel.hubClient != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF1E1E1E),
-                            border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(24.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Default.Storage,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFFB74D),
-                                    modifier = Modifier.size(48.dp)
-                                )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    "No Models Installed",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    "BindX is connected, but no compatible neural models were found in device storage. Open BindX to configure model storage or import local models.",
-                                    fontSize = 13.sp,
-                                    color = Color(0xFFB0BEC5),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    lineHeight = 18.sp
-                                )
-                                Spacer(modifier = Modifier.height(20.dp))
-                                Button(
-                                    onClick = onOpenBindXApp,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.Black)
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Open BindX", fontWeight = FontWeight.Bold, color = Color.Black)
-                                }
-                            }
-                        }
-                    }
-                } else if (viewModel.displayMessages.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        PersonalizedGreeting(
-                            greetingText = GreetingHelper.getUserGreeting(context),
-                            onSuggestionClick = { prompt -> viewModel.sendMessage(prompt) }
+                            },
+                            onCompressContext = {
+                                viewModel.compressActiveContext()
+                                Toast.makeText(context, "Context compressed into memory anchor", Toast.LENGTH_SHORT).show()
+                            },
+                            onNewChatClick = { viewModel.startNewChat() },
+                            isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
+                            hasLocalTts = viewModel.hasLocalTts,
+                            hasLocalStt = viewModel.hasLocalStt,
+                            onOpenSettings = { viewModel.showSettingsSheet = true },
                         )
-                    }
-                } else {
-                    SelectionContainer(
-                        modifier = Modifier
-                            .fillMaxSize()
-                    ) {
-                        Column(
+                    },
+                    bottomBar = {
+                        ChatInputDock(
+                            inputText = inputText,
+                            onInputChange = { inputText = it },
+                            attachments = viewModel.pendingAttachments,
+                            onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
+                            onAttachImageClick = {
+                                if (!viewModel.hasLocalVision) {
+                                    viewModel.showMissingCapabilityDialog(
+                                        Modality.VISION,
+                                        "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
+                                    )
+                                } else {
+                                    onAttachImageClick()
+                                }
+                            },
+                            onTakePhotoClick = {
+                                if (!viewModel.hasLocalVision) {
+                                    viewModel.showMissingCapabilityDialog(
+                                        Modality.VISION,
+                                        "Image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or selected.",
+                                    )
+                                } else {
+                                    onTakePhotoClick()
+                                }
+                            },
+                            onAttachFileClick = onAttachFileClick,
+                            isListening = viewModel.isListening,
+                            onMicClick = onMicClick,
+                            isGenerating = viewModel.isGenerating,
+                            onSendClick = {
+                                val prompt = inputText.trim()
+                                if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
+                                    inputText = ""
+                                    viewModel.sendMessage(prompt)
+                                }
+                            },
+                            onStopClick = { viewModel.stopGeneration() },
+                            hasLocalVision = viewModel.hasLocalVision,
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                        )
+                    },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    containerColor = Color(0xFF121212),
+                ) { innerPadding ->
+                    CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
+                        val scrollState = rememberScrollState()
+
+                        LaunchedEffect(viewModel.displayMessages.size) {
+                            if (viewModel.displayMessages.isNotEmpty()) {
+                                scrollState.animateScrollTo(scrollState.maxValue)
+                            }
+                        }
+
+                        val imeInsets = WindowInsets.ime
+                        LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
+                            if (viewModel.displayMessages.isNotEmpty()) {
+                                scrollState.animateScrollTo(scrollState.maxValue)
+                            }
+                        }
+
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(scrollState)
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(innerPadding),
                         ) {
-                            for (msg in viewModel.displayMessages) {
-                                key(msg.node.id) {
-                                    ChatMessageItem(
-                                        item = msg,
-                                        onEditPrompt = { nodeId, text ->
-                                            editingNodeId = nodeId
-                                            editingText = text
-                                            showEditDialog = true
-                                        },
-                                        onSelectBranch = { parentId, index ->
-                                            viewModel.selectBranch(parentId, index)
-                                        },
-                                        onSpeakToggle = { nodeId, text ->
-                                            viewModel.toggleSpeakMessage(nodeId, text)
-                                        },
-                                        onSpeakRestart = { nodeId, text ->
-                                            viewModel.restartSpeakMessage(nodeId, text)
-                                        },
-                                        ttsPlaybackState = viewModel.ttsPlaybackState,
-                                        ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
-                                        onRetry = { aiNodeId ->
-                                            viewModel.retryResponse(aiNodeId)
-                                        },
-                                        onRequestModality = { modality ->
-                                            viewModel.requestModalityFromHub(modality, context)
-                                        },
-                                        showMetrics = viewModel.showMetrics,
-                                        initiallyExpandedThinking = viewModel.thinkingExpandedByDefault
+                            // Nano / low-tier banner removed — Sample Chat works on Nano.
+                            // Missing BindX banner or No Models banner or empty greeting state
+                            if (!viewModel.isHubInstalled) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color(0xFF1E1E1E),
+                                        border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Warning,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFF5252),
+                                                modifier = Modifier.size(48.dp),
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Text(
+                                                "BindX Daemon Required",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                "Spoke Chat relies entirely on the BindX on-device daemon for 100% private, offline neural intelligence with zero cloud tracking. BindX is not installed on this device.",
+                                                fontSize = 13.sp,
+                                                color = Color(0xFFB0BEC5),
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                lineHeight = 18.sp,
+                                            )
+                                            Spacer(modifier = Modifier.height(20.dp))
+                                            Button(
+                                                onClick = onInstallHubApp,
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Install BindX Daemon", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (!viewModel.isLoadingModels && viewModel.availableModels.isEmpty() && viewModel.hubClient != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = Color(0xFF1E1E1E),
+                                        border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Storage,
+                                                contentDescription = null,
+                                                tint = Color(0xFFFFB74D),
+                                                modifier = Modifier.size(48.dp),
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Text(
+                                                "No Models Installed",
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                "BindX is connected, but no compatible neural models were found in device storage. Open BindX to configure model storage or import local models.",
+                                                fontSize = 13.sp,
+                                                color = Color(0xFFB0BEC5),
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                                lineHeight = 18.sp,
+                                            )
+                                            Spacer(modifier = Modifier.height(20.dp))
+                                            Button(
+                                                onClick = onOpenBindXApp,
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000)),
+                                                shape = RoundedCornerShape(10.dp),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp), tint = Color.Black)
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text("Open BindX", fontWeight = FontWeight.Bold, color = Color.Black)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (viewModel.displayMessages.isEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    PersonalizedGreeting(
+                                        greetingText = GreetingHelper.getUserGreeting(context),
+                                        onSuggestionClick = { prompt -> viewModel.sendMessage(prompt) },
                                     )
+                                }
+                            } else {
+                                SelectionContainer(
+                                    modifier = Modifier
+                                        .fillMaxSize(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(scrollState)
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        for (msg in viewModel.displayMessages) {
+                                            key(msg.node.id) {
+                                                ChatMessageItem(
+                                                    item = msg,
+                                                    onEditPrompt = { nodeId, text ->
+                                                        editingNodeId = nodeId
+                                                        editingText = text
+                                                        showEditDialog = true
+                                                    },
+                                                    onSelectBranch = { parentId, index ->
+                                                        viewModel.selectBranch(parentId, index)
+                                                    },
+                                                    onSpeakToggle = { nodeId, text ->
+                                                        viewModel.toggleSpeakMessage(nodeId, text)
+                                                    },
+                                                    onSpeakRestart = { nodeId, text ->
+                                                        viewModel.restartSpeakMessage(nodeId, text)
+                                                    },
+                                                    ttsPlaybackState = viewModel.ttsPlaybackState,
+                                                    ttsPlayingNodeId = viewModel.ttsPlayingNodeId,
+                                                    onRetry = { aiNodeId ->
+                                                        viewModel.retryResponse(aiNodeId)
+                                                    },
+                                                    onRequestModality = { modality ->
+                                                        viewModel.requestModalityFromHub(modality, context)
+                                                    },
+                                                    showMetrics = viewModel.showMetrics,
+                                                    initiallyExpandedThinking = viewModel.thinkingExpandedByDefault,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+
+                // Model Selector Bottom Sheet
+                if (showModelSheet) {
+                    ModelSelectorSheet(
+                        currentModelName = viewModel.currentModelName,
+                        availableModels = viewModel.availableModels,
+                        supportedModalities = listOf(
+                            if (viewModel.availableModels.any { it.modality == Modality.TEXT_LLM || it.modalitiesCsv.contains(Modality.TEXT_LLM) || it.modalitiesCsv.contains("MULTIMODAL") }) Modality.TEXT_LLM else "",
+                            if (viewModel.hasLocalVision) Modality.VISION else "",
+                            if (viewModel.hasLocalImageGen) Modality.TEXT_TO_IMAGE else "",
+                            if (viewModel.hasLocalTts) Modality.TTS else "",
+                            if (viewModel.hubHasSttCapability || viewModel.hasLocalStt) Modality.STT else "",
+                        ).filter { it.isNotEmpty() },
+                        selectedVisionModelId = viewModel.selectedVisionModelId,
+                        selectedSttModelId = viewModel.selectedSttModelId,
+                        selectedImageGenModelId = viewModel.selectedImageGenModelId,
+                        currentVoiceId = viewModel.preferredTtsVoice,
+                        hasLocalTts = viewModel.hasLocalTts,
+                        hasLocalStt = viewModel.hasLocalStt,
+                        hubHasSttCapability = viewModel.hubHasSttCapability,
+                        isHubInstalled = viewModel.isHubInstalled,
+                        onSelectTextModel = { model ->
+                            viewModel.selectTextModel(model)
+                        },
+                        onSelectVisionModel = { model ->
+                            viewModel.selectVisionModel(model)
+                        },
+                        onSelectSttModel = { model ->
+                            viewModel.selectSttModel(model)
+                        },
+                        onSelectImageGenModel = { model ->
+                            viewModel.selectImageGenModel(model)
+                        },
+                        onSelectVoice = { voiceId ->
+                            viewModel.setTtsVoice(voiceId)
+                        },
+                        onRequestAddModality = { mod ->
+                            showModelSheet = false
+                            viewModel.requestModalityFromHub(mod, context)
+                        },
+                        onInstallHub = {
+                            showModelSheet = false
+                            onInstallHubApp()
+                        },
+                        onOpenBindX = {
+                            showModelSheet = false
+                            onOpenBindXApp()
+                        },
+                        onDismiss = { showModelSheet = false },
+                    )
+                }
+
+                // Conversation Branching: Inline Edit Prompt Dialog
+                if (showEditDialog && editingNodeId != null) {
+                    AlertDialog(
+                        onDismissRequest = { showEditDialog = false },
+                        title = { Text("Edit Prompt & Branch", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+                        text = {
+                            Column {
+                                Text(
+                                    "Editing this prompt will create a new alternative branch in your conversation tree.",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray,
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = editingText,
+                                    onValueChange = { editingText = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    maxLines = 5,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    val targetId = editingNodeId!!
+                                    val newText = editingText.trim()
+                                    showEditDialog = false
+                                    if (newText.isNotBlank()) {
+                                        viewModel.branchAndExecute(targetId, newText)
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3)),
+                            ) {
+                                Text("Send Alternative Branch", fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showEditDialog = false }) {
+                                Text("Cancel")
+                            }
+                        },
+                    )
+                }
+
+                // Live Continuous Voice Mode Overlay
+                if (viewModel.showVoiceOverlay) {
+                    LiveVoiceOverlay(
+                        voiceState = viewModel.voiceState,
+                        rmsLevel = viewModel.rmsLevel,
+                        userTranscript = viewModel.userVoiceTranscript,
+                        aiTranscript = viewModel.aiVoiceTranscript,
+                        workingHint = viewModel.voiceWorkingHint,
+                        onStopVoiceMode = { viewModel.stopVoiceMode() },
+                        onInterruptPlayback = { viewModel.interruptVoicePlayback() },
+                        modelName = viewModel.currentModelName,
+                        isConnected = viewModel.hubClient != null,
+                        contextUsedTokens = viewModel.conversationTree.calculateActiveTokens(),
+                        contextMaxTokens = 2048,
+                        onAttachCamera = onTakePhotoClick,
+                        onAttachDocument = onAttachFileClick,
+                        attachedNames = viewModel.pendingAttachments.map { it.name },
+                        onToggleMic = { viewModel.toggleVoiceMic() },
+                        isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
+                        hasLocalTts = viewModel.hasLocalTts,
+                        hasLocalStt = viewModel.hasLocalStt,
+                        onOpenSettings = {
+                            viewModel.stopVoiceMode()
+                            viewModel.showSettingsSheet = true
+                        },
+                    )
+                }
+
+                // Settings Bottom Sheet
+                if (viewModel.showSettingsSheet) {
+                    ChatSettingsSheet(
+                        showMetrics = viewModel.showMetrics,
+                        onShowMetricsChange = { viewModel.updateMetrics(it) },
+                        autoCompress = viewModel.autoCompress,
+                        onAutoCompressChange = { viewModel.updateAutoCompress(it) },
+                        systemPrompt = viewModel.customSystemPrompt,
+                        onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
+                        thinkingExpandedByDefault = viewModel.thinkingExpandedByDefault,
+                        onThinkingExpandedChange = { viewModel.updateThinkingExpanded(it) },
+                        warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,
+                        onWarnCloudSpeechFallbackChange = { viewModel.setWarnCloudSpeechFallbackSetting(it) },
+                        onDismiss = { viewModel.showSettingsSheet = false },
+                    )
+                }
+
+                // Audio Privacy Degradation Disclosure Dialog
+                if (viewModel.showPrivacyDegradationDialog) {
+                    PrivacyDegradationDialog(
+                        hasLocalTts = viewModel.hasLocalTts,
+                        hasLocalStt = viewModel.hasLocalStt,
+                        onAccept = { dontAskAgain ->
+                            viewModel.acceptPrivacyDegradation(dontAskAgain)
+                        },
+                        onUpgradeInHub = {
+                            viewModel.openBindXForAudioUpgrade()
+                        },
+                        onDismiss = {
+                            viewModel.dismissPrivacyDegradation()
+                        },
+                    )
+                }
+
+                // Missing Capability Wishlist Dialog
+                val missingMod = viewModel.missingCapabilityModality
+                val missingReason = viewModel.missingCapabilityReason
+                if (missingMod != null && missingReason != null) {
+                    MissingCapabilityDialog(
+                        modality = missingMod,
+                        reason = missingReason,
+                        onAddToWishlist = {
+                            viewModel.dismissMissingCapabilityDialog()
+                            viewModel.requestModalityFromHub(missingMod, context)
+                        },
+                        onDismiss = { viewModel.dismissMissingCapabilityDialog() },
+                    )
+                }
+
+                // SPOKE-07.8: Activity-hosted fullscreen image overlay (not Dialog).
+                // Same window as ChatInputDock, so WindowInsets.navigationBars is non-zero.
+                val fullscreenRequest = fullscreenHost.request
+                if (fullscreenRequest != null) {
+                    FullscreenImageViewer(
+                        bitmap = fullscreenRequest.bitmap,
+                        alt = fullscreenRequest.alt,
+                        specs = fullscreenRequest.specs,
+                        onDismiss = { fullscreenHost.dismiss() },
+                        onSave = {
+                            ImageActionHelper.saveBitmapToGallery(
+                                context,
+                                fullscreenRequest.bitmap,
+                                fullscreenRequest.alt,
+                            )
+                        },
+                        onCopy = {
+                            ImageActionHelper.copyBitmapToClipboard(context, fullscreenRequest.bitmap)
+                        },
+                    )
                 }
             }
         }
-
-        // Model Selector Bottom Sheet
-        if (showModelSheet) {
-            ModelSelectorSheet(
-                currentModelName = viewModel.currentModelName,
-                availableModels = viewModel.availableModels,
-                supportedModalities = listOf(
-                    if (viewModel.availableModels.any { it.modality == Modality.TEXT_LLM || it.modalitiesCsv.contains(Modality.TEXT_LLM) || it.modalitiesCsv.contains("MULTIMODAL") }) Modality.TEXT_LLM else "",
-                    if (viewModel.hasLocalVision) Modality.VISION else "",
-                    if (viewModel.hasLocalImageGen) Modality.TEXT_TO_IMAGE else "",
-                    if (viewModel.hasLocalTts) Modality.TTS else "",
-                    if (viewModel.hubHasSttCapability || viewModel.hasLocalStt) Modality.STT else ""
-                ).filter { it.isNotEmpty() },
-                selectedVisionModelId = viewModel.selectedVisionModelId,
-                selectedSttModelId = viewModel.selectedSttModelId,
-                selectedImageGenModelId = viewModel.selectedImageGenModelId,
-                currentVoiceId = viewModel.preferredTtsVoice,
-                hasLocalTts = viewModel.hasLocalTts,
-                hasLocalStt = viewModel.hasLocalStt,
-                hubHasSttCapability = viewModel.hubHasSttCapability,
-                isHubInstalled = viewModel.isHubInstalled,
-                onSelectTextModel = { model ->
-                    viewModel.selectTextModel(model)
-                },
-                onSelectVisionModel = { model ->
-                    viewModel.selectVisionModel(model)
-                },
-                onSelectSttModel = { model ->
-                    viewModel.selectSttModel(model)
-                },
-                onSelectImageGenModel = { model ->
-                    viewModel.selectImageGenModel(model)
-                },
-                onSelectVoice = { voiceId ->
-                    viewModel.setTtsVoice(voiceId)
-                },
-                onRequestAddModality = { mod ->
-                    showModelSheet = false
-                    viewModel.requestModalityFromHub(mod, context)
-                },
-                onInstallHub = {
-                    showModelSheet = false
-                    onInstallHubApp()
-                },
-                onOpenBindX = {
-                    showModelSheet = false
-                    onOpenBindXApp()
-                },
-                onDismiss = { showModelSheet = false }
-            )
-        }
-
-        // Conversation Branching: Inline Edit Prompt Dialog
-        if (showEditDialog && editingNodeId != null) {
-            AlertDialog(
-                onDismissRequest = { showEditDialog = false },
-                title = { Text("Edit Prompt & Branch", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-                text = {
-                    Column {
-                        Text(
-                            "Editing this prompt will create a new alternative branch in your conversation tree.",
-                            fontSize = 12.sp,
-                            color = Color.Gray
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedTextField(
-                            value = editingText,
-                            onValueChange = { editingText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            maxLines = 5
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val targetId = editingNodeId!!
-                            val newText = editingText.trim()
-                            showEditDialog = false
-                            if (newText.isNotBlank()) {
-                                viewModel.branchAndExecute(targetId, newText)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2196F3))
-                    ) {
-                        Text("Send Alternative Branch", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showEditDialog = false }) {
-                        Text("Cancel")
-                    }
-                }
-            )
-        }
-
-        // Live Continuous Voice Mode Overlay
-        if (viewModel.showVoiceOverlay) {
-            LiveVoiceOverlay(
-                voiceState = viewModel.voiceState,
-                rmsLevel = viewModel.rmsLevel,
-                userTranscript = viewModel.userVoiceTranscript,
-                aiTranscript = viewModel.aiVoiceTranscript,
-                workingHint = viewModel.voiceWorkingHint,
-                onStopVoiceMode = { viewModel.stopVoiceMode() },
-                onInterruptPlayback = { viewModel.interruptVoicePlayback() },
-                modelName = viewModel.currentModelName,
-                isConnected = viewModel.hubClient != null,
-                contextUsedTokens = viewModel.conversationTree.calculateActiveTokens(),
-                contextMaxTokens = 2048,
-                onAttachCamera = onTakePhotoClick,
-                onAttachDocument = onAttachFileClick,
-                attachedNames = viewModel.pendingAttachments.map { it.name },
-                onToggleMic = { viewModel.toggleVoiceMic() },
-                isCloudAudioDegraded = viewModel.isCloudAudioDegraded,
-                hasLocalTts = viewModel.hasLocalTts,
-                hasLocalStt = viewModel.hasLocalStt,
-                onOpenSettings = {
-                    viewModel.stopVoiceMode()
-                    viewModel.showSettingsSheet = true
-                }
-            )
-        }
-
-        // Settings Bottom Sheet
-        if (viewModel.showSettingsSheet) {
-            ChatSettingsSheet(
-                showMetrics = viewModel.showMetrics,
-                onShowMetricsChange = { viewModel.updateMetrics(it) },
-                autoCompress = viewModel.autoCompress,
-                onAutoCompressChange = { viewModel.updateAutoCompress(it) },
-                systemPrompt = viewModel.customSystemPrompt,
-                onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
-                thinkingExpandedByDefault = viewModel.thinkingExpandedByDefault,
-                onThinkingExpandedChange = { viewModel.updateThinkingExpanded(it) },
-                warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,
-                onWarnCloudSpeechFallbackChange = { viewModel.setWarnCloudSpeechFallbackSetting(it) },
-                onDismiss = { viewModel.showSettingsSheet = false }
-            )
-        }
-
-        // Audio Privacy Degradation Disclosure Dialog
-        if (viewModel.showPrivacyDegradationDialog) {
-            PrivacyDegradationDialog(
-                hasLocalTts = viewModel.hasLocalTts,
-                hasLocalStt = viewModel.hasLocalStt,
-                onAccept = { dontAskAgain ->
-                    viewModel.acceptPrivacyDegradation(dontAskAgain)
-                },
-                onUpgradeInHub = {
-                    viewModel.openBindXForAudioUpgrade()
-                },
-                onDismiss = {
-                    viewModel.dismissPrivacyDegradation()
-                }
-            )
-        }
-
-        // Missing Capability Wishlist Dialog
-        val missingMod = viewModel.missingCapabilityModality
-        val missingReason = viewModel.missingCapabilityReason
-        if (missingMod != null && missingReason != null) {
-            MissingCapabilityDialog(
-                modality = missingMod,
-                reason = missingReason,
-                onAddToWishlist = {
-                    viewModel.dismissMissingCapabilityDialog()
-                    viewModel.requestModalityFromHub(missingMod, context)
-                },
-                onDismiss = { viewModel.dismissMissingCapabilityDialog() }
-            )
-        }
-
-        // SPOKE-07.8: Activity-hosted fullscreen image overlay (not Dialog).
-        // Same window as ChatInputDock, so WindowInsets.navigationBars is non-zero.
-        val fullscreenRequest = fullscreenHost.request
-        if (fullscreenRequest != null) {
-            FullscreenImageViewer(
-                bitmap = fullscreenRequest.bitmap,
-                alt = fullscreenRequest.alt,
-                specs = fullscreenRequest.specs,
-                onDismiss = { fullscreenHost.dismiss() },
-                onSave = {
-                    ImageActionHelper.saveBitmapToGallery(
-                        context,
-                        fullscreenRequest.bitmap,
-                        fullscreenRequest.alt
-                    )
-                },
-                onCopy = {
-                    ImageActionHelper.copyBitmapToClipboard(context, fullscreenRequest.bitmap)
-                }
-            )
-        }
-        }
-    }
     } // CompositionLocalProvider LocalFullscreenImageHost
 }

@@ -8,21 +8,21 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
-import org.bindx.chat.ui.components.ModelOption
-import java.util.Locale
 
 class HubConnectionCoordinator(
     private val application: Application,
     private val scopeProvider: () -> CoroutineScope,
     private val onHubClientReady: (BindXClient) -> Unit,
-    private val onHubClientError: () -> Unit
+    private val onHubClientError: () -> Unit,
 ) {
     var hubClient: BindXClient? by mutableStateOf<BindXClient?>(null)
         private set
@@ -68,7 +68,9 @@ class HubConnectionCoordinator(
         val installed: Boolean = BindXClient.isInstalled(application)
         if (installed != isHubInstalled) {
             isHubInstalled = installed
-            if (isHubInstalled) connectToHub() else {
+            if (isHubInstalled) {
+                connectToHub()
+            } else {
                 hubClient = null
                 currentModelName = "No AI Engine"
                 availableModels.clear()
@@ -91,31 +93,33 @@ class HubConnectionCoordinator(
         }
         isHubInstalled = true
         isLoadingModels = true
-        serviceConnection = BindXClient.connect(
-            context = application,
-            onReady = { client: BindXClient ->
-                hubClient = client
-                onHubClientReady(client)
-                refreshAvailableModels()
-            },
-            onError = {
-                hubClient = null
-                isLoadingModels = false
-                currentModelName = "BindX Disconnected"
-                onHubClientError()
-                scopeProvider().launch {
-                    delay(2500)
-                    if (hubClient == null && isHubInstalled) connectToHub()
-                }
-            }
-        )
+        serviceConnection =
+            BindXClient.connect(
+                context = application,
+                onReady = { client: BindXClient ->
+                    hubClient = client
+                    onHubClientReady(client)
+                    refreshAvailableModels()
+                },
+                onError = {
+                    hubClient = null
+                    isLoadingModels = false
+                    currentModelName = "BindX Disconnected"
+                    onHubClientError()
+                    scopeProvider().launch {
+                        delay(2500)
+                        if (hubClient == null && isHubInstalled) connectToHub()
+                    }
+                },
+            )
     }
 
     fun refreshAvailableModels() {
-        val client: BindXClient = hubClient ?: run {
-            isLoadingModels = false
-            return
-        }
+        val client: BindXClient =
+            hubClient ?: run {
+                isLoadingModels = false
+                return
+            }
         isLoadingModels = true
         scopeProvider().launch(Dispatchers.IO) {
             val textModels = client.getAvailableModels(Modality.TEXT_LLM)
@@ -137,33 +141,52 @@ class HubConnectionCoordinator(
                             sizeText = formatBytes(m.sizeBytes),
                             isCurrent = false,
                             isCloud = false,
-                            note = when (m.modality) {
-                                Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
-                                Modality.TTS -> "Neural Voice • 22.05 kHz American English"
-                                Modality.STT -> "Neural Speech-to-Text • On-device Whisper"
-                                else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
-                            },
+                            note =
+                                when (m.modality) {
+                                    Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
+                                    Modality.TTS -> "Neural Voice • 22.05 kHz American English"
+                                    Modality.STT -> "Neural Speech-to-Text • On-device Whisper"
+                                    else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
+                                },
                             sizeBytes = m.sizeBytes,
                             contextWindow = m.contextWindow,
                             format = m.format,
-                            modalitiesCsv = m.modalitiesCsv
-                        )
+                            modalitiesCsv = m.modalitiesCsv,
+                        ),
                     )
                 }
-                val chatModels: List<ModelOption> = availableModels.filter {
-                    it.modality == Modality.TEXT_LLM ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
-                }
-                val visionModels: List<ModelOption> = availableModels.filter {
-                    it.modality == Modality.VISION ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
-                }
-                val imageModels: List<ModelOption> = availableModels.filter {
-                    it.modality == Modality.TEXT_TO_IMAGE ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
-                }
+                val chatModels: List<ModelOption> =
+                    availableModels.filter {
+                        it.modality == Modality.TEXT_LLM ||
+                            it.modalitiesCsv
+                                .split(',', ';', '|')
+                                .map { c -> c.trim().uppercase() }
+                                .contains(Modality.TEXT_LLM) ||
+                            it.modalitiesCsv
+                                .split(',', ';', '|')
+                                .map { c -> c.trim().uppercase() }
+                                .contains("MULTIMODAL")
+                    }
+                val visionModels: List<ModelOption> =
+                    availableModels.filter {
+                        it.modality == Modality.VISION ||
+                            it.modalitiesCsv
+                                .split(',', ';', '|')
+                                .map { c -> c.trim().uppercase() }
+                                .contains(Modality.VISION) ||
+                            it.modalitiesCsv
+                                .split(',', ';', '|')
+                                .map { c -> c.trim().uppercase() }
+                                .contains("MULTIMODAL")
+                    }
+                val imageModels: List<ModelOption> =
+                    availableModels.filter {
+                        it.modality == Modality.TEXT_TO_IMAGE ||
+                            it.modalitiesCsv
+                                .split(',', ';', '|')
+                                .map { c -> c.trim().uppercase() }
+                                .contains(Modality.TEXT_TO_IMAGE)
+                    }
                 val ttsModels: List<ModelOption> = availableModels.filter { it.modality == Modality.TTS }
                 val sttModels: List<ModelOption> = availableModels.filter { it.modality == Modality.STT }
 
@@ -196,7 +219,8 @@ class HubConnectionCoordinator(
                 // 3. TTS voice selection
                 if (ttsModels.isNotEmpty()) {
                     val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
-                    preferredTtsVoice = matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
+                    preferredTtsVoice =
+                        matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
                 } else {
                     preferredTtsVoice = null
                 }
@@ -222,34 +246,52 @@ class HubConnectionCoordinator(
         }
     }
 
-    fun selectTextModel(model: ModelOption, prefs: SharedPreferences? = null) {
+    fun selectTextModel(
+        model: ModelOption,
+        prefs: SharedPreferences? = null,
+    ) {
         currentModelName = model.name
         prefs?.edit()?.putString("preferred_text_model", model.name)?.apply()
     }
 
-    fun selectVisionModel(model: ModelOption, prefs: SharedPreferences? = null) {
+    fun selectVisionModel(
+        model: ModelOption,
+        prefs: SharedPreferences? = null,
+    ) {
         selectedVisionModelId = model.id
         prefs?.edit()?.putString("preferred_vision_model", model.id)?.apply()
     }
 
-    fun selectSttModel(model: ModelOption, prefs: SharedPreferences? = null) {
+    fun selectSttModel(
+        model: ModelOption,
+        prefs: SharedPreferences? = null,
+    ) {
         selectedSttModelId = model.id
         prefs?.edit()?.putString("preferred_stt_model", model.id)?.apply()
     }
 
-    fun selectImageGenModel(model: ModelOption, prefs: SharedPreferences? = null) {
+    fun selectImageGenModel(
+        model: ModelOption,
+        prefs: SharedPreferences? = null,
+    ) {
         selectedImageGenModelId = model.id
         prefs?.edit()?.putString("preferred_image_gen_model", model.id)?.apply()
     }
 
-    fun setTtsVoice(voiceId: String?, prefs: SharedPreferences) {
+    fun setTtsVoice(
+        voiceId: String?,
+        prefs: SharedPreferences,
+    ) {
         preferredTtsVoice = voiceId
         prefs.edit().putString("preferred_tts_voice", voiceId).apply()
     }
 
     fun unbind() {
         serviceConnection?.let {
-            try { application.unbindService(it) } catch (_: Exception) {}
+            try {
+                application.unbindService(it)
+            } catch (_: Exception) {
+            }
         }
     }
 

@@ -20,7 +20,7 @@ internal fun ModelThreadKnob(
         TuningKnobLabel(
             title = "Processing power",
             valueText = "${threadCount.toInt()} cores",
-            help = "More threads can be faster but hotter"
+            help = "More threads can be faster but hotter",
         )
         Slider(
             value = threadCount,
@@ -29,13 +29,13 @@ internal fun ModelThreadKnob(
             steps = (maxThreads - 2).coerceAtLeast(0),
             colors = SliderDefaults.colors(
                 thumbColor = Color(0xFF00B0FF),
-                activeTrackColor = Color(0xFF00B0FF)
-            )
+                activeTrackColor = Color(0xFF00B0FF),
+            ),
         )
         Text(
             "Detected CPU cores: $maxThreads  •  Default: $deviceDefaultThreads (device)",
             fontSize = 11.sp,
-            color = Color.Gray
+            color = Color.Gray,
         )
     }
 }

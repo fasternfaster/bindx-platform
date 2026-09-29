@@ -8,7 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModelItemFormatTest {
-
     @Test
     fun `detectModelFormat resolves known extensions correctly`() {
         assertEquals("GGUF", detectModelFormat("file:///storage/models/llama-3.2-1b.gguf"))
@@ -27,19 +26,18 @@ class ModelItemFormatTest {
             "ONNX",
             detectModelFormat(
                 "file:///storage/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile",
-                "STT"
-            )
+                "STT",
+            ),
         )
         assertEquals(
             "ONNX",
             detectModelFormat(
-                "content://com.android.externalstorage.documents/tree/primary%3AModels/document/primary%3AModels%2Fsherpa-pack"
-            )
+                "content://com.android.externalstorage.documents/tree/primary%3AModels/document/primary%3AModels%2Fsherpa-pack",
+            ),
         )
         // Whisper batch .bin stays GGML
         assertEquals("GGML", detectModelFormat("file:///storage/models/whisper-tiny.bin", "STT"))
     }
-
 
     @Test
     fun `mapFormatToIcon maps formats to vector drawables`() {
@@ -54,43 +52,47 @@ class ModelItemFormatTest {
 
     @Test
     fun `formatCompactHardwareTarget formats tiers and colors correctly`() {
-        val fullyAccGpu = OptimizationReport(
-            tier = OptimizationTier.FULLY_ACCELERATED,
-            badge = "GPU Accelerated",
-            userMessage = "Evaluated GPU",
-            isNpuCapable = false,
-            hasSidecar = true
-        )
+        val fullyAccGpu =
+            OptimizationReport(
+                tier = OptimizationTier.FULLY_ACCELERATED,
+                badge = "GPU Accelerated",
+                userMessage = "Evaluated GPU",
+                isNpuCapable = false,
+                hasSidecar = true,
+            )
         val (gpuBadge, _) = formatCompactHardwareTarget(fullyAccGpu)
         assertEquals("🟢 GPU", gpuBadge)
 
-        val fullyAccNpu = OptimizationReport(
-            tier = OptimizationTier.FULLY_ACCELERATED,
-            badge = "NPU Accelerated",
-            userMessage = "Evaluated NPU",
-            isNpuCapable = true,
-            hasSidecar = true
-        )
+        val fullyAccNpu =
+            OptimizationReport(
+                tier = OptimizationTier.FULLY_ACCELERATED,
+                badge = "NPU Accelerated",
+                userMessage = "Evaluated NPU",
+                isNpuCapable = true,
+                hasSidecar = true,
+            )
         val (npuBadge, _) = formatCompactHardwareTarget(fullyAccNpu)
         assertEquals("🟢 NPU", npuBadge)
 
-        val fallback = OptimizationReport(
-            tier = OptimizationTier.SUB_OPTIMAL_FALLBACK,
-            badge = "CPU Fallback",
-            userMessage = "Evaluated CPU",
-            isNpuCapable = true,
-            hasSidecar = false
-        )
+        val fallback =
+            OptimizationReport(
+                tier = OptimizationTier.SUB_OPTIMAL_FALLBACK,
+                badge = "CPU Fallback",
+                userMessage = "Evaluated CPU",
+                isNpuCapable = true,
+                hasSidecar = false,
+            )
         val (cpuBadge, _) = formatCompactHardwareTarget(fallback)
         assertEquals("🟡 CPU", cpuBadge)
 
-        val native = OptimizationReport(
-            tier = OptimizationTier.PLATFORM_NATIVE,
-            badge = "Platform Native",
-            userMessage = "Evaluated Native",
-            isNpuCapable = false,
-            hasSidecar = true
-        )
+        val native =
+            OptimizationReport(
+                tier = OptimizationTier.PLATFORM_NATIVE,
+                badge = "Platform Native",
+                userMessage = "Evaluated Native",
+                isNpuCapable = false,
+                hasSidecar = true,
+            )
         val (nativeBadge, _) = formatCompactHardwareTarget(native)
         assertEquals("🟢 CPU", nativeBadge)
     }
@@ -110,21 +112,23 @@ class ModelItemFormatTest {
 
     @Test
     fun `HardwareAssetMatrix evaluate respects activeBackend GPU for LiteRT model`() {
-        val optReportGpu = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///storage/models/gemma.litertlm",
-            hasSidecar = true,
-            socModel = "SM8650",
-            activeBackend = "GPU"
-        )
+        val optReportGpu =
+            org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///storage/models/gemma.litertlm",
+                hasSidecar = true,
+                socModel = "SM8650",
+                activeBackend = "GPU",
+            )
         val (gpuBadge, _) = formatCompactHardwareTarget(optReportGpu)
         assertEquals("🟢 GPU", gpuBadge)
 
-        val optReportCpu = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
-            modelUriOrPath = "file:///storage/models/gemma.litertlm",
-            hasSidecar = true,
-            socModel = "SM8650",
-            activeBackend = "CPU"
-        )
+        val optReportCpu =
+            org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///storage/models/gemma.litertlm",
+                hasSidecar = true,
+                socModel = "SM8650",
+                activeBackend = "CPU",
+            )
         val (cpuBadge, _) = formatCompactHardwareTarget(optReportCpu)
         assertEquals("🟡 CPU", cpuBadge)
     }

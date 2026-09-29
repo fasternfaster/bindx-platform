@@ -21,13 +21,13 @@ fun KillSwitchRow(label: String, checked: Boolean, onCheckedChange: (Boolean) ->
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, fontSize = 14.sp, color = Color(0xFFCCCCCC))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+            colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
         )
     }
 }

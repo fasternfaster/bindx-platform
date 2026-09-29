@@ -2,21 +2,20 @@ package org.bindx.runtime.security
 
 import android.content.Context
 import android.content.pm.PackageManager
-import org.bindx.core.BindXError
-import org.bindx.runtime.data.db.AppDatabase
-import org.bindx.runtime.data.db.AuthorizedApp
-import org.bindx.runtime.data.db.AuthorizedAppDao
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import org.bindx.core.BindXError
+import org.bindx.runtime.data.db.AppDatabase
+import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.AuthorizedAppDao
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 class AppAuthenticatorTest {
-
     private val mockContext = mockk<Context>(relaxed = true)
     private val mockDb = mockk<AppDatabase>(relaxed = true)
     private val mockDao = mockk<AuthorizedAppDao>(relaxed = true)
@@ -33,27 +32,29 @@ class AppAuthenticatorTest {
 
     @Test
     fun `isThrottled returns true when tokens exceed quota`() {
-        val app = AuthorizedApp(
-            packageName = "com.test.app",
-            certHash = "12345",
-            appName = "Test App",
-            allowedModalities = "TEXT_LLM",
-            dailyTokenQuota = 1000,
-            tokensUsedToday = 1500,
-            lastResetTimestamp = System.currentTimeMillis()
-        )
+        val app =
+            AuthorizedApp(
+                packageName = "com.test.app",
+                certHash = "12345",
+                appName = "Test App",
+                allowedModalities = "TEXT_LLM",
+                dailyTokenQuota = 1000,
+                tokensUsedToday = 1500,
+                lastResetTimestamp = System.currentTimeMillis(),
+            )
         assertTrue(app.isThrottled())
     }
 
     @Test
     fun `isExpired returns true when expiresAt has passed`() {
-        val app = AuthorizedApp(
-            packageName = "com.test.app",
-            certHash = "12345",
-            appName = "Test App",
-            allowedModalities = "TEXT_LLM",
-            expiresAt = System.currentTimeMillis() - 10000L
-        )
+        val app =
+            AuthorizedApp(
+                packageName = "com.test.app",
+                certHash = "12345",
+                appName = "Test App",
+                allowedModalities = "TEXT_LLM",
+                expiresAt = System.currentTimeMillis() - 10000L,
+            )
         assertTrue(app.isExpired())
     }
 }

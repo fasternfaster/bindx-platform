@@ -6,12 +6,17 @@ package org.bindx.runtime.storage
 internal object ShardClassifier {
     // e.g. part1_of_4.bin, model_part1_of_4.bin, model.part1.of.4.bin
     private val PART_OF_REGEX = Regex("""^(.*?)(?:^|[-._])part0*(\d+)[-._]of[-._]0*(\d+)\.(bin|gguf)$""", RegexOption.IGNORE_CASE)
+
     // e.g. llama-3-8b-00001-of-00003.gguf
     private val GGUF_SHARD_REGEX = Regex("""^(.*?)-0*(\d{1,5})-of-0*(\d{1,5})\.(gguf|bin)$""", RegexOption.IGNORE_CASE)
+
     // e.g. model.part-01.gguf, model.part1.bin
     private val PART_NUM_REGEX = Regex("""^(.*?)[-._]part[-._]?0*(\d+)\.(bin|gguf)$""", RegexOption.IGNORE_CASE)
 
-    fun classify(fileName: String, ctxBins: List<String> = emptyList()): ShardInfo {
+    fun classify(
+        fileName: String,
+        ctxBins: List<String> = emptyList(),
+    ): ShardInfo {
         val ctxIndex = ctxBins.indexOfFirst { it.equals(fileName, ignoreCase = true) }
         if (ctxIndex >= 0) {
             return ShardInfo(
@@ -19,7 +24,7 @@ internal object ShardClassifier {
                 isPrimary = (ctxIndex == 0),
                 groupKey = "genie_ctx_bins",
                 partIndex = ctxIndex + 1,
-                totalParts = ctxBins.size
+                totalParts = ctxBins.size,
             )
         }
 
@@ -34,7 +39,7 @@ internal object ShardClassifier {
                 isPrimary = (partIndex == 1),
                 groupKey = key,
                 partIndex = partIndex,
-                totalParts = totalParts
+                totalParts = totalParts,
             )
         }
 
@@ -48,7 +53,7 @@ internal object ShardClassifier {
                 isPrimary = (partIndex == 1),
                 groupKey = prefix,
                 partIndex = partIndex,
-                totalParts = totalParts
+                totalParts = totalParts,
             )
         }
 
@@ -61,7 +66,7 @@ internal object ShardClassifier {
                 isPrimary = (partIndex == 1),
                 groupKey = prefix,
                 partIndex = partIndex,
-                totalParts = 0
+                totalParts = 0,
             )
         }
 
@@ -70,7 +75,7 @@ internal object ShardClassifier {
             isPrimary = true,
             groupKey = fileName.substringBeforeLast('.'),
             partIndex = 1,
-            totalParts = 1
+            totalParts = 1,
         )
     }
 }

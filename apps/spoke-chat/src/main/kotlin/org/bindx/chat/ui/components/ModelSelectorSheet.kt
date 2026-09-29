@@ -35,7 +35,7 @@ data class ModelOption(
     val sizeBytes: Long = 0L,
     val contextWindow: Int = 0,
     val format: String = "",
-    val modalitiesCsv: String = ""
+    val modalitiesCsv: String = "",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -62,21 +62,21 @@ fun ModelSelectorSheet(
     onRequestAddModality: (String) -> Unit,
     onInstallHub: () -> Unit = {},
     onOpenBindX: () -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val chatModels = availableModels.filter {
         it.modality == Modality.TEXT_LLM ||
-        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
-        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
+            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
     }
     val visionModels = availableModels.filter {
         it.modality == Modality.VISION ||
-        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
     }
     val imageModels = availableModels.filter {
         it.modality == Modality.TEXT_TO_IMAGE ||
-        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
     }
     val ttsModels = availableModels.filter { it.modality == Modality.TTS }
     val sttModels = availableModels.filter { it.modality == Modality.STT }
@@ -85,23 +85,23 @@ fun ModelSelectorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF1E1E1E),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
                     text = "BindX Models & Modalities",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = Color.White,
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.Gray)
@@ -112,14 +112,14 @@ fun ModelSelectorSheet(
             Text(
                 text = "Select active neural models for each modality. App features degrade gracefully when models are missing.",
                 fontSize = 13.sp,
-                color = Color(0xFF9E9E9E)
+                color = Color(0xFF9E9E9E),
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 if (!isHubInstalled) {
                     item {
@@ -127,11 +127,11 @@ fun ModelSelectorSheet(
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF261D1D),
                             border = BorderStroke(1.dp, Color(0xFFE53935).copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(32.dp))
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -141,13 +141,13 @@ fun ModelSelectorSheet(
                                     "Spoke Chat connects to the BindX engine for private on-device AI. Please install BindX.",
                                     fontSize = 12.sp,
                                     color = Color(0xFFB0BEC5),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = onInstallHub,
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE53935)),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -162,11 +162,11 @@ fun ModelSelectorSheet(
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0xFF26231D),
                             border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(Icons.Default.Storage, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(32.dp))
                                 Spacer(modifier = Modifier.height(8.dp))
@@ -176,13 +176,13 @@ fun ModelSelectorSheet(
                                     "BindX is running, but no local models were found in device storage. Open BindX to configure model storage or import local models.",
                                     fontSize = 12.sp,
                                     color = Color(0xFFB0BEC5),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = onOpenBindX,
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000)),
-                                    shape = RoundedCornerShape(8.dp)
+                                    shape = RoundedCornerShape(8.dp),
                                 ) {
                                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.Black)
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -204,11 +204,11 @@ fun ModelSelectorSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFF262016),
                                 border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -218,7 +218,7 @@ fun ModelSelectorSheet(
                                     }
                                     OutlinedButton(
                                         onClick = { onRequestAddModality(Modality.TEXT_LLM) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
                                         Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
@@ -234,7 +234,7 @@ fun ModelSelectorSheet(
                                 onClick = {
                                     onSelectTextModel(model)
                                     onSelectModel(model)
-                                }
+                                },
                             )
                         }
                     }
@@ -245,7 +245,7 @@ fun ModelSelectorSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("MULTIMODAL & VISION", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                             if (visionModels.isNotEmpty()) {
@@ -263,11 +263,11 @@ fun ModelSelectorSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFF262016),
                                 border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -278,7 +278,7 @@ fun ModelSelectorSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     OutlinedButton(
                                         onClick = { onRequestAddModality(Modality.VISION) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
                                         Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
@@ -291,7 +291,7 @@ fun ModelSelectorSheet(
                             SpokeModelCard(
                                 model = model,
                                 isSelected = isSelected,
-                                onClick = { onSelectVisionModel(model) }
+                                onClick = { onSelectVisionModel(model) },
                             )
                         }
                     }
@@ -302,20 +302,20 @@ fun ModelSelectorSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("VOICE & SPEECH SYNTHESIS (TTS)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                             if (ttsModels.isNotEmpty()) {
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF1B3828)
+                                    color = Color(0xFF1B3828),
                                 ) {
                                     Text(
                                         text = "100% ON-DEVICE",
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFF81C784),
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                                     )
                                 }
                             }
@@ -329,11 +329,11 @@ fun ModelSelectorSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFF262016),
                                 border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -344,7 +344,7 @@ fun ModelSelectorSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     OutlinedButton(
                                         onClick = { onRequestAddModality(Modality.TTS) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
                                         Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
@@ -355,8 +355,8 @@ fun ModelSelectorSheet(
                         items(ttsModels) { voice ->
                             val isVoiceSelected = if (currentVoiceId != null) {
                                 voice.id.equals(currentVoiceId, ignoreCase = true) ||
-                                voice.id.contains(currentVoiceId, ignoreCase = true) ||
-                                currentVoiceId.contains(voice.id, ignoreCase = true)
+                                    voice.id.contains(currentVoiceId, ignoreCase = true) ||
+                                    currentVoiceId.contains(voice.id, ignoreCase = true)
                             } else {
                                 voice == ttsModels.first()
                             }
@@ -367,28 +367,28 @@ fun ModelSelectorSheet(
                                 border = if (isVoiceSelected) BorderStroke(1.dp, Color(0xFF00E676)) else null,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onSelectVoice(voice.id) }
+                                    .clickable { onSelectVoice(voice.id) },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f),
                                     ) {
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = if (isVoiceSelected) Color(0xFF00E676).copy(alpha = 0.2f) else Color(0xFF333333),
-                                            modifier = Modifier.size(36.dp)
+                                            modifier = Modifier.size(36.dp),
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     Icons.Default.VolumeUp,
                                                     contentDescription = "Voice",
                                                     tint = if (isVoiceSelected) Color(0xFF00E676) else Color.Gray,
-                                                    modifier = Modifier.size(20.dp)
+                                                    modifier = Modifier.size(20.dp),
                                                 )
                                             }
                                         }
@@ -398,13 +398,13 @@ fun ModelSelectorSheet(
                                                 text = voice.name,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color.White,
-                                                fontSize = 14.sp
+                                                fontSize = 14.sp,
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = "Piper VITS • 22.05 kHz • ${voice.sizeText}",
                                                 fontSize = 12.sp,
-                                                color = Color(0xFFB0BEC5)
+                                                color = Color(0xFFB0BEC5),
                                             )
                                         }
                                     }
@@ -412,20 +412,20 @@ fun ModelSelectorSheet(
                                     if (isVoiceSelected) {
                                         Surface(
                                             shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF00E676).copy(alpha = 0.2f)
+                                            color = Color(0xFF00E676).copy(alpha = 0.2f),
                                         ) {
                                             Text(
                                                 text = "ACTIVE",
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFF00E676),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                             )
                                         }
                                     } else {
                                         OutlinedButton(
                                             onClick = { onSelectVoice(voice.id) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                         ) {
                                             Text("Select", fontSize = 11.sp, color = Color(0xFF81C784))
                                         }
@@ -441,7 +441,7 @@ fun ModelSelectorSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("SPEECH-TO-TEXT (STT)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                             if (sttModels.isNotEmpty()) {
@@ -459,11 +459,11 @@ fun ModelSelectorSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFF262016),
                                 border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -474,7 +474,7 @@ fun ModelSelectorSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     OutlinedButton(
                                         onClick = { onRequestAddModality(Modality.STT) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
                                         Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
@@ -487,7 +487,7 @@ fun ModelSelectorSheet(
                             SpokeModelCard(
                                 model = model,
                                 isSelected = isSelected,
-                                onClick = { onSelectSttModel(model) }
+                                onClick = { onSelectSttModel(model) },
                             )
                         }
                     }
@@ -498,7 +498,7 @@ fun ModelSelectorSheet(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("TEXT-TO-IMAGE GENERATION", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                             if (imageModels.isNotEmpty()) {
@@ -516,11 +516,11 @@ fun ModelSelectorSheet(
                                 shape = RoundedCornerShape(10.dp),
                                 color = Color(0xFF262016),
                                 border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -531,7 +531,7 @@ fun ModelSelectorSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     OutlinedButton(
                                         onClick = { onRequestAddModality(Modality.TEXT_TO_IMAGE) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                     ) {
                                         Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
                                     }
@@ -544,7 +544,7 @@ fun ModelSelectorSheet(
                             SpokeModelCard(
                                 model = model,
                                 isSelected = isSelected,
-                                onClick = { onSelectImageGenModel(model) }
+                                onClick = { onSelectImageGenModel(model) },
                             )
                         }
                     }
@@ -555,11 +555,11 @@ fun ModelSelectorSheet(
                             shape = RoundedCornerShape(10.dp),
                             color = Color(0xFF16221A),
                             border = BorderStroke(1.dp, Color(0xFF203E28)),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(10.dp))
@@ -567,7 +567,7 @@ fun ModelSelectorSheet(
                                     text = "🔒 BindX operates with zero internet permissions. All neural models and voices run 100% locally on-device.",
                                     fontSize = 11.sp,
                                     color = Color(0xFFA5D6A7),
-                                    lineHeight = 15.sp
+                                    lineHeight = 15.sp,
                                 )
                             }
                         }
@@ -584,36 +584,36 @@ fun SpokeModelCard(
     model: ModelOption,
     isSelected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Color(0xFF1B2A3A) else Color(0xFF242424)
+            containerColor = if (isSelected) Color(0xFF1B2A3A) else Color(0xFF242424),
         ),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(
             1.dp,
-            if (isSelected) Color(0xFF2196F3) else Color(0xFF333333)
+            if (isSelected) Color(0xFF2196F3) else Color(0xFF333333),
         ),
         modifier = modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable { onClick() },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Line 1: Model Name + Modality Badge ("Multimodal", "Text Gen", etc.) + Format Chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = model.name,
@@ -621,7 +621,7 @@ fun SpokeModelCard(
                         fontSize = 14.sp,
                         color = Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -629,30 +629,30 @@ fun SpokeModelCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = badgeColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f))
+                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Icon(
                                 painter = painterResource(id = resolveSpokeModalityIcon(badgeTitle)),
                                 contentDescription = null,
                                 tint = badgeColor,
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(11.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = badgeTitle,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = badgeColor
+                                color = badgeColor,
                             )
                         }
                     }
@@ -661,24 +661,24 @@ fun SpokeModelCard(
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = Color(0xFF2C323D),
-                        border = BorderStroke(1.dp, Color(0xFF3F4756))
+                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Icon(
                                 painter = painterResource(id = mapFormatToIcon(formatLabel)),
                                 contentDescription = null,
                                 tint = Color(0xFFB0BEC5),
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(11.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = formatLabel,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFB0BEC5)
+                                color = Color(0xFFB0BEC5),
                             )
                         }
                     }
@@ -689,7 +689,7 @@ fun SpokeModelCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 val sizeText = model.sizeText
                 val ctxText = if (model.contextWindow > 0 && model.modality != Modality.STT && model.modality != Modality.TTS) {
@@ -699,7 +699,9 @@ fun SpokeModelCard(
                         "${model.contextWindow}"
                     }
                     " • $formattedCtx ctx"
-                } else ""
+                } else {
+                    ""
+                }
 
                 Text(
                     text = "$sizeText$ctxText",
@@ -707,34 +709,34 @@ fun SpokeModelCard(
                     color = Color(0xFFAAAAAA),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false),
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (model.tier.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF252A34),
-                            border = BorderStroke(1.dp, Color(0xFF3D4452))
+                            border = BorderStroke(1.dp, Color(0xFF3D4452)),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
                                 SpokeTierLevelBars(
                                     tier = model.tier,
-                                    modifier = Modifier.padding(end = 5.dp)
+                                    modifier = Modifier.padding(end = 5.dp),
                                 )
                                 Text(
                                     text = model.tier.uppercase(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF90A4AE)
+                                    color = Color(0xFF90A4AE),
                                 )
                             }
                         }
@@ -744,14 +746,14 @@ fun SpokeModelCard(
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF2196F3).copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, Color(0xFF2196F3).copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, Color(0xFF2196F3).copy(alpha = 0.5f)),
                         ) {
                             Text(
                                 text = "ACTIVE",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF64B5F6),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -782,35 +784,29 @@ private fun resolveSpokeModalityBadge(model: ModelOption): Pair<String, Color> {
     }
 }
 
-private fun resolveSpokeModalityIcon(title: String): Int {
-    return when (title) {
-        "Multimodal", "Vision" -> R.drawable.ic_task_vision
-        "Text Gen" -> R.drawable.ic_task_text
-        "Img Gen" -> R.drawable.ic_task_image
-        "TTS" -> R.drawable.ic_task_tts
-        "STT" -> R.drawable.ic_task_stt
-        else -> R.drawable.ic_task_text
-    }
+private fun resolveSpokeModalityIcon(title: String): Int = when (title) {
+    "Multimodal", "Vision" -> R.drawable.ic_task_vision
+    "Text Gen" -> R.drawable.ic_task_text
+    "Img Gen" -> R.drawable.ic_task_image
+    "TTS" -> R.drawable.ic_task_tts
+    "STT" -> R.drawable.ic_task_stt
+    else -> R.drawable.ic_task_text
 }
 
-private fun mapFormatToIcon(format: String): Int {
-    return when (format.uppercase()) {
-        "GGUF" -> R.drawable.ic_fmt_gguf
-        "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
-        "ONNX" -> R.drawable.ic_fmt_onnx
-        "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
-        else -> R.drawable.ic_fmt_bin
-    }
+private fun mapFormatToIcon(format: String): Int = when (format.uppercase()) {
+    "GGUF" -> R.drawable.ic_fmt_gguf
+    "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
+    "ONNX" -> R.drawable.ic_fmt_onnx
+    "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
+    else -> R.drawable.ic_fmt_bin
 }
 
-private fun resolveTierLevel(tier: String): Int {
-    return when (tier.trim().lowercase()) {
-        "nano", "tiny", "micro" -> 1
-        "small" -> 2
-        "medium" -> 3
-        "large", "xlarge", "flagship" -> 4
-        else -> 2
-    }
+private fun resolveTierLevel(tier: String): Int = when (tier.trim().lowercase()) {
+    "nano", "tiny", "micro" -> 1
+    "small" -> 2
+    "medium" -> 3
+    "large", "xlarge", "flagship" -> 4
+    else -> 2
 }
 
 @Composable
@@ -818,7 +814,7 @@ fun SpokeTierLevelBars(
     tier: String,
     modifier: Modifier = Modifier,
     activeColor: Color = Color.White,
-    inactiveColor: Color = Color(0xFF546E7A)
+    inactiveColor: Color = Color(0xFF546E7A),
 ) {
     val level = resolveTierLevel(tier)
     Canvas(modifier = modifier.size(width = 8.dp, height = 9.dp)) {
@@ -837,9 +833,8 @@ fun SpokeTierLevelBars(
                 color = if (isFilled) activeColor else inactiveColor,
                 topLeft = androidx.compose.ui.geometry.Offset(0f, y),
                 size = androidx.compose.ui.geometry.Size(size.width, barHeight),
-                cornerRadius = cornerRadius
+                cornerRadius = cornerRadius,
             )
         }
     }
 }
-

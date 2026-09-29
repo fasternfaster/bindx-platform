@@ -9,10 +9,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class HubTab(
     val title: String,
-    val icon: ImageVector
+    val icon: ImageVector,
 ) {
     MODELS("Models", Icons.Default.Storage),
     APPS("Apps", Icons.Default.Apps),
     INSPECTOR("Inspector", Icons.Default.Terminal),
-    SETTINGS("Settings", Icons.Default.Tune)
+    SETTINGS("Settings", Icons.Default.Tune),
 }

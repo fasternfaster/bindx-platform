@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextInferenceOutcomeTest {
-
     @Test
     fun successWithTokens() {
         val o = TextInferenceOutcome.fromGenerate(true, "Hello world")

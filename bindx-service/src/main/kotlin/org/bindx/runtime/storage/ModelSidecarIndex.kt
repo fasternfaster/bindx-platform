@@ -13,10 +13,16 @@ internal class ModelSidecarIndex {
 
     operator fun get(key: String): ModelSidecar? = sidecarMap[key]
 
-    fun ctxBins(dirKey: String, parentDirName: String?): List<String> =
-        dirCtxBinsMap[dirKey] ?: parentDirName?.let { dirCtxBinsMap[it] }.orEmpty()
+    fun ctxBins(
+        dirKey: String,
+        parentDirName: String?,
+    ): List<String> = dirCtxBinsMap[dirKey] ?: parentDirName?.let { dirCtxBinsMap[it] }.orEmpty()
 
-    fun recordCtxBins(dirKey: String, parentDirName: String?, bins: List<String>) {
+    fun recordCtxBins(
+        dirKey: String,
+        parentDirName: String?,
+        bins: List<String>,
+    ) {
         dirCtxBinsMap[dirKey] = bins
         parentDirName?.let { dirCtxBinsMap[it] = bins }
     }
@@ -26,9 +32,10 @@ internal class ModelSidecarIndex {
         val engine = json.optJSONObject("engine")
         val model = engine?.optJSONObject("model") ?: json.optJSONObject("model")
         val binary = model?.optJSONObject("binary")
-        val arr = binary?.optJSONArray("ctx-bins")
-            ?: model?.optJSONArray("ctx-bins")
-            ?: json.optJSONArray("ctx-bins")
+        val arr =
+            binary?.optJSONArray("ctx-bins")
+                ?: model?.optJSONArray("ctx-bins")
+                ?: json.optJSONArray("ctx-bins")
         if (arr != null) {
             for (i in 0 until arr.length()) {
                 val s = arr.optString(i)
@@ -46,53 +53,65 @@ internal class ModelSidecarIndex {
         return bins
     }
 
-    fun ingest(fileName: String, content: String?, dirKey: String) {
+    fun ingest(
+        fileName: String,
+        content: String?,
+        dirKey: String,
+    ) {
         if (content.isNullOrEmpty()) return
         val json = JSONObject(content)
         val rawId = json.optString("id").ifBlank { json.optString("model_id") }
-        val id = if (rawId.isNotBlank()) {
-            rawId
-        } else {
-            val stripped = fileName.removeSuffix(".json")
-            if (stripped.equals("genie_config", ignoreCase = true) ||
-                stripped.equals("config", ignoreCase = true) ||
-                stripped.equals("model_index", ignoreCase = true)
-            ) {
-                ""
+        val id =
+            if (rawId.isNotBlank()) {
+                rawId
             } else {
-                stripped
+                val stripped = fileName.removeSuffix(".json")
+                if (stripped.equals("genie_config", ignoreCase = true) ||
+                    stripped.equals("config", ignoreCase = true) ||
+                    stripped.equals("model_index", ignoreCase = true)
+                ) {
+                    ""
+                } else {
+                    stripped
+                }
             }
-        }
-        val displayName = json.optString("display_name")
-            .ifBlank { json.optString("model_name") }
-            .ifBlank { json.optString("name") }
-            .takeIf { it.isNotBlank() }
+        val displayName =
+            json
+                .optString("display_name")
+                .ifBlank { json.optString("model_name") }
+                .ifBlank { json.optString("name") }
+                .takeIf { it.isNotBlank() }
         val modality = ModelModalityClassifier.classifyFromSidecar(json)
         val modalitiesCsv = ModelModalityClassifier.modalitiesCsvFromSidecar(json)
-        val sidecar = ModelSidecar(
-            id = id,
-            displayName = displayName,
-            modality = modality,
-            tier = json.optString("tier", ModelTier.SMALL),
-            contextWindow = ModelModalityClassifier.parseContextWindow(json),
-            engine = json.optString("engine").ifBlank {
-                val runtime = json.optString("runtime")
-                if (runtime.contains("qnn", ignoreCase = true) || runtime.contains("qairt", ignoreCase = true)) {
-                    "QNN"
-                } else when (modality) {
-                    Modality.TTS -> "PIPER"
-                    Modality.TEXT_TO_IMAGE -> "STABLE_DIFFUSION_CPP"
-                    else -> "LLAMA_CPP"
-                }
-            },
-            modalitiesCsv = modalitiesCsv
-        )
+        val sidecar =
+            ModelSidecar(
+                id = id,
+                displayName = displayName,
+                modality = modality,
+                tier = json.optString("tier", ModelTier.SMALL),
+                contextWindow = ModelModalityClassifier.parseContextWindow(json),
+                engine =
+                    json.optString("engine").ifBlank {
+                        val runtime = json.optString("runtime")
+                        if (runtime.contains("qnn", ignoreCase = true) || runtime.contains("qairt", ignoreCase = true)) {
+                            "QNN"
+                        } else {
+                            when (modality) {
+                                Modality.TTS -> "PIPER"
+                                Modality.TEXT_TO_IMAGE -> "STABLE_DIFFUSION_CPP"
+                                else -> "LLAMA_CPP"
+                            }
+                        }
+                    },
+                modalitiesCsv = modalitiesCsv,
+            )
         ModelModalityClassifier.sidecarLookupKeys(id, fileName).forEach { key ->
-            val isGeneric = key.equals("metadata", ignoreCase = true) ||
-                key.equals("config", ignoreCase = true) ||
-                key.equals("genie_config", ignoreCase = true) ||
-                key.equals("model_index", ignoreCase = true) ||
-                key.equals("model", ignoreCase = true)
+            val isGeneric =
+                key.equals("metadata", ignoreCase = true) ||
+                    key.equals("config", ignoreCase = true) ||
+                    key.equals("genie_config", ignoreCase = true) ||
+                    key.equals("model_index", ignoreCase = true) ||
+                    key.equals("model", ignoreCase = true)
             if (!isGeneric) {
                 sidecarMap[key] = sidecar
             }
@@ -124,7 +143,10 @@ internal class ModelSidecarIndex {
         }
     }
 
-    fun lookup(weightFileName: String, dirKey: String): ModelSidecar? {
+    fun lookup(
+        weightFileName: String,
+        dirKey: String,
+    ): ModelSidecar? {
         val baseName = weightFileName.substringBeforeLast('.')
         if (dirKey.isNotBlank()) {
             sidecarMap["$dirKey:$weightFileName"]?.let { return it }
@@ -144,7 +166,7 @@ internal class ModelSidecarIndex {
         baseName: String,
         parentDirName: String?,
         shardInfo: ShardInfo,
-        dirMetadataSidecar: ModelSidecar? = null
+        dirMetadataSidecar: ModelSidecar? = null,
     ): String {
         if (!sidecar?.displayName.isNullOrBlank()) return sidecar.displayName!!
         if (shardInfo.isShard) {
@@ -171,11 +193,12 @@ internal class ModelSidecarIndex {
         baseName: String,
         parentDirName: String?,
         shardInfo: ShardInfo,
-        dirMetadataSidecar: ModelSidecar? = null
+        dirMetadataSidecar: ModelSidecar? = null,
     ): String {
-        val sidecarId = sidecar?.id?.takeIf {
-            it.isNotBlank() && !it.equals("genie_config", ignoreCase = true) && !it.equals("config", ignoreCase = true)
-        }
+        val sidecarId =
+            sidecar?.id?.takeIf {
+                it.isNotBlank() && !it.equals("genie_config", ignoreCase = true) && !it.equals("config", ignoreCase = true)
+            }
         if (sidecarId != null && !sidecarId.startsWith("part", ignoreCase = true)) {
             return sidecarId.removeSuffix(".onnx").removeSuffix(".bin").removeSuffix(".gguf")
         }
@@ -200,7 +223,10 @@ internal class ModelSidecarIndex {
         return baseName
     }
 
-    private fun formatModelDisplayName(sidecar: ModelSidecar?, baseName: String): String {
+    private fun formatModelDisplayName(
+        sidecar: ModelSidecar?,
+        baseName: String,
+    ): String {
         if (!sidecar?.displayName.isNullOrBlank()) return sidecar!!.displayName!!
         return baseName.replace("-", " ").replace("_", " ")
     }

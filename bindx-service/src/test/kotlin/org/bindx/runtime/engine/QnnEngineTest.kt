@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QnnEngineTest {
-
     @Test
     fun testResolveFastRpcSearchPathsHandlesNullContext() {
         val paths = QnnEngine.resolveFastRpcSearchPaths(null)

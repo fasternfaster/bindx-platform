@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class MmprojCatalogTest {
-
     // ---------------------------------------------------------------------------
     // Test 1: Case A — non-standard prefix, 1-to-1 directory match
     // The "custom-" prefix does not appear in the projector name. The pairing
@@ -14,16 +13,17 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `case A - non-standard prefix pairs by strict 1-to-1 directory match`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("custom-gemma-4-E2B-it-Q4_0.gguf", "file:///models/custom-gemma-4-E2B-it-Q4_0.gguf"),
-                scanned("mmproj-gemma-4-E2B-it-Q8_0.gguf", "file:///models/mmproj-gemma-4-E2B-it-Q8_0.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("custom-gemma-4-E2B-it-Q4_0.gguf", "file:///models/custom-gemma-4-E2B-it-Q4_0.gguf"),
+                    scanned("mmproj-gemma-4-E2B-it-Q8_0.gguf", "file:///models/mmproj-gemma-4-E2B-it-Q8_0.gguf"),
+                ),
             )
-        )
         assertEquals(1, models.size)
         assertEquals(
             "file:///models/mmproj-gemma-4-E2B-it-Q8_0.gguf",
-            models[0].pairedProjectorUriString
+            models[0].pairedProjectorUriString,
         )
     }
 
@@ -34,13 +34,14 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `scale disambiguation - 2B model pairs, 9B model gets null`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("gemma-2-2b.gguf",       "file:///models/gemma-2-2b.gguf"),
-                scanned("gemma-2-9b.gguf",       "file:///models/gemma-2-9b.gguf"),
-                scanned("mmproj-gemma-2-2b.gguf","file:///models/mmproj-gemma-2-2b.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("gemma-2-2b.gguf", "file:///models/gemma-2-2b.gguf"),
+                    scanned("gemma-2-9b.gguf", "file:///models/gemma-2-9b.gguf"),
+                    scanned("mmproj-gemma-2-2b.gguf", "file:///models/mmproj-gemma-2-2b.gguf"),
+                ),
             )
-        )
         assertEquals(2, models.size)
         val m2b = models.first { it.fileUriString == "file:///models/gemma-2-2b.gguf" }
         val m9b = models.first { it.fileUriString == "file:///models/gemma-2-9b.gguf" }
@@ -57,13 +58,14 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `mtp co-location - base pairs with mmproj and mtp draft model, mtp suppressed`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("gemma-4-E2B.gguf",      "file:///models/gemma-4-E2B.gguf"),
-                scanned("mtp-gemma-4-E2B.gguf",  "file:///models/mtp-gemma-4-E2B.gguf"),
-                scanned("mmproj-gemma-4-E2B.gguf","file:///models/mmproj-gemma-4-E2B.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("gemma-4-E2B.gguf", "file:///models/gemma-4-E2B.gguf"),
+                    scanned("mtp-gemma-4-E2B.gguf", "file:///models/mtp-gemma-4-E2B.gguf"),
+                    scanned("mmproj-gemma-4-E2B.gguf", "file:///models/mmproj-gemma-4-E2B.gguf"),
+                ),
             )
-        )
         assertEquals(1, models.size)
         val base = models[0]
         assertEquals("file:///models/gemma-4-E2B.gguf", base.fileUriString)
@@ -78,12 +80,13 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `generic 1-to-1 folder pairs by Case A regardless of token overlap`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("model.gguf",  "file:///models/model.gguf"),
-                scanned("mmproj.gguf", "file:///models/mmproj.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("model.gguf", "file:///models/model.gguf"),
+                    scanned("mmproj.gguf", "file:///models/mmproj.gguf"),
+                ),
             )
-        )
         assertEquals(1, models.size)
         assertEquals("file:///models/mmproj.gguf", models[0].pairedProjectorUriString)
     }
@@ -94,13 +97,14 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `generic multi-model folder fails closed when ambiguous`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("model-a.gguf", "file:///models/model-a.gguf"),
-                scanned("model-b.gguf", "file:///models/model-b.gguf"),
-                scanned("mmproj.gguf",  "file:///models/mmproj.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("model-a.gguf", "file:///models/model-a.gguf"),
+                    scanned("model-b.gguf", "file:///models/model-b.gguf"),
+                    scanned("mmproj.gguf", "file:///models/mmproj.gguf"),
+                ),
             )
-        )
         assertEquals(2, models.size)
         assertNull(models.first { it.fileUriString == "file:///models/model-a.gguf" }.pairedProjectorUriString)
         assertNull(models.first { it.fileUriString == "file:///models/model-b.gguf" }.pairedProjectorUriString)
@@ -112,26 +116,27 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `cross-directory projector is not paired`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                ScannedFile(
-                    name = "gemma-4-E2B.gguf",
-                    length = 2_000_000_000L,
-                    uriString = "file:///models/gemma-4-E2B.gguf",
-                    parentDirName = "models",
-                    dirKey = "/models",
-                    openStream = { null }
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    ScannedFile(
+                        name = "gemma-4-E2B.gguf",
+                        length = 2_000_000_000L,
+                        uriString = "file:///models/gemma-4-E2B.gguf",
+                        parentDirName = "models",
+                        dirKey = "/models",
+                        openStream = { null },
+                    ),
+                    ScannedFile(
+                        name = "mmproj-gemma-4-E2B.gguf",
+                        length = 500_000_000L,
+                        uriString = "file:///projectors/mmproj-gemma-4-E2B.gguf",
+                        parentDirName = "projectors",
+                        dirKey = "/projectors",
+                        openStream = { null },
+                    ),
                 ),
-                ScannedFile(
-                    name = "mmproj-gemma-4-E2B.gguf",
-                    length = 500_000_000L,
-                    uriString = "file:///projectors/mmproj-gemma-4-E2B.gguf",
-                    parentDirName = "projectors",
-                    dirKey = "/projectors",
-                    openStream = { null }
-                )
             )
-        )
         assertEquals(1, models.size)
         assertNull(models[0].pairedProjectorUriString)
     }
@@ -142,16 +147,17 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `paired projector uri is the sibling mmproj gguf`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(
-                scanned("gemma-4-E2B-it-Q4_K_M.gguf",  "file:///models/gemma-4-E2B-it-Q4_K_M.gguf"),
-                scanned("mmproj-gemma-4-E2B-it-BF16.gguf", "file:///models/mmproj-gemma-4-E2B-it-BF16.gguf")
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("gemma-4-E2B-it-Q4_K_M.gguf", "file:///models/gemma-4-E2B-it-Q4_K_M.gguf"),
+                    scanned("mmproj-gemma-4-E2B-it-BF16.gguf", "file:///models/mmproj-gemma-4-E2B-it-BF16.gguf"),
+                ),
             )
-        )
         assertEquals(1, models.size)
         assertEquals(
             "file:///models/mmproj-gemma-4-E2B-it-BF16.gguf",
-            models[0].pairedProjectorUriString
+            models[0].pairedProjectorUriString,
         )
     }
 
@@ -161,9 +167,10 @@ class MmprojCatalogTest {
     // ---------------------------------------------------------------------------
     @Test
     fun `text gguf without a projector has a null projector uri`() {
-        val models = ScannedModelAssembler.assemble(
-            listOf(scanned("llama-3.2-1b.gguf", "file:///models/llama-3.2-1b.gguf"))
-        )
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(scanned("llama-3.2-1b.gguf", "file:///models/llama-3.2-1b.gguf")),
+            )
         assertEquals(1, models.size)
         assertNull(models[0].pairedProjectorUriString)
     }
@@ -172,12 +179,15 @@ class MmprojCatalogTest {
     // Helpers
     // ---------------------------------------------------------------------------
 
-    private fun scanned(name: String, uri: String) = ScannedFile(
+    private fun scanned(
+        name: String,
+        uri: String,
+    ) = ScannedFile(
         name = name,
         length = 2_000_000_000L,
         uriString = uri,
         parentDirName = "models",
         dirKey = "/models",
-        openStream = { null }
+        openStream = { null },
     )
 }

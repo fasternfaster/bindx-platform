@@ -16,28 +16,28 @@ import org.bindx.manager.downloader.ModelDownloadWorker
 
 @Composable
 fun ActiveDownloadsCard(
-    activeDownloads: List<WorkInfo>
+    activeDownloads: List<WorkInfo>,
 ) {
     if (activeDownloads.isEmpty()) return
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF162534)),
         border = BorderStroke(1.dp, Color(0xFF00B0FF)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
                     strokeWidth = 2.dp,
-                    color = Color(0xFF00B0FF)
+                    color = Color(0xFF00B0FF),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     "Active Downloads (${activeDownloads.size})",
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
-                    fontSize = 14.sp
+                    fontSize = 14.sp,
                 )
             }
             Spacer(modifier = Modifier.height(10.dp))
@@ -47,14 +47,14 @@ fun ActiveDownloadsCard(
                 Column(modifier = Modifier.padding(vertical = 4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(modelTag, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)
                         Text(
                             if (progress > 0) "$progress%" else "Starting...",
                             fontSize = 11.sp,
                             color = Color(0xFF00B0FF),
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -62,7 +62,7 @@ fun ActiveDownloadsCard(
                         progress = { if (progress > 0) progress / 100f else 0.05f },
                         modifier = Modifier.fillMaxWidth().height(6.dp),
                         color = Color(0xFF00B0FF),
-                        trackColor = Color(0xFF333333)
+                        trackColor = Color(0xFF333333),
                     )
                 }
             }

@@ -19,13 +19,19 @@ object ConsentPrefs {
     val OPTIONS: List<Int> = listOf(-1, 24, 168, 0)
 
     fun defaultDurationHours(context: Context): Int {
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_DEFAULT_DURATION_HOURS, DEFAULT_DURATION_HOURS)
+        val raw =
+            context
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_DEFAULT_DURATION_HOURS, DEFAULT_DURATION_HOURS)
         return if (raw in OPTIONS || raw > 0) raw else DEFAULT_DURATION_HOURS
     }
 
-    fun setDefaultDurationHours(context: Context, hours: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun setDefaultDurationHours(
+        context: Context,
+        hours: Int,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_DEFAULT_DURATION_HOURS, hours)
             .apply()

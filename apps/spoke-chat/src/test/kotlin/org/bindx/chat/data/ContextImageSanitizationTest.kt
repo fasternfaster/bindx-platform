@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextImageSanitizationTest {
-
     @Test
     fun `calculateActiveTokens does not explode on large base64 image strings`() {
         val tree = ConversationTree()
@@ -32,7 +31,10 @@ class ContextImageSanitizationTest {
 
         val sanitized = InferenceCoordinator.sanitizeContextText(rawAssistantTurn)
         assertFalse("Sanitized text should not contain data:image/", sanitized.contains("data:image/"))
-        assertTrue("Sanitized text should contain generated image descriptor", sanitized.contains("[Generated Image: \"A futuristic cyber city\"]"))
+        assertTrue(
+            "Sanitized text should contain generated image descriptor",
+            sanitized.contains("[Generated Image: \"A futuristic cyber city\"]"),
+        )
         assertTrue("Sanitized text should preserve surround text", sanitized.contains("Here is your render:"))
         assertTrue("Sanitized text should preserve surround text", sanitized.contains("Hope you like it!"))
     }

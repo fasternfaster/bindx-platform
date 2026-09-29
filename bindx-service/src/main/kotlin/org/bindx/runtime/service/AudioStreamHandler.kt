@@ -3,6 +3,11 @@ package org.bindx.runtime.service
 import android.content.Context
 import android.os.IBinder
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.bindx.core.AudioChunk
@@ -15,11 +20,6 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Handles real-time streaming audio ingestion over Binder (Lane 4: Audio Chunk Lane - IPC-04.1).
@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AudioStreamHandler(
     private val context: Context,
-    private val consentManager: ConsentNotificationManager
+    private val consentManager: ConsentNotificationManager,
 ) {
     companion object {
         private const val TAG = "AudioStreamHandler"
@@ -53,13 +53,13 @@ class AudioStreamHandler(
         var lastPartial: String = "",
         val deathRecipient: IBinder.DeathRecipient,
         var workerJob: Job? = null,
-        val bargeConfirm: Boolean = false
+        val bargeConfirm: Boolean = false,
     )
 
     fun handleStartAudioStream(
         callingUid: Int,
         request: InferenceRequest,
-        callback: IAudioStreamCallback
+        callback: IAudioStreamCallback,
     ) {
         val deathRecipient = IBinder.DeathRecipient {
             Log.w(TAG, "Audio stream caller died for requestId: ${request.requestId}")
@@ -83,8 +83,8 @@ class AudioStreamHandler(
             chunkChannel = channel,
             pcmOutputStream = ByteArrayOutputStream(),
             deathRecipient = deathRecipient,
-            bargeConfirm = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true
-                || request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
+            bargeConfirm = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
+                request.sessionId?.contains("barge_confirm", ignoreCase = true) == true,
         )
 
         activeSessions[request.requestId] = session
@@ -95,25 +95,27 @@ class AudioStreamHandler(
                 val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = Modality.STT)
                 val appInfo = when (authResult) {
                     is AppAuthenticator.AuthResult.Approved -> authResult.app
+
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
                         consentManager.triggerConsentFlow(authResult, Modality.STT)
                         val approved = consentManager.awaitUserConsent(
                             packageName = authResult.packageName,
                             certHash = authResult.certHash,
                             requiredModality = Modality.STT,
-                            timeoutMs = 600_000L
+                            timeoutMs = 600_000L,
                         )
                         consentManager.dismissConsentNotification(authResult.packageName)
                         if (approved == null || approved.isBlocked || approved.isExpired()) {
                             callback.onError(
                                 BindXError.ERROR_UNAUTHORIZED,
-                                "Authorization for ${authResult.appName} was not granted or timed out."
+                                "Authorization for ${authResult.appName} was not granted or timed out.",
                             )
                             cancelAudioStream(request.requestId)
                             return@launch
                         }
                         approved
                     }
+
                     is AppAuthenticator.AuthResult.Denied -> {
                         callback.onError(authResult.errorCode, authResult.reason)
                         cancelAudioStream(request.requestId)
@@ -126,7 +128,7 @@ class AudioStreamHandler(
                 if (!app.lifecycleManager.checkModalityAllowed(Modality.STT)) {
                     callback.onError(
                         BindXError.ERROR_MODALITY_DISABLED,
-                        "Modality ${Modality.STT} is disabled by user policy."
+                        "Modality ${Modality.STT} is disabled by user policy.",
                     )
                     cancelAudioStream(request.requestId)
                     return@launch
@@ -137,7 +139,7 @@ class AudioStreamHandler(
                 if (!loaded) {
                     callback.onError(
                         BindXError.ERROR_NOT_FOUND,
-                        "No valid Sherpa-ONNX streaming STT model found or model failed to load."
+                        "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
                     )
                     cancelAudioStream(request.requestId)
                     return@launch
@@ -256,7 +258,7 @@ class AudioStreamHandler(
             context = context,
             pcmBytes = pcmBytes,
             requestId = session.requestId,
-            forceRetain = false
+            forceRetain = false,
         )
 
         val promptTokens = (pcmBytes.size / 32000).coerceAtLeast(1)
@@ -278,17 +280,17 @@ class AudioStreamHandler(
                 } else {
                     "Sherpa-ONNX Streaming STT"
                 },
-                durationMs = durationMs
-            )
+                durationMs = durationMs,
+            ),
         )
 
         Log.i(
             TAG,
-            "TEST_STREAM_STT_RECEIVED_CHUNKS: count=${session.chunkCount} totalBytes=${session.totalBytesReceived} dur=${durationMs}ms"
+            "TEST_STREAM_STT_RECEIVED_CHUNKS: count=${session.chunkCount} totalBytes=${session.totalBytesReceived} dur=${durationMs}ms",
         )
         Log.i(
             TAG,
-            "TEST_STREAM_STT_CALLBACK_EMITTED: tokens=${if (finalTranscript.isNotEmpty()) 1 else 0} transcript='$finalTranscript'"
+            "TEST_STREAM_STT_CALLBACK_EMITTED: tokens=${if (finalTranscript.isNotEmpty()) 1 else 0} transcript='$finalTranscript'",
         )
         Log.i(TAG, "TEST_AUDIT_STT_HINT: path=$auditPromptHint")
     }
@@ -306,15 +308,17 @@ class AudioStreamHandler(
         }
 
         // Standard high-performance candidates ordered by accuracy & stability
-        candidates.addAll(listOf(
-            File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
-            File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
-            File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
-            File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
-            File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile")
-        ))
+        candidates.addAll(
+            listOf(
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
+                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+            ),
+        )
 
         val resolved = candidates.firstOrNull { it.isDirectory && File(it, "tokens.txt").exists() }
         if (resolved == null) {

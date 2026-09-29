@@ -9,7 +9,7 @@ data class AppAuditRollup(
     val sessionCount: Int,
     val messageCount: Int,
     val totalTokens: Long,
-    val sessions: List<SessionAuditRollup>
+    val sessions: List<SessionAuditRollup>,
 )
 
 data class SessionAuditRollup(
@@ -22,11 +22,20 @@ data class SessionAuditRollup(
     val promptPreview: String,
     val totalTokens: Long,
     val logs: List<InferenceAuditLog>,
-    val sessionTitle: String = promptPreview
+    val sessionTitle: String = promptPreview,
 )
 
 sealed class InspectorNav {
     object Apps : InspectorNav()
-    data class Sessions(val packageName: String, val appName: String) : InspectorNav()
-    data class Transcript(val sessionId: String, val packageName: String, val appName: String) : InspectorNav()
+
+    data class Sessions(
+        val packageName: String,
+        val appName: String,
+    ) : InspectorNav()
+
+    data class Transcript(
+        val sessionId: String,
+        val packageName: String,
+        val appName: String,
+    ) : InspectorNav()
 }

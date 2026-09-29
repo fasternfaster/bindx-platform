@@ -40,7 +40,7 @@ fun ModelsTabContent(
     onAddFolder: () -> Unit,
     onRescan: () -> Unit,
     onRemoveFolder: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val foldersToShow = remember(configuredFolderUris) {
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
@@ -50,7 +50,7 @@ fun ModelsTabContent(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp)
+        contentPadding = PaddingValues(vertical = 16.dp),
     ) {
         // Capability Wishlist / Request Banner
         if (requestedModality != null) {
@@ -59,7 +59,7 @@ fun ModelsTabContent(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2638)),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, Color(0xFF4285F4)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -67,7 +67,7 @@ fun ModelsTabContent(
                                 imageVector = Icons.Default.Tune,
                                 contentDescription = null,
                                 tint = Color(0xFF64B5F6),
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp),
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
@@ -75,17 +75,17 @@ fun ModelsTabContent(
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 fontSize = 15.sp,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
                             )
                             IconButton(
                                 onClick = onClearRequestedModality,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Delete,
                                     contentDescription = "Dismiss",
                                     tint = Color(0xFF888888),
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
@@ -94,17 +94,17 @@ fun ModelsTabContent(
                             "A connected spoke app requested '$requestedModality' capability. To satisfy this request, download or place a compatible model into your model folder.",
                             fontSize = 13.sp,
                             color = Color(0xFFCCCCCC),
-                            lineHeight = 18.sp
+                            lineHeight = 18.sp,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
+                            horizontalArrangement = Arrangement.End,
                         ) {
                             if (isManagerInstalled) {
                                 Button(
                                     onClick = onOpenManager,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2)),
                                 ) {
                                     Text("Open BindX Manager", fontSize = 13.sp)
                                 }
@@ -115,30 +115,29 @@ fun ModelsTabContent(
             }
         }
 
-
         // Models Management Section Header
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "Installed Models (${models.size})",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        fontSize = 16.sp
+                        fontSize = 16.sp,
                     )
                     if (isManagerInstalled && models.isNotEmpty()) {
                         FilledTonalButton(
                             onClick = onOpenManager,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_model_manager),
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("BindX Manager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -150,7 +149,7 @@ fun ModelsTabContent(
                     Text(
                         "Tap for more details",
                         fontSize = 12.sp,
-                        color = Color(0xFF888888)
+                        color = Color(0xFF888888),
                     )
                 }
             }
@@ -162,42 +161,42 @@ fun ModelsTabContent(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
                             "No Models Installed",
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "BindX ships lean with zero weight bloat. Connect a folder containing GGUF or ONNX neural weights, or select from the Starter Pack.",
                             fontSize = 12.sp,
                             color = Color(0xFF999999),
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             if (isManagerInstalled) {
                                 Button(
                                     onClick = onOpenManager,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF1E2638),
-                                        contentColor = Color.White
+                                        contentColor = Color.White,
                                     ),
                                     border = BorderStroke(1.dp, Color(0xFFB388FF)),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 ) {
                                     Icon(
                                         painter = painterResource(id = R.drawable.ic_model_manager),
                                         contentDescription = "BindX Manager",
                                         tint = Color.Unspecified,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("BindX Manager", fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -207,13 +206,13 @@ fun ModelsTabContent(
                                 onClick = onOpenStarterGuide,
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E676)),
                                 border = BorderStroke(1.dp, Color(0xFF00E676)),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             ) {
                                 Icon(
                                     Icons.Default.Bolt,
                                     contentDescription = null,
                                     tint = Color(0xFF00E676),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Starter Pack (<500MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -226,7 +225,7 @@ fun ModelsTabContent(
             items(models, key = { it.modelId }) { model ->
                 ModelItemRow(
                     model = model,
-                    onClick = { onTuneModel(it) }
+                    onClick = { onTuneModel(it) },
                 )
             }
         }
@@ -239,7 +238,7 @@ fun ModelsTabContent(
                 onAddFolder = onAddFolder,
                 onRescan = onRescan,
                 onRemoveFolder = onRemoveFolder,
-                onOpenStarterSuite = onOpenStarterGuide
+                onOpenStarterSuite = onOpenStarterGuide,
             )
         }
     }

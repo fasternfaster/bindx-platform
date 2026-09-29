@@ -5,15 +5,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -39,7 +38,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 
 sealed class MarkdownBlock {
@@ -68,24 +66,22 @@ fun MarkdownText(
     bubbleId: String? = null,
     speakerLabel: String? = null,
     latencyMs: Long = 0L,
-    showMetrics: Boolean = false
+    showMetrics: Boolean = false,
 ) {
     val context = LocalContext.current
     val detailLines = remember(markdown) { ImagePanelDetails.toDisplayLines(markdown) }
     val visibleMarkdown = remember(markdown) { ImagePanelDetails.stripMarkers(markdown) }
     val blocks = remember(visibleMarkdown) { parseMarkdownBlocks(visibleMarkdown) }
 
-    fun tagText(annotated: AnnotatedString): AnnotatedString {
-        return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-            ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
-        } else {
-            annotated
-        }
+    fun tagText(annotated: AnnotatedString): AnnotatedString = if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+        ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
+    } else {
+        annotated
     }
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         for (block in blocks) {
             when (block) {
@@ -102,9 +98,10 @@ fun MarkdownText(
                         color = headerColor,
                         fontSize = headerSize,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                     )
                 }
+
                 is MarkdownBlock.CodeBlock -> {
                     CodeBlockCard(
                         language = block.language,
@@ -116,39 +113,42 @@ fun MarkdownText(
                             Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
                         },
                         bubbleId = bubbleId,
-                        speakerLabel = speakerLabel
+                        speakerLabel = speakerLabel,
                     )
                 }
+
                 is MarkdownBlock.BulletItem -> {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = (block.indentLevel * 12).dp),
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.Top,
                     ) {
                         Text(
                             text = tagText(AnnotatedString(block.bullet)),
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Bold,
                             fontSize = fontSize,
-                            modifier = Modifier.padding(end = 6.dp)
+                            modifier = Modifier.padding(end = 6.dp),
                         )
                         Text(
                             text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                             color = baseTextColor,
                             fontSize = fontSize,
-                            lineHeight = (fontSize.value * 1.45f).sp
+                            lineHeight = (fontSize.value * 1.45f).sp,
                         )
                     }
                 }
+
                 is MarkdownBlock.Paragraph -> {
                     Text(
                         text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                         color = baseTextColor,
                         fontSize = fontSize,
-                        lineHeight = (fontSize.value * 1.45f).sp
+                        lineHeight = (fontSize.value * 1.45f).sp,
                     )
                 }
+
                 is MarkdownBlock.ImageBlock -> {
                     DisableSelection {
                         ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics, detailLines = detailLines)
@@ -165,7 +165,7 @@ fun CodeBlockCard(
     code: String,
     onCopy: () -> Unit,
     bubbleId: String? = null,
-    speakerLabel: String? = null
+    speakerLabel: String? = null,
 ) {
     val langLabel = if (language.isNotBlank()) language.uppercase() else "CODE"
 
@@ -174,7 +174,7 @@ fun CodeBlockCard(
         color = Color(0xFF141414),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, Color(0xFF2C2C2C), RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0xFF2C2C2C), RoundedCornerShape(10.dp)),
     ) {
         Column {
             // Header Bar with Language and Copy button
@@ -185,25 +185,25 @@ fun CodeBlockCard(
                         .background(Color(0xFF1F1F1F))
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = langLabel,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color(0xFF9E9E9E),
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
                     )
                     TextButton(
                         onClick = onCopy,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp)
+                        modifier = Modifier.height(28.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Copy",
                             tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(13.dp)
+                            modifier = Modifier.size(13.dp),
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Copy", fontSize = 11.sp, color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
@@ -226,13 +226,13 @@ fun CodeBlockCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp)
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState()),
             ) {
                 Text(
                     text = finalCode,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 12.5.sp,
-                    lineHeight = 18.sp
+                    lineHeight = 18.sp,
                 )
             }
         }
@@ -245,7 +245,7 @@ fun ImagePreviewCard(
     url: String,
     latencyMs: Long = 0L,
     showMetrics: Boolean = false,
-    detailLines: List<String> = emptyList()
+    detailLines: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
     val fullscreenHost = LocalFullscreenImageHost.current
@@ -287,13 +287,15 @@ fun ImagePreviewCard(
         val bmp = rawBitmap
         if (bmp != null) {
             val resStr = "${bmp.width}\u00d7${bmp.height} PNG"
-            val kbStr = "${sizeKb} KB"
+            val kbStr = "$sizeKb KB"
             if (showMetrics && latencyMs > 0L) {
                 "\u23f1\ufe0f %.1fs \u2022 %s \u2022 %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)
             } else {
                 "%s \u2022 %s".format(java.util.Locale.US, resStr, kbStr)
             }
-        } else ""
+        } else {
+            ""
+        }
     }
 
     fun openFullscreen() {
@@ -307,7 +309,7 @@ fun ImagePreviewCard(
         border = BorderStroke(1.dp, Color(0xFF333333)),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 4.dp),
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             Box(
@@ -317,14 +319,14 @@ fun ImagePreviewCard(
                     .clip(RoundedCornerShape(8.dp))
                     .background(Color(0xFF242424))
                     .clickable(enabled = rawBitmap != null) { openFullscreen() },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 if (rawBitmap != null) {
                     androidx.compose.foundation.Image(
                         bitmap = rawBitmap!!.asImageBitmap(),
                         contentDescription = alt.ifBlank { "Generated Image" },
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit
+                        contentScale = ContentScale.Fit,
                     )
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -332,13 +334,13 @@ fun ImagePreviewCard(
                             imageVector = Icons.Default.Image,
                             contentDescription = null,
                             tint = Color(0xFF888888),
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = if (alt.isNotBlank()) alt else "Loading image\u2026",
                             color = Color(0xFFAAAAAA),
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
                         )
                     }
                 }
@@ -351,7 +353,7 @@ fun ImagePreviewCard(
                     fontSize = 12.sp,
                     color = Color(0xFFECEFF1),
                     fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
 
@@ -361,65 +363,65 @@ fun ImagePreviewCard(
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = specsText.ifBlank { "preview" },
                     fontSize = 11.sp,
                     color = Color(0xFF90A4AE),
                     fontWeight = FontWeight.Normal,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false),
                 )
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (detailLines.isNotEmpty()) {
                         IconButton(
                             onClick = { detailsExpanded = !detailsExpanded },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
                                 if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = "Image details",
                                 tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
                     if (rawBitmap != null) {
                         IconButton(
                             onClick = { openFullscreen() },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
                                 Icons.Default.Visibility,
                                 contentDescription = "View Fullscreen",
                                 tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         IconButton(
                             onClick = { ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!) },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
                                 Icons.Default.ContentCopy,
                                 contentDescription = "Copy Image",
                                 tint = Color(0xFFB0BEC5),
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                         IconButton(
                             onClick = { ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt) },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
                                 Icons.Default.Download,
                                 contentDescription = "Save to Gallery",
                                 tint = Color(0xFF00E676),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -431,13 +433,13 @@ fun ImagePreviewCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp, start = 4.dp, end = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     for (line in detailLines) {
                         Text(
                             text = line,
                             fontSize = 11.sp,
-                            color = Color(0xFFB0BEC5)
+                            color = Color(0xFFB0BEC5),
                         )
                     }
                 }
@@ -531,53 +533,53 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
 /**
  * Parses inline markdown: **bold**, *italic*, and `inline code`.
  */
-fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString {
-    return buildAnnotatedString {
-        var cursor = 0
-        val regex = Regex("(\\*\\*([^*]+)\\*\\*)|(\\*([^*]+)\\*)|(`([^`]+)`)")
-        val matches = regex.findAll(text)
+fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
+    var cursor = 0
+    val regex = Regex("(\\*\\*([^*]+)\\*\\*)|(\\*([^*]+)\\*)|(`([^`]+)`)")
+    val matches = regex.findAll(text)
 
-        for (match in matches) {
-            val range = match.range
-            if (range.first > cursor) {
-                append(text.substring(cursor, range.first))
-            }
-
-            when {
-                // **bold**
-                match.value.startsWith("**") && match.value.endsWith("**") -> {
-                    val inner = match.groupValues[2]
-                    pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
-                    append(inner)
-                    pop()
-                }
-                // *italic*
-                match.value.startsWith("*") && match.value.endsWith("*") -> {
-                    val inner = match.groupValues[4]
-                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                    append(inner)
-                    pop()
-                }
-                // `code`
-                match.value.startsWith("`") && match.value.endsWith("`") -> {
-                    val inner = match.groupValues[6]
-                    pushStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            background = Color(0xFF263238),
-                            color = Color(0xFF80D8FF)
-                        )
-                    )
-                    append(" $inner ")
-                    pop()
-                }
-            }
-            cursor = range.last + 1
+    for (match in matches) {
+        val range = match.range
+        if (range.first > cursor) {
+            append(text.substring(cursor, range.first))
         }
 
-        if (cursor < text.length) {
-            append(text.substring(cursor))
+        when {
+            // **bold**
+            match.value.startsWith("**") && match.value.endsWith("**") -> {
+                val inner = match.groupValues[2]
+                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
+                append(inner)
+                pop()
+            }
+
+            // *italic*
+            match.value.startsWith("*") && match.value.endsWith("*") -> {
+                val inner = match.groupValues[4]
+                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                append(inner)
+                pop()
+            }
+
+            // `code`
+            match.value.startsWith("`") && match.value.endsWith("`") -> {
+                val inner = match.groupValues[6]
+                pushStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        background = Color(0xFF263238),
+                        color = Color(0xFF80D8FF),
+                    ),
+                )
+                append(" $inner ")
+                pop()
+            }
         }
+        cursor = range.last + 1
+    }
+
+    if (cursor < text.length) {
+        append(text.substring(cursor))
     }
 }

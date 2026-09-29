@@ -12,10 +12,12 @@ package org.bindx.chat.audio
 enum class StreamingTtsMode {
     /** Synth completed sentences while TEXT_LLM is still generating. */
     OVERLAP,
+
     /** Wait for the full reply, then sentence-sequential TTS (safe default). */
     SERIAL,
+
     /** Same timing as SERIAL; skip any attempt to coexist with a live LLM. */
-    DEGRADED
+    DEGRADED,
 }
 
 data class StreamingTtsSnapshot(
@@ -24,12 +26,12 @@ data class StreamingTtsSnapshot(
     val lowMemory: Boolean = false,
     val loadedLlmSizeBytes: Long = 0L,
     /** "auto" | "overlap" | "serial" | "degraded" | null */
-    val override: String? = null
+    val override: String? = null,
 )
 
 data class StreamingTtsDecision(
     val mode: StreamingTtsMode,
-    val reason: String
+    val reason: String,
 )
 
 object StreamingTtsBudget {
@@ -37,10 +39,13 @@ object StreamingTtsBudget {
 
     /** availMem must be above this AND LLM ≤ max to auto-overlap. */
     const val OVERLAP_MIN_AVAIL_BYTES: Long = 1200L * 1024 * 1024
+
     /** Gemma-class ~3 GB GGUFs always miss this → SERIAL. */
     const val OVERLAP_MAX_LLM_BYTES: Long = 800L * 1024 * 1024
+
     /** Below this, DEGRADED (no overlap attempt). */
     const val SERIAL_MIN_AVAIL_BYTES: Long = 400L * 1024 * 1024
+
     /** Piper ONNX + ORT workspace heuristic. */
     const val PIPER_FOOTPRINT_BYTES: Long = 80L * 1024 * 1024
 
@@ -48,15 +53,17 @@ object StreamingTtsBudget {
         when (snap.override?.trim()?.lowercase()) {
             "overlap" -> return StreamingTtsDecision(
                 StreamingTtsMode.OVERLAP,
-                "override=overlap"
+                "override=overlap",
             )
+
             "serial" -> return StreamingTtsDecision(
                 StreamingTtsMode.SERIAL,
-                "override=serial"
+                "override=serial",
             )
+
             "degraded" -> return StreamingTtsDecision(
                 StreamingTtsMode.DEGRADED,
-                "override=degraded"
+                "override=degraded",
             )
         }
         if (snap.lowMemory) {
@@ -65,7 +72,7 @@ object StreamingTtsBudget {
         if (snap.availMemBytes in 1 until SERIAL_MIN_AVAIL_BYTES) {
             return StreamingTtsDecision(
                 StreamingTtsMode.DEGRADED,
-                "availMem ${snap.availMemBytes} below serial floor $SERIAL_MIN_AVAIL_BYTES"
+                "availMem ${snap.availMemBytes} below serial floor $SERIAL_MIN_AVAIL_BYTES",
             )
         }
         val llmOk = snap.loadedLlmSizeBytes in 1..OVERLAP_MAX_LLM_BYTES
@@ -73,13 +80,13 @@ object StreamingTtsBudget {
         if (llmOk && memOk) {
             return StreamingTtsDecision(
                 StreamingTtsMode.OVERLAP,
-                "availMem=${snap.availMemBytes} llm=${snap.loadedLlmSizeBytes} under overlap thresholds"
+                "availMem=${snap.availMemBytes} llm=${snap.loadedLlmSizeBytes} under overlap thresholds",
             )
         }
         return StreamingTtsDecision(
             StreamingTtsMode.SERIAL,
             "conservative default (avail=${snap.availMemBytes} llm=${snap.loadedLlmSizeBytes} " +
-                "need avail>=$OVERLAP_MIN_AVAIL_BYTES and 0<llm<=$OVERLAP_MAX_LLM_BYTES)"
+                "need avail>=$OVERLAP_MIN_AVAIL_BYTES and 0<llm<=$OVERLAP_MAX_LLM_BYTES)",
         )
     }
 }

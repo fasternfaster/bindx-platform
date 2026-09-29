@@ -10,47 +10,45 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notes
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import java.util.Calendar
 
 data class SuggestionChipItem(
     val icon: ImageVector,
     val title: String,
-    val prompt: String
+    val prompt: String,
 )
 
 object GreetingHelper {
     private const val PREFS_NAME = "spoke_chat_prefs"
     private const val KEY_CUSTOM_USER_NAME = "custom_user_name"
 
-    fun getTimeGreeting(hour: Int): String {
-        return when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            else -> "Good evening"
-        }
+    fun getTimeGreeting(hour: Int): String = when (hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
     }
 
     fun formatDisplayName(rawName: String): String? {
@@ -124,7 +122,7 @@ object GreetingHelper {
 fun PersonalizedGreeting(
     greetingText: String,
     onSuggestionClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var currentGreeting by remember(greetingText) { mutableStateOf(greetingText) }
@@ -136,7 +134,7 @@ fun PersonalizedGreeting(
         SuggestionChipItem(Icons.Default.Lightbulb, "Brainstorm ideas", "Give me 3 creative concepts for an on-device AI app."),
         SuggestionChipItem(Icons.Default.Code, "Write code", "Write a Python script that calculates Fibonacci numbers using memoization."),
         SuggestionChipItem(Icons.Default.Notes, "Summarize notes", "How can I organize my daily task notes efficiently?"),
-        SuggestionChipItem(Icons.Default.RecordVoiceOver, "Tell a joke", "Tell me a funny, original one-liner joke about artificial intelligence.")
+        SuggestionChipItem(Icons.Default.RecordVoiceOver, "Tell a joke", "Tell me a funny, original one-liner joke about artificial intelligence."),
     )
 
     if (showEditDialog) {
@@ -149,7 +147,7 @@ fun PersonalizedGreeting(
                         "What should Spoke Chat call you?",
                         fontSize = 13.sp,
                         color = Color(0xFFB0BEC5),
-                        modifier = Modifier.padding(bottom = 12.dp)
+                        modifier = Modifier.padding(bottom = 12.dp),
                     )
                     OutlinedTextField(
                         value = nameInputText,
@@ -158,9 +156,9 @@ fun PersonalizedGreeting(
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            unfocusedTextColor = Color.White,
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
@@ -172,7 +170,7 @@ fun PersonalizedGreeting(
                         currentGreeting = GreetingHelper.getUserGreeting(context)
                         showEditDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64B5F6))
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF64B5F6)),
                 ) {
                     Text("Save", color = Color.Black, fontWeight = FontWeight.SemiBold)
                 }
@@ -181,7 +179,7 @@ fun PersonalizedGreeting(
                 TextButton(onClick = { showEditDialog = false }) {
                     Text("Cancel", color = Color.Gray)
                 }
-            }
+            },
         )
     }
 
@@ -189,17 +187,17 @@ fun PersonalizedGreeting(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 24.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.Start
+        horizontalAlignment = Alignment.Start,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
                 Icons.Default.Hub,
                 contentDescription = "BindX Mesh",
                 tint = Color(0xFF64B5F6),
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(24.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -207,24 +205,24 @@ fun PersonalizedGreeting(
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(modifier = Modifier.width(4.dp))
             Box {
                 IconButton(
                     onClick = { menuExpanded = true },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(28.dp),
                 ) {
                     Icon(
                         Icons.Default.MoreVert,
                         contentDescription = "Greeting Options",
                         tint = Color(0xFF757575),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 DropdownMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
+                    onDismissRequest = { menuExpanded = false },
                 ) {
                     DropdownMenuItem(
                         text = { Text("Edit name", fontSize = 13.sp) },
@@ -233,7 +231,7 @@ fun PersonalizedGreeting(
                                 Icons.Default.Edit,
                                 contentDescription = null,
                                 tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                         },
                         onClick = {
@@ -242,7 +240,7 @@ fun PersonalizedGreeting(
                                 ?: GreetingHelper.formatDisplayName(GreetingHelper.getDeviceUserName(context))
                                 ?: ""
                             showEditDialog = true
-                        }
+                        },
                     )
                     if (GreetingHelper.getPreferredName(context) != null) {
                         DropdownMenuItem(
@@ -252,14 +250,14 @@ fun PersonalizedGreeting(
                                     Icons.Default.RestartAlt,
                                     contentDescription = null,
                                     tint = Color(0xFFFFA726),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                             },
                             onClick = {
                                 menuExpanded = false
                                 GreetingHelper.setPreferredName(context, null)
                                 currentGreeting = GreetingHelper.getUserGreeting(context)
-                            }
+                            },
                         )
                     }
                 }
@@ -270,25 +268,25 @@ fun PersonalizedGreeting(
         Text(
             text = "What would you like to explore privately today?",
             fontSize = 14.sp,
-            color = Color(0xFF9E9E9E)
+            color = Color(0xFF9E9E9E),
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            contentPadding = PaddingValues(vertical = 4.dp),
         ) {
             items(suggestions) { item ->
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF1E1E1E),
                     border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-                    modifier = Modifier.clickable { onSuggestionClick(item.prompt) }
+                    modifier = Modifier.clickable { onSuggestionClick(item.prompt) },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(item.icon, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(8.dp))

@@ -29,23 +29,24 @@ internal fun ModelContextKnob(
         TuningKnobLabel(
             title = "How much conversation to remember",
             valueText = "$contextSize tokens",
-            help = "Larger = more history, more RAM"
+            help = "Larger = more history, more RAM",
         )
         Text(
             "Recommended: $recommendedContext" +
-                if (recommendedFromSidecar)
+                if (recommendedFromSidecar) {
                     " (from sidecar metadata)"
-                else
-                    " (default for modality)",
+                } else {
+                    " (default for modality)"
+                },
             fontSize = 11.sp,
             color = Color(0xFF81C784),
-            modifier = Modifier.padding(top = 4.dp)
+            modifier = Modifier.padding(top = 4.dp),
         )
         if (contextSteps.size <= 1) {
             Text(
                 "Fixed at ${contextSteps.first()} tokens for this model",
                 fontSize = 11.sp,
-                color = Color.Gray
+                color = Color.Gray,
             )
         } else {
             Slider(
@@ -55,12 +56,12 @@ internal fun ModelContextKnob(
                 steps = (contextSteps.size - 2).coerceAtLeast(0),
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFF00E676),
-                    activeTrackColor = Color(0xFF00E676)
-                )
+                    activeTrackColor = Color(0xFF00E676),
+                ),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 val labelCount = minOf(5, contextSteps.size)
                 val indices = if (labelCount == 1) {
@@ -74,7 +75,7 @@ internal fun ModelContextKnob(
                     Text(
                         formatContextLabel(contextSteps[idx]),
                         fontSize = 10.sp,
-                        color = if (idx == safeContextIndex) Color(0xFF00E676) else Color.Gray
+                        color = if (idx == safeContextIndex) Color(0xFF00E676) else Color.Gray,
                     )
                 }
             }

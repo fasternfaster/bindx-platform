@@ -3,15 +3,22 @@ package org.bindx.chat.data
 data class CompressedTurnEntry(
     val userQuestion: String,
     val attachments: List<String> = emptyList(),
-    val decisionsAndAnswers: List<String>
+    val decisionsAndAnswers: List<String>,
 )
 
 object ContextCompressor {
     // Pleasantry patterns to omit
-    private val FILLER_PATTERNS = listOf(
-        Regex("^(sure|certainly|of course|here is|here are|i would be happy|i'd be glad|let's dive in|as an ai|in this explanation|let me explain).*", RegexOption.IGNORE_CASE),
-        Regex("^(hope this helps|let me know if you|feel free to ask|if you have any more questions|is there anything else|in conclusion|to sum up).*", RegexOption.IGNORE_CASE)
-    )
+    private val FILLER_PATTERNS =
+        listOf(
+            Regex(
+                "^(sure|certainly|of course|here is|here are|i would be happy|i'd be glad|let's dive in|as an ai|in this explanation|let me explain).*",
+                RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                "^(hope this helps|let me know if you|feel free to ask|if you have any more questions|is there anything else|in conclusion|to sum up).*",
+                RegexOption.IGNORE_CASE,
+            ),
+        )
 
     /**
      * Extracts key decisions, direct answers, and conclusions from AI response text,
@@ -32,22 +39,29 @@ object ContextCompressor {
         // If the answer is already concise (<= 150 chars or 2 lines), keep it verbatim
         val nonBlankLines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (trimmed.length <= 150 || nonBlankLines.size <= 2) {
-            val clean = nonBlankLines.filterNot { line -> 
-                FILLER_PATTERNS.any { it.matches(line) } || line.startsWith("Error:")
-            }
+            val clean =
+                nonBlankLines.filterNot { line ->
+                    FILLER_PATTERNS.any { it.matches(line) } || line.startsWith("Error:")
+                }
             return clean
         }
 
         val results = mutableListOf<String>()
 
         // 1. Check for dedicated Summary / Conclusion / Decisions section
-        val summarySectionMatch = Regex("(?i)#{1,4}\\s*\\*{0,2}(?:summary|conclusion|decisions?|key takeaways?|results?)\\*{0,2}(.*?)(?=#{1,4}\\s*\\*{0,2}|$)", RegexOption.DOT_MATCHES_ALL).find(trimmed)
+        val summarySectionMatch =
+            Regex(
+                "(?i)#{1,4}\\s*\\*{0,2}(?:summary|conclusion|decisions?|key takeaways?|results?)\\*{0,2}(.*?)(?=#{1,4}\\s*\\*{0,2}|$)",
+                RegexOption.DOT_MATCHES_ALL,
+            ).find(trimmed)
         if (summarySectionMatch != null) {
             val sectionBody = summarySectionMatch.groupValues[1].trim()
-            val sectionLines = sectionBody.lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && !it.startsWith("---") }
-                .filterNot { line -> FILLER_PATTERNS.any { it.matches(line) } }
+            val sectionLines =
+                sectionBody
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() && !it.startsWith("---") }
+                    .filterNot { line -> FILLER_PATTERNS.any { it.matches(line) } }
 
             for (line in sectionLines) {
                 val cleanLine = line.replace(Regex("^[-*•\\d.]+\\s*"), "").trim()
@@ -66,7 +80,8 @@ object ContextCompressor {
             if (line.startsWith("---")) continue
 
             // Markdown bullet or numbered item
-            val isBullet = line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") || Regex("^\\d+\\.\\s+").containsMatchIn(line)
+            val isBullet =
+                line.startsWith("- ") || line.startsWith("* ") || line.startsWith("• ") || Regex("^\\d+\\.\\s+").containsMatchIn(line)
             if (isBullet) {
                 val cleanBullet = line.replace(Regex("^[-*•\\d.]+\\s*"), "").trim()
                 // If it has bold heading like **Layers**: The network...
@@ -113,23 +128,21 @@ object ContextCompressor {
      * Builds the formatted Memory Anchor text preserving every question in full
      * and every key decision/answer without lossy arbitrary truncation.
      */
-    fun formatMemoryAnchor(entries: List<CompressedTurnEntry>): String {
-        return buildString {
-            append("🧠 **Context Memory Anchor (Key Decisions & Prior Inquiries)**\n\n")
-            entries.forEachIndexed { index, entry ->
-                append("• **Inquiry**: ${entry.userQuestion.trim()}\n")
-                if (entry.attachments.isNotEmpty()) {
-                    append("  ↳ **Attachments**: ${entry.attachments.joinToString(", ")}\n")
+    fun formatMemoryAnchor(entries: List<CompressedTurnEntry>): String = buildString {
+        append("🧠 **Context Memory Anchor (Key Decisions & Prior Inquiries)**\n\n")
+        entries.forEachIndexed { index, entry ->
+            append("• **Inquiry**: ${entry.userQuestion.trim()}\n")
+            if (entry.attachments.isNotEmpty()) {
+                append("  ↳ **Attachments**: ${entry.attachments.joinToString(", ")}\n")
+            }
+            if (entry.decisionsAndAnswers.isNotEmpty()) {
+                append("  ↳ **Decisions & Key Takeaways**:\n")
+                for (d in entry.decisionsAndAnswers) {
+                    append("    - $d\n")
                 }
-                if (entry.decisionsAndAnswers.isNotEmpty()) {
-                    append("  ↳ **Decisions & Key Takeaways**:\n")
-                    for (d in entry.decisionsAndAnswers) {
-                        append("    - $d\n")
-                    }
-                }
-                if (index < entries.lastIndex) {
-                    append("\n")
-                }
+            }
+            if (index < entries.lastIndex) {
+                append("\n")
             }
         }
     }

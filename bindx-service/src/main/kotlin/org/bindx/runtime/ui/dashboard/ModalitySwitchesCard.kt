@@ -25,17 +25,17 @@ fun ModalitySwitchesCard(
     onToggleExpand: () -> Unit,
     onTextEnabledChange: (Boolean) -> Unit,
     onAudioEnabledChange: (Boolean) -> Unit,
-    onVisionEnabledChange: (Boolean) -> Unit
+    onVisionEnabledChange: (Boolean) -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(20.dp))
@@ -46,7 +46,7 @@ fun ModalitySwitchesCard(
                     Icon(
                         if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
-                        tint = Color.White
+                        tint = Color.White,
                     )
                 }
             }

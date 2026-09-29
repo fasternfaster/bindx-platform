@@ -34,7 +34,11 @@ object LlmRetryPolicy {
         return "Retrying $n/$MAX_RETRIES..."
     }
 
-    fun shouldRetry(attemptIndex: Int, errorCode: Int?, modality: String = Modality.TEXT_LLM): Boolean {
+    fun shouldRetry(
+        attemptIndex: Int,
+        errorCode: Int?,
+        modality: String = Modality.TEXT_LLM,
+    ): Boolean {
         // Never automatically retry diffusion / text-to-image (SPOKE-07.5)
         if (modality == Modality.TEXT_TO_IMAGE) return false
         // attemptIndex is 1-based completed attempts so far

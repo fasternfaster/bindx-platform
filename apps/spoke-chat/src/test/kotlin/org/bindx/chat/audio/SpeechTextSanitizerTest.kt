@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SpeechTextSanitizerTest {
-
     @Test
     fun stripsMarkdownButKeepsProse() {
         val raw = "## Hello\nThis is **bold** and a [link](https://x)."

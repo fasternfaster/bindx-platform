@@ -17,22 +17,21 @@ data class AuthorizedApp(
     val tokensUsedToday: Long = 0,
     val lastResetTimestamp: Long = System.currentTimeMillis(),
     val expiresAt: Long = 0, // 0 = permanent; > 0 = epoch millis expiration
-    val isBlocked: Boolean = false
+    val isBlocked: Boolean = false,
 ) {
     fun isThrottled(): Boolean {
         val now = System.currentTimeMillis()
         val oneDayMillis = 24 * 60 * 60 * 1000L
-        return if (now - lastResetTimestamp > oneDayMillis) false
-        else tokensUsedToday >= dailyTokenQuota
+        return if (now - lastResetTimestamp > oneDayMillis) {
+            false
+        } else {
+            tokensUsedToday >= dailyTokenQuota
+        }
     }
 
-    fun isExpired(): Boolean {
-        return expiresAt > 0 && System.currentTimeMillis() > expiresAt
-    }
+    fun isExpired(): Boolean = expiresAt > 0 && System.currentTimeMillis() > expiresAt
 
-    fun allowsModality(modality: String): Boolean {
-        return allowedModalities.split(",").map { it.trim() }.contains(modality)
-    }
+    fun allowsModality(modality: String): Boolean = allowedModalities.split(",").map { it.trim() }.contains(modality)
 }
 
 /**
@@ -43,7 +42,7 @@ data class LocalModelEntity(
     @PrimaryKey val modelId: String,
     val displayName: String,
     val modality: String, // Primary routing capability: TEXT_LLM, STT, TTS, VISION, â€¦
-    val tier: String,     // NANO, SMALL, MEDIUM, LARGE
+    val tier: String, // NANO, SMALL, MEDIUM, LARGE
     val contextWindow: Int,
     val fileUriString: String,
     val sizeBytes: Long,
@@ -53,7 +52,7 @@ data class LocalModelEntity(
     /** Optional comma-separated modalities from sidecar for multi-chip UI (Any â†” Any / extras). Primary [modality] still routes. */
     val modalitiesCsv: String = "",
     /** Sibling MTP speculative decoding draft model (e.g. mtp-gemma-*.gguf). */
-    val pairedDraftModelUriString: String? = null
+    val pairedDraftModelUriString: String? = null,
 )
 
 /**
@@ -68,18 +67,17 @@ data class InferenceAuditLog(
     val packageName: String,
     val appName: String,
     val modality: String,
-    val promptText: String?,      // Null if user opted for privacy-first metadata-only logging
-    val responseText: String?,    // Null if metadata-only
+    val promptText: String?, // Null if user opted for privacy-first metadata-only logging
+    val responseText: String?, // Null if metadata-only
     val systemPrompt: String? = null,
     val promptTokens: Int,
     val completionTokens: Int,
-    val routeUsed: String,        // LOCAL_NPU, LOCAL_CPU, CLOUD_GATEWAY
+    val routeUsed: String, // LOCAL_NPU, LOCAL_CPU, CLOUD_GATEWAY
     val durationMs: Long,
     val timestamp: Long = System.currentTimeMillis(),
     /**
      * JSON bag of applied (resolved) inference settings for Inspector disclosure.
      * Image turns: [AppliedImageGenSettings] (SPOKE-03.8). Null for legacy / non-image rows.
      */
-    val appliedParamsJson: String? = null
+    val appliedParamsJson: String? = null,
 )
-

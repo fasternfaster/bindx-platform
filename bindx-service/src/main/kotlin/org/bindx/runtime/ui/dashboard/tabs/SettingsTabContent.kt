@@ -38,31 +38,31 @@ fun SettingsTabContent(
     onKeepUserVoiceChange: (Boolean) -> Unit,
     defaultConsentDurationHours: Int,
     onDefaultConsentDurationHoursChange: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp)
+        contentPadding = PaddingValues(vertical = 16.dp),
     ) {
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF16291C)),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0xFF1B5E20)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Security,
                         contentDescription = "Privacy Shield",
                         tint = Color(0xFF00E676),
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(32.dp),
                     )
                     Spacer(modifier = Modifier.width(14.dp))
                     Column {
@@ -70,14 +70,14 @@ fun SettingsTabContent(
                             "Privacy First & 100% On-Device",
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF00E676),
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             "Your prompts, conversations, notes, and neural models run entirely locally. The BindX service intentionally omits the android.permission.INTERNET permission, providing a zero-leak guarantee.",
                             fontSize = 12.sp,
                             color = Color(0xFFDDDDDD),
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
                         )
                     }
                 }
@@ -89,7 +89,7 @@ fun SettingsTabContent(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0xFF2C3E50)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -97,14 +97,14 @@ fun SettingsTabContent(
                             imageVector = Icons.Default.Storage,
                             contentDescription = null,
                             tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Audit Retention",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -112,15 +112,18 @@ fun SettingsTabContent(
                         "Hub keeps text, routes, and assistant TTS for debugging. Spoke Chat keeps text only and regenerates TTS — it never stores your mic audio.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
-                        lineHeight = 16.sp
+                        lineHeight = 16.sp,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        if (auditRetentionDays <= 0) "Keep audit forever"
-                        else "Keep audit for $auditRetentionDays days",
+                        if (auditRetentionDays <= 0) {
+                            "Keep audit forever"
+                        } else {
+                            "Keep audit for $auditRetentionDays days"
+                        },
                         fontSize = 12.sp,
                         color = Color(0xFF80D8FF),
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
                     )
                     Slider(
                         value = auditRetentionDays.toFloat().coerceIn(0f, 90f),
@@ -129,13 +132,13 @@ fun SettingsTabContent(
                         steps = 17,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF80D8FF),
-                            activeTrackColor = Color(0xFF80D8FF)
-                        )
+                            activeTrackColor = Color(0xFF80D8FF),
+                        ),
                     )
                     Text(
                         "0 = forever · prunes Room logs and expired TTS WAV cache",
                         fontSize = 10.sp,
-                        color = Color(0xFF78909C)
+                        color = Color(0xFF78909C),
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(color = Color(0xFF2C3E50))
@@ -143,20 +146,20 @@ fun SettingsTabContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "Keep user voice",
                                 fontSize = 13.sp,
                                 color = Color.White,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
                             )
                             Text(
                                 "When off, Hub does not retain mic/STT audio payloads (default).",
                                 fontSize = 11.sp,
                                 color = Color(0xFF78909C),
-                                lineHeight = 14.sp
+                                lineHeight = 14.sp,
                             )
                         }
                         Switch(
@@ -164,8 +167,8 @@ fun SettingsTabContent(
                             onCheckedChange = onKeepUserVoiceChange,
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color(0xFF00E676),
-                                checkedTrackColor = Color(0xFF1B5E20)
-                            )
+                                checkedTrackColor = Color(0xFF1B5E20),
+                            ),
                         )
                     }
                 }
@@ -177,7 +180,7 @@ fun SettingsTabContent(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0xFF2C3E50)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -185,14 +188,14 @@ fun SettingsTabContent(
                             imageVector = Icons.Default.Security,
                             contentDescription = null,
                             tint = Color(0xFF00E676),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "Default Consent Duration",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
                         )
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -200,12 +203,12 @@ fun SettingsTabContent(
                         "Pre-selects the grant length on new app authorization prompts. Change anytime; existing grants are unchanged.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
-                        lineHeight = 16.sp
+                        lineHeight = 16.sp,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ConsentPrefs.OPTIONS.forEach { hours ->
                             val selected = defaultConsentDurationHours == hours
@@ -216,21 +219,21 @@ fun SettingsTabContent(
                                     Text(
                                         ConsentPrefs.shortLabelFor(hours),
                                         fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = Color(0xFF1B3828),
                                     selectedLabelColor = Color(0xFF00E676),
                                     containerColor = Color(0xFF24303F),
-                                    labelColor = Color(0xFFB0BEC5)
+                                    labelColor = Color(0xFFB0BEC5),
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = selected,
                                     borderColor = Color(0xFF37474F),
-                                    selectedBorderColor = Color(0xFF00E676)
-                                )
+                                    selectedBorderColor = Color(0xFF00E676),
+                                ),
                             )
                         }
                     }
@@ -238,7 +241,7 @@ fun SettingsTabContent(
                     Text(
                         ConsentPrefs.descriptionFor(defaultConsentDurationHours),
                         fontSize = 11.sp,
-                        color = Color(0xFF78909C)
+                        color = Color(0xFF78909C),
                     )
                 }
             }
@@ -253,7 +256,7 @@ fun SettingsTabContent(
                 onToggleExpand = onToggleSwitchesExpand,
                 onTextEnabledChange = onTextEnabledChange,
                 onAudioEnabledChange = onAudioEnabledChange,
-                onVisionEnabledChange = onVisionEnabledChange
+                onVisionEnabledChange = onVisionEnabledChange,
             )
         }
 
@@ -262,7 +265,7 @@ fun SettingsTabContent(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,14 +273,14 @@ fun SettingsTabContent(
                             imageVector = Icons.Default.Info,
                             contentDescription = null,
                             tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             "System & Daemon Diagnostics",
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            fontSize = 14.sp
+                            fontSize = 14.sp,
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))
@@ -305,7 +308,7 @@ private fun DiagnosticRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, fontSize = 12.sp, color = Color(0xFF9E9E9E))
         Text(text = value, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Medium)

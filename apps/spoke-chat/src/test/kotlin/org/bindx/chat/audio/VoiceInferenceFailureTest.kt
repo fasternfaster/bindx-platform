@@ -6,14 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VoiceInferenceFailureTest {
-
     @Test
     fun overlayMessageIncludesBindXPrefix() {
         assertEquals(
             "BindX failed: Inference engine failed to produce tokens for prompt.",
             VoiceInferenceFailure.overlayMessage(
-                "Inference engine failed to produce tokens for prompt."
-            )
+                "Inference engine failed to produce tokens for prompt.",
+            ),
         )
     }
 

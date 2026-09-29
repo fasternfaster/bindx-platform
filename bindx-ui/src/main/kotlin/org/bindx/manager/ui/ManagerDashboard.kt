@@ -38,7 +38,7 @@ fun ManagerDashboard(
     recipeSuggestedModel: String,
     recipeModality: String,
     onFulfillComplete: () -> Unit,
-    onDownload: (CatalogModel, Uri) -> Unit
+    onDownload: (CatalogModel, Uri) -> Unit,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -74,8 +74,8 @@ fun ManagerDashboard(
                 val dir = DocumentFile.fromTreeUri(context, uri)
                 val files = dir?.listFiles()?.filter {
                     it.name?.endsWith(".gguf", ignoreCase = true) == true ||
-                    it.name?.endsWith(".bin", ignoreCase = true) == true ||
-                    it.name?.endsWith(".onnx", ignoreCase = true) == true
+                        it.name?.endsWith(".bin", ignoreCase = true) == true ||
+                        it.name?.endsWith(".onnx", ignoreCase = true) == true
                 }?.map {
                     InstalledFileInfo(it.name ?: "model.gguf", it.length(), it)
                 } ?: emptyList()
@@ -87,13 +87,13 @@ fun ManagerDashboard(
     }
 
     val folderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree()
+        contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
         if (uri != null) {
             try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
                 )
             } catch (_: Exception) {}
             prefs.edit().putString("selected_tree_uri", uri.toString()).apply()
@@ -145,7 +145,7 @@ fun ManagerDashboard(
                     onDownload(matched, uri)
                     onFulfillComplete()
                 }
-            }
+            },
         )
     }
 
@@ -164,7 +164,7 @@ fun ManagerDashboard(
                     toDelete.documentFile.delete()
                     refreshInstalledFiles(selectedTreeUri)
                 }
-            }
+            },
         )
     }
 
@@ -172,13 +172,13 @@ fun ManagerDashboard(
         topBar = {
             DashboardTopBar(
                 onHelp = { showLegend = !showLegend },
-                onSettingsToggle = { showSettings = !showSettings }
+                onSettingsToggle = { showSettings = !showSettings },
             )
-        }
+        },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (showLegend) {
                 item { TaxonomyLegendCard() }
@@ -187,7 +187,7 @@ fun ManagerDashboard(
                 item {
                     StorageFolderCard(
                         selectedTreeUri = selectedTreeUri,
-                        onSelectFolder = { folderLauncher.launch(null) }
+                        onSelectFolder = { folderLauncher.launch(null) },
                     )
                 }
             }
@@ -200,7 +200,7 @@ fun ManagerDashboard(
                     onDownloadStarter = {
                         val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
                         requireFolderAndDownload { uri -> onDownload(starter, uri) }
-                    }
+                    },
                 )
             }
 
@@ -213,7 +213,7 @@ fun ManagerDashboard(
             item {
                 InstalledModelsSection(
                     installedFiles = installedFiles,
-                    onDelete = { fileToDelete = it }
+                    onDelete = { fileToDelete = it },
                 )
             }
 
@@ -224,7 +224,7 @@ fun ManagerDashboard(
                 ModelCatalogCard(
                     model = model,
                     isFolderSelected = selectedTreeUri != null,
-                    onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } }
+                    onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
                 )
             }
 
@@ -253,10 +253,10 @@ fun ManagerDashboard(
                             compatibilityBadge = "Live from Hugging Face",
                             isFeatured = false,
                             description = "Downloaded from Hugging Face marketplace",
-                            downloadUrl = liveModel.downloadUrl ?: ""
+                            downloadUrl = liveModel.downloadUrl ?: "",
                         )
                         requireFolderAndDownload { uri -> onDownload(converted, uri) }
-                    }
+                    },
                 )
             }
 

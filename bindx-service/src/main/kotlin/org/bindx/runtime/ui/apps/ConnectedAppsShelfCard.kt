@@ -28,45 +28,45 @@ fun ConnectedAppsShelfCard(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onOpenManageScreen: () -> Unit,
-    onManageApp: (AuthorizedApp) -> Unit
+    onManageApp: (AuthorizedApp) -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1B232E)),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, Color(0xFF2C3847)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             // Header Row: Title + "Manage Apps →" Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Apps,
                         contentDescription = null,
                         tint = Color(0xFF80D8FF),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Connected Applications (${apps.size})",
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        fontSize = 15.sp
+                        fontSize = 15.sp,
                     )
                 }
                 TextButton(
                     onClick = onOpenManageScreen,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = "Manage Apps →",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF80D8FF)
+                        color = Color(0xFF80D8FF),
                     )
                 }
             }
@@ -77,7 +77,7 @@ fun ConnectedAppsShelfCard(
                 Text(
                     "No connected apps yet. Spoke apps will appear here.",
                     fontSize = 12.sp,
-                    color = Color(0xFF888888)
+                    color = Color(0xFF888888),
                 )
             } else {
                 // Actual App Icons Grid: 4 columns per row
@@ -88,20 +88,20 @@ fun ConnectedAppsShelfCard(
 
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     for (row in displayRows) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceAround,
-                            verticalAlignment = Alignment.Top
+                            verticalAlignment = Alignment.Top,
                         ) {
                             for (appItem in row) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .width(68.dp)
-                                        .clickable { onManageApp(appItem) }
+                                        .clickable { onManageApp(appItem) },
                                 ) {
                                     Box(contentAlignment = Alignment.TopEnd) {
                                         Surface(
@@ -109,14 +109,14 @@ fun ConnectedAppsShelfCard(
                                             color = Color(0xFF24303F),
                                             border = BorderStroke(
                                                 1.dp,
-                                                if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF37474F)
+                                                if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF37474F),
                                             ),
-                                            modifier = Modifier.size(52.dp)
+                                            modifier = Modifier.size(52.dp),
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
                                                 AppIconImage(
                                                     packageName = appItem.packageName,
-                                                    modifier = Modifier.size(36.dp)
+                                                    modifier = Modifier.size(36.dp),
                                                 )
                                             }
                                         }
@@ -128,8 +128,8 @@ fun ConnectedAppsShelfCard(
                                                 .offset(x = 2.dp, y = (-2).dp)
                                                 .background(
                                                     color = if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF00E676),
-                                                    shape = RoundedCornerShape(5.dp)
-                                                )
+                                                    shape = RoundedCornerShape(5.dp),
+                                                ),
                                         )
                                     }
 
@@ -141,7 +141,7 @@ fun ConnectedAppsShelfCard(
                                         color = Color.White,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
@@ -161,19 +161,19 @@ fun ConnectedAppsShelfCard(
                             .clickable { onToggleExpand() }
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = if (isExpanded) "Collapse App Drawer" else "Expand App Drawer (${apps.size - 12} more)",
                             fontSize = 11.sp,
                             color = Color(0xFF80D8FF),
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Icon(
                             imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             contentDescription = null,
                             tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -186,12 +186,12 @@ fun ConnectedAppsShelfCard(
                         .fillMaxWidth()
                         .clickable { onOpenManageScreen() },
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "Tap any icon to edit permissions, or open Manage Connected Apps →",
                         fontSize = 11.sp,
-                        color = Color(0xFF90A4AE)
+                        color = Color(0xFF90A4AE),
                     )
                 }
             }

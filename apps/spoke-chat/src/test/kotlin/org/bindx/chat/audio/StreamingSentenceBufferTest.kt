@@ -5,7 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamingSentenceBufferTest {
-
     @Test
     fun emitsOnPeriodAndKeepsRemainder() {
         val b = StreamingSentenceBuffer()

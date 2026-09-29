@@ -15,7 +15,6 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.ui.dashboard.HubDashboard
 
 class MainActivity : ComponentActivity() {
-
     private var requestedModalityState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,14 +27,14 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF121212)
+                    color = Color(0xFF121212),
                 ) {
                     HubDashboard(
                         app = app,
                         isManagerInstalled = isAppInstalled("org.bindx.manager"),
                         requestedModality = requestedModalityState.value,
                         onClearRequestedModality = { requestedModalityState.value = null },
-                        onOpenManager = { openApp("org.bindx.manager") }
+                        onOpenManager = { openApp("org.bindx.manager") },
                     )
                 }
             }
@@ -48,19 +47,18 @@ class MainActivity : ComponentActivity() {
         requestedModalityState.value = intent.getStringExtra("EXTRA_MODALITY")
     }
 
-    private fun isAppInstalled(packageName: String): Boolean {
-        return try {
-            packageManager.getPackageInfo(packageName, 0)
-            true
-        } catch (_: Exception) {
-            false
-        }
+    private fun isAppInstalled(packageName: String): Boolean = try {
+        packageManager.getPackageInfo(packageName, 0)
+        true
+    } catch (_: Exception) {
+        false
     }
 
     private fun openApp(packageName: String) {
         try {
             val intent = packageManager.getLaunchIntentForPackage(packageName)
             if (intent != null) startActivity(intent)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
     }
 }

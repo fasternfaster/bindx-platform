@@ -19,9 +19,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
             serviceConnection = BindXClient.connect(
                 context = this,
                 onReady = { client -> hubClient = client },
-                onError = { /* Handle disconnect */ }
+                onError = { /* Handle disconnect */ },
             )
         }
 
@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF121212)
+                    color = Color(0xFF121212),
                 ) {
                     NotesScreen(hubClient)
                 }
@@ -71,7 +71,7 @@ Meeting Notes:
 - Bob raised concerns about memory pressure on lower-end devices.
 - Need to finalize the developer SDK contracts and publish to Maven Central.
 - Target release date is scheduled for Q4.
-"""
+""",
         )
     }
 
@@ -91,7 +91,7 @@ Meeting Notes:
                 var generatedOutput = ""
                 hubClient.prompt(
                     text = "$actionPrompt:\n\n$noteContent",
-                    modality = modality
+                    modality = modality,
                 ).collect { token ->
                     generatedOutput += token
                 }
@@ -116,36 +116,36 @@ Meeting Notes:
                                 Icons.Default.Security,
                                 contentDescription = null,
                                 tint = Color(0xFF00E676),
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(12.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 "100% Offline Ã¢â‚¬Â¢ Zero Internet Permission",
                                 fontSize = 11.sp,
-                                color = Color(0xFF00E676)
+                                color = Color(0xFF00E676),
                             )
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
             )
-        }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(16.dp)
+                .padding(16.dp),
         ) {
             // Action Chips Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ActionChip(
                     label = "Summarize",
                     icon = Icons.Default.AutoAwesome,
-                    enabled = !isProcessing && hubClient != null
+                    enabled = !isProcessing && hubClient != null,
                 ) {
                     runAiAction("Provide a concise executive summary")
                 }
@@ -153,7 +153,7 @@ Meeting Notes:
                 ActionChip(
                     label = "Action Items",
                     icon = Icons.Default.CheckCircle,
-                    enabled = !isProcessing && hubClient != null
+                    enabled = !isProcessing && hubClient != null,
                 ) {
                     runAiAction("Extract all actionable tasks and owners")
                 }
@@ -161,7 +161,7 @@ Meeting Notes:
                 ActionChip(
                     label = "Audio (STT)",
                     icon = Icons.Default.Mic,
-                    enabled = !isProcessing && hubClient != null
+                    enabled = !isProcessing && hubClient != null,
                 ) {
                     runAiAction("Transcribe recent voice note", Modality.STT)
                 }
@@ -171,7 +171,7 @@ Meeting Notes:
                 Spacer(modifier = Modifier.height(10.dp))
                 LinearProgressIndicator(
                     modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFF00E676)
+                    color = Color(0xFF00E676),
                 )
             }
 
@@ -190,7 +190,7 @@ Meeting Notes:
                     .fillMaxSize()
                     .weight(1f),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(8.dp),
             )
         }
     }
@@ -201,16 +201,16 @@ fun ActionChip(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
 ) {
     FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = Color(0xFF2C2C2C),
-            contentColor = Color(0xFF00E676)
+            contentColor = Color(0xFF00E676),
         ),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(6.dp))

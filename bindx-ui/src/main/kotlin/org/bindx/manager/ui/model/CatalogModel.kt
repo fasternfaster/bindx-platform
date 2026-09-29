@@ -13,5 +13,5 @@ data class CatalogModel(
     val compatibilityBadge: String,
     val isFeatured: Boolean,
     val description: String,
-    val downloadUrl: String
+    val downloadUrl: String,
 )

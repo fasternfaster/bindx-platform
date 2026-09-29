@@ -31,7 +31,7 @@ fun EngagingStatusText(
     fontSize: TextUnit = 12.sp,
     color: Color = Color.Gray,
     fontWeight: FontWeight = FontWeight.Normal,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val phrases = remember(isImage) {
         if (isImage) {
@@ -41,7 +41,7 @@ fun EngagingStatusText(
                 "Composing scene...",
                 "Painting canvas...",
                 "Refining details...",
-                "Adding finishing touches..."
+                "Adding finishing touches...",
             )
         } else {
             listOf(
@@ -51,7 +51,7 @@ fun EngagingStatusText(
                 "Formulating response...",
                 "Reflecting...",
                 "Drafting...",
-                "Refining..."
+                "Refining...",
             )
         }
     }
@@ -68,13 +68,13 @@ fun EngagingStatusText(
             fadeIn(animationSpec = tween(400)) togetherWith fadeOut(animationSpec = tween(400))
         },
         label = "engaging_status",
-        modifier = modifier
+        modifier = modifier,
     ) { text ->
         Text(
             text = text,
             fontSize = fontSize,
             color = color,
-            fontWeight = fontWeight
+            fontWeight = fontWeight,
         )
     }
 }
@@ -86,7 +86,7 @@ fun ThinkingBubble(
     isStillThinking: Boolean = false,
     modifier: Modifier = Modifier,
     bubbleId: String? = null,
-    speakerLabel: String? = null
+    speakerLabel: String? = null,
 ) {
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
 
@@ -96,7 +96,7 @@ fun ThinkingBubble(
         border = BorderStroke(1.dp, Color(0xFF38334C)),
         modifier = modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .padding(vertical = 4.dp),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             DisableSelection {
@@ -105,14 +105,14 @@ fun ThinkingBubble(
                         .fillMaxWidth()
                         .clickable { isExpanded = !isExpanded },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Default.Psychology,
                             contentDescription = "Thinking",
                             tint = Color(0xFFB388FF),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         if (isStillThinking) {
@@ -120,14 +120,14 @@ fun ThinkingBubble(
                                 isImage = false,
                                 fontSize = 12.sp,
                                 color = Color(0xFFD1C4E9),
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
                             )
                         } else {
                             Text(
                                 text = "Thinking Process",
                                 color = Color(0xFFD1C4E9),
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
@@ -137,7 +137,7 @@ fun ThinkingBubble(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(12.dp),
                                 strokeWidth = 1.5.dp,
-                                color = Color(0xFFB388FF)
+                                color = Color(0xFFB388FF),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                         }
@@ -145,7 +145,7 @@ fun ThinkingBubble(
                             if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                             contentDescription = if (isExpanded) "Collapse" else "Expand",
                             tint = Color(0xFF9E9E9E),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -154,13 +154,13 @@ fun ThinkingBubble(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 Column {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 6.dp),
                         color = Color(0xFF38334C),
-                        thickness = 0.5.dp
+                        thickness = 0.5.dp,
                     )
                     val taggedThinking = remember(thinkingText, bubbleId, speakerLabel) {
                         val trimmed = thinkingText.trim()
@@ -176,7 +176,7 @@ fun ThinkingBubble(
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         fontStyle = FontStyle.Italic,
-                        modifier = Modifier.padding(top = 2.dp)
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }

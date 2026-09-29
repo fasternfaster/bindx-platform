@@ -31,8 +31,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     // Core lazy dependencies - explicit types
     private val sessionManager: ChatSessionManager by lazy { ChatSessionManager(application) }
-    private val prefs: SharedPreferences by lazy { 
-        application.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE) 
+    private val prefs: SharedPreferences by lazy {
+        application.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
     }
 
     // Sub-coordinators - kept as public for UI compatibility - no deps, safe to init first
@@ -53,7 +53,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         },
         onHubClientError = {
             syncExposedHubState()
-        }
+        },
     )
 
     // Privacy - depends on hub state via lambda, safe after hubCoordinator
@@ -66,7 +66,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private val attachmentCoordinator: AttachmentCoordinator by lazy {
         AttachmentCoordinator(
             context = application,
-            pendingAttachments = sessionCoordinator.pendingAttachments
+            pendingAttachments = sessionCoordinator.pendingAttachments,
         )
     }
 
@@ -84,15 +84,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             currentModelNameProvider = { hubCoordinator.currentModelName },
             availableModelsProvider = { hubCoordinator.availableModels },
             hasLocalTtsProvider = { hasLocalTts },
-            ttsStreamOverrideReader = { sp: SharedPreferences -> 
-                InferenceOrchestrator.readTtsStreamOverrideStatic(application, sp) 
+            ttsStreamOverrideReader = { sp: SharedPreferences ->
+                InferenceOrchestrator.readTtsStreamOverrideStatic(application, sp)
             },
             prefs = prefs,
             onDisplayRefresh = { sessionCoordinator.refreshDisplayMessages() },
             onSessionSave = { sessionCoordinator.saveCurrentSession() },
             onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
-            selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId }
+            selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
         )
     }
 
@@ -128,8 +128,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedVisionModelId }
             ?: hubCoordinator.availableModels.find {
                 it.modality == Modality.VISION ||
-                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
             }
     val selectedSttModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedSttModelId }
@@ -138,19 +138,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedImageGenModelId }
             ?: hubCoordinator.availableModels.find {
                 it.modality == Modality.TEXT_TO_IMAGE ||
-                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
             }
 
     val hasLocalVision: Boolean
         get() = hubCoordinator.availableModels.any {
             it.modality == Modality.VISION ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
         }
     val hasLocalImageGen: Boolean
         get() = hubCoordinator.availableModels.any {
             it.modality == Modality.TEXT_TO_IMAGE ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+                it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
         }
 
     // Conversation state - delegate to sessionCoordinator via getters
@@ -220,7 +220,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             hubClientProvider = { hubCoordinator.hubClient },
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
-            hubSttMode = { hubSttMode }
+            hubSttMode = { hubSttMode },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -239,7 +239,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             hubClientProvider = { hubCoordinator.hubClient },
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
-            hubSttMode = { hubSttMode }
+            hubSttMode = { hubSttMode },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -301,7 +301,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         hubCoordinator.selectImageGenModel(model, prefs)
     }
 
-    fun dismissLowTierBanner() { showLowTierBanner = false }
+    fun dismissLowTierBanner() {
+        showLowTierBanner = false
+    }
 
     // Session delegation
     fun startNewChat() = sessionCoordinator.startNewChat()
@@ -336,7 +338,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             putExtra("EXTRA_CALLING_APP", "Spoke Chat")
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        try { context.startActivity(intent) } catch (_: Exception) {
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
             context.packageManager.getLaunchIntentForPackage("org.bindx.runtime")?.let { context.startActivity(it) }
         }
     }
@@ -374,8 +378,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
     }
     fun startVoiceMode() = voiceCoordinator.startVoiceMode(isHubInstalled)
-    fun stopVoiceMode() { voiceCoordinator.stopVoiceMode(); voicePlaybackCoordinator.stop(); ttsPlayingNodeId = null }
-    fun interruptVoicePlayback() { voiceCoordinator.interruptPlayback(); voicePlaybackCoordinator.stop(); ttsPlayingNodeId = null }
+    fun stopVoiceMode() {
+        voiceCoordinator.stopVoiceMode()
+        voicePlaybackCoordinator.stop()
+        ttsPlayingNodeId = null
+    }
+    fun interruptVoicePlayback() {
+        voiceCoordinator.interruptPlayback()
+        voicePlaybackCoordinator.stop()
+        ttsPlayingNodeId = null
+    }
     fun toggleVoiceMic() = voiceCoordinator.toggleMic()
     fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceCoordinator.injectStreamingSpeechFixture(wavPath)
     fun simulateVoiceTurn(prompt: String) = voiceCoordinator.simulateVoiceTurn(prompt, isHubInstalled)
@@ -470,7 +482,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onMissingCapability = { mod: String, reason: String -> showMissingCapabilityDialog(mod, reason) },
             onRequireHub = { connectToHub() },
             onRequireModels = {},
-            onTtsPlayingNodeChanged = { id: String? -> ttsPlayingNodeId = id }
+            onTtsPlayingNodeChanged = { id: String? -> ttsPlayingNodeId = id },
         )
     }
 
@@ -506,7 +518,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
-            selectedImageGenModelId = hubCoordinator.selectedImageGenModelId
+            selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )
     }
 
@@ -542,7 +554,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
-            selectedImageGenModelId = hubCoordinator.selectedImageGenModelId
+            selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )
     }
 

@@ -13,18 +13,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.data.db.LocalModelEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.data.db.LocalModelEntity
 
 @Composable
 fun RenameModelDialog(
     app: BindXApplication,
     model: LocalModelEntity,
     coroutineScope: CoroutineScope,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     var newNameText by remember(model.modelId) { mutableStateOf(model.displayName) }
 
@@ -42,12 +42,12 @@ fun RenameModelDialog(
                 Text(
                     "Set a friendly display name for this model. This is for display purposes only; all underlying metadata is preserved.",
                     fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5)
+                    color = Color(0xFFB0BEC5),
                 )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = Color(0xFF252525),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("Original Model ID:", fontSize = 10.sp, color = Color.Gray)
@@ -63,8 +63,8 @@ fun RenameModelDialog(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color(0xFF00E676),
                         focusedLabelColor = Color(0xFF00E676),
-                        cursorColor = Color(0xFF00E676)
-                    )
+                        cursorColor = Color(0xFF00E676),
+                    ),
                 )
             }
         },
@@ -79,7 +79,7 @@ fun RenameModelDialog(
                     }
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black)
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
             }
@@ -89,6 +89,6 @@ fun RenameModelDialog(
                 Text("Cancel", color = Color.Gray)
             }
         },
-        containerColor = Color(0xFF1E1E1E)
+        containerColor = Color(0xFF1E1E1E),
     )
 }

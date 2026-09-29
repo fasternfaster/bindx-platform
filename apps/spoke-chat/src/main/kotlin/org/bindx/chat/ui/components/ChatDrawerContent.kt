@@ -32,7 +32,7 @@ fun ChatDrawerContent(
     onCopySessionText: (String) -> Unit,
     onOpenBindX: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     var sessionToRename by remember { mutableStateOf<SessionSummary?>(null) }
     var renameInputText by remember { mutableStateOf("") }
@@ -51,8 +51,8 @@ fun ChatDrawerContent(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    )
+                        unfocusedTextColor = Color.White,
+                    ),
                 )
             },
             confirmButton = {
@@ -63,7 +63,7 @@ fun ChatDrawerContent(
                             onRenameSession(targetToRename.id, trimmed)
                         }
                         sessionToRename = null
-                    }
+                    },
                 ) {
                     Text("Save")
                 }
@@ -72,7 +72,7 @@ fun ChatDrawerContent(
                 TextButton(onClick = { sessionToRename = null }) {
                     Text("Cancel", color = Color.Gray)
                 }
-            }
+            },
         )
     }
 
@@ -80,19 +80,19 @@ fun ChatDrawerContent(
         drawerContainerColor = Color(0xFF191919),
         modifier = modifier
             .fillMaxWidth(0.82f)
-            .widthIn(min = 280.dp, max = 360.dp)
+            .widthIn(min = 280.dp, max = 360.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(16.dp),
         ) {
             // New Chat Button
             Button(
                 onClick = onNewChatClick,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF263238)),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF80D8FF))
                 Spacer(modifier = Modifier.width(8.dp))
@@ -105,13 +105,13 @@ fun ChatDrawerContent(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF757575),
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
             Spacer(modifier = Modifier.height(8.dp))
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(sessions, key = { it.id }) { s ->
                     val isSelected = s.id == currentSessionId
@@ -120,48 +120,48 @@ fun ChatDrawerContent(
                         color = if (isSelected) Color(0xFF262626) else Color.Transparent,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSelectSession(s.id) }
+                            .clickable { onSelectSession(s.id) },
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f),
                             ) {
                                 Icon(
                                     Icons.Default.ChatBubbleOutline,
                                     contentDescription = null,
                                     tint = if (isSelected) Color(0xFF80D8FF) else Color.Gray,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = s.title,
                                     color = if (isSelected) Color.White else Color(0xFFB0BEC5),
                                     fontSize = 13.sp,
-                                    maxLines = 1
+                                    maxLines = 1,
                                 )
                             }
 
                             Box {
                                 IconButton(
                                     onClick = { menuExpandedSessionId = s.id },
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(24.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.MoreVert,
                                         contentDescription = "Session Actions",
                                         tint = if (isSelected) Color(0xFFB0BEC5) else Color(0xFF757575),
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(16.dp),
                                     )
                                 }
 
                                 DropdownMenu(
                                     expanded = menuExpandedSessionId == s.id,
-                                    onDismissRequest = { menuExpandedSessionId = null }
+                                    onDismissRequest = { menuExpandedSessionId = null },
                                 ) {
                                     DropdownMenuItem(
                                         text = { Text("Copy all text", fontSize = 13.sp) },
@@ -170,13 +170,13 @@ fun ChatDrawerContent(
                                                 Icons.Default.ContentCopy,
                                                 contentDescription = null,
                                                 tint = Color(0xFF80D8FF),
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(16.dp),
                                             )
                                         },
                                         onClick = {
                                             menuExpandedSessionId = null
                                             onCopySessionText(s.id)
-                                        }
+                                        },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Rename", fontSize = 13.sp) },
@@ -185,14 +185,14 @@ fun ChatDrawerContent(
                                                 Icons.Default.Edit,
                                                 contentDescription = null,
                                                 tint = Color(0xFFB0BEC5),
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(16.dp),
                                             )
                                         },
                                         onClick = {
                                             menuExpandedSessionId = null
                                             sessionToRename = s
                                             renameInputText = s.title
-                                        }
+                                        },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Delete", fontSize = 13.sp, color = Color(0xFFFF5252)) },
@@ -201,13 +201,13 @@ fun ChatDrawerContent(
                                                 Icons.Default.DeleteOutline,
                                                 contentDescription = null,
                                                 tint = Color(0xFFFF5252),
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(16.dp),
                                             )
                                         },
                                         onClick = {
                                             menuExpandedSessionId = null
                                             onDeleteSession(s.id)
-                                        }
+                                        },
                                     )
                                 }
                             }
@@ -224,11 +224,11 @@ fun ChatDrawerContent(
                 color = Color(0xFF212121),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenSettings() }
+                    .clickable { onOpenSettings() },
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF81C784), modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))
@@ -244,11 +244,11 @@ fun ChatDrawerContent(
                 color = Color(0xFF1E262B),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpenBindX() }
+                    .clickable { onOpenBindX() },
             ) {
                 Row(
                     modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(10.dp))

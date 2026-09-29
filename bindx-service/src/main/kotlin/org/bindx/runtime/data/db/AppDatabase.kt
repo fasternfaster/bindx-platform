@@ -9,10 +9,10 @@ import androidx.room.RoomDatabase
     entities = [
         AuthorizedApp::class,
         LocalModelEntity::class,
-        InferenceAuditLog::class
+        InferenceAuditLog::class,
     ],
     version = 7,
-    exportSchema = false
+    exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun authorizedAppDao(): AuthorizedAppDao
@@ -23,17 +23,14 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
-        fun getInstance(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "bindx.db"
-                ).fallbackToDestructiveMigration().build()
-                INSTANCE = instance
-                instance
-            }
+        fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
+            val instance = Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                "bindx.db",
+            ).fallbackToDestructiveMigration().build()
+            INSTANCE = instance
+            instance
         }
     }
 }
-

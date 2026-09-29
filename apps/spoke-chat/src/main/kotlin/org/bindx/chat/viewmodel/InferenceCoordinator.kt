@@ -3,19 +3,7 @@ package org.bindx.chat.viewmodel
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import org.bindx.core.FrameMemoryHelper
-import org.bindx.core.InferenceRequest
-import org.bindx.core.TextGenerationParams
-import org.bindx.core.Modality
-import org.bindx.client.BindXClient
-import org.bindx.client.BindXException
-import org.bindx.client.InferenceEvent
-import org.bindx.chat.data.ConversationTree
-import org.bindx.chat.data.MessageNode
-import org.bindx.chat.frame.ImageFrameLoader
-import org.bindx.chat.frame.RgbaImage
-import org.bindx.chat.ui.components.ModelOption
-import org.bindx.chat.routing.ImageGenTurn
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +13,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import java.util.UUID
+import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.MessageNode
+import org.bindx.chat.frame.ImageFrameLoader
+import org.bindx.chat.frame.RgbaImage
+import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.ui.components.ModelOption
+import org.bindx.client.BindXClient
+import org.bindx.client.BindXException
+import org.bindx.client.InferenceEvent
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
 
 class InferenceCoordinator(private val context: Context) {
 
@@ -41,7 +41,7 @@ class InferenceCoordinator(private val context: Context) {
         conversationTree: ConversationTree,
         aiNodeId: String,
         currentPrompt: String,
-        customSystemPrompt: String
+        customSystemPrompt: String,
     ): String {
         val aiNode = conversationTree.nodes[aiNodeId]
         val ancestors = mutableListOf<MessageNode>()
@@ -96,7 +96,7 @@ class InferenceCoordinator(private val context: Context) {
         onInferenceRetrying: ((retryIndex: Int, maxRetries: Int, message: String) -> Unit)? = null,
         onGenerationStateChanged: (Boolean) -> Unit,
         selectedVisionModelId: String? = null,
-        selectedImageGenModelId: String? = null
+        selectedImageGenModelId: String? = null,
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
@@ -125,13 +125,13 @@ class InferenceCoordinator(private val context: Context) {
             val chosenVisionModel = availableModels.find { it.id == selectedVisionModelId }
                 ?: availableModels.find {
                     it.modality == Modality.VISION ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
+                        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
+                        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
                 }
             val chosenImageGenModel = availableModels.find { it.id == selectedImageGenModelId }
                 ?: availableModels.find {
                     it.modality == Modality.TEXT_TO_IMAGE ||
-                    it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
+                        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
                 }
 
             // Only THIS composer turn. Do not stick in image mode because the previous
@@ -223,7 +223,7 @@ class InferenceCoordinator(private val context: Context) {
                         modality = effectiveModality,
                         preferredModelId = chosenModel?.id,
                         allowCloudFallback = false,
-                        textParams = TextGenerationParams(maxTokens = 1024)
+                        textParams = TextGenerationParams(maxTokens = 1024),
                     )
                     if (rgba != null) {
                         // streamEvents closes the region when the call returns, so each attempt attaches again.
@@ -234,221 +234,233 @@ class InferenceCoordinator(private val context: Context) {
                         val turnTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 120_000L else 30_000L
                         withTimeout(turnTimeoutMs) {
                             client.streamEvents(request).collect { event ->
-                            when (event) {
-                                is InferenceEvent.Routing -> {
-                                    aiNode.route = event.route
-                                    onDisplayRefresh()
-                                }
-                                is InferenceEvent.ParamsAcknowledged -> {
-                                    // ENG-05.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
-                                    android.util.Log.i(
-                                        "InferenceCoordinator",
-                                        "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}"
-                                    )
-                                    val note = event.ack.message.takeIf { it.isNotBlank() }
-                                    if (note != null && aiNode.text.isBlank()) {
-                                        // Soft status line until tokens arrive; does not replace the answer.
-                                        aiNode.route = (aiNode.route?.let { "$it | " } ?: "") + "Hub adjusted: $note"
+                                when (event) {
+                                    is InferenceEvent.Routing -> {
+                                        aiNode.route = event.route
                                         onDisplayRefresh()
                                     }
-                                }
-                                is InferenceEvent.Token -> {
-                                    val token = event.text
-                                    if (token.contains("<!--bindx:perf")) {
-                                        Regex("""load_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                            hubLoadDurationMs = it
-                                            aiNode.loadDurationMs = it
+
+                                    is InferenceEvent.ParamsAcknowledged -> {
+                                        // ENG-05.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
+                                        android.util.Log.i(
+                                            "InferenceCoordinator",
+                                            "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}",
+                                        )
+                                        val note = event.ack.message.takeIf { it.isNotBlank() }
+                                        if (note != null && aiNode.text.isBlank()) {
+                                            // Soft status line until tokens arrive; does not replace the answer.
+                                            aiNode.route = (aiNode.route?.let { "$it | " } ?: "") + "Hub adjusted: $note"
+                                            onDisplayRefresh()
                                         }
-                                        Regex("""gen_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                            hubGenDurationMs = it
-                                        }
-                                        Regex("""ttft_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                            hubTtftMs = it
-                                        }
-                                        // Marker only — not a generation token / not bubble text.
-                                    } else {
-                                    tokenCount++
-                                    // ENG-05.2.1: progressive denoising — replace preview/progress in place
-                                    if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                                        when {
-                                            token.contains("<!--bindx:image-settings") -> {
-                                                val marker = Regex("""<!--bindx:image-settings\s+.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(token)
-                                                if (marker != null) imageSettingsMarker = marker.value
+                                    }
+
+                                    is InferenceEvent.Token -> {
+                                        val token = event.text
+                                        if (token.contains("<!--bindx:perf")) {
+                                            Regex("""load_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                                hubLoadDurationMs = it
+                                                aiNode.loadDurationMs = it
                                             }
-                                            token.contains("<!--bindx:diff-progress") -> {
-                                                val label = Regex("""\*([^*]+)\*""")
-                                                    .find(token)?.groupValues?.getOrNull(1)
-                                                    ?: "Generating…"
-                                                imageGenProgressLabel = label
-                                                textBuffer.clear()
-                                                textBuffer.append("*$label*\n\n")
-                                                lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
-                                                aiNode.text = textBuffer.toString()
-                                                // Progress stays in the chat bubble only — do not bloat model/route title
-                                                onDisplayRefresh()
+                                            Regex("""gen_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                                hubGenDurationMs = it
                                             }
-                                            token.contains("<!--bindx:diff-preview") ||
-                                                (token.contains("data:image/") && token.contains("![preview]")) -> {
-                                                val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
-                                                    .find(token)?.value
-                                                    ?: token.lines().firstOrNull { it.contains("data:image/") }
-                                                    ?: token
-                                                lastImagePreviewMarkdown = md
-                                                textBuffer.clear()
-                                                imageGenProgressLabel?.let { textBuffer.append("*$it*\n\n") }
-                                                textBuffer.append(md)
-                                                aiNode.text = textBuffer.toString()
-                                                onDisplayRefresh()
+                                            Regex("""ttft_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                                hubTtftMs = it
                                             }
-                                            token.contains("data:image/") -> {
-                                                // Final ENG-05.2 PNG delivery — replace progress/preview
-                                                val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
-                                                    .find(token)?.value ?: token.trim()
-                                                lastImagePreviewMarkdown = md
-                                                imageGenProgressLabel = null
-                                                textBuffer.clear()
-                                                imageSettingsMarker?.let { textBuffer.append(it).append('\n') }
-                                                textBuffer.append(md)
-                                                if (!md.endsWith("\n")) textBuffer.append("\n\n")
-                                                aiNode.text = textBuffer.toString()
-                                                // Stamp wall-clock now so ImagePreviewCard can show seconds
-                                                // even if Complete races the 60s timeout after a large PNG pipe drain.
-                                                if (aiNode.latencyMs <= 0L) {
-                                                    aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                            // Marker only — not a generation token / not bubble text.
+                                        } else {
+                                            tokenCount++
+                                            // ENG-05.2.1: progressive denoising — replace preview/progress in place
+                                            if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                                when {
+                                                    token.contains("<!--bindx:image-settings") -> {
+                                                        val marker = Regex("""<!--bindx:image-settings\s+.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(token)
+                                                        if (marker != null) imageSettingsMarker = marker.value
+                                                    }
+
+                                                    token.contains("<!--bindx:diff-progress") -> {
+                                                        val label = Regex("""\*([^*]+)\*""")
+                                                            .find(token)?.groupValues?.getOrNull(1)
+                                                            ?: "Generating…"
+                                                        imageGenProgressLabel = label
+                                                        textBuffer.clear()
+                                                        textBuffer.append("*$label*\n\n")
+                                                        lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
+                                                        aiNode.text = textBuffer.toString()
+                                                        // Progress stays in the chat bubble only — do not bloat model/route title
+                                                        onDisplayRefresh()
+                                                    }
+
+                                                    token.contains("<!--bindx:diff-preview") ||
+                                                        (token.contains("data:image/") && token.contains("![preview]")) -> {
+                                                        val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
+                                                            .find(token)?.value
+                                                            ?: token.lines().firstOrNull { it.contains("data:image/") }
+                                                            ?: token
+                                                        lastImagePreviewMarkdown = md
+                                                        textBuffer.clear()
+                                                        imageGenProgressLabel?.let { textBuffer.append("*$it*\n\n") }
+                                                        textBuffer.append(md)
+                                                        aiNode.text = textBuffer.toString()
+                                                        onDisplayRefresh()
+                                                    }
+
+                                                    token.contains("data:image/") -> {
+                                                        // Final ENG-05.2 PNG delivery — replace progress/preview
+                                                        val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
+                                                            .find(token)?.value ?: token.trim()
+                                                        lastImagePreviewMarkdown = md
+                                                        imageGenProgressLabel = null
+                                                        textBuffer.clear()
+                                                        imageSettingsMarker?.let { textBuffer.append(it).append('\n') }
+                                                        textBuffer.append(md)
+                                                        if (!md.endsWith("\n")) textBuffer.append("\n\n")
+                                                        aiNode.text = textBuffer.toString()
+                                                        // Stamp wall-clock now so ImagePreviewCard can show seconds
+                                                        // even if Complete races the 60s timeout after a large PNG pipe drain.
+                                                        if (aiNode.latencyMs <= 0L) {
+                                                            aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                                        }
+                                                        onVoiceTranscriptUpdated(aiNode.text)
+                                                        onDisplayRefresh()
+                                                    }
+
+                                                    else -> {
+                                                        textBuffer.append(token)
+                                                        aiNode.text = textBuffer.toString()
+                                                        onDisplayRefresh()
+                                                    }
                                                 }
-                                                onVoiceTranscriptUpdated(aiNode.text)
-                                                onDisplayRefresh()
-                                            }
-                                            else -> {
-                                                textBuffer.append(token)
-                                                aiNode.text = textBuffer.toString()
-                                                onDisplayRefresh()
-                                            }
-                                        }
-                                    } else {
-                                    val openIdx = indexOfThinkOpen(token)
-                                    val closeIdx = indexOfThinkClose(token)
-                                    var answerDelta: String? = null
-                                    when {
-                                        openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
-                                            if (!inThinking && openIdx > 0) {
-                                                val pre = token.substring(0, openIdx)
-                                                textBuffer.append(pre)
-                                                answerDelta = pre
-                                            }
-                                            inThinking = true
-                                            if (!thinkingNotified) {
-                                                thinkingNotified = true
-                                                onThinkingActiveChanged?.invoke(true)
-                                            }
-                                            val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
-                                            val closeInRest = indexOfThinkClose(afterOpen)
-                                            if (closeInRest >= 0) {
-                                                thinkingBuffer.append(afterOpen.substring(0, closeInRest))
-                                                inThinking = false
-                                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                                val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
-                                                if (after.isNotBlank()) {
-                                                    textBuffer.append(after)
-                                                    answerDelta = (answerDelta ?: "") + after
+                                            } else {
+                                                val openIdx = indexOfThinkOpen(token)
+                                                val closeIdx = indexOfThinkClose(token)
+                                                var answerDelta: String? = null
+                                                when {
+                                                    openIdx >= 0 && (closeIdx < 0 || openIdx < closeIdx) -> {
+                                                        if (!inThinking && openIdx > 0) {
+                                                            val pre = token.substring(0, openIdx)
+                                                            textBuffer.append(pre)
+                                                            answerDelta = pre
+                                                        }
+                                                        inThinking = true
+                                                        if (!thinkingNotified) {
+                                                            thinkingNotified = true
+                                                            onThinkingActiveChanged?.invoke(true)
+                                                        }
+                                                        val afterOpen = token.substring(openIdx + thinkOpenLen(token, openIdx))
+                                                        val closeInRest = indexOfThinkClose(afterOpen)
+                                                        if (closeInRest >= 0) {
+                                                            thinkingBuffer.append(afterOpen.substring(0, closeInRest))
+                                                            inThinking = false
+                                                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                                            val after = afterOpen.substring(closeInRest + thinkCloseLen(afterOpen, closeInRest))
+                                                            if (after.isNotBlank()) {
+                                                                textBuffer.append(after)
+                                                                answerDelta = (answerDelta ?: "") + after
+                                                            }
+                                                        } else if (afterOpen.isNotBlank()) {
+                                                            thinkingBuffer.append(afterOpen)
+                                                        }
+                                                    }
+
+                                                    closeIdx >= 0 -> {
+                                                        if (inThinking && closeIdx > 0) {
+                                                            thinkingBuffer.append(token.substring(0, closeIdx))
+                                                        }
+                                                        inThinking = false
+                                                        if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                                        val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
+                                                        if (after.isNotBlank()) {
+                                                            textBuffer.append(after)
+                                                            answerDelta = after
+                                                        }
+                                                    }
+
+                                                    inThinking -> {
+                                                        thinkingBuffer.append(token)
+                                                        val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
+                                                        if (early != null) {
+                                                            thinkingBuffer.clear()
+                                                            thinkingBuffer.append(early.first)
+                                                            textBuffer.append(early.second)
+                                                            inThinking = false
+                                                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
+                                                            answerDelta = early.second
+                                                        }
+                                                    }
+
+                                                    else -> {
+                                                        textBuffer.append(token)
+                                                        answerDelta = token
+                                                    }
                                                 }
-                                            } else if (afterOpen.isNotBlank()) {
-                                                thinkingBuffer.append(afterOpen)
-                                            }
-                                        }
-                                        closeIdx >= 0 -> {
-                                            if (inThinking && closeIdx > 0) {
-                                                thinkingBuffer.append(token.substring(0, closeIdx))
-                                            }
+
+                                                aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                                                val visible = textBuffer.toString()
+                                                aiNode.text = visible
+                                                onVoiceTranscriptUpdated(visible)
+                                                if (!answerDelta.isNullOrEmpty()) {
+                                                    onVisibleTextDelta?.invoke(answerDelta, visible)
+                                                }
+                                                onDisplayRefresh()
+                                            } // end non-image Token path
+                                        } // end non-perf token
+                                    }
+
+                                    is InferenceEvent.Complete -> {
+                                        if (inThinking || textBuffer.isBlank()) {
+                                            val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
+                                            thinkingBuffer.clear()
+                                            thinkingBuffer.append(salvaged.first)
+                                            textBuffer.clear()
+                                            textBuffer.append(salvaged.second)
                                             inThinking = false
-                                            if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                            val after = token.substring(closeIdx + thinkCloseLen(token, closeIdx))
-                                            if (after.isNotBlank()) {
-                                                textBuffer.append(after)
-                                                answerDelta = after
-                                            }
+                                            aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
+                                            aiNode.text = textBuffer.toString()
+                                            onVoiceTranscriptUpdated(aiNode.text)
                                         }
-                                        inThinking -> {
-                                            thinkingBuffer.append(token)
-                                            val early = tryEarlySalvageFromThinking(thinkingBuffer.toString())
-                                            if (early != null) {
-                                                thinkingBuffer.clear()
-                                                thinkingBuffer.append(early.first)
-                                                textBuffer.append(early.second)
-                                                inThinking = false
-                                                if (thinkingNotified) onThinkingActiveChanged?.invoke(false)
-                                                answerDelta = early.second
-                                            }
+                                        val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                        // Prefer Hub generation-only duration (excludes load). Fall back to wall - load.
+                                        val genMs = when {
+                                            hubGenDurationMs > 0L -> hubGenDurationMs
+                                            event.durationMs > 0L -> event.durationMs
+                                            hubLoadDurationMs > 0L && wallMs > hubLoadDurationMs -> wallMs - hubLoadDurationMs
+                                            else -> wallMs
+                                        }.coerceAtLeast(1L)
+                                        val loadMs = hubLoadDurationMs.coerceAtLeast(0L)
+                                        aiNode.loadDurationMs = loadMs
+                                        // Total latency shown to user includes load when present.
+                                        aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
+                                        aiNode.completionTokens = tokenCount
+                                        aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
+                                        if (tokenCount > 0) {
+                                            // tok/s = generation only (never divide by load+gen wall).
+                                            aiNode.tokensPerSec = (tokenCount * 1000f) / genMs
                                         }
-                                        else -> {
-                                            textBuffer.append(token)
-                                            answerDelta = token
-                                        }
+                                        // Drop any legacy Gen: progress suffix from the model title
+                                        aiNode.route = aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
+
+                                        aiNode.isGenerating = false
+                                        aiNode.isError = false
+                                        onGenerationStateChanged(false)
+                                        onDisplayRefresh()
+                                        onInferenceCompleted(aiNode, textBuffer.toString())
+                                        gotComplete = true
                                     }
 
-                                    aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
-                                    val visible = textBuffer.toString()
-                                    aiNode.text = visible
-                                    onVoiceTranscriptUpdated(visible)
-                                    if (!answerDelta.isNullOrEmpty()) {
-                                        onVisibleTextDelta?.invoke(answerDelta, visible)
+                                    is InferenceEvent.Error -> {
+                                        gotError = true
+                                        lastErrorCode = event.code
+                                        lastErrorMessage = event.message
+                                        aiNode.isError = true
+                                        aiNode.text = "Inference Error: ${event.message}"
+                                        onDisplayRefresh()
                                     }
-                                    onDisplayRefresh()
-                                    } // end non-image Token path
-                                    } // end non-perf token
-                                }
-                                is InferenceEvent.Complete -> {
-                                    if (inThinking || textBuffer.isBlank()) {
-                                        val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
-                                        thinkingBuffer.clear()
-                                        thinkingBuffer.append(salvaged.first)
-                                        textBuffer.clear()
-                                        textBuffer.append(salvaged.second)
-                                        inThinking = false
-                                        aiNode.thinkingText = thinkingBuffer.toString().ifBlank { null }
-                                        aiNode.text = textBuffer.toString()
-                                        onVoiceTranscriptUpdated(aiNode.text)
-                                    }
-                                    val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
-                                    // Prefer Hub generation-only duration (excludes load). Fall back to wall - load.
-                                    val genMs = when {
-                                        hubGenDurationMs > 0L -> hubGenDurationMs
-                                        event.durationMs > 0L -> event.durationMs
-                                        hubLoadDurationMs > 0L && wallMs > hubLoadDurationMs -> wallMs - hubLoadDurationMs
-                                        else -> wallMs
-                                    }.coerceAtLeast(1L)
-                                    val loadMs = hubLoadDurationMs.coerceAtLeast(0L)
-                                    aiNode.loadDurationMs = loadMs
-                                    // Total latency shown to user includes load when present.
-                                    aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
-                                    aiNode.completionTokens = tokenCount
-                                    aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
-                                    if (tokenCount > 0) {
-                                        // tok/s = generation only (never divide by load+gen wall).
-                                        aiNode.tokensPerSec = (tokenCount * 1000f) / genMs
-                                    }
-                                    // Drop any legacy Gen: progress suffix from the model title
-                                    aiNode.route = aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
 
-                                    aiNode.isGenerating = false
-                                    aiNode.isError = false
-                                    onGenerationStateChanged(false)
-                                    onDisplayRefresh()
-                                    onInferenceCompleted(aiNode, textBuffer.toString())
-                                    gotComplete = true
+                                    is InferenceEvent.ConsentRequired -> {}
                                 }
-                                is InferenceEvent.Error -> {
-                                    gotError = true
-                                    lastErrorCode = event.code
-                                    lastErrorMessage = event.message
-                                    aiNode.isError = true
-                                    aiNode.text = "Inference Error: ${event.message}"
-                                    onDisplayRefresh()
-                                }
-                                is InferenceEvent.ConsentRequired -> {}
                             }
                         }
-                    }
                     } catch (e: TimeoutCancellationException) {
                         // If the final image already landed in the buffer, treat as success: large PNG
                         // pipe drain can outlive withTimeout after tokens were delivered.
@@ -539,10 +551,8 @@ class InferenceCoordinator(private val context: Context) {
 
         fun indexOfThinkOpen(token: String): Int = openPat.find(token)?.range?.first ?: -1
         fun indexOfThinkClose(token: String): Int = closePat.find(token)?.range?.first ?: -1
-        fun thinkOpenLen(token: String, at: Int): Int =
-            openPat.find(token, at)?.value?.length ?: 0
-        fun thinkCloseLen(token: String, at: Int): Int =
-            closePat.find(token, at)?.value?.length ?: 0
+        fun thinkOpenLen(token: String, at: Int): Int = openPat.find(token, at)?.value?.length ?: 0
+        fun thinkCloseLen(token: String, at: Int): Int = closePat.find(token, at)?.value?.length ?: 0
 
         fun sanitizeContextText(text: String): String {
             var working = ImageGenTurn.stripSlashPrefix(text)

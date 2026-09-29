@@ -52,7 +52,7 @@ internal fun ModelDiffusionKnobs(
     negativeImportant: Boolean,
     onNegativeImportantChange: (Boolean) -> Unit,
     inspectAllSteps: Boolean = false,
-    onInspectAllStepsChange: (Boolean) -> Unit = {}
+    onInspectAllStepsChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Steps Slider (1..100, default 15)
@@ -61,7 +61,7 @@ internal fun ModelDiffusionKnobs(
                 title = "Inference Steps",
                 valueText = "${steps.toInt()}",
                 help = "Number of denoising iterations (higher = finer detail, longer generation time)",
-                technicalAlias = "steps"
+                technicalAlias = "steps",
             )
             Slider(
                 value = steps,
@@ -71,12 +71,12 @@ internal fun ModelDiffusionKnobs(
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFF00E676),
                     activeTrackColor = Color(0xFF00E676),
-                    inactiveTrackColor = Color(0xFF333333)
-                )
+                    inactiveTrackColor = Color(0xFF333333),
+                ),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("${ModelTuningPrefs.DIFFUSION_STEPS_MIN}", fontSize = 10.sp, color = Color.Gray)
                 Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS}", fontSize = 10.sp, color = Color(0xFF81C784))
@@ -91,7 +91,7 @@ internal fun ModelDiffusionKnobs(
                 title = "Guidance / CFG Scale",
                 valueText = String.format("%.1f", cfgScale),
                 help = "Classifier-Free Guidance: how strictly the image adheres to your prompt",
-                technicalAlias = "cfg_scale"
+                technicalAlias = "cfg_scale",
             )
             Slider(
                 value = cfgScale,
@@ -101,12 +101,12 @@ internal fun ModelDiffusionKnobs(
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFF80D8FF),
                     activeTrackColor = Color(0xFF80D8FF),
-                    inactiveTrackColor = Color(0xFF333333)
-                )
+                    inactiveTrackColor = Color(0xFF333333),
+                ),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("1.0 (Creative)", fontSize = 10.sp, color = Color.Gray)
                 Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_CFG}", fontSize = 10.sp, color = Color(0xFF81C784))
@@ -121,19 +121,22 @@ internal fun ModelDiffusionKnobs(
                 title = "Generation Seed",
                 valueText = "$seed",
                 help = "Fixed seed reproduces identical image noise; randomize for variations",
-                technicalAlias = "seed"
+                technicalAlias = "seed",
             )
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
                     value = seed.toString(),
                     onValueChange = { newVal ->
                         val parsed = newVal.filter { it.isDigit() }.take(18).toLongOrNull()
-                        if (parsed != null) onSeedChange(parsed)
-                        else if (newVal.isBlank()) onSeedChange(0L)
+                        if (parsed != null) {
+                            onSeedChange(parsed)
+                        } else if (newVal.isBlank()) {
+                            onSeedChange(0L)
+                        }
                     },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
@@ -145,21 +148,21 @@ internal fun ModelDiffusionKnobs(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedContainerColor = Color(0xFF1E1E1E),
-                        unfocusedContainerColor = Color(0xFF1A1A1A)
-                    )
+                        unfocusedContainerColor = Color(0xFF1A1A1A),
+                    ),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = {
                         val newSeed = Random.nextLong(1, 999_999_999L)
                         onSeedChange(newSeed)
-                    }
+                    },
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Randomize Seed",
                         tint = Color(0xFF00E676),
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
@@ -171,7 +174,7 @@ internal fun ModelDiffusionKnobs(
                 title = "Negative Prompt",
                 valueText = if (negativePrompt.isBlank()) "None" else "${negativePrompt.length} chars",
                 help = "Visual elements and artifacts explicitly excluded from the synthesized image",
-                technicalAlias = "negative_prompt"
+                technicalAlias = "negative_prompt",
             )
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
@@ -185,7 +188,7 @@ internal fun ModelDiffusionKnobs(
                     Text(
                         ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT,
                         color = Color.DarkGray,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
                     )
                 },
                 colors = OutlinedTextFieldDefaults.colors(
@@ -194,8 +197,8 @@ internal fun ModelDiffusionKnobs(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     focusedContainerColor = Color(0xFF1E1E1E),
-                    unfocusedContainerColor = Color(0xFF1A1A1A)
-                )
+                    unfocusedContainerColor = Color(0xFF1A1A1A),
+                ),
             )
             ImportantLockRow(checked = negativeImportant, onCheckedChange = onNegativeImportantChange)
         }
@@ -206,12 +209,12 @@ internal fun ModelDiffusionKnobs(
                 title = "Inspect all steps",
                 valueText = if (inspectAllSteps) "ON" else "OFF",
                 help = "When on, decode and stream a preview for every denoising step (Inspector/debug). Default off — sparse ~20% milestones only for performance.",
-                technicalAlias = "inspect_all_steps"
+                technicalAlias = "inspect_all_steps",
             )
             Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 androidx.compose.material3.Checkbox(
                     checked = inspectAllSteps,
@@ -219,14 +222,14 @@ internal fun ModelDiffusionKnobs(
                     colors = androidx.compose.material3.CheckboxDefaults.colors(
                         checkedColor = Color(0xFFFFAB40),
                         uncheckedColor = Color(0xFF666666),
-                        checkmarkColor = Color.Black
-                    )
+                        checkmarkColor = Color.Black,
+                    ),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     "Emit preview every step (Inspector). Default off for perf.",
                     fontSize = 12.sp,
-                    color = Color.LightGray
+                    color = Color.LightGray,
                 )
             }
         }

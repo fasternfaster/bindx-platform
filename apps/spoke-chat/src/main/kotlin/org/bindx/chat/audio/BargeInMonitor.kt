@@ -35,6 +35,7 @@ internal class BargeInMonitor(
     interface Host {
         val isContinuousMode: Boolean
         val isTtsPlaying: Boolean
+
         /** TTS flag is set, or playback state is PLAYING or LOADING. */
         val ttsOrLoading: Boolean
         val auditSessionId: String?
@@ -50,15 +51,21 @@ internal class BargeInMonitor(
     private var bargeInMonitorJob: Job? = null
     private var bargeInRecord: AudioRecord? = null
     private val bargeInRecordLock = Any()
+
     @Volatile private var bargeInArmed = false
     internal val bargeInRing = PcmRingBuffer(BARGE_IN_SAMPLE_RATE * BARGE_IN_PREROLL_MS / 1000)
+
     /** Last VAD pre-roll snapshot (PCM shorts); retained for logging / future hub STT flush. */
     @Volatile internal var lastBargeInPreroll: ShortArray? = null
+
     @Volatile internal var lastBargeConfirmText: String? = null
+
     /** PCM captured during barge-confirm while TTS still plays (fills trip to listen gap). */
     private val bargeConfirmBridgeLock = Any()
     private val bargeConfirmBridge = ArrayList<Short>()
+
     @Volatile private var bargeConfirmInFlight = false
+
     /** Silero-forwarded PCM since nomination started (real user speech, not raw mic ring). */
     private val nominationSpeechLock = Any()
     private val nominationSpeech = ArrayList<Short>()
@@ -73,8 +80,12 @@ internal class BargeInMonitor(
             val record = bargeInRecord
             bargeInRecord = null
             if (record != null) {
-                try { record.stop() } catch (_: Exception) {}
-                try { record.release() } catch (_: Exception) {}
+                try {
+                    record.stop()
+                } catch (_: Exception) {}
+                try {
+                    record.release()
+                } catch (_: Exception) {}
             }
         }
     }
@@ -83,7 +94,9 @@ internal class BargeInMonitor(
         bargeInArmed = false
         bargeInMonitorJob?.cancel()
         bargeInMonitorJob = null
-        try { host.voipSession()?.onPcmCaptured = null } catch (_: Exception) {}
+        try {
+            host.voipSession()?.onPcmCaptured = null
+        } catch (_: Exception) {}
         if (releaseRecord) releaseBargeInRecord()
     }
 
@@ -157,8 +170,11 @@ internal class BargeInMonitor(
                 }
                 if (!bargeConfirmInFlight) {
                     val nominating = gate.stats.speechRunMs >= 80L
-                    if (nominating) host.setNominatingDuck(true)
-                    else host.setNominatingDuck(false)
+                    if (nominating) {
+                        host.setNominatingDuck(true)
+                    } else {
+                        host.setNominatingDuck(false)
+                    }
                 }
                 if (!gate.stats.bargeTriggered) return@pcm
                 // Trip on real Silero speech run — NOT ring-seed length (seed is TTS-heavy).
@@ -180,8 +196,8 @@ internal class BargeInMonitor(
                         bargeInRing.bufferedMs(BARGE_IN_SAMPLE_RATE),
                         gate.stats.bargeLatencyMs,
                         gate.stats.chunksForwarded,
-                        gate.stats.chunksSeen
-                    )
+                        gate.stats.chunksSeen,
+                    ),
                 )
                 if (VoiceCapture.isEnabled(context)) {
                     VoiceCapture.beginTurn(context, host.auditSessionId ?: "")
@@ -190,8 +206,8 @@ internal class BargeInMonitor(
                         mapOf(
                             "speechRunMs" to speechRunMs,
                             "nominationBufMs" to nomSnap.size * 1000L / BARGE_IN_SAMPLE_RATE,
-                            "bargeLatencyMs" to gate.stats.bargeLatencyMs
-                        )
+                            "bargeLatencyMs" to gate.stats.bargeLatencyMs,
+                        ),
                     )
                     if (nomSnap.isNotEmpty()) {
                         VoiceCapture.writeWav("barge_nomination.wav", shortsToLeBytes(nomSnap))
@@ -218,7 +234,7 @@ internal class BargeInMonitor(
                     val confirmPcm = if (bridgeNow.isEmpty()) trip else trip + bridgeNow
                     Log.i(
                         TAG,
-                        "Barge confirm audio tripSamples=${trip.size} bridgeSamples=${bridgeNow.size} totalMs=${confirmPcm.size * 1000L / BARGE_IN_SAMPLE_RATE}"
+                        "Barge confirm audio tripSamples=${trip.size} bridgeSamples=${bridgeNow.size} totalMs=${confirmPcm.size * 1000L / BARGE_IN_SAMPLE_RATE}",
                     )
                     val confirmed = confirmBargePrerollWords(confirmPcm)
                     withContext(Dispatchers.Main) {
@@ -229,16 +245,18 @@ internal class BargeInMonitor(
                         if (confirmed != null && host.ttsOrLoading) {
                             Log.i(
                                 TAG,
-                                "Barge confirm PASS words='${confirmed.take(80)}' bridgeSamples=${bridgeSnap.size} — stopping TTS"
+                                "Barge confirm PASS words='${confirmed.take(80)}' bridgeSamples=${bridgeSnap.size} — stopping TTS",
                             )
                             VoiceCapture.event(
                                 "barge_confirm_pass",
-                                mapOf("text" to confirmed, "bridgeSamples" to bridgeSnap.size)
+                                mapOf("text" to confirmed, "bridgeSamples" to bridgeSnap.size),
                             )
                             lastBargeConfirmText = confirmed
                             val trip = lastBargeInPreroll ?: ShortArray(0)
                             lastBargeInPreroll = if (bridgeSnap.isEmpty()) trip else trip + bridgeSnap
-                            try { session.flushPlayback() } catch (_: Exception) {}
+                            try {
+                                session.flushPlayback()
+                            } catch (_: Exception) {}
                             host.bargeInToListen()
                         } else {
                             Log.i(TAG, "Barge confirm REJECT (silence/bleed) — TTS continues")
@@ -269,9 +287,10 @@ internal class BargeInMonitor(
                 }
             } finally {
                 session.onPcmCaptured = null
-                try { vad.close() } catch (_: Exception) {}
-                Log.i(TAG, "Barge-in Silero stop (triggered=%s fwd=%d/%d firstFwdMs=%d)".format(
-                    triggered, gate.stats.chunksForwarded, gate.stats.chunksSeen, gate.stats.firstForwardLatencyMs))
+                try {
+                    vad.close()
+                } catch (_: Exception) {}
+                Log.i(TAG, "Barge-in Silero stop (triggered=%s fwd=%d/%d firstFwdMs=%d)".format(triggered, gate.stats.chunksForwarded, gate.stats.chunksSeen, gate.stats.firstForwardLatencyMs))
             }
         }
     }
@@ -290,7 +309,7 @@ internal class BargeInMonitor(
             return null
         }
         val pcm = silencePadBytes(HUB_STT_LEADING_PAD_MS) + shortsToLeBytes(prerollRaw)
-                val confirmSession = host.auditSessionId
+        val confirmSession = host.auditSessionId
         // Chunk ~200ms @ 16k mono s16le so Runtime streaming STT audits the test inference
         // even when the transcript is blank (silence / TTS bleed).
         val frame = 6400 // 200ms * 16000 * 2
@@ -306,8 +325,8 @@ internal class BargeInMonitor(
                         pcmData = slice,
                         isLast = isLast,
                         sequenceNumber = seq++,
-                        timestampMs = System.currentTimeMillis()
-                    )
+                        timestampMs = System.currentTimeMillis(),
+                    ),
                 )
                 off = end
             }
@@ -317,8 +336,8 @@ internal class BargeInMonitor(
                         pcmData = ByteArray(0),
                         isLast = true,
                         sequenceNumber = seq++,
-                        timestampMs = System.currentTimeMillis()
-                    )
+                        timestampMs = System.currentTimeMillis(),
+                    ),
                 )
             }
         }
@@ -328,7 +347,7 @@ internal class BargeInMonitor(
             prompt = "",
             systemPrompt = "barge_confirm",
             modality = Modality.STT,
-            executionMode = ExecutionMode.INTERACTIVE
+            executionMode = ExecutionMode.INTERACTIVE,
         )
         var finalText = ""
         val t0 = System.currentTimeMillis()
@@ -336,9 +355,11 @@ internal class BargeInMonitor(
             client.streamAudioEvents(chunkFlow, request).collect { event ->
                 when (event) {
                     is AudioStreamEvent.FinalTranscript -> finalText = event.text.trim()
+
                     is AudioStreamEvent.Error -> {
                         Log.w(TAG, "Barge confirm stream error ${event.code}: ${event.message}")
                     }
+
                     else -> Unit
                 }
             }
@@ -364,14 +385,17 @@ internal class BargeInMonitor(
         private const val BARGE_IN_SAMPLE_RATE = AudioAssistant.BARGE_IN_SAMPLE_RATE
         private const val HUB_STT_LEADING_PAD_MS = AudioAssistant.HUB_STT_LEADING_PAD_MS
         private const val BARGE_IN_GRACE_MS = 350L
+
         /** ~1s of 16-bit mono PCM kept while duck+VAD listen (for flush / future hub STT). */
         private const val BARGE_IN_PREROLL_MS = 3000
+
         /** After Silero trip, keep capturing this long before confirm STT (1-2 words). */
         private const val BARGE_CONFIRM_EXTRA_MS = 700L
+
         /** Min Silero-forwarded speech before trip (captures phrase head like "what about the"). */
         private const val BARGE_MIN_NOMINATION_MS = 700L
+
         /** Confirm STT must yield at least this many letter-words (rejects bleed hallucinations). */
         private const val BARGE_MIN_CONFIRM_WORDS = 2
     }
 }
-

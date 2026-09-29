@@ -8,12 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import org.bindx.client.BindXClient
-import org.bindx.client.HubSttMode
 import org.bindx.chat.audio.AudioAssistant
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.audio.VoiceInferenceFailure
 import org.bindx.chat.ui.components.LiveVoiceState
+import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
 
 class VoiceCoordinator(private val context: Context) {
 
@@ -22,6 +22,7 @@ class VoiceCoordinator(private val context: Context) {
     var rmsLevel by mutableFloatStateOf(0f)
     var userVoiceTranscript by mutableStateOf("")
     var aiVoiceTranscript by mutableStateOf("")
+
     /** Compact status while LLM works; never dump full CoT paragraphs into the overlay. */
     var workingHint by mutableStateOf("")
     var isListening by mutableStateOf(false)
@@ -41,7 +42,7 @@ class VoiceCoordinator(private val context: Context) {
         sessionIdProvider: (() -> String?)? = null,
         hubSttEnabled: () -> Boolean = { true },
         hubSttMode: () -> HubSttMode = { HubSttMode.NONE },
-        onPromptCaptured: (String) -> Unit
+        onPromptCaptured: (String) -> Unit,
     ) {
         this.sessionIdProvider = sessionIdProvider
         audioAssistant = AudioAssistant(
@@ -72,7 +73,7 @@ class VoiceCoordinator(private val context: Context) {
                 if (showVoiceOverlay) {
                     voiceState = LiveVoiceState.LISTENING
                 }
-            }
+            },
         )
         audioAssistant?.onPlaybackStateChanged = { state ->
             ttsPlaybackState = state
@@ -102,7 +103,7 @@ class VoiceCoordinator(private val context: Context) {
     fun toggleVoiceListening(
         isHubInstalled: Boolean,
         hasMicPermission: Boolean,
-        requestPermission: () -> Unit
+        requestPermission: () -> Unit,
     ) {
         if (!isHubInstalled) {
             Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
@@ -200,11 +201,13 @@ class VoiceCoordinator(private val context: Context) {
                 voiceState = LiveVoiceState.THINKING
                 startTranscribeTick()
             }
+
             audioAssistant?.isHubSttBusy == true -> {
                 // Already transcribing — do not reopen mic or drop the job.
                 voiceState = LiveVoiceState.THINKING
                 startTranscribeTick()
             }
+
             else -> {
                 audioAssistant?.isContinuousMode = true
                 isListening = true
@@ -252,7 +255,7 @@ class VoiceCoordinator(private val context: Context) {
         stopTranscribeTick()
         workingHint = ""
         aiVoiceTranscript = VoiceInferenceFailure.overlayMessage(errorMessage)
-        android.util.Log.e("SpokeChat", "TEST_CHAT_LLM_ERROR: ${aiVoiceTranscript}")
+        android.util.Log.e("SpokeChat", "TEST_CHAT_LLM_ERROR: $aiVoiceTranscript")
         if (VoiceInferenceFailure.shouldRearmListen(showVoiceOverlay, audioAssistant?.isContinuousMode == true)) {
             voiceState = LiveVoiceState.LISTENING
             isListening = true

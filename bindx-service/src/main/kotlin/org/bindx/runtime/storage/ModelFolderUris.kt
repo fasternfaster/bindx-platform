@@ -5,12 +5,10 @@ package org.bindx.runtime.storage
  */
 internal object ModelFolderUris {
     /** JVM-safe decode (android.net.Uri.decode is null in plain unit tests). */
-    fun decodeUri(s: String): String {
-        return try {
-            java.net.URLDecoder.decode(s.replace("+", "%2B"), Charsets.UTF_8.name())
-        } catch (_: Exception) {
-            s
-        }
+    fun decodeUri(s: String): String = try {
+        java.net.URLDecoder.decode(s.replace("+", "%2B"), Charsets.UTF_8.name())
+    } catch (_: Exception) {
+        s
     }
 
     fun dedupeFolderUris(uris: Collection<String>): Set<String> {
@@ -28,15 +26,19 @@ internal object ModelFolderUris {
         return LinkedHashSet(seen.values)
     }
 
-    fun removeFolderAliases(uris: Set<String>, targetUri: String): Set<String> {
+    fun removeFolderAliases(
+        uris: Set<String>,
+        targetUri: String,
+    ): Set<String> {
         if (targetUri.isBlank()) return uris
         val targetKey = normalizeFolderUriKey(targetUri)
         val targetDisplay = formatDisplayPath(targetUri).trim().lowercase()
-        return uris.filterNot { uri ->
-            if (uri.isBlank()) return@filterNot true
-            normalizeFolderUriKey(uri) == targetKey ||
-                formatDisplayPath(uri).trim().lowercase() == targetDisplay
-        }.toSet()
+        return uris
+            .filterNot { uri ->
+                if (uri.isBlank()) return@filterNot true
+                normalizeFolderUriKey(uri) == targetKey ||
+                    formatDisplayPath(uri).trim().lowercase() == targetDisplay
+            }.toSet()
     }
 
     /**
@@ -58,10 +60,12 @@ internal object ModelFolderUris {
         return seen.values.toList()
     }
 
-    fun folderDisplayKeys(uris: Collection<String>): Set<String> =
-        uris.filter { it.isNotBlank() }.map { normalizeFolderUriKey(it) }.toSet()
+    fun folderDisplayKeys(uris: Collection<String>): Set<String> = uris.filter { it.isNotBlank() }.map { normalizeFolderUriKey(it) }.toSet()
 
-    fun preferContentUri(candidate: String, incumbent: String): Boolean {
+    fun preferContentUri(
+        candidate: String,
+        incumbent: String,
+    ): Boolean {
         val candContent = candidate.startsWith("content://", ignoreCase = true)
         val incContent = incumbent.startsWith("content://", ignoreCase = true)
         return candContent && !incContent
@@ -80,9 +84,10 @@ internal object ModelFolderUris {
         val decoded = decodeUri(uriString)
         return when {
             decoded.startsWith("content://") -> {
-                val docPart = decoded.substringAfter("/document/", "").ifEmpty {
-                    decoded.substringAfter("/tree/", "")
-                }
+                val docPart =
+                    decoded.substringAfter("/document/", "").ifEmpty {
+                        decoded.substringAfter("/tree/", "")
+                    }
                 if (docPart.contains(":")) {
                     val volume = docPart.substringBefore(":")
                     val relPath = docPart.substringAfter(":").trimStart('/')
@@ -92,43 +97,58 @@ internal object ModelFolderUris {
                     decoded.substringAfterLast("/")
                 }
             }
+
             decoded.startsWith("file://") -> {
                 val path = decoded.removePrefix("file://")
-                val clean = when {
-                    path.startsWith("/storage/emulated/0/") -> path.removePrefix("/storage/emulated/0/")
-                    path.startsWith("/sdcard/") -> path.removePrefix("/sdcard/")
-                    else -> path.trimStart('/')
-                }
+                val clean =
+                    when {
+                        path.startsWith("/storage/emulated/0/") -> path.removePrefix("/storage/emulated/0/")
+                        path.startsWith("/sdcard/") -> path.removePrefix("/sdcard/")
+                        else -> path.trimStart('/')
+                    }
                 "Internal Storage/$clean"
             }
-            else -> decoded
+
+            else -> {
+                decoded
+            }
         }
     }
 
     fun getCanonicalPath(uriStr: String): String {
         val decoded = decodeUri(uriStr).trim()
-        val raw = when {
-            decoded.startsWith("content://") -> {
-                val doc = decoded.substringAfter("/document/", "").ifEmpty {
-                    decoded.substringAfter("/tree/", "")
+        val raw =
+            when {
+                decoded.startsWith("content://") -> {
+                    val doc =
+                        decoded.substringAfter("/document/", "").ifEmpty {
+                            decoded.substringAfter("/tree/", "")
+                        }
+                    if (doc.contains(":")) {
+                        doc.substringAfter(":")
+                    } else {
+                        doc.substringAfterLast("/")
+                    }
                 }
-                if (doc.contains(":")) {
-                    doc.substringAfter(":")
-                } else {
-                    doc.substringAfterLast("/")
+
+                decoded.startsWith("file://") || decoded.startsWith("/") -> {
+                    decoded
+                        .removePrefix("file://")
+                        .replace("/storage/emulated/0/", "")
+                        .replace("/sdcard/", "")
+                }
+
+                else -> {
+                    decoded
                 }
             }
-            decoded.startsWith("file://") || decoded.startsWith("/") -> {
-                decoded.removePrefix("file://")
-                    .replace("/storage/emulated/0/", "")
-                    .replace("/sdcard/", "")
-            }
-            else -> decoded
-        }
         return raw.trim('/')
     }
 
-    fun isModelInFolder(modelFileUri: String, folderUri: String): Boolean {
+    fun isModelInFolder(
+        modelFileUri: String,
+        folderUri: String,
+    ): Boolean {
         val decModel = decodeUri(modelFileUri).trim()
         val decFolder = decodeUri(folderUri).trim()
 

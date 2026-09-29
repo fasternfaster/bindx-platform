@@ -1,17 +1,16 @@
 package org.bindx.runtime.audio
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.util.Base64
-import kotlin.math.abs
 
 class WavPcmTest {
-
     @Test
     fun `decodePrompt rejects empty and non-data URIs`() {
         assertNull(WavPcm.decodePrompt(""))
@@ -43,15 +42,20 @@ class WavPcmTest {
 
     @Test
     fun `stereo wav is rejected`() {
-        val wav = pcm16Wav(
-            shortArrayOf(32767, -32767, 0, 0),
-            sampleRate = 16_000,
-            channels = 2
-        )
+        val wav =
+            pcm16Wav(
+                shortArrayOf(32767, -32767, 0, 0),
+                sampleRate = 16_000,
+                channels = 2,
+            )
         assertNull(WavPcm.decodeWav(wav))
     }
 
-    private fun pcm16Wav(samples: ShortArray, sampleRate: Int, channels: Int = 1): ByteArray {
+    private fun pcm16Wav(
+        samples: ShortArray,
+        sampleRate: Int,
+        channels: Int = 1,
+    ): ByteArray {
         val dataLen = samples.size * 2
         val total = 36 + dataLen
         val buf = ByteBuffer.allocate(44 + dataLen).order(ByteOrder.LITTLE_ENDIAN)

@@ -34,7 +34,7 @@ fun ModelStorageCard(
     onAddFolder: () -> Unit,
     onRescan: () -> Unit,
     onRemoveFolder: (String) -> Unit,
-    onOpenStarterSuite: () -> Unit
+    onOpenStarterSuite: () -> Unit,
 ) {
     val context = LocalContext.current
     // Collapse display-label twins even if prefs still temporarily hold aliases.
@@ -46,13 +46,13 @@ fun ModelStorageCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(20.dp))
@@ -63,7 +63,7 @@ fun ModelStorageCard(
                     "$totalActiveFolders active",
                     fontSize = 11.sp,
                     color = if (totalActiveFolders > 0) Color(0xFF00E676) else Color(0xFFFFA726),
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
 
@@ -75,17 +75,17 @@ fun ModelStorageCard(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             Icons.Default.FolderOpen,
                             contentDescription = null,
                             tint = Color(0xFFFFA726),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(24.dp),
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
@@ -93,12 +93,12 @@ fun ModelStorageCard(
                                 "No Models Folder Linked",
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
                             )
                             Text(
                                 "Tap '+ Add Model Folder' to link your local models directory (e.g. Documents/LLM Models).",
                                 fontSize = 11.sp,
-                                color = Color(0xFFB0BEC5)
+                                color = Color(0xFFB0BEC5),
                             )
                         }
                     }
@@ -114,7 +114,7 @@ fun ModelStorageCard(
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { openSystemFileBrowser(context, uriStr) }
                             .padding(vertical = 4.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = "Browse Folder", tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(10.dp))
@@ -123,12 +123,12 @@ fun ModelStorageCard(
                             Text(
                                 if (count == 1) "1 model found • Tap to browse" else "$count models found • Tap to browse",
                                 fontSize = 11.sp,
-                                color = if (count > 0) Color(0xFF00E676) else Color(0xFF888888)
+                                color = if (count > 0) Color(0xFF00E676) else Color(0xFF888888),
                             )
                         }
                         IconButton(
                             onClick = { onRemoveFolder(uriStr) },
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(28.dp),
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Remove Folder", tint = Color(0xFFFF7043), modifier = Modifier.size(16.dp))
                         }
@@ -141,13 +141,13 @@ fun ModelStorageCard(
             // Action Buttons: Add Folder & Rescan
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Button(
                     onClick = onAddFolder,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A)),
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -157,7 +157,7 @@ fun ModelStorageCard(
                 OutlinedButton(
                     onClick = onRescan,
                     shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -173,7 +173,7 @@ fun ModelStorageCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Find GGUF weights: ", fontSize = 11.sp, color = Color(0xFF888888))
@@ -184,7 +184,7 @@ fun ModelStorageCard(
                             }
                             context.startActivity(intent)
                         },
-                        contentPadding = PaddingValues(0.dp)
+                        contentPadding = PaddingValues(0.dp),
                     ) {
                         Text("↗ Hugging Face", fontSize = 11.sp, color = Color(0xFFFFB74D), fontWeight = FontWeight.SemiBold)
                     }
@@ -196,7 +196,7 @@ fun ModelStorageCard(
                             }
                             context.startActivity(intent)
                         },
-                        contentPadding = PaddingValues(0.dp)
+                        contentPadding = PaddingValues(0.dp),
                     ) {
                         Text("↗ LM Studio", fontSize = 11.sp, color = Color(0xFF00E676), fontWeight = FontWeight.SemiBold)
                     }
@@ -204,7 +204,7 @@ fun ModelStorageCard(
 
                 TextButton(
                     onClick = onOpenStarterSuite,
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
                     Spacer(modifier = Modifier.width(4.dp))

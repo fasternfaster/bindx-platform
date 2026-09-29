@@ -1,20 +1,20 @@
 package org.bindx.runtime.engine
 
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtSession
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.LongBuffer
-import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONObject
 
 /**
  * High-quality neural Text-to-Speech synthesis engine powered by Piper VITS ONNX models.
@@ -22,9 +22,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class PiperTtsEngine(
     private val context: Context,
-    private val onnxEngine: OnnxEngine
+    private val onnxEngine: OnnxEngine,
 ) {
-
     companion object {
         private const val TAG = "PiperTtsEngine"
         const val DEFAULT_SAMPLE_RATE = 22050
@@ -38,8 +37,10 @@ class PiperTtsEngine(
          * Separate issue: LMKD reclaim of org.bindx.runtime after large LLM load can corrupt a
          * resident OrtSession — prefer unload+reload around TTS (see InferencePipeline).
          */
-        fun configCacheKey(modelId: String, modelUri: Uri?): String =
-            "$modelId|${modelUri?.toString().orEmpty()}"
+        fun configCacheKey(
+            modelId: String,
+            modelUri: Uri?,
+        ): String = "$modelId|${modelUri?.toString().orEmpty()}"
 
         /**
          * Strip markdown/symbols before G2P. Display UI keeps rich markdown; synth text must be prose.
@@ -74,12 +75,14 @@ class PiperTtsEngine(
         val lengthScale: Float = 1.0f,
         val noiseW: Float = 0.8f,
         /** URI this config was loaded for; used to detect stale cache hits. */
-        val sourceUri: String? = null
+        val sourceUri: String? = null,
     )
 
     private val configCache = ConcurrentHashMap<String, VoiceConfig>()
 
-    class MissingConfigException(message: String) : IllegalStateException(message)
+    class MissingConfigException(
+        message: String,
+    ) : IllegalStateException(message)
 
     /**
      * Resolves voice config (sample rate, phoneme ID mappings) from an adjacent JSON sidecar or cache.
@@ -87,7 +90,10 @@ class PiperTtsEngine(
      *
      * @throws MissingConfigException if no usable `phoneme_id_map` can be loaded (do not play audio).
      */
-    fun getOrLoadConfig(modelUri: Uri?, modelId: String): VoiceConfig {
+    fun getOrLoadConfig(
+        modelUri: Uri?,
+        modelId: String,
+    ): VoiceConfig {
         val key = configCacheKey(modelId, modelUri)
         configCache[key]?.let { cached ->
             val uriStr = modelUri?.toString()
@@ -110,7 +116,7 @@ class PiperTtsEngine(
                     Log.i(
                         TAG,
                         "Loaded Piper config for '$modelId' (key=$key): sampleRate=${config.sampleRate}, " +
-                            "noiseScale=${config.noiseScale}, ${config.phonemeIdMap.size} phoneme mappings"
+                            "noiseScale=${config.noiseScale}, ${config.phonemeIdMap.size} phoneme mappings",
                     )
                     return config
                 }
@@ -124,7 +130,7 @@ class PiperTtsEngine(
             Log.e(
                 TAG,
                 "No Piper JSON sidecar found for '$modelId' (uri=$modelUri). " +
-                    "Expected adjacent .json / .onnx.json next to the .onnx weights."
+                    "Expected adjacent .json / .onnx.json next to the .onnx weights.",
             )
         }
 
@@ -132,7 +138,7 @@ class PiperTtsEngine(
             "Piper voice '$modelId' is missing a readable JSON sidecar with phoneme_id_map. " +
                 "Place en_US-*.onnx.json (or *.json) next to the ONNX file. " +
                 "SAF content:// voices need the JSON in the same folder; " +
-                "or copy onnx+json to app storage and re-scan as file://. uri=$modelUri"
+                "or copy onnx+json to app storage and re-scan as file://. uri=$modelUri",
         )
     }
 
@@ -142,8 +148,9 @@ class PiperTtsEngine(
      */
     fun parseVoiceConfigJson(jsonText: String): VoiceConfig {
         val json = JSONObject(jsonText)
-        val sampleRate = json.optJSONObject("audio")?.optInt("sample_rate", DEFAULT_SAMPLE_RATE)
-            ?: DEFAULT_SAMPLE_RATE
+        val sampleRate =
+            json.optJSONObject("audio")?.optInt("sample_rate", DEFAULT_SAMPLE_RATE)
+                ?: DEFAULT_SAMPLE_RATE
         val inf = json.optJSONObject("inference")
         // Clamp noise_scale for clean, stable cadence
         val noiseScale = (inf?.optDouble("noise_scale", 0.333) ?: 0.333).toFloat().coerceIn(0.05f, 1.0f)
@@ -168,14 +175,18 @@ class PiperTtsEngine(
      * Candidate names match historical file:// behavior:
      * `{stem}.json`, `{stem}.onnx.json`, `{fullName}.json`.
      */
-    internal fun readAdjacentSidecarJson(modelUri: Uri): String? {
-        return when (modelUri.scheme) {
-            "file", null -> readFileSidecarJson(modelUri)
-            "content" -> readContentSidecarJson(modelUri)
-            else -> {
-                Log.w(TAG, "Unsupported model URI scheme for Piper sidecar: ${modelUri.scheme}")
-                null
-            }
+    internal fun readAdjacentSidecarJson(modelUri: Uri): String? = when (modelUri.scheme) {
+        "file", null -> {
+            readFileSidecarJson(modelUri)
+        }
+
+        "content" -> {
+            readContentSidecarJson(modelUri)
+        }
+
+        else -> {
+            Log.w(TAG, "Unsupported model URI scheme for Piper sidecar: ${modelUri.scheme}")
+            null
         }
     }
 
@@ -184,7 +195,7 @@ class PiperTtsEngine(
         return listOf(
             "$stem.json",
             "$stem.onnx.json",
-            "$displayName.json"
+            "$displayName.json",
         )
     }
 
@@ -203,10 +214,11 @@ class PiperTtsEngine(
     }
 
     private fun readContentSidecarJson(modelUri: Uri): String? {
-        val displayName = queryDisplayName(modelUri) ?: run {
-            Log.w(TAG, "Could not resolve DISPLAY_NAME for Piper model uri=$modelUri")
-            return null
-        }
+        val displayName =
+            queryDisplayName(modelUri) ?: run {
+                Log.w(TAG, "Could not resolve DISPLAY_NAME for Piper model uri=$modelUri")
+                return null
+            }
         val names = sidecarCandidateNames(displayName)
 
         // Preferred: sibling documents under the same SAF tree
@@ -232,10 +244,11 @@ class PiperTtsEngine(
         val raw = modelUri.toString()
         for (name in names) {
             val encodedCandidate = Uri.encode(name)
-            val candidates = linkedSetOf(
-                raw.replace(displayName, name),
-                raw.replace(encodedName, encodedCandidate)
-            )
+            val candidates =
+                linkedSetOf(
+                    raw.replace(displayName, name),
+                    raw.replace(encodedName, encodedCandidate),
+                )
             for (c in candidates) {
                 if (c == raw) continue
                 openUriAsText(Uri.parse(c))?.let { return it }
@@ -246,27 +259,29 @@ class PiperTtsEngine(
         return null
     }
 
-    private fun queryDisplayName(uri: Uri): String? {
-        return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) cursor.getString(idx) else null
-                    } else null
+    private fun queryDisplayName(uri: Uri): String? = try {
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
                 }
-        } catch (e: Exception) {
-            Log.w(TAG, "DISPLAY_NAME query failed for $uri: ${e.message}")
-            null
-        } ?: uri.lastPathSegment?.substringAfterLast(':')
-    }
+            }
+    } catch (e: Exception) {
+        Log.w(TAG, "DISPLAY_NAME query failed for $uri: ${e.message}")
+        null
+    } ?: uri.lastPathSegment?.substringAfterLast(':')
 
-    private fun openUriAsText(uri: Uri): String? {
-        return try {
-            context.contentResolver.openInputStream(uri)?.bufferedReader().use { it?.readText() }
-        } catch (_: Exception) {
-            null
-        }
+    private fun openUriAsText(uri: Uri): String? = try {
+        context.contentResolver
+            .openInputStream(uri)
+            ?.bufferedReader()
+            .use { it?.readText() }
+    } catch (_: Exception) {
+        null
     }
 
     /**
@@ -275,7 +290,7 @@ class PiperTtsEngine(
     fun synthesizeToFile(
         text: String,
         modelUri: Uri?,
-        modelId: String = "piper_default"
+        modelId: String = "piper_default",
     ): File {
         val speakable = sanitizeForSpeech(text)
         if (speakable.isBlank()) {
@@ -293,7 +308,7 @@ class PiperTtsEngine(
             TAG,
             "Synthesized '${speakable.take(30)}...' to ${outputFile.absolutePath} " +
                 "(${wavBytes.size} bytes @ ${config.sampleRate} Hz, modelId=$modelId, " +
-                "maps=${config.phonemeIdMap.size}, uri=$modelUri)"
+                "maps=${config.phonemeIdMap.size}, uri=$modelUri)",
         )
         return outputFile
     }
@@ -305,12 +320,12 @@ class PiperTtsEngine(
         text: String,
         modelUri: Uri?,
         modelId: String = "piper_default",
-        config: VoiceConfig = getOrLoadConfig(modelUri, modelId)
+        config: VoiceConfig = getOrLoadConfig(modelUri, modelId),
     ): ByteArray {
         // Config is required first: empty phoneme maps must not produce the A4 "meh" tone.
         if (config.phonemeIdMap.isEmpty()) {
             throw MissingConfigException(
-                "Piper voice '$modelId' has empty phoneme_id_map; refusing to synthesize audio."
+                "Piper voice '$modelId' has empty phoneme_id_map; refusing to synthesize audio.",
             )
         }
         // Fail loud if URI-bound config drifted (cross-voice map mix-up).
@@ -318,18 +333,19 @@ class PiperTtsEngine(
         if (config.sourceUri != null && uriStr != null && config.sourceUri != uriStr) {
             throw MissingConfigException(
                 "Piper config URI mismatch for '$modelId': config from ${config.sourceUri} but synth uri=$uriStr. " +
-                    "Refusing to synthesize (would produce gibberish)."
+                    "Refusing to synthesize (would produce gibberish).",
             )
         }
 
         // Prefer a freshly loaded session when absent. Resident sessions may be corrupted after
         // LMKD reclaim under LLM memory pressure (1st OK, later garbage) — callers should unload
         // after TTS / before large LLM loads (InferencePipeline).
-        val session = if (modelUri != null) {
-            onnxEngine.getSession(modelId) ?: onnxEngine.loadSessionFromUri(modelId, modelUri)
-        } else {
-            onnxEngine.getSession(modelId)
-        }
+        val session =
+            if (modelUri != null) {
+                onnxEngine.getSession(modelId) ?: onnxEngine.loadSessionFromUri(modelId, modelUri)
+            } else {
+                onnxEngine.getSession(modelId)
+            }
 
         if (session != null) {
             try {
@@ -342,20 +358,20 @@ class PiperTtsEngine(
                 Log.e(TAG, "OOM during Piper synth for '$modelId' — fail loud (no gibberish fallback)", e)
                 throw IllegalStateException(
                     "Piper OOM for '$modelId' (likely LLM+TTS memory pressure). Retry after freeing models.",
-                    e
+                    e,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Piper neural inference failed (${e.message}); not using tone fallback.", e)
                 throw IllegalStateException(
                     "Piper neural inference failed for '$modelId': ${e.message}",
-                    e
+                    e,
                 )
             }
         }
 
         throw MissingConfigException(
             "Piper ONNX session not loaded for '$modelId' (uri=$modelUri). " +
-                "Re-register the voice or push onnx+json under app models storage."
+                "Re-register the voice or push onnx+json under app models storage.",
         )
     }
 
@@ -363,18 +379,24 @@ class PiperTtsEngine(
      * Fail loud on empty/absurdly short PCM — typical symptom of corrupted OrtSession after LMKD
      * or wrong sample-rate/map pairing. Prefer error over unintelligible playback.
      */
-    private fun validatePcmOrThrow(pcm: ByteArray, text: String, modelId: String, config: VoiceConfig) {
+    private fun validatePcmOrThrow(
+        pcm: ByteArray,
+        text: String,
+        modelId: String,
+        config: VoiceConfig,
+    ) {
         if (pcm.isEmpty()) {
             throw IllegalStateException("Piper returned empty PCM for '$modelId'")
         }
         // ~20ms of audio per character is a very loose lower bound for English speech.
-        val minBytes = (text.length * config.sampleRate * 2 * 0.02)
-            .toInt()
-            .coerceIn(512, config.sampleRate) // 0.25s..1s floor
+        val minBytes =
+            (text.length * config.sampleRate * 2 * 0.02)
+                .toInt()
+                .coerceIn(512, config.sampleRate) // 0.25s..1s floor
         if (text.length >= 12 && pcm.size < minBytes) {
             throw IllegalStateException(
                 "Piper PCM suspiciously short for '$modelId': ${pcm.size} bytes for ${text.length} chars " +
-                    "@ ${config.sampleRate} Hz (minExpected~$minBytes). Possible OOM/corrupt session — refuse play."
+                    "@ ${config.sampleRate} Hz (minExpected~$minBytes). Possible OOM/corrupt session — refuse play.",
             )
         }
     }
@@ -389,7 +411,11 @@ class PiperTtsEngine(
     /**
      * Executes ONNX tensor graph for Piper VITS model.
      */
-    private fun runPiperInference(session: OrtSession, text: String, config: VoiceConfig): ByteArray {
+    private fun runPiperInference(
+        session: OrtSession,
+        text: String,
+        config: VoiceConfig,
+    ): ByteArray {
         val env = onnxEngine.getEnvironment()
 
         // 1. Convert text to IPA phonemes and map to model token IDs via EnglishG2P
@@ -405,11 +431,12 @@ class PiperTtsEngine(
         val scales = floatArrayOf(config.noiseScale, config.lengthScale, config.noiseW)
         val scalesTensor = OnnxTensor.createTensor(env, java.nio.FloatBuffer.wrap(scales), longArrayOf(3))
 
-        val inputs = mutableMapOf<String, OnnxTensor>(
-            "input" to inputIdsTensor,
-            "input_lengths" to inputLengthsTensor,
-            "scales" to scalesTensor
-        )
+        val inputs =
+            mutableMapOf<String, OnnxTensor>(
+                "input" to inputIdsTensor,
+                "input_lengths" to inputLengthsTensor,
+                "scales" to scalesTensor,
+            )
 
         var sidTensor: OnnxTensor? = null
         if (session.inputNames.contains("sid")) {
@@ -419,8 +446,9 @@ class PiperTtsEngine(
 
         try {
             session.run(inputs).use { results ->
-                val outputTensor = results[0] as? OnnxTensor
-                ?: throw IllegalStateException("Piper ONNX returned no audio tensor")
+                val outputTensor =
+                    results[0] as? OnnxTensor
+                        ?: throw IllegalStateException("Piper ONNX returned no audio tensor")
                 val floatBuffer = outputTensor.floatBuffer
                 val sampleCount = floatBuffer.remaining()
 
@@ -440,11 +468,13 @@ class PiperTtsEngine(
         }
     }
 
-
     /**
      * Generates a pleasant synthetic tone PCM waveform matching text cadence for zero-weight fallback.
      */
-    private fun generateSyntheticTonePcm(text: String, sampleRate: Int = DEFAULT_SAMPLE_RATE): ByteArray {
+    private fun generateSyntheticTonePcm(
+        text: String,
+        sampleRate: Int = DEFAULT_SAMPLE_RATE,
+    ): ByteArray {
         val durationSeconds = (text.length * 0.05f).coerceIn(0.5f, 3.0f)
         val totalSamples = (sampleRate * durationSeconds).toInt()
         val byteBuffer = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
@@ -467,25 +497,39 @@ class PiperTtsEngine(
         pcmData: ByteArray,
         sampleRate: Int,
         channels: Int,
-        bitsPerSample: Int
+        bitsPerSample: Int,
     ): ByteArray {
         val totalDataLen = pcmData.size + 36
         val byteRate = sampleRate * channels * (bitsPerSample / 8)
         val header = ByteArray(44)
 
         // RIFF header
-        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+        header[0] = 'R'.code.toByte()
+        header[1] = 'I'.code.toByte()
+        header[2] = 'F'.code.toByte()
+        header[3] = 'F'.code.toByte()
         header[4] = (totalDataLen and 0xff).toByte()
         header[5] = ((totalDataLen shr 8) and 0xff).toByte()
         header[6] = ((totalDataLen shr 16) and 0xff).toByte()
         header[7] = ((totalDataLen shr 24) and 0xff).toByte()
-        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte(); header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
+        header[8] = 'W'.code.toByte()
+        header[9] = 'A'.code.toByte()
+        header[10] = 'V'.code.toByte()
+        header[11] = 'E'.code.toByte()
 
         // fmt chunk
-        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte(); header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
-        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0 // 16 for PCM
-        header[20] = 1; header[21] = 0 // Linear PCM
-        header[22] = channels.toByte(); header[23] = 0
+        header[12] = 'f'.code.toByte()
+        header[13] = 'm'.code.toByte()
+        header[14] = 't'.code.toByte()
+        header[15] = ' '.code.toByte()
+        header[16] = 16
+        header[17] = 0
+        header[18] = 0
+        header[19] = 0 // 16 for PCM
+        header[20] = 1
+        header[21] = 0 // Linear PCM
+        header[22] = channels.toByte()
+        header[23] = 0
         header[24] = (sampleRate and 0xff).toByte()
         header[25] = ((sampleRate shr 8) and 0xff).toByte()
         header[26] = ((sampleRate shr 16) and 0xff).toByte()
@@ -494,11 +538,16 @@ class PiperTtsEngine(
         header[29] = ((byteRate shr 8) and 0xff).toByte()
         header[30] = ((byteRate shr 16) and 0xff).toByte()
         header[31] = ((byteRate shr 24) and 0xff).toByte()
-        header[32] = (channels * (bitsPerSample / 8)).toByte(); header[33] = 0
-        header[34] = bitsPerSample.toByte(); header[35] = 0
+        header[32] = (channels * (bitsPerSample / 8)).toByte()
+        header[33] = 0
+        header[34] = bitsPerSample.toByte()
+        header[35] = 0
 
         // data chunk
-        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+        header[36] = 'd'.code.toByte()
+        header[37] = 'a'.code.toByte()
+        header[38] = 't'.code.toByte()
+        header[39] = 'a'.code.toByte()
         header[40] = (pcmData.size and 0xff).toByte()
         header[41] = ((pcmData.size shr 8) and 0xff).toByte()
         header[42] = ((pcmData.size shr 16) and 0xff).toByte()

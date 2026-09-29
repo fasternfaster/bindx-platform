@@ -4,15 +4,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ModalityIntentRouterTest {
-
     @Test
     fun textFollowUpAfterImageIsDirectText() {
-        val followUps = listOf(
-            "what color is the cat?",
-            "is that a picture of a cat?",
-            "please use /image next time",
-            "thanks"
-        )
+        val followUps =
+            listOf(
+                "what color is the cat?",
+                "is that a picture of a cat?",
+                "please use /image next time",
+                "thanks",
+            )
         for (prompt in followUps) {
             val decision = ModalityIntentRouter.analyze(prompt, hasImageAttachment = false, hubClient = null)
             assertTrue("$prompt should stay TEXT_LLM, was $decision", decision is RoutingDecision.DirectText)

@@ -45,14 +45,14 @@ internal fun ModelTuningHeader(
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = filePath,
                 fontSize = 11.sp,
                 color = Color(0xFF9E9E9E),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -62,49 +62,49 @@ internal fun ModelTuningHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(
                 checked = enabled,
-                onCheckedChange = onEnabledChange
+                onCheckedChange = onEnabledChange,
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = if (enabled) "Enabled" else "Disabled",
                 fontSize = 13.sp,
                 color = if (enabled) Color(0xFF81C784) else Color(0xFF9E9E9E),
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (onRename != null) {
                 IconButton(
                     onClick = onRename,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = "Rename Model",
                         tint = Color(0xFF00E676),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
             if (onDelete != null) {
                 IconButton(
                     onClick = onDelete,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
                         Icons.Default.Delete,
                         contentDescription = "Delete Model",
                         tint = Color(0xFFFF5252),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

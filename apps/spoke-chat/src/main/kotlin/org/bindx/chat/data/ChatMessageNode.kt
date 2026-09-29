@@ -1,8 +1,8 @@
 package org.bindx.chat.data
 
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.UUID
 
 data class AttachmentItem(
     val id: String = UUID.randomUUID().toString(),
@@ -12,7 +12,7 @@ data class AttachmentItem(
     val extractedText: String? = null,
     val sizeBytes: Long = 0,
     val sourceKind: String = "unknown",
-    val sourceLabel: String? = null
+    val sourceLabel: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -26,18 +26,16 @@ data class AttachmentItem(
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): AttachmentItem {
-            return AttachmentItem(
-                id = obj.optString("id", UUID.randomUUID().toString()),
-                name = obj.optString("name", "file"),
-                mimeType = obj.optString("mimeType", "text/plain"),
-                uriString = if (obj.isNull("uriString")) null else obj.optString("uriString"),
-                extractedText = if (obj.isNull("extractedText")) null else obj.optString("extractedText"),
-                sizeBytes = obj.optLong("sizeBytes", 0L),
-                sourceKind = obj.optString("sourceKind", "unknown").ifBlank { "unknown" },
-                sourceLabel = if (obj.isNull("sourceLabel")) null else obj.optString("sourceLabel").ifBlank { null }
-            )
-        }
+        fun fromJson(obj: JSONObject): AttachmentItem = AttachmentItem(
+            id = obj.optString("id", UUID.randomUUID().toString()),
+            name = obj.optString("name", "file"),
+            mimeType = obj.optString("mimeType", "text/plain"),
+            uriString = if (obj.isNull("uriString")) null else obj.optString("uriString"),
+            extractedText = if (obj.isNull("extractedText")) null else obj.optString("extractedText"),
+            sizeBytes = obj.optLong("sizeBytes", 0L),
+            sourceKind = obj.optString("sourceKind", "unknown").ifBlank { "unknown" },
+            sourceLabel = if (obj.isNull("sourceLabel")) null else obj.optString("sourceLabel").ifBlank { null },
+        )
     }
 }
 
@@ -60,7 +58,7 @@ data class MessageNode(
     var loadDurationMs: Long = 0L,
     var tokensPerSec: Float = 0f,
     var promptTokens: Int = 0,
-    var completionTokens: Int = 0
+    var completionTokens: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -125,7 +123,7 @@ data class MessageNode(
                 loadDurationMs = obj.optLong("loadDurationMs", 0L),
                 tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
                 promptTokens = obj.optInt("promptTokens", 0),
-                completionTokens = obj.optInt("completionTokens", 0)
+                completionTokens = obj.optInt("completionTokens", 0),
             )
         }
     }

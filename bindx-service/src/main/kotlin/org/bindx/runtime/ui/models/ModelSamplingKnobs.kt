@@ -48,7 +48,7 @@ internal fun ModelSamplingKnobs(
         TuningKnobLabel(
             title = "Longest answer allowed",
             valueText = "${maxTokens.toInt()}",
-            help = "Caps how long a single reply can be"
+            help = "Caps how long a single reply can be",
         )
         Slider(
             value = maxTokens,
@@ -56,12 +56,12 @@ internal fun ModelSamplingKnobs(
             valueRange = ModelTuningPrefs.MAX_TOKENS_MIN.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
             colors = SliderDefaults.colors(
                 thumbColor = Color(0xFFAB47BC),
-                activeTrackColor = Color(0xFFAB47BC)
-            )
+                activeTrackColor = Color(0xFFAB47BC),
+            ),
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text("256", fontSize = 10.sp, color = Color.Gray)
             Text("Default: ${ModelTuningPrefs.DEFAULT_MAX_TOKENS}", fontSize = 10.sp, color = Color(0xFF81C784))
@@ -77,20 +77,23 @@ internal fun ModelSamplingKnobs(
                 .clickable { onAdvancedExpandedChange(!advancedExpanded) }
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 "Advanced (optional)",
                 color = Color(0xFF80D8FF),
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+                fontSize = 13.sp,
             )
             Icon(
-                if (advancedExpanded) Icons.Default.KeyboardArrowUp
-                else Icons.Default.KeyboardArrowDown,
+                if (advancedExpanded) {
+                    Icons.Default.KeyboardArrowUp
+                } else {
+                    Icons.Default.KeyboardArrowDown
+                },
                 contentDescription = if (advancedExpanded) "Collapse advanced" else "Expand advanced",
                 tint = Color(0xFF80D8FF),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp),
             )
         }
         AnimatedVisibility(visible = advancedExpanded) {
@@ -100,7 +103,7 @@ internal fun ModelSamplingKnobs(
                         title = "Creativity",
                         valueText = String.format("%.2f", temperature),
                         help = "Lower = more focused/predictable; higher = more varied",
-                        technicalAlias = "temperature"
+                        technicalAlias = "temperature",
                     )
                     Slider(
                         value = temperature,
@@ -109,8 +112,8 @@ internal fun ModelSamplingKnobs(
                         steps = 199,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFFEF5350),
-                            activeTrackColor = Color(0xFFEF5350)
-                        )
+                            activeTrackColor = Color(0xFFEF5350),
+                        ),
                     )
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TEMPERATURE}", fontSize = 11.sp, color = Color.Gray)
                     ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
@@ -121,7 +124,7 @@ internal fun ModelSamplingKnobs(
                         title = "Word choice variety",
                         valueText = "${topK.toInt()}",
                         help = "How many word options the model considers",
-                        technicalAlias = "top_k"
+                        technicalAlias = "top_k",
                     )
                     Slider(
                         value = topK,
@@ -130,8 +133,8 @@ internal fun ModelSamplingKnobs(
                         steps = ModelTuningPrefs.TOP_K_MAX - ModelTuningPrefs.TOP_K_MIN - 1,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFFFFA726),
-                            activeTrackColor = Color(0xFFFFA726)
-                        )
+                            activeTrackColor = Color(0xFFFFA726),
+                        ),
                     )
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_K}", fontSize = 11.sp, color = Color.Gray)
                 }
@@ -141,7 +144,7 @@ internal fun ModelSamplingKnobs(
                         title = "Answer focus",
                         valueText = String.format("%.2f", topP),
                         help = "How narrowly to pick words",
-                        technicalAlias = "top_p"
+                        technicalAlias = "top_p",
                     )
                     Slider(
                         value = topP,
@@ -150,8 +153,8 @@ internal fun ModelSamplingKnobs(
                         steps = 99,
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFF26C6DA),
-                            activeTrackColor = Color(0xFF26C6DA)
-                        )
+                            activeTrackColor = Color(0xFF26C6DA),
+                        ),
                     )
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_P}", fontSize = 11.sp, color = Color.Gray)
                 }

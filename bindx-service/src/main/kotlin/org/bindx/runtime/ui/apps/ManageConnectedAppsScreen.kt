@@ -28,7 +28,7 @@ fun ManageConnectedAppsScreen(
     apps: List<AuthorizedApp>,
     onBack: () -> Unit,
     onManageApp: (AuthorizedApp) -> Unit,
-    onRevokeApp: (AuthorizedApp) -> Unit
+    onRevokeApp: (AuthorizedApp) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -44,10 +44,10 @@ fun ManageConnectedAppsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141A22))
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF141A22)),
             )
         },
-        containerColor = Color(0xFF0F141C)
+        containerColor = Color(0xFF0F141C),
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -55,13 +55,13 @@ fun ManageConnectedAppsScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)
+            contentPadding = PaddingValues(vertical = 16.dp),
         ) {
             item {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1B232E)),
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFF2C3847))
+                    border = BorderStroke(1.dp, Color(0xFF2C3847)),
                 ) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(24.dp))
@@ -70,7 +70,7 @@ fun ManageConnectedAppsScreen(
                             "Control which applications have access to on-device LLM, Vision, TTS, and STT inference engines. You retain full authority to block apps, set token quotas, or allow cloud fallback.",
                             fontSize = 12.sp,
                             color = Color(0xFFB0BEC5),
-                            lineHeight = 16.sp
+                            lineHeight = 16.sp,
                         )
                     }
                 }
@@ -81,7 +81,7 @@ fun ManageConnectedAppsScreen(
                     Text(
                         "No applications connected yet.",
                         color = Color.Gray,
-                        modifier = Modifier.padding(16.dp)
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
             } else {
@@ -91,11 +91,11 @@ fun ManageConnectedAppsScreen(
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(
                             1.dp,
-                            if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF2C3847)
+                            if (appItem.isBlocked) Color(0xFFFF5252) else Color(0xFF2C3847),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onManageApp(appItem) }
+                            .clickable { onManageApp(appItem) },
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,19 +107,19 @@ fun ManageConnectedAppsScreen(
                                             text = appItem.appName,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
-                                            fontSize = 15.sp
+                                            fontSize = 15.sp,
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = if (appItem.isBlocked) Color(0xFF421D1D) else Color(0xFF1B3828)
+                                            color = if (appItem.isBlocked) Color(0xFF421D1D) else Color(0xFF1B3828),
                                         ) {
                                             Text(
                                                 text = if (appItem.isBlocked) "Blocked" else "Authorized",
                                                 color = if (appItem.isBlocked) Color(0xFFFF8A80) else Color(0xFF00E676),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
                                     }
@@ -127,14 +127,14 @@ fun ManageConnectedAppsScreen(
                                     Text(
                                         text = appItem.packageName,
                                         fontSize = 11.sp,
-                                        color = Color(0xFF90A4AE)
+                                        color = Color(0xFF90A4AE),
                                     )
                                 }
                                 OutlinedButton(
                                     onClick = { onRevokeApp(appItem) },
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.6f))
+                                    border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.6f)),
                                 ) {
                                     Text("Revoke", fontSize = 12.sp, color = Color(0xFFFF5252), fontWeight = FontWeight.SemiBold)
                                 }
@@ -150,7 +150,7 @@ fun ManageConnectedAppsScreen(
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 for (mod in appItem.allowedModalities.split(",").filter { it.isNotBlank() }) {
                                     ModalityChip(modality = mod.trim(), compact = true)
@@ -161,17 +161,17 @@ fun ManageConnectedAppsScreen(
                             // Token Quota & Cloud Fallback
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
                                     text = "Daily Quota: ${appItem.dailyTokenQuota} tokens",
                                     fontSize = 11.sp,
-                                    color = Color(0xFF90A4AE)
+                                    color = Color(0xFF90A4AE),
                                 )
                                 Text(
                                     text = if (appItem.allowCloudFallback) "Cloud Fallback: Allowed" else "Cloud Fallback: Disabled",
                                     fontSize = 11.sp,
-                                    color = if (appItem.allowCloudFallback) Color(0xFF80D8FF) else Color(0xFF78909C)
+                                    color = if (appItem.allowCloudFallback) Color(0xFF80D8FF) else Color(0xFF78909C),
                                 )
                             }
                         }

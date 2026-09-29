@@ -34,7 +34,7 @@ internal fun ModelMetadataCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF252525)),
-        shape = RoundedCornerShape(10.dp)
+        shape = RoundedCornerShape(10.dp),
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Model Specifications & Metadata", fontWeight = FontWeight.Bold, color = Color(0xFF80D8FF), fontSize = 12.sp)
@@ -45,7 +45,7 @@ internal fun ModelMetadataCard(
                     ModalityChipsRow(
                         primaryModality = modality,
                         modalitiesCsv = modalitiesCsv.ifBlank { null },
-                        compact = true
+                        compact = true,
                     )
                 } else {
                     Text("Unclassified", fontSize = 11.sp, color = Color(0xFFFFCC80))
@@ -55,32 +55,32 @@ internal fun ModelMetadataCard(
             Text(
                 "• Weights Size: ${sizeBytes / (1024 * 1024)} MB ($sizeBytes bytes)",
                 fontSize = 11.sp,
-                color = Color(0xFFB0BEC5)
+                color = Color(0xFFB0BEC5),
             )
             Text(
                 "• Model file: $filePath",
                 fontSize = 10.sp,
                 color = Color(0xFF78909C),
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
             )
             if (hasSidecar && sidecarNames.isNotEmpty()) {
                 Text(
                     "• Sidecar JSON: ${sidecarNames.joinToString(", ")}",
                     fontSize = 11.sp,
-                    color = Color(0xFF81C784)
+                    color = Color(0xFF81C784),
                 )
             } else if (!hasSidecar) {
                 Text(
                     "• Sidecar JSON: none detected beside weights",
                     fontSize = 11.sp,
-                    color = Color(0xFFFFB74D)
+                    color = Color(0xFFFFB74D),
                 )
             }
             Text(
                 "• Native context window: $contextWindow tokens",
                 fontSize = 11.sp,
-                color = Color(0xFFB0BEC5)
+                color = Color(0xFFB0BEC5),
             )
         }
     }

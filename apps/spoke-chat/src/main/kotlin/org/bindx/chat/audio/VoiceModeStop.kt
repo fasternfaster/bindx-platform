@@ -30,8 +30,10 @@ internal class VoiceModeStop(
         var continuous: Boolean
         var recording: Boolean
         var discarded: Boolean
+
         /** Drop the mic buffer. Does not cancel an in-flight Whisper job. */
         fun discardRecord()
+
         /** Stop streaming and the device recognizer. Does not leave continuous mode by itself. */
         fun stopSession()
         fun abandonFocus()
@@ -70,8 +72,12 @@ internal class VoiceModeStop(
         host.discarded = false
         host.recording = false
         // Streaming Lane 4: close PCM so Sherpa can emit Final (do not cancel collect).
-        try { voip.current?.onPcmCaptured = null } catch (_: Exception) {}
-        try { stream.pcmChannel?.close() } catch (_: Exception) {}
+        try {
+            voip.current?.onPcmCaptured = null
+        } catch (_: Exception) {}
+        try {
+            stream.pcmChannel?.close()
+        } catch (_: Exception) {}
     }
 
     /** Leave voice mode and throw away audio that has not been transcribed. */
@@ -79,7 +85,9 @@ internal class VoiceModeStop(
         host.discarded = true
         host.recording = false
         stream.stop()
-        try { hubBatch.transcribeJob?.cancel() } catch (_: Exception) {}
+        try {
+            hubBatch.transcribeJob?.cancel()
+        } catch (_: Exception) {}
         hubBatch.transcribeJob = null
         host.discardRecord()
         barge.stopBargeInMonitor(releaseRecord = true)
@@ -109,8 +117,12 @@ internal class VoiceModeStop(
                     batch?.join()
                 }
             } catch (_: Exception) {
-                try { activeStream?.cancel() } catch (_: Exception) {}
-                try { batch?.cancel() } catch (_: Exception) {}
+                try {
+                    activeStream?.cancel()
+                } catch (_: Exception) {}
+                try {
+                    batch?.cancel()
+                } catch (_: Exception) {}
             } finally {
                 withContext(Dispatchers.Main) {
                     val seed = barge.lastBargeConfirmText?.trim().orEmpty()

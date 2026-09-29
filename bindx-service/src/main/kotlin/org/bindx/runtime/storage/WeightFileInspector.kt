@@ -1,7 +1,5 @@
 package org.bindx.runtime.storage
 
-import org.bindx.core.Modality
-import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
@@ -12,6 +10,8 @@ import java.nio.charset.StandardCharsets
 import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import org.bindx.core.Modality
+import org.json.JSONObject
 
 /**
  * Reads architecture / tensor metadata from a weight file. Does not inspect filenames.
@@ -31,7 +31,7 @@ internal object WeightFileInspector {
     data class WeightFileInfo(
         val primaryModality: String = Modality.TEXT_LLM,
         val modalities: Set<String> = emptySet(),
-        val architecture: String? = null
+        val architecture: String? = null,
     )
 
     /**
@@ -54,21 +54,42 @@ internal object WeightFileInspector {
         val architecture: String?,
         val projectorType: String?,
         val embeddingLength: Int?,
-        val projectionDim: Int?
+        val projectionDim: Int?,
     )
 
     /**
      * Returns the routing modality for the given file, or null if not determinable.
      * Handles .gguf, .safetensors, and .litertlm; returns null for all other extensions.
      */
-    fun inspect(input: InputStream, fileName: String): String? {
+    fun inspect(
+        input: InputStream,
+        fileName: String,
+    ): String? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return try {
             when (ext) {
-                "gguf" -> inspectGguf(input)?.modality ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) || fileName.contains("turbo", ignoreCase = true)) Modality.TEXT_TO_IMAGE else null
-                "safetensors" -> inspectSafetensors(input)
-                "litertlm", "tflite" -> inspectWeightFile(input, fileName)?.primaryModality
-                else -> null
+                "gguf" -> {
+                    inspectGguf(input)?.modality
+                        ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) ||
+                            fileName.contains("turbo", ignoreCase = true)
+                        ) {
+                            Modality.TEXT_TO_IMAGE
+                        } else {
+                            null
+                        }
+                }
+
+                "safetensors" -> {
+                    inspectSafetensors(input)
+                }
+
+                "litertlm", "tflite" -> {
+                    inspectWeightFile(input, fileName)?.primaryModality
+                }
+
+                else -> {
+                    null
+                }
             }
         } catch (_: Exception) {
             null
@@ -79,30 +100,48 @@ internal object WeightFileInspector {
      * Inspects a weight file or bundle for modality and capability metadata.
      * Supports .gguf, .safetensors, and .litertlm containers.
      */
-    fun inspectWeightFile(input: InputStream, fileName: String): WeightFileInfo? {
+    fun inspectWeightFile(
+        input: InputStream,
+        fileName: String,
+    ): WeightFileInfo? {
         val ext = fileName.substringAfterLast('.', "").lowercase()
         return try {
             when (ext) {
-                "litertlm", "tflite" -> inspectLiteRtLm(input)
-                "gguf" -> inspectGguf(input)?.let {
-                    val mod = it.modality ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) || fileName.contains("turbo", ignoreCase = true)) {
-                        Modality.TEXT_TO_IMAGE
-                    } else {
-                        Modality.TEXT_LLM
+                "litertlm", "tflite" -> {
+                    inspectLiteRtLm(input)
+                }
+
+                "gguf" -> {
+                    inspectGguf(input)?.let {
+                        val mod =
+                            it.modality
+                                ?: if (fileName.contains("sd", ignoreCase = true) || fileName.contains("diffusion", ignoreCase = true) ||
+                                    fileName.contains("turbo", ignoreCase = true)
+                                ) {
+                                    Modality.TEXT_TO_IMAGE
+                                } else {
+                                    Modality.TEXT_LLM
+                                }
+                        WeightFileInfo(
+                            primaryModality = mod,
+                            modalities = setOf(mod),
+                            architecture = it.architecture,
+                        )
                     }
-                    WeightFileInfo(
-                        primaryModality = mod,
-                        modalities = setOf(mod),
-                        architecture = it.architecture
-                    )
                 }
-                "safetensors" -> inspectSafetensors(input)?.let {
-                    WeightFileInfo(
-                        primaryModality = it,
-                        modalities = setOf(it)
-                    )
+
+                "safetensors" -> {
+                    inspectSafetensors(input)?.let {
+                        WeightFileInfo(
+                            primaryModality = it,
+                            modalities = setOf(it),
+                        )
+                    }
                 }
-                else -> null
+
+                else -> {
+                    null
+                }
             }
         } catch (_: Exception) {
             null
@@ -119,21 +158,28 @@ internal object WeightFileInspector {
         if (ext == "litertlm" || ext == "tflite") {
             try {
                 ZipFile(file).use { zip ->
-                    val entries = zip.entries().asSequence().map { it.name.lowercase() }.toList()
-                    val hasVision = entries.any {
-                        it.contains("vision_encoder") || it.contains("image_preprocessor") ||
-                            it.contains("visual") || it.contains("vision_adapter")
-                    }
-                    val hasAudio = entries.any {
-                        it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
-                            it.contains("audio_adapter")
-                    }
+                    val entries =
+                        zip
+                            .entries()
+                            .asSequence()
+                            .map { it.name.lowercase() }
+                            .toList()
+                    val hasVision =
+                        entries.any {
+                            it.contains("vision_encoder") || it.contains("image_preprocessor") ||
+                                it.contains("visual") || it.contains("vision_adapter")
+                        }
+                    val hasAudio =
+                        entries.any {
+                            it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
+                                it.contains("audio_adapter")
+                        }
                     val modalities = mutableSetOf(Modality.TEXT_LLM)
                     if (hasVision) modalities.add(Modality.VISION)
                     if (hasAudio) modalities.add(Modality.STT)
                     return WeightFileInfo(
                         primaryModality = Modality.TEXT_LLM,
-                        modalities = modalities
+                        modalities = modalities,
                     )
                 }
             } catch (_: ZipException) {
@@ -154,7 +200,10 @@ internal object WeightFileInspector {
      * Reads at most [MAX_KV] pairs; stops early when all four target keys are found.
      * Returns null for non-.gguf files or if the header is unreadable.
      */
-    fun inspectGgufInfo(input: InputStream, fileName: String): GgufInfo? {
+    fun inspectGgufInfo(
+        input: InputStream,
+        fileName: String,
+    ): GgufInfo? {
         if (!fileName.endsWith(".gguf", ignoreCase = true)) return null
         return try {
             inspectGguf(input)
@@ -183,22 +232,27 @@ internal object WeightFileInspector {
                 key == "general.architecture" && type == GGUF_TYPE_STRING -> {
                     architecture = reader.readString() ?: return null
                 }
+
                 key == "clip.projector_type" && type == GGUF_TYPE_STRING -> {
                     projectorType = reader.readString() ?: return null
                 }
+
                 // clip.vision.projection_dim: projector output size; may be 0 in older conversions.
                 key == "clip.vision.projection_dim" && (type == 4 || type == 5) -> {
                     projectionDim = reader.readU32().toInt()
                 }
+
                 // <arch>.embedding_length: read the first occurrence; no need to know arch first.
                 // For base models this is the LLM hidden size. For mmproj files this is the
                 // vision encoder's internal embedding (only projectionDim is used for matching).
                 embeddingLength == null && key.endsWith(".embedding_length") && (type == 4 || type == 5) -> {
                     embeddingLength = reader.readU32().toInt()
                 }
+
                 embeddingLength == null && key.endsWith(".embedding_length") && (type == 10 || type == 11) -> {
                     embeddingLength = reader.readU64().toInt()
                 }
+
                 else -> {
                     if (!reader.skipValue(type)) return null
                 }
@@ -206,7 +260,9 @@ internal object WeightFileInspector {
             // Early exit once all four target fields are collected
             if (architecture != null && projectorType != null &&
                 embeddingLength != null && projectionDim != null
-            ) break
+            ) {
+                break
+            }
         }
 
         return GgufInfo(
@@ -214,7 +270,7 @@ internal object WeightFileInspector {
             architecture = architecture,
             projectorType = projectorType,
             embeddingLength = embeddingLength,
-            projectionDim = projectionDim
+            projectionDim = projectionDim,
         )
     }
 
@@ -231,7 +287,12 @@ internal object WeightFileInspector {
             offset += n
         }
         val header = JSONObject(String(headerBytes, StandardCharsets.UTF_8))
-        val keys = header.keys().asSequence().map { it.lowercase() }.toList()
+        val keys =
+            header
+                .keys()
+                .asSequence()
+                .map { it.lowercase() }
+                .toList()
         if (keys.any { it.contains("diffusion") || it.startsWith("unet") || it.contains("vae") }) {
             return Modality.TEXT_TO_IMAGE
         }
@@ -267,9 +328,12 @@ internal object WeightFileInspector {
         }
 
         if (isLiteRtLmMagic) {
-            val metaLen = if (totalRead >= 32) {
-                ByteBuffer.wrap(header, 24, 8).order(ByteOrder.LITTLE_ENDIAN).long
-            } else 0L
+            val metaLen =
+                if (totalRead >= 32) {
+                    ByteBuffer.wrap(header, 24, 8).order(ByteOrder.LITTLE_ENDIAN).long
+                } else {
+                    0L
+                }
             val readLen = if (metaLen in 1..10_000_000) minOf(metaLen.toInt(), 512 * 1024) else 65536
             val metaBuf = ByteArray(readLen)
             var metaRead = 0
@@ -279,16 +343,18 @@ internal object WeightFileInspector {
                 metaRead += r
             }
             val metaStr = String(metaBuf, 0, metaRead, StandardCharsets.ISO_8859_1).lowercase()
-            val hasVision = metaStr.contains("vision_encoder") || metaStr.contains("image_preprocessor") ||
-                metaStr.contains("visual") || metaStr.contains("vision_adapter") || metaStr.contains("end_of_vision")
-            val hasAudio = metaStr.contains("audio_encoder") || metaStr.contains("audio_adapter") ||
-                metaStr.contains("audio_preprocessor") || metaStr.contains("end_of_audio")
+            val hasVision =
+                metaStr.contains("vision_encoder") || metaStr.contains("image_preprocessor") ||
+                    metaStr.contains("visual") || metaStr.contains("vision_adapter") || metaStr.contains("end_of_vision")
+            val hasAudio =
+                metaStr.contains("audio_encoder") || metaStr.contains("audio_adapter") ||
+                    metaStr.contains("audio_preprocessor") || metaStr.contains("end_of_audio")
             val modalities = mutableSetOf(Modality.TEXT_LLM)
             if (hasVision) modalities.add(Modality.VISION)
             if (hasAudio) modalities.add(Modality.STT)
             return WeightFileInfo(
                 primaryModality = Modality.TEXT_LLM,
-                modalities = modalities
+                modalities = modalities,
             )
         }
 
@@ -302,12 +368,15 @@ internal object WeightFileInspector {
             fbRead += r
         }
         val fbStr = String(fallbackBuf, 0, fbRead, StandardCharsets.ISO_8859_1).lowercase()
-        val hasVision = fbStr.contains("vision_encoder") || fbStr.contains("image_preprocessor") ||
-            fbStr.contains("visual") || fbStr.contains("vision_adapter")
-        val hasAudio = fbStr.contains("audio_encoder") || fbStr.contains("audio_adapter") ||
-            fbStr.contains("audio_preprocessor")
-        val hasLlm = fbStr.contains("prefill_decode") || fbStr.contains("embedder") ||
-            fbStr.contains("tflite") || fbStr.contains("model_type")
+        val hasVision =
+            fbStr.contains("vision_encoder") || fbStr.contains("image_preprocessor") ||
+                fbStr.contains("visual") || fbStr.contains("vision_adapter")
+        val hasAudio =
+            fbStr.contains("audio_encoder") || fbStr.contains("audio_adapter") ||
+                fbStr.contains("audio_preprocessor")
+        val hasLlm =
+            fbStr.contains("prefill_decode") || fbStr.contains("embedder") ||
+                fbStr.contains("tflite") || fbStr.contains("model_type")
         if (!hasVision && !hasAudio && !hasLlm) {
             return null
         }
@@ -316,15 +385,20 @@ internal object WeightFileInspector {
         if (hasAudio) modalities.add(Modality.STT)
         return WeightFileInfo(
             primaryModality = Modality.TEXT_LLM,
-            modalities = modalities
+            modalities = modalities,
         )
     }
 
-    private fun inspectZipStream(initialHeader: ByteArray, initialLen: Int, input: InputStream): WeightFileInfo {
-        val combined = SequenceInputStream(
-            ByteArrayInputStream(initialHeader, 0, initialLen),
-            input
-        )
+    private fun inspectZipStream(
+        initialHeader: ByteArray,
+        initialLen: Int,
+        input: InputStream,
+    ): WeightFileInfo {
+        val combined =
+            SequenceInputStream(
+                ByteArrayInputStream(initialHeader, 0, initialLen),
+                input,
+            )
         val entries = mutableListOf<String>()
         try {
             ZipInputStream(combined).use { zis ->
@@ -339,24 +413,28 @@ internal object WeightFileInspector {
         } catch (_: Exception) {
             // ignore
         }
-        val hasVision = entries.any {
-            it.contains("vision_encoder") || it.contains("image_preprocessor") ||
-                it.contains("visual") || it.contains("vision_adapter")
-        }
-        val hasAudio = entries.any {
-            it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
-                it.contains("audio_adapter")
-        }
+        val hasVision =
+            entries.any {
+                it.contains("vision_encoder") || it.contains("image_preprocessor") ||
+                    it.contains("visual") || it.contains("vision_adapter")
+            }
+        val hasAudio =
+            entries.any {
+                it.contains("audio_encoder") || it.contains("audio_preprocessor") ||
+                    it.contains("audio_adapter")
+            }
         val modalities = mutableSetOf(Modality.TEXT_LLM)
         if (hasVision) modalities.add(Modality.VISION)
         if (hasAudio) modalities.add(Modality.STT)
         return WeightFileInfo(
             primaryModality = Modality.TEXT_LLM,
-            modalities = modalities
+            modalities = modalities,
         )
     }
 
-    private class LittleEndianReader(private val input: InputStream) {
+    private class LittleEndianReader(
+        private val input: InputStream,
+    ) {
         fun readU32(): Long {
             val b = readExact(4)
             return (b[0].toLong() and 0xFF) or
@@ -380,14 +458,27 @@ internal object WeightFileInspector {
 
         fun skipValue(type: Int): Boolean {
             return when (type) {
-                0, 1, 7 -> skip(1)
-                2, 3 -> skip(2)
-                4, 5, 6 -> skip(4)
-                10, 11, 12 -> skip(8)
+                0, 1, 7 -> {
+                    skip(1)
+                }
+
+                2, 3 -> {
+                    skip(2)
+                }
+
+                4, 5, 6 -> {
+                    skip(4)
+                }
+
+                10, 11, 12 -> {
+                    skip(8)
+                }
+
                 GGUF_TYPE_STRING -> {
                     val len = readU64()
                     if (len < 0 || len > MAX_STRING) false else skip(len.toInt())
                 }
+
                 GGUF_TYPE_ARRAY -> {
                     val elemType = readU32().toInt()
                     val count = readU64()
@@ -395,7 +486,10 @@ internal object WeightFileInspector {
                     repeat(count.toInt()) { if (!skipValue(elemType)) return false }
                     true
                 }
-                else -> false
+
+                else -> {
+                    false
+                }
             }
         }
 

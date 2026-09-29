@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 fun TaxonomyLegendCard() {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2A38)),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(12.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -17,11 +17,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.data.db.LocalModelEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.data.db.LocalModelEntity
 
 @Composable
 fun StarterModelsDialog(
@@ -31,7 +31,7 @@ fun StarterModelsDialog(
     coroutineScope: CoroutineScope,
     onDismiss: () -> Unit,
     onOpenManager: () -> Unit,
-    onRescan: () -> Unit
+    onRescan: () -> Unit,
 ) {
     val downloadingStarterModels = remember { mutableStateMapOf<String, Boolean>() }
     val completedStarterModels = remember { mutableStateMapOf<String, Boolean>() }
@@ -50,14 +50,14 @@ fun StarterModelsDialog(
                 Text(
                     "Verified models under 500MB designed for on-device inference without cloud access:",
                     fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5)
+                    color = Color(0xFFB0BEC5),
                 )
 
                 val starterList = listOf(
                     Triple("Qwen 2.5 0.5B Instruct", "398 MB • Text LLM", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
                     Triple("BK-SDM-Tiny LCM", "320 MB • Text-to-Image", "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"),
                     Triple("Whisper Tiny STT", "75 MB • Speech Recognition", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"),
-                    Triple("Piper Voice en_US", "35 MB • Neural TTS", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx")
+                    Triple("Piper Voice en_US", "35 MB • Neural TTS", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"),
                 )
 
                 starterList.forEach { (name, desc, url) ->
@@ -76,12 +76,12 @@ fun StarterModelsDialog(
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = Color(0xFF262626),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier.padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color.White)
@@ -90,36 +90,36 @@ fun StarterModelsDialog(
                             if (isAlreadyInstalled) {
                                 Surface(
                                     shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF1B3828)
+                                    color = Color(0xFF1B3828),
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Icon(
                                             Icons.Default.CheckCircle,
                                             contentDescription = "Installed",
                                             tint = Color(0xFF00E676),
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Ready",
                                             color = Color(0xFF81C784),
                                             fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
                                         )
                                     }
                                 }
                             } else if (isDownloading) {
                                 Box(
                                     modifier = Modifier.size(32.dp),
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(16.dp),
                                         strokeWidth = 2.dp,
-                                        color = Color(0xFF00E676)
+                                        color = Color(0xFF00E676),
                                     )
                                 }
                             } else {
@@ -154,13 +154,13 @@ fun StarterModelsDialog(
                                             onRescan()
                                         }
                                     },
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(32.dp),
                                 ) {
                                     Icon(
                                         Icons.Default.Download,
                                         contentDescription = "Download",
                                         tint = Color(0xFF00E676),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             }
@@ -176,14 +176,14 @@ fun StarterModelsDialog(
                         onDismiss()
                         onOpenManager()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
                 ) {
                     Text("Open BindX Manager", fontWeight = FontWeight.Bold)
                 }
             } else {
                 Button(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
                 ) {
                     Text("Done", fontWeight = FontWeight.Bold)
                 }
@@ -196,6 +196,6 @@ fun StarterModelsDialog(
                 }
             }
         },
-        containerColor = Color(0xFF1E1E1E)
+        containerColor = Color(0xFF1E1E1E),
     )
 }

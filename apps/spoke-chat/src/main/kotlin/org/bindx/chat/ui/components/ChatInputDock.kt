@@ -41,14 +41,14 @@ fun ChatInputDock(
     onSendClick: () -> Unit,
     onStopClick: () -> Unit,
     hasLocalVision: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     var showAttachMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         // Attachment preview chips
         AnimatedVisibility(visible = attachments.isNotEmpty()) {
@@ -56,30 +56,30 @@ fun ChatInputDock(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(attachments, key = { it.id }) { item ->
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFF262626),
-                        border = BorderStroke(1.dp, Color(0xFF383838))
+                        border = BorderStroke(1.dp, Color(0xFF383838)),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 if (item.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
                                 contentDescription = null,
                                 tint = Color(0xFF64B5F6),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = item.name,
                                 fontSize = 12.sp,
                                 color = Color.White,
-                                maxLines = 1
+                                maxLines = 1,
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
@@ -88,7 +88,7 @@ fun ChatInputDock(
                                 tint = Color(0xFF9E9E9E),
                                 modifier = Modifier
                                     .size(14.dp)
-                                    .clickable { onRemoveAttachment(item.id) }
+                                    .clickable { onRemoveAttachment(item.id) },
                             )
                         }
                     }
@@ -101,31 +101,31 @@ fun ChatInputDock(
             shape = RoundedCornerShape(26.dp),
             color = Color(0xFF1E1E1E),
             border = BorderStroke(1.dp, Color(0xFF333333)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier
                     .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
                     .fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Plus / Attachment Button
                 Box {
                     IconButton(
                         onClick = { showAttachMenu = true },
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(40.dp),
                     ) {
                         Icon(
                             Icons.Default.Add,
                             contentDescription = "Attach",
                             tint = Color(0xFFB0BEC5),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(22.dp),
                         )
                     }
 
                     DropdownMenu(
                         expanded = showAttachMenu,
-                        onDismissRequest = { showAttachMenu = false }
+                        onDismissRequest = { showAttachMenu = false },
                     ) {
                         DropdownMenuItem(
                             text = {
@@ -142,7 +142,7 @@ fun ChatInputDock(
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.CameraAlt, contentDescription = null, tint = if (hasLocalVision) Color(0xFF80D8FF) else Color.Gray)
-                            }
+                            },
                         )
                         DropdownMenuItem(
                             text = { Text("Attach Document (.txt, .md, code)") },
@@ -152,7 +152,7 @@ fun ChatInputDock(
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color(0xFF81C784))
-                            }
+                            },
                         )
                         DropdownMenuItem(
                             text = {
@@ -169,7 +169,7 @@ fun ChatInputDock(
                             },
                             leadingIcon = {
                                 Icon(Icons.Default.Image, contentDescription = null, tint = if (hasLocalVision) Color(0xFF64B5F6) else Color.Gray)
-                            }
+                            },
                         )
                     }
                 }
@@ -182,7 +182,7 @@ fun ChatInputDock(
                         Text(
                             if (isListening) "Listening..." else "Ask anything...",
                             fontSize = 14.sp,
-                            color = if (isListening) Color(0xFF81C784) else Color(0xFF757575)
+                            color = if (isListening) Color(0xFF81C784) else Color(0xFF757575),
                         )
                     },
                     modifier = Modifier
@@ -193,16 +193,16 @@ fun ChatInputDock(
                         unfocusedContainerColor = Color.Transparent,
                         disabledContainerColor = Color.Transparent,
                         focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
+                        unfocusedIndicatorColor = Color.Transparent,
                     ),
                     maxLines = 5,
                     keyboardOptions = KeyboardOptions(
                         imeAction = ImeAction.Send,
-                        keyboardType = KeyboardType.Text
+                        keyboardType = KeyboardType.Text,
                     ),
                     keyboardActions = KeyboardActions(
-                        onSend = { onSendClick() }
-                    )
+                        onSend = { onSendClick() },
+                    ),
                 )
 
                 // Voice / Mic Button
@@ -211,13 +211,13 @@ fun ChatInputDock(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (isListening) Color(0xFF2E7D32) else Color.Transparent)
+                        .background(if (isListening) Color(0xFF2E7D32) else Color.Transparent),
                 ) {
                     Icon(
                         if (isListening) Icons.Default.Mic else Icons.Default.MicNone,
                         contentDescription = "Voice Input",
                         tint = if (isListening) Color.White else Color(0xFFB0BEC5),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
@@ -230,13 +230,13 @@ fun ChatInputDock(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF422121))
+                            .background(Color(0xFF422121)),
                     ) {
                         Icon(
                             Icons.Default.Stop,
                             contentDescription = "Stop",
                             tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 } else {
@@ -247,17 +247,18 @@ fun ChatInputDock(
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(
-                                if (inputText.isNotBlank() || attachments.isNotEmpty())
+                                if (inputText.isNotBlank() || attachments.isNotEmpty()) {
                                     Color(0xFF1E88E5)
-                                else
+                                } else {
                                     Color(0xFF2A2A2A)
-                            )
+                                },
+                            ),
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send",
                             tint = if (inputText.isNotBlank() || attachments.isNotEmpty()) Color.White else Color(0xFF616161),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }

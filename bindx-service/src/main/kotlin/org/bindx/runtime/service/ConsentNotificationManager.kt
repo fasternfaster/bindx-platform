@@ -9,13 +9,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.delay
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.ui.ConsentActivity
 import org.bindx.runtime.ui.components.drawableToBitmap
-import kotlinx.coroutines.delay
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Coalesces rapid per-modality consent probes into one heads-up + one dialog,
@@ -29,6 +29,7 @@ class ConsentNotificationManager(private val context: Context) {
     companion object {
         /** Brief window so Chat's TEXT/TTS/STT probes land in one dialog. */
         private const val COALESCE_MS = 450L
+
         /** Avoid stacking multiple ConsentActivity instances for the same package. */
         private const val RELAUNCH_GUARD_MS = 2500L
 
@@ -38,9 +39,7 @@ class ConsentNotificationManager(private val context: Context) {
         private val coalesceRunnables = ConcurrentHashMap<String, Runnable>()
         private val lastActivityLaunchMs = ConcurrentHashMap<String, Long>()
 
-        fun peekPendingModalities(packageName: String): List<String> {
-            return pendingModalities[packageName]?.toList()?.sorted() ?: emptyList()
-        }
+        fun peekPendingModalities(packageName: String): List<String> = pendingModalities[packageName]?.toList()?.sorted() ?: emptyList()
 
         fun clearPending(packageName: String) {
             pendingModalities.remove(packageName)
@@ -52,14 +51,14 @@ class ConsentNotificationManager(private val context: Context) {
         packageName: String,
         certHash: String,
         appName: String,
-        modality: String
+        modality: String,
     ): Intent = createConsentIntent(packageName, certHash, appName, listOf(modality))
 
     fun createConsentIntent(
         packageName: String,
         certHash: String,
         appName: String,
-        modalities: List<String>
+        modalities: List<String>,
     ): Intent {
         val cleaned = modalities.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val primary = cleaned.firstOrNull() ?: "TEXT_LLM"
@@ -73,8 +72,7 @@ class ConsentNotificationManager(private val context: Context) {
         }
     }
 
-    fun getPendingModalities(packageName: String): List<String> =
-        peekPendingModalities(packageName)
+    fun getPendingModalities(packageName: String): List<String> = peekPendingModalities(packageName)
 
     fun clearPendingModalities(packageName: String) {
         clearPending(packageName)
@@ -91,7 +89,7 @@ class ConsentNotificationManager(private val context: Context) {
             packageName = auth.packageName,
             certHash = auth.certHash,
             appName = auth.appName,
-            modalities = modalities
+            modalities = modalities,
         )
 
         postConsentNotification(auth, consentIntent, modalities)
@@ -106,7 +104,7 @@ class ConsentNotificationManager(private val context: Context) {
                 packageName = auth.packageName,
                 certHash = auth.certHash,
                 appName = auth.appName,
-                modalities = latest
+                modalities = latest,
             )
             // Refresh notification with the final modality list.
             postConsentNotification(auth, intent, latest)
@@ -132,7 +130,7 @@ class ConsentNotificationManager(private val context: Context) {
         packageName: String,
         certHash: String,
         requiredModality: String? = null,
-        timeoutMs: Long = 600_000L
+        timeoutMs: Long = 600_000L,
     ): AuthorizedApp? {
         val startTime = System.currentTimeMillis()
         while (System.currentTimeMillis() - startTime < timeoutMs) {
@@ -151,14 +149,14 @@ class ConsentNotificationManager(private val context: Context) {
     fun postConsentNotification(
         auth: AppAuthenticator.AuthResult.RequiresConsent,
         consentIntent: Intent,
-        modalities: List<String> = emptyList()
+        modalities: List<String> = emptyList(),
     ) {
         try {
             val pendingIntent = PendingIntent.getActivity(
                 context,
                 auth.packageName.hashCode(),
                 consentIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
             val mods = modalities.ifEmpty {
@@ -181,8 +179,8 @@ class ConsentNotificationManager(private val context: Context) {
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
                         "${auth.appName} is requesting: $modSummary.\n" +
-                            "Tap to review Have/Need status and approve once."
-                    )
+                            "Tap to review Have/Need status and approve once.",
+                    ),
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setFullScreenIntent(pendingIntent, true)
@@ -220,7 +218,7 @@ class ConsentNotificationManager(private val context: Context) {
                 context,
                 9999,
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
             val notification = NotificationCompat.Builder(context, BindXApplication.AUTH_CHANNEL_ID)
@@ -230,8 +228,8 @@ class ConsentNotificationManager(private val context: Context) {
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
                         "No neural models installed for ${friendlyModalityLabel(modality)}. " +
-                            "Tap to open BindX and select a model folder or import local models."
-                    )
+                            "Tap to open BindX and select a model folder or import local models.",
+                    ),
                 )
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
@@ -257,7 +255,7 @@ class ConsentNotificationManager(private val context: Context) {
                 context,
                 1001,
                 intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
             val text = "Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."
@@ -280,14 +278,15 @@ class ConsentNotificationManager(private val context: Context) {
         }
     }
 
-    private fun loadAppBitmap(packageName: String): android.graphics.Bitmap? {
-        return try {
-            val icon = context.packageManager.getApplicationIcon(packageName)
-            if (icon is BitmapDrawable && icon.bitmap != null) icon.bitmap
-            else drawableToBitmap(icon)
-        } catch (_: Exception) {
-            null
+    private fun loadAppBitmap(packageName: String): android.graphics.Bitmap? = try {
+        val icon = context.packageManager.getApplicationIcon(packageName)
+        if (icon is BitmapDrawable && icon.bitmap != null) {
+            icon.bitmap
+        } else {
+            drawableToBitmap(icon)
         }
+    } catch (_: Exception) {
+        null
     }
 
     private fun friendlyModalityLabel(modality: String): String = when (modality.uppercase()) {

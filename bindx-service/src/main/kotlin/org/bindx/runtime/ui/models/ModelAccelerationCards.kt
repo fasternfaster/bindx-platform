@@ -29,23 +29,23 @@ private val ACCEL_OPTIONS = listOf(
     Triple(
         AccelerationPreference.AUTO,
         "Auto (Recommended)",
-        "Adaptive cascade: selects Hexagon NPU for AOT models, Adreno GPU OpenCL for standard bundles, or CPU."
+        "Adaptive cascade: selects Hexagon NPU for AOT models, Adreno GPU OpenCL for standard bundles, or CPU.",
     ),
     Triple(
         AccelerationPreference.PREFER_GPU,
         "Prefer GPU (Adreno OpenCL)",
-        "Fastest for standard LiteRT bundles. Direct OpenCL shader execution."
+        "Fastest for standard LiteRT bundles. Direct OpenCL shader execution.",
     ),
     Triple(
         AccelerationPreference.PREFER_NPU,
         "Prefer NPU (Qualcomm Hexagon)",
-        "Highest power efficiency. If model lacks AOT QNN subgraphs, LiteRT falls back to runtime compiler plugin."
+        "Highest power efficiency. If model lacks AOT QNN subgraphs, LiteRT falls back to runtime compiler plugin.",
     ),
     Triple(
         AccelerationPreference.CPU_ONLY,
         "CPU Only (NEON Vectorized)",
-        "Bypasses all GPU/NPU drivers. Highest compatibility; prevents GPU thermal throttling."
-    )
+        "Bypasses all GPU/NPU drivers. Highest compatibility; prevents GPU thermal throttling.",
+    ),
 )
 
 /** Hardware acceleration radio cards. */
@@ -63,7 +63,7 @@ internal fun ModelAccelerationCards(
                 AccelerationPreference.PREFER_NPU -> "NPU"
                 AccelerationPreference.CPU_ONLY -> "CPU Only"
             },
-            help = "Choose execution target or let BindX pick the fastest"
+            help = "Choose execution target or let BindX pick the fastest",
         )
         Spacer(modifier = Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -72,27 +72,27 @@ internal fun ModelAccelerationCards(
                 Card(
                     shape = RoundedCornerShape(10.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) Color(0xFF1B2A32) else Color(0xFF252525)
+                        containerColor = if (isSelected) Color(0xFF1B2A32) else Color(0xFF252525),
                     ),
                     border = BorderStroke(
                         1.dp,
-                        if (isSelected) Color(0xFF00B0FF) else Color(0xFF37474F)
+                        if (isSelected) Color(0xFF00B0FF) else Color(0xFF37474F),
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onSelected(option) }
+                        .clickable { onSelected(option) },
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
                             selected = isSelected,
                             onClick = { onSelected(option) },
                             colors = RadioButtonDefaults.colors(
                                 selectedColor = Color(0xFF00B0FF),
-                                unselectedColor = Color.Gray
-                            )
+                                unselectedColor = Color.Gray,
+                            ),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -100,14 +100,14 @@ internal fun ModelAccelerationCards(
                                 text = title,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                                 fontSize = 13.sp,
-                                color = if (isSelected) Color(0xFF80D8FF) else Color.White
+                                color = if (isSelected) Color(0xFF80D8FF) else Color.White,
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = desc,
                                 fontSize = 11.sp,
                                 color = if (isSelected) Color(0xFFB0BEC5) else Color.Gray,
-                                lineHeight = 14.sp
+                                lineHeight = 14.sp,
                             )
                         }
                     }

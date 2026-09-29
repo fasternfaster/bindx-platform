@@ -38,7 +38,7 @@ android {
 }
 
 dependencies {
-    
+
     implementation(libs.bindx.client)
 
     implementation(libs.androidx.core.ktx)
@@ -59,7 +59,6 @@ dependencies {
 
     testImplementation(libs.junit)
 }
-
 
 // Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
 apply(from = rootProject.file("keystore/debug-signing.gradle"))

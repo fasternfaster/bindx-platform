@@ -28,19 +28,19 @@ fun ChatSettingsSheet(
     onThinkingExpandedChange: (Boolean) -> Unit,
     warnCloudSpeechFallback: Boolean = true,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF1E1E1E),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Tune, contentDescription = null, tint = Color(0xFF64B5F6), modifier = Modifier.size(24.dp))
@@ -54,7 +54,7 @@ fun ChatSettingsSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Show Performance Metrics", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -64,7 +64,7 @@ fun ChatSettingsSheet(
                 Switch(
                     checked = showMetrics,
                     onCheckedChange = onShowMetricsChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -72,7 +72,7 @@ fun ChatSettingsSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Auto-Compress Context", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -82,7 +82,7 @@ fun ChatSettingsSheet(
                 Switch(
                     checked = autoCompress,
                     onCheckedChange = onAutoCompressChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -90,7 +90,7 @@ fun ChatSettingsSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Thinking Bubble Expanded", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -100,7 +100,7 @@ fun ChatSettingsSheet(
                 Switch(
                     checked = thinkingExpandedByDefault,
                     onCheckedChange = onThinkingExpandedChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -108,7 +108,7 @@ fun ChatSettingsSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Warn on Cloud Speech Fallback", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
@@ -118,7 +118,7 @@ fun ChatSettingsSheet(
                 Switch(
                     checked = warnCloudSpeechFallback,
                     onCheckedChange = onWarnCloudSpeechFallbackChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676))
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }
 
@@ -138,8 +138,8 @@ fun ChatSettingsSheet(
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         focusedBorderColor = Color(0xFF4285F4),
-                        unfocusedBorderColor = Color(0xFF444444)
-                    )
+                        unfocusedBorderColor = Color(0xFF444444),
+                    ),
                 )
             }
 

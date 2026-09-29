@@ -12,8 +12,9 @@ package org.bindx.runtime.engine
 enum class ModalityEvictAction {
     /** Keep the other modality resident. */
     KEEP,
+
     /** Unload the other modality to free headroom. */
-    EVICT
+    EVICT,
 }
 
 data class ModalityResidencySnapshot(
@@ -22,12 +23,12 @@ data class ModalityResidencySnapshot(
     /** Bytes we still need to bring in (0 when the target model is already warm). */
     val bytesToLoad: Long = 0L,
     /** Heuristic resident size of the modality that could be evicted (0 if none). */
-    val otherResidentBytes: Long = 0L
+    val otherResidentBytes: Long = 0L,
 )
 
 data class ModalityResidencyDecision(
     val action: ModalityEvictAction,
-    val reason: String
+    val reason: String,
 )
 
 object ModalityResidencyPolicy {
@@ -49,13 +50,13 @@ object ModalityResidencyPolicy {
         if (snap.otherResidentBytes <= 0L) {
             return ModalityResidencyDecision(
                 ModalityEvictAction.KEEP,
-                "no other modality resident"
+                "no other modality resident",
             )
         }
         if (snap.lowMemory) {
             return ModalityResidencyDecision(
                 ModalityEvictAction.EVICT,
-                "lowMemory=true"
+                "lowMemory=true",
             )
         }
         val need = snap.bytesToLoad + LOAD_SAFETY_MARGIN_BYTES
@@ -64,12 +65,12 @@ object ModalityResidencyPolicy {
             return if (snap.availMemBytes >= CORESIDENCY_MIN_AVAIL_BYTES) {
                 ModalityResidencyDecision(
                     ModalityEvictAction.KEEP,
-                    "availMem=${snap.availMemBytes} >= coresidency floor $CORESIDENCY_MIN_AVAIL_BYTES (warm target)"
+                    "availMem=${snap.availMemBytes} >= coresidency floor $CORESIDENCY_MIN_AVAIL_BYTES (warm target)",
                 )
             } else {
                 ModalityResidencyDecision(
                     ModalityEvictAction.EVICT,
-                    "availMem=${snap.availMemBytes} below coresidency floor $CORESIDENCY_MIN_AVAIL_BYTES (warm target)"
+                    "availMem=${snap.availMemBytes} below coresidency floor $CORESIDENCY_MIN_AVAIL_BYTES (warm target)",
                 )
             }
         }
@@ -77,19 +78,19 @@ object ModalityResidencyPolicy {
         if (snap.availMemBytes >= need && snap.availMemBytes >= CORESIDENCY_MIN_AVAIL_BYTES) {
             return ModalityResidencyDecision(
                 ModalityEvictAction.KEEP,
-                "availMem=${snap.availMemBytes} fits need=$need without eviction"
+                "availMem=${snap.availMemBytes} fits need=$need without eviction",
             )
         }
         // Evicting other may free enough to fit.
         if (snap.availMemBytes + snap.otherResidentBytes >= need) {
             return ModalityResidencyDecision(
                 ModalityEvictAction.EVICT,
-                "availMem=${snap.availMemBytes} need=$need; evict other=${snap.otherResidentBytes} to fit"
+                "availMem=${snap.availMemBytes} need=$need; evict other=${snap.otherResidentBytes} to fit",
             )
         }
         return ModalityResidencyDecision(
             ModalityEvictAction.EVICT,
-            "availMem=${snap.availMemBytes} still tight even after other=${snap.otherResidentBytes} (need=$need)"
+            "availMem=${snap.availMemBytes} still tight even after other=${snap.otherResidentBytes} (need=$need)",
         )
     }
 }

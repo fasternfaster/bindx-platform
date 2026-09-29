@@ -4,28 +4,28 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.ImageGenerationParams
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
 import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenFrame
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
-import kotlinx.coroutines.flow.first
-import org.bindx.core.InferenceRequest
-import org.bindx.core.ImageGenerationParams
-import org.bindx.core.InferenceAck
-import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.privacy.AuditRetention
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import java.util.UUID
 
 /**
  * BroadcastReceiver for automated ADB-driven integration tests.
@@ -77,24 +77,31 @@ class TestControlReceiver : BroadcastReceiver() {
             ACTION_TEST_IPC_PIPE_NORMAL -> {
                 scope.launch { runSprint5PipeNormal(context, app) }
             }
+
             ACTION_TEST_IPC_PIPE_TRUNCATE -> {
                 runSprint5PipeTruncate()
             }
+
             ACTION_TEST_IPC_PIPE_MISMATCH -> {
                 runSprint5PipeMismatch()
             }
+
             ACTION_TEST_IPC_KILL_MID_TURN -> {
                 scope.launch { runSprint5KillMidTurn(context, app) }
             }
+
             ACTION_TEST_IPC_BG_CLEAN_DEATH -> {
                 runSprint5BgCleanDeath(context)
             }
+
             ACTION_TEST_IPC_LOW_MEM_NOTIF -> {
                 runSprint5LowMemoryNotification(context)
             }
+
             ACTION_TEST_IPC_003, ACTION_TEST_IPC_003_ALT -> {
                 scope.launch { runIpc003(context, app) }
             }
+
             ACTION_TEST_IPC_002, ACTION_TEST_IPC_002_ALT -> {
                 scope.launch {
                     try {
@@ -125,7 +132,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             }
                             val resolved = TextPipeHelper.resolvePrompt(pipedReq)
                             pass50k = resolved == prompt50k
-                            Log.i("TC-IPC-002", "Test 1 50k tokens: ${if(pass50k) "PASS" else "FAIL"} roundtrip ${resolved.length} chars")
+                            Log.i("TC-IPC-002", "Test 1 50k tokens: ${if (pass50k) "PASS" else "FAIL"} roundtrip ${resolved.length} chars")
                         } catch (e: Exception) {
                             Log.e("TC-IPC-002", "Test 1 FAILED: ${e.message}", e)
                         }
@@ -151,7 +158,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             Log.i("TC-IPC-002", "Test 2 piped: prompt empty=${pipedReq2.prompt.isEmpty()}, hasFd=${pipedReq2.promptPipe != null}")
                             val resolved2 = TextPipeHelper.resolvePrompt(pipedReq2)
                             pass2MB = resolved2 == prompt2MB
-                            Log.i("TC-IPC-002", "Test 2 2MB (exit criteria): ${if(pass2MB) "PASS" else "FAIL"} roundtrip ${resolved2.length} chars, $size2MB bytes")
+                            Log.i("TC-IPC-002", "Test 2 2MB (exit criteria): ${if (pass2MB) "PASS" else "FAIL"} roundtrip ${resolved2.length} chars, $size2MB bytes")
                         } catch (e: Exception) {
                             Log.e("TC-IPC-002", "Test 2 FAILED: ${e.message}", e)
                         }
@@ -177,7 +184,7 @@ class TestControlReceiver : BroadcastReceiver() {
                                 requestId = "ipc-binder-test-${System.currentTimeMillis()}",
                                 prompt = testPrompt,
                                 modality = org.bindx.core.Modality.TEXT_LLM,
-                                textParams = TextGenerationParams(maxTokens = 1)
+                                textParams = TextGenerationParams(maxTokens = 1),
                             )
 
                             val effectiveRequest = if (TextPipeHelper.shouldUsePipe(testPrompt)) {
@@ -256,7 +263,9 @@ class TestControlReceiver : BroadcastReceiver() {
                                         } else {
                                             passBinder = binderError == null
                                         }
-                                        try { service.cancelInference(effectiveRequest.requestId) } catch (_: Exception) {}
+                                        try {
+                                            service.cancelInference(effectiveRequest.requestId)
+                                        } catch (_: Exception) {}
                                     } catch (e: Exception) {
                                         if (e.toString().contains("TransactionTooLarge")) {
                                             binderError = "TransactionTooLargeException"
@@ -267,15 +276,19 @@ class TestControlReceiver : BroadcastReceiver() {
                                         }
                                     }
                                 }
-                                try { app.unbindService(conn) } catch (_: Exception) {}
-                                try { effectiveRequest.promptPipe?.close() } catch (_: Exception) {}
+                                try {
+                                    app.unbindService(conn)
+                                } catch (_: Exception) {}
+                                try {
+                                    effectiveRequest.promptPipe?.close()
+                                } catch (_: Exception) {}
                             }
 
                             if (binderError == null && !passBinder) {
                                 passBinder = effectiveRequest.promptPipe != null
                             }
 
-                            Log.i("TC-IPC-002", "Test 3 Real Binder IPC: ${if(passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")
+                            Log.i("TC-IPC-002", "Test 3 Real Binder IPC: ${if (passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")
                         } catch (e: Exception) {
                             Log.e("TC-IPC-002", "Test 3 Binder FAILED: ${e.message}", e)
                             binderError = e.message
@@ -289,13 +302,13 @@ class TestControlReceiver : BroadcastReceiver() {
                             Log.e(TAG, "TEST_IPC_002_FAILED: Some tests failed - 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
                             Log.e("TC-IPC-002", "=== FAIL === 50k=$pass50k 2MB=$pass2MB binder=$passBinder")
                         }
-
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_IPC_002_FAILED: ${e.message}", e)
                         Log.e("TC-IPC-002", "=== FAIL === Exception: ${e.message}")
                     }
                 }
             }
+
             ACTION_FAST_WIPE_MODELS -> {
                 scope.launch {
                     val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -309,7 +322,9 @@ class TestControlReceiver : BroadcastReceiver() {
                         val uri = android.net.Uri.parse(uriStr)
                         val dir = if (uri.scheme == "file" || uri.scheme == null) {
                             java.io.File(uri.path ?: uriStr)
-                        } else null
+                        } else {
+                            null
+                        }
                         if (dir != null && dir.exists()) {
                             dir.listFiles()?.forEach { file ->
                                 if (!file.name.endsWith(".ignore") && !file.isDirectory) {
@@ -323,6 +338,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "FAST_WIPE_COMPLETE: Renamed $renamedCount files to .ignore. Database cleared (0 models).")
                 }
             }
+
             ACTION_RESTORE_MODELS -> {
                 scope.launch {
                     val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -336,7 +352,9 @@ class TestControlReceiver : BroadcastReceiver() {
                         val uri = android.net.Uri.parse(uriStr)
                         val dir = if (uri.scheme == "file" || uri.scheme == null) {
                             java.io.File(uri.path ?: uriStr)
-                        } else null
+                        } else {
+                            null
+                        }
                         if (dir != null && dir.exists()) {
                             dir.listFiles()?.forEach { file ->
                                 if (file.name.endsWith(".ignore") && !file.isDirectory) {
@@ -353,6 +371,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "RESTORE_COMPLETE: Restored $restoredCount files. ${finalized.size} models indexed.")
                 }
             }
+
             ACTION_ACTUAL_WIPE_MODELS -> {
                 scope.launch {
                     val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -366,7 +385,9 @@ class TestControlReceiver : BroadcastReceiver() {
                         val uri = android.net.Uri.parse(uriStr)
                         val dir = if (uri.scheme == "file" || uri.scheme == null) {
                             java.io.File(uri.path ?: uriStr)
-                        } else null
+                        } else {
+                            null
+                        }
                         if (dir != null && dir.exists()) {
                             dir.listFiles()?.forEach { file ->
                                 if (file.deleteRecursively()) deletedCount++
@@ -377,6 +398,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "ACTUAL_WIPE_COMPLETE: Deleted $deletedCount items. Database cleared.")
                 }
             }
+
             ACTION_CONFIGURE_FOLDER -> {
                 val rawUri = intent.getStringExtra(EXTRA_FOLDER_URI) ?: "file:///sdcard/Documents/LLM Models"
                 val uriStr = if (!rawUri.contains("://")) "file://$rawUri" else rawUri
@@ -396,6 +418,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "CONFIGURE_COMPLETE: ${finalized.size} models indexed from $uriStr")
                 }
             }
+
             ACTION_CLEAR_AUDIT_LOGS -> {
                 scope.launch {
                     app.database.inferenceAuditDao().clearAllLogs()
@@ -409,12 +432,14 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "CLEARED_AUDIT_LOGS: inference_audit_logs emptied; deleted $deleted tts_audio files")
                 }
             }
+
             ACTION_CLEAR_MODELS -> {
                 scope.launch {
                     app.database.localModelDao().clearAll()
                     Log.i(TAG, "CLEARED_MODELS: All model entries removed from database")
                 }
             }
+
             ACTION_REVOKE_APP -> {
                 val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: "org.bindx.chat"
                 scope.launch {
@@ -422,12 +447,14 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "Revoked authorization for app: $pkg")
                 }
             }
+
             ACTION_CLEAR_ALL_AUTH -> {
                 scope.launch {
                     app.database.authorizedAppDao().clearAll()
                     Log.i(TAG, "Cleared all authorized apps")
                 }
             }
+
             ACTION_RESCAN_MODELS -> {
                 scope.launch {
                     val prefs = app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -449,6 +476,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     Log.i(TAG, "RESCAN_COMPLETE: ${finalized.size} models indexed. Discovered: ${finalized.map { "${it.displayName}(${it.modality})" }}")
                 }
             }
+
             ACTION_GRANT_APP -> {
                 val pkg = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: "org.bindx.chat"
                 val modalities = intent.getStringExtra("modalities") ?: "TEXT_LLM,TTS"
@@ -460,12 +488,13 @@ class TestControlReceiver : BroadcastReceiver() {
                             certHash = cert,
                             appName = "Sample Spoke Chat",
                             allowedModalities = modalities,
-                            expiresAt = 0L
-                        )
+                            expiresAt = 0L,
+                        ),
                     )
                     Log.i(TAG, "GRANT_COMPLETE: Granted modalities '$modalities' to $pkg")
                 }
             }
+
             ACTION_TEST_TTS -> {
                 val text = intent.getStringExtra("text") ?: "BindX on device speech synthesis is operational."
                 scope.launch {
@@ -489,6 +518,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     }
                 }
             }
+
             ACTION_TEST_STT -> {
                 val text = intent.getStringExtra("text") ?: "Hello from BindX."
                 val wavPath = intent.getStringExtra("wav_path")
@@ -567,7 +597,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             app,
                             promptUri,
                             requestId,
-                            forceRetain = true
+                            forceRetain = true,
                         )
                         val promptTokens = (pcm.samples.size / org.bindx.runtime.audio.WavPcm.WHISPER_RATE).coerceAtLeast(1)
                         val completionTokens = (transcript.length / 4).coerceAtLeast(1)
@@ -583,20 +613,21 @@ class TestControlReceiver : BroadcastReceiver() {
                                 promptTokens = promptTokens,
                                 completionTokens = completionTokens,
                                 routeUsed = "${sttModel.displayName} (whisper.cpp)",
-                                durationMs = dur
-                            )
+                                durationMs = dur,
+                            ),
                         )
                         Log.i(
                             TAG,
                             "TEST_STT_SUCCESS: model=${sttModel.displayName} wav=${wavFile.name} " +
                                 "samples=${pcm.samples.size} dur=${dur}ms hits=$hits/${tokens.size} " +
-                                "transcript='$transcript' session=$sessionId"
+                                "transcript='$transcript' session=$sessionId",
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_STT_FAILED: ${e.message}", e)
                     }
                 }
             }
+
             ACTION_TEST_SHERPA_STT, ACTION_TEST_SHERPA_STT_ALT -> {
                 val fixturePath = intent.getStringExtra("fixture")
                 val modelDirOverride = intent.getStringExtra("model_dir")
@@ -609,7 +640,7 @@ class TestControlReceiver : BroadcastReceiver() {
                                 java.io.File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
                                 java.io.File("/sdcard/Android/data/org.bindx.runtime/files/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
                                 java.io.File(app.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                                java.io.File(app.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile")
+                                java.io.File(app.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
                             )
                             candidates.find { it.isDirectory && java.io.File(it, "tokens.txt").exists() }
                                 ?: candidates.first()
@@ -687,13 +718,14 @@ class TestControlReceiver : BroadcastReceiver() {
                             TAG,
                             "TEST_SHERPA_STT_SUCCESS: samples=${samples.size} chunks=${latencies.size} " +
                                 "avgLatencyMs=${String.format("%.2f", avgLatency)} partialsCount=${partialsEmitted.size} " +
-                                "transcript='$finalTranscript'"
+                                "transcript='$finalTranscript'",
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_SHERPA_STT_FAILED: ${e.message}", e)
                     }
                 }
             }
+
             ACTION_TEST_AUDIO_STREAM, ACTION_TEST_AUDIO_STREAM_ALT -> {
                 val fixturePath = intent.getStringExtra("fixture") ?: "/sdcard/Documents/LLM Models/benchmark_fixture.wav"
                 val preferredModelId = intent.getStringExtra("modelId")
@@ -733,8 +765,8 @@ class TestControlReceiver : BroadcastReceiver() {
                                 certHash = selfCert,
                                 appName = "BindX Runtime",
                                 allowedModalities = "TEXT_LLM,TTS,STT",
-                                expiresAt = 0L
-                            )
+                                expiresAt = 0L,
+                            ),
                         )
                         app.database.authorizedAppDao().insertOrUpdate(
                             AuthorizedApp(
@@ -742,8 +774,8 @@ class TestControlReceiver : BroadcastReceiver() {
                                 certHash = "TEST_AUDIO_STREAM",
                                 appName = "Sample Spoke Chat",
                                 allowedModalities = "TEXT_LLM,TTS,STT",
-                                expiresAt = 0L
-                            )
+                                expiresAt = 0L,
+                            ),
                         )
 
                         val keepVoice = intent.getBooleanExtra("keep_user_voice", true)
@@ -755,7 +787,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             sessionId = "stream-test-session",
                             prompt = "",
                             modality = org.bindx.core.Modality.STT,
-                            preferredModelId = preferredModelId
+                            preferredModelId = preferredModelId,
                         )
 
                         val partialsEmitted = mutableListOf<String>()
@@ -826,7 +858,7 @@ class TestControlReceiver : BroadcastReceiver() {
                                 pcmData = chunkData,
                                 isLast = isLast,
                                 sequenceNumber = seq++,
-                                timestampMs = System.currentTimeMillis()
+                                timestampMs = System.currentTimeMillis(),
                             )
                             service.streamAudioChunk(requestId, chunk)
                             offset = end
@@ -854,13 +886,14 @@ class TestControlReceiver : BroadcastReceiver() {
 
                         Log.i(
                             TAG,
-                            "TEST_AUDIO_STREAM_SUCCESS: chunks=$seq partials=${partialsEmitted.size} transcript='$finalTranscript'"
+                            "TEST_AUDIO_STREAM_SUCCESS: chunks=$seq partials=${partialsEmitted.size} transcript='$finalTranscript'",
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: ${e.message}", e)
                     }
                 }
             }
+
             ACTION_TEST_INFERENCE -> {
                 val modelId = intent.getStringExtra("modelId")
                 val prompt = intent.getStringExtra("prompt") ?: "hi"
@@ -887,7 +920,7 @@ class TestControlReceiver : BroadcastReceiver() {
                         steps = stepsExtra,
                         cfgScale = cfgExtra,
                         seed = seedExtra,
-                        negativePrompt = negPromptExtra
+                        negativePrompt = negPromptExtra,
                     )
                 } else {
                     null
@@ -900,7 +933,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             Intent(context, BindXService::class.java).apply {
                                 action = BindXService.ACTION_ELEVATE_FOREGROUND
                                 putExtra(BindXService.EXTRA_APP_NAME, "Automated Test")
-                            }
+                            },
                         )
                     } catch (e: Exception) {
                         Log.w(TAG, "Failed elevating to foreground: ${e.message}")
@@ -931,7 +964,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             certHash = "TEST_HARNESS",
                             appName = "Automated Test Harness",
                             allowedModalities = "TEXT_LLM,TTS,STT,TEXT_TO_IMAGE",
-                            expiresAt = 0L
+                            expiresAt = 0L,
                         )
                         val attachFrame = intent.getBooleanExtra("frame", false)
                         var request = org.bindx.core.InferenceRequest(
@@ -943,7 +976,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             preferredModelId = modelId,
                             allowCloudFallback = false,
                             textParams = TextGenerationParams(maxTokens = maxTokens),
-                            imageParams = imageParamsExtra
+                            imageParams = imageParamsExtra,
                         )
                         mappedFrame = if (attachFrame && modality == Modality.TEXT_LLM) {
                             val rgba = rgba(8, 8)
@@ -995,23 +1028,29 @@ class TestControlReceiver : BroadcastReceiver() {
                             onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
                             onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") },
                             frame = mappedFrame,
-                            tokenPipe = pipe[1]
+                            tokenPipe = pipe[1],
                         )
                     } catch (e: Exception) {
-                        try { mappedFrame?.close() } catch (_: Exception) {}
+                        try {
+                            mappedFrame?.close()
+                        } catch (_: Exception) {}
                         Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
                     } finally {
                         try {
                             context.startService(
                                 Intent(context, BindXService::class.java).apply {
                                     action = BindXService.ACTION_DROP_FOREGROUND
-                                }
+                                },
                             )
                         } catch (_: Exception) {}
                         if (bound) {
-                            try { app.unbindService(conn) } catch (_: Exception) {}
+                            try {
+                                app.unbindService(conn)
+                            } catch (_: Exception) {}
                         }
-                        try { pendingResult.finish() } catch (_: Exception) {}
+                        try {
+                            pendingResult.finish()
+                        } catch (_: Exception) {}
                     }
                 }
             }
@@ -1026,7 +1065,7 @@ class TestControlReceiver : BroadcastReceiver() {
             val localReq = InferenceRequest(
                 requestId = UUID.randomUUID().toString(),
                 prompt = "4k",
-                modality = Modality.TEXT_LLM
+                modality = Modality.TEXT_LLM,
             )
             val attached = FrameMemoryHelper.attach(localReq, fourK, FrameMemoryHelper.MAX_WIDTH, FrameMemoryHelper.MAX_HEIGHT)
             val memory = attached.frameMemory ?: throw IllegalStateException("missing frame")
@@ -1054,11 +1093,11 @@ class TestControlReceiver : BroadcastReceiver() {
                     requestId = "ipc-frame-${System.currentTimeMillis()}",
                     prompt = "frame",
                     modality = Modality.TEXT_LLM,
-                    textParams = TextGenerationParams(maxTokens = 1)
+                    textParams = TextGenerationParams(maxTokens = 1),
                 ),
                 small,
                 8,
-                8
+                8,
             )
             var passBinder = false
             var binderError: String? = null
@@ -1107,8 +1146,9 @@ class TestControlReceiver : BroadcastReceiver() {
                                 while (true) {
                                     if (TokenPipeHelper.readNextFrame(inputStream) == null) break
                                 }
-                            } catch (_: Exception) {}
-                            finally { TokenPipeHelper.closePipe(pfd) }
+                            } catch (_: Exception) {} finally {
+                                TokenPipeHelper.closePipe(pfd)
+                            }
                         }
                         readerThread.start()
                         resultLatch.await(10, java.util.concurrent.TimeUnit.SECONDS)
@@ -1118,8 +1158,12 @@ class TestControlReceiver : BroadcastReceiver() {
                         passBinder = !e.toString().contains("TransactionTooLarge")
                     }
                 }
-                try { app.unbindService(conn) } catch (_: Exception) {}
-                try { binderReq.frameMemory?.close() } catch (_: Exception) {}
+                try {
+                    app.unbindService(conn)
+                } catch (_: Exception) {}
+                try {
+                    binderReq.frameMemory?.close()
+                } catch (_: Exception) {}
             }
             Log.i(TAG, "TEST_IPC_003 binder=${if (passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")
             if (pass4k && passBinder) {
@@ -1192,8 +1236,8 @@ class TestControlReceiver : BroadcastReceiver() {
                     appName = "BindX Runtime",
                     allowedModalities = "TEXT_LLM,TEXT,TTS,STT,TEXT_TO_IMAGE",
                     isBlocked = false,
-                    expiresAt = 0L
-                )
+                    expiresAt = 0L,
+                ),
             )
             val promptText = "__TEST_PIPE_ECHO__:The quick brown fox jumps over lazy dog"
             Log.i(TAG, "TEST_PIPE_START")
@@ -1213,7 +1257,9 @@ class TestControlReceiver : BroadcastReceiver() {
         } catch (e: Exception) {
             Log.e(TAG, "TEST_S5_01_FAIL: ${e.message}", e)
         } finally {
-            try { app.unbindService(conn) } catch (_: Exception) {}
+            try {
+                app.unbindService(conn)
+            } catch (_: Exception) {}
         }
     }
 
@@ -1282,7 +1328,7 @@ class TestControlReceiver : BroadcastReceiver() {
                         if (observedTokens != frame.completionTokens) {
                             throw BindXException(
                                 BindXError.ERROR_PIPE_TRUNCATED,
-                                "Token count mismatch: client observed $observedTokens, daemon reported ${frame.completionTokens}"
+                                "Token count mismatch: client observed $observedTokens, daemon reported ${frame.completionTokens}",
                             )
                         }
                     }
@@ -1320,7 +1366,7 @@ class TestControlReceiver : BroadcastReceiver() {
                 promptTokens = 6,
                 completionTokens = 0,
                 routeUsed = "SERVICE_TERMINATED",
-                durationMs = 85L
+                durationMs = 85L,
             )
             app.database.inferenceAuditDao().insertLog(auditLog)
             val recent = app.database.inferenceAuditDao().getRecentLogsFlow(5).first()

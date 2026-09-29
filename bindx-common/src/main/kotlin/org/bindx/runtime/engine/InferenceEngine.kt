@@ -1,9 +1,19 @@
 package org.bindx.runtime.engine
 
 interface InferenceEngine {
-    fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean
-    fun streamInference(prompt: String, callback: TokenListener)
+    fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        params: EngineConfig,
+    ): Boolean
+
+    fun streamInference(
+        prompt: String,
+        callback: TokenListener,
+    )
+
     fun unload()
+
     fun isReady(): Boolean
 }
 
@@ -12,17 +22,20 @@ enum class ModelFormat {
     GGUF,
     QNN_SERIALIZED_BIN,
     GENIE_BUNDLE,
-    LITERT_BUNDLE
+    LITERT_BUNDLE,
 }
 
 enum class AccelerationPreference {
-    AUTO,        // Default cascade: inspect model for AOT NPU -> GPU -> CPU
-    PREFER_NPU,  // Attempt Hexagon NPU first; fall back to GPU -> CPU if unsupported
-    PREFER_GPU,  // Attempt Adreno OpenCL/WebGPU directly; fall back to CPU
-    CPU_ONLY     // Force CPU execution directly (bypasses all accelerators)
+    AUTO, // Default cascade: inspect model for AOT NPU -> GPU -> CPU
+    PREFER_NPU, // Attempt Hexagon NPU first; fall back to GPU -> CPU if unsupported
+    PREFER_GPU, // Attempt Adreno OpenCL/WebGPU directly; fall back to CPU
+    CPU_ONLY, // Force CPU execution directly (bypasses all accelerators)
 }
 
-class InferenceException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+class InferenceException(
+    message: String,
+    cause: Throwable? = null,
+) : RuntimeException(message, cause)
 
 data class EngineConfig(
     val contextLength: Int = 2048,
@@ -34,7 +47,7 @@ data class EngineConfig(
     val modelUri: String? = null,
     val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO,
     /** Sibling mmproj GGUF. Null leaves the text load unchanged. */
-    val projectorUri: String? = null
+    val projectorUri: String? = null,
 )
 
 fun interface TokenListener {
@@ -47,5 +60,9 @@ fun interface TokenListener {
  * Return false to abort generation.
  */
 fun interface DiffusionProgressListener {
-    fun onProgress(step: Int, totalSteps: Int, previewRgba: ByteArray?): Boolean
+    fun onProgress(
+        step: Int,
+        totalSteps: Int,
+        previewRgba: ByteArray?,
+    ): Boolean
 }

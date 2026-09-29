@@ -12,8 +12,9 @@ import org.bindx.runtime.data.db.LocalModelEntity
  * folder URI collapse, and LiteRT cache sizing live in storage collaborators.
  * Behavior unchanged.
  */
-class SafModelLoader(private val context: Context) {
-
+class SafModelLoader(
+    private val context: Context,
+) {
     fun persistUriPermission(treeUri: Uri) {
         try {
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -31,13 +32,17 @@ class SafModelLoader(private val context: Context) {
         }
 
         android.util.Log.i("SafModelLoader", ">>> scanFolder() called with: $treeUri")
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: run {
-            android.util.Log.w("SafModelLoader", "DocumentFile.fromTreeUri returned null for $treeUri")
-            return emptyList()
-        }
+        val root =
+            DocumentFile.fromTreeUri(context, treeUri) ?: run {
+                android.util.Log.w("SafModelLoader", "DocumentFile.fromTreeUri returned null for $treeUri")
+                return emptyList()
+            }
         val scannedFiles = mutableListOf<ScannedFile>()
 
-        fun collectFilesRecursively(dir: DocumentFile, depth: Int = 0) {
+        fun collectFilesRecursively(
+            dir: DocumentFile,
+            depth: Int = 0,
+        ) {
             if (depth > 4) return
             dir.listFiles().forEach { f ->
                 if (f.isDirectory) {
@@ -53,8 +58,8 @@ class SafModelLoader(private val context: Context) {
                                 uriString = uriStr,
                                 parentDirName = extractParentDirName(uriStr),
                                 dirKey = extractDirKey(uriStr),
-                                openStream = { context.contentResolver.openInputStream(f.uri) }
-                            )
+                                openStream = { context.contentResolver.openInputStream(f.uri) },
+                            ),
                         )
                     }
                 }
@@ -77,7 +82,10 @@ class SafModelLoader(private val context: Context) {
         if (!dir.exists() || !dir.isDirectory) return emptyList()
         val scannedFiles = mutableListOf<ScannedFile>()
 
-        fun collectFilesRecursively(f: java.io.File, depth: Int = 0) {
+        fun collectFilesRecursively(
+            f: java.io.File,
+            depth: Int = 0,
+        ) {
             if (depth > 4) return
             val children = f.listFiles() ?: return
             for (c in children) {
@@ -92,8 +100,8 @@ class SafModelLoader(private val context: Context) {
                                 uriString = fileToUriString(c),
                                 parentDirName = c.parentFile?.name,
                                 dirKey = c.parentFile?.absolutePath ?: "",
-                                openStream = { c.inputStream() }
-                            )
+                                openStream = { c.inputStream() },
+                            ),
                         )
                     }
                 }
@@ -104,8 +112,7 @@ class SafModelLoader(private val context: Context) {
         return processScannedFiles(scannedFiles)
     }
 
-    fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> =
-        ScannedModelAssembler.assemble(scannedFiles)
+    fun processScannedFiles(scannedFiles: List<ScannedFile>): List<LocalModelEntity> = ScannedModelAssembler.assemble(scannedFiles)
 
     fun applyUserOverrides(models: List<LocalModelEntity>): List<LocalModelEntity> {
         val namePrefs = context.getSharedPreferences("bindx_model_display_names", Context.MODE_PRIVATE)
@@ -113,8 +120,10 @@ class SafModelLoader(private val context: Context) {
         val disabledPrefs = context.getSharedPreferences(PREFS_DISABLED_MODELS, Context.MODE_PRIVATE)
         return models.map { model ->
             val customName = namePrefs.getString("name_${model.modelId}", null)
-            val customMod = classPrefs.getString("modality_${model.modelId}", null)
-                ?.takeIf { Modality.isUsable(it) }
+            val customMod =
+                classPrefs
+                    .getString("modality_${model.modelId}", null)
+                    ?.takeIf { Modality.isUsable(it) }
             var out = model
             if (!customName.isNullOrBlank()) out = out.copy(displayName = customName)
             if (customMod != null) out = out.copy(modality = customMod, isAvailable = true)
@@ -130,18 +139,20 @@ class SafModelLoader(private val context: Context) {
         val prefs = context.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val singleFolderUri = prefs.getString("selected_folder_uri", null)
         val savedSet = prefs.getStringSet("configured_folder_uris", null)?.toSet() ?: emptySet()
-        val combined = if (!singleFolderUri.isNullOrBlank() && !savedSet.contains(singleFolderUri)) {
-            savedSet + singleFolderUri
-        } else {
-            savedSet
-        }
+        val combined =
+            if (!singleFolderUri.isNullOrBlank() && !savedSet.contains(singleFolderUri)) {
+                savedSet + singleFolderUri
+            } else {
+                savedSet
+            }
         val deduped = ModelFolderUris.dedupeFolderUris(combined)
         // Persist collapse when size shrinks or any URI was replaced by a preferred alias.
-        val needsPersist = combined.isNotEmpty() && (
-            deduped.size < combined.size ||
-                deduped != combined ||
-                ModelFolderUris.folderDisplayKeys(combined) != ModelFolderUris.folderDisplayKeys(deduped)
-            )
+        val needsPersist =
+            combined.isNotEmpty() && (
+                deduped.size < combined.size ||
+                    deduped != combined ||
+                    ModelFolderUris.folderDisplayKeys(combined) != ModelFolderUris.folderDisplayKeys(deduped)
+                )
         if (needsPersist) {
             prefs.edit().putStringSet("configured_folder_uris", deduped.toHashSet()).apply()
             val singleFolder = prefs.getString("selected_folder_uri", null)
@@ -163,12 +174,13 @@ class SafModelLoader(private val context: Context) {
     fun dedupeFolderUris(uris: Collection<String>): Set<String> = ModelFolderUris.dedupeFolderUris(uris)
 
     /** Remove [targetUri] and every alias that shares its display/canonical path. */
-    fun removeFolderAliases(uris: Set<String>, targetUri: String): Set<String> =
-        ModelFolderUris.removeFolderAliases(uris, targetUri)
+    fun removeFolderAliases(
+        uris: Set<String>,
+        targetUri: String,
+    ): Set<String> = ModelFolderUris.removeFolderAliases(uris, targetUri)
 
     /** UI-facing collapse by display label; prefers content:// over file://. */
-    fun dedupeByDisplayLabel(uris: Collection<String>): List<String> =
-        ModelFolderUris.dedupeByDisplayLabel(uris)
+    fun dedupeByDisplayLabel(uris: Collection<String>): List<String> = ModelFolderUris.dedupeByDisplayLabel(uris)
 
     /**
      * Unified discovery: Scans user-configured SAF tree directories or direct storage paths.
@@ -176,72 +188,72 @@ class SafModelLoader(private val context: Context) {
      */
     fun scanAllAvailableModels(treeUris: Collection<Uri> = emptyList()): List<LocalModelEntity> {
         val urisToScan = if (treeUris.isNotEmpty()) treeUris else getConfiguredFolderUris().map { Uri.parse(it) }
-        return urisToScan.flatMap { uri ->
-            try {
-                scanFolder(uri)
-            } catch (e: Exception) {
-                android.util.Log.w("SafModelLoader", "Failed scanning folder $uri: ${e.message}")
-                emptyList()
-            }
-        }.distinctBy { it.modelId }
+        return urisToScan
+            .flatMap { uri ->
+                try {
+                    scanFolder(uri)
+                } catch (e: Exception) {
+                    android.util.Log.w("SafModelLoader", "Failed scanning folder $uri: ${e.message}")
+                    emptyList()
+                }
+            }.distinctBy { it.modelId }
     }
 
-    fun scanAllAvailableModels(treeUri: Uri?): List<LocalModelEntity> {
-        return scanAllAvailableModels(if (treeUri != null) listOf(treeUri) else emptyList())
-    }
+    fun scanAllAvailableModels(treeUri: Uri?): List<LocalModelEntity> = scanAllAvailableModels(if (treeUri != null) listOf(treeUri) else emptyList())
 
     /**
      * Resolves a file or SAF content URI into a detached POSIX file descriptor integer
      * that can be passed directly into JNI mmap().
      */
-    fun openNativeFd(fileUri: Uri): Int {
-        return try {
-            if (fileUri.scheme == "file") {
-                val file = java.io.File(fileUri.path ?: "")
-                val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
-                pfd.detachFd()
-            } else {
-                val pfd = context.contentResolver.openFileDescriptor(fileUri, "r")
+    fun openNativeFd(fileUri: Uri): Int = try {
+        if (fileUri.scheme == "file") {
+            val file = java.io.File(fileUri.path ?: "")
+            val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            pfd.detachFd()
+        } else {
+            val pfd =
+                context.contentResolver.openFileDescriptor(fileUri, "r")
                     ?: throw IllegalArgumentException("Cannot open ParcelFileDescriptor for URI: $fileUri")
-                pfd.detachFd()
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("SafModelLoader", "Failed to open native FD for URI $fileUri: ${e.message}")
-            throw e
+            pfd.detachFd()
         }
+    } catch (e: Exception) {
+        android.util.Log.e("SafModelLoader", "Failed to open native FD for URI $fileUri: ${e.message}")
+        throw e
     }
 
-    private fun fileToUriString(file: java.io.File): String {
-        return Uri.fromFile(file)?.toString() ?: file.toURI().toString()
-    }
+    private fun fileToUriString(file: java.io.File): String = Uri.fromFile(file)?.toString() ?: file.toURI().toString()
 
     companion object {
         const val PREFS_MODEL_CLASSIFICATIONS = "bindx_model_classifications"
         const val PREFS_DISABLED_MODELS = "bindx_disabled_models"
 
-        fun getModelCacheSizeBytes(context: Context, model: LocalModelEntity): Long =
-            LiteRtModelCache.sizeBytes(context, model)
+        fun getModelCacheSizeBytes(
+            context: Context,
+            model: LocalModelEntity,
+        ): Long = LiteRtModelCache.sizeBytes(context, model)
 
         /** JVM-safe decode (android.net.Uri.decode is null in plain unit tests). */
         fun decodeUri(s: String): String = ModelFolderUris.decodeUri(s)
 
         fun dedupeFolderUris(uris: Collection<String>): Set<String> = ModelFolderUris.dedupeFolderUris(uris)
 
-        fun removeFolderAliases(uris: Set<String>, targetUri: String): Set<String> =
-            ModelFolderUris.removeFolderAliases(uris, targetUri)
+        fun removeFolderAliases(
+            uris: Set<String>,
+            targetUri: String,
+        ): Set<String> = ModelFolderUris.removeFolderAliases(uris, targetUri)
 
         /**
          * UI-facing collapse by [formatDisplayPath] so twins never render even if
          * prefs briefly still hold aliases. Prefers content:// over file://.
          */
-        fun dedupeByDisplayLabel(uris: Collection<String>): List<String> =
-            ModelFolderUris.dedupeByDisplayLabel(uris)
+        fun dedupeByDisplayLabel(uris: Collection<String>): List<String> = ModelFolderUris.dedupeByDisplayLabel(uris)
 
-        fun folderDisplayKeys(uris: Collection<String>): Set<String> =
-            ModelFolderUris.folderDisplayKeys(uris)
+        fun folderDisplayKeys(uris: Collection<String>): Set<String> = ModelFolderUris.folderDisplayKeys(uris)
 
-        fun preferContentUri(candidate: String, incumbent: String): Boolean =
-            ModelFolderUris.preferContentUri(candidate, incumbent)
+        fun preferContentUri(
+            candidate: String,
+            incumbent: String,
+        ): Boolean = ModelFolderUris.preferContentUri(candidate, incumbent)
 
         /** Key by canonical/display path for ALL schemes so file:// + content:// twins collapse. */
         fun normalizeFolderUriKey(uriStr: String): String = ModelFolderUris.normalizeFolderUriKey(uriStr)
@@ -250,8 +262,10 @@ class SafModelLoader(private val context: Context) {
 
         fun getCanonicalPath(uriStr: String): String = ModelFolderUris.getCanonicalPath(uriStr)
 
-        fun isModelInFolder(modelFileUri: String, folderUri: String): Boolean =
-            ModelFolderUris.isModelInFolder(modelFileUri, folderUri)
+        fun isModelInFolder(
+            modelFileUri: String,
+            folderUri: String,
+        ): Boolean = ModelFolderUris.isModelInFolder(modelFileUri, folderUri)
 
         fun extractParentDirName(uriOrPath: String): String? = ModelFolderUris.extractParentDirName(uriOrPath)
 

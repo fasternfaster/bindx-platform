@@ -49,8 +49,10 @@ internal class HubBatchStt(
     }
 
     private val TAG = "SpokeAudioAssistant"
+
     /** In-flight mic capture. [discardHubSttRecord] cancels this and leaves a running Whisper job alone. */
     internal var listenJob: Job? = null
+
     /** In-flight Whisper `prompt(STT)`. Not cancelled when the mic stops. */
     internal var transcribeJob: Job? = null
 
@@ -117,7 +119,7 @@ internal class HubBatchStt(
                 BARGE_IN_SAMPLE_RATE,
                 channelConfig,
                 encoding,
-                minBuf * 2
+                minBuf * 2,
             )
         } catch (e: SecurityException) {
             Log.w(TAG, "Hub STT AudioRecord permission denied: ${e.message}")
@@ -128,7 +130,9 @@ internal class HubBatchStt(
         }
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Log.w(TAG, "Hub STT AudioRecord not initialized")
-            try { record.release() } catch (_: Exception) {}
+            try {
+                record.release()
+            } catch (_: Exception) {}
             return false
         }
         val buf = ShortArray((minBuf / 2).coerceAtLeast(320))
@@ -173,8 +177,12 @@ internal class HubBatchStt(
         } catch (e: Exception) {
             Log.w(TAG, "Hub STT record loop: ${e.message}")
         } finally {
-            try { record.stop() } catch (_: Exception) {}
-            try { record.release() } catch (_: Exception) {}
+            try {
+                record.stop()
+            } catch (_: Exception) {}
+            try {
+                record.release()
+            } catch (_: Exception) {}
         }
         return heardSpeech
     }
@@ -195,7 +203,7 @@ internal class HubBatchStt(
             client.prompt(
                 dataUri,
                 modality = Modality.STT,
-                sessionId = session
+                sessionId = session,
             ).collect { token -> buf.append(token) }
         } catch (e: CancellationException) {
             if (partialOnly) return
@@ -227,7 +235,7 @@ internal class HubBatchStt(
         }
         Log.i(
             TAG,
-            "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'"
+            "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'",
         )
         withContext(Dispatchers.Main) {
             host.onSpeechPartial(transcript)

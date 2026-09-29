@@ -5,7 +5,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SherpaSttEngineTest {
-
     @Test
     fun testDefaultStateBeforeLoading() {
         val engine = SherpaSttEngine()

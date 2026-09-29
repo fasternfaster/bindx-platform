@@ -15,7 +15,6 @@ import org.junit.Test
  * (ContentResolver SAF paths are covered by device/logcat verification.)
  */
 class PiperTtsEngineConfigTest {
-
     private fun engine(): PiperTtsEngine {
         val context = mockk<Context>(relaxed = true)
         val onnx = mockk<OnnxEngine>(relaxed = true)
@@ -24,7 +23,8 @@ class PiperTtsEngineConfigTest {
 
     @Test
     fun parseVoiceConfigJson_readsPhonemeMapAndAudio() {
-        val json = """
+        val json =
+            """
             {
               "audio": { "sample_rate": 22050 },
               "inference": { "noise_scale": 0.333, "length_scale": 1.0, "noise_w": 0.8 },
@@ -36,7 +36,7 @@ class PiperTtsEngineConfigTest {
                 "a": [10]
               }
             }
-        """.trimIndent()
+            """.trimIndent()
 
         val config = engine().parseVoiceConfigJson(json)
         assertEquals(22050, config.sampleRate)
@@ -79,20 +79,21 @@ class PiperTtsEngineConfigTest {
 
     @Test
     fun sanitizeForSpeech_stripsMarkdownAndLeadingPunct() {
-        val raw = """
+        val raw =
+            """
             ?**Hello** world!
-            
+
             ```kotlin
             println("nope")
             ```
-            
+
             | a | b |
             |---|---|
             | 1 | 2 |
-            
+
             - bullet
             # Heading
-        """.trimIndent()
+            """.trimIndent()
         val clean = PiperTtsEngine.sanitizeForSpeech(raw)
         assertFalse(clean.startsWith("?"))
         assertFalse(clean.contains("```"))

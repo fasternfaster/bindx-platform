@@ -11,12 +11,12 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Log
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
-import java.util.Locale
 
 /**
  * Device [SpeechRecognizer] listen path.
@@ -66,6 +66,7 @@ internal class PlatformSpeechRecognizer(
     private var isSystemMuted = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var warmedSpeechRecognizer: SpeechRecognizer? = null
+
     /** True while a device recognizer session is open. Hub STT does not set this. */
     val hasSession: Boolean get() = speechRecognizer != null
 
@@ -301,7 +302,7 @@ internal class PlatformSpeechRecognizer(
             PLATFORM_STT_AUDIO_RESULT,
             "android.speech.extra.AUDIO_URI",
             "audio_uri",
-            "android.speech.extras.AUDIO_RESULT"
+            "android.speech.extras.AUDIO_RESULT",
         )
         for (key in keys) {
             try {
@@ -353,11 +354,11 @@ internal class PlatformSpeechRecognizer(
                     durationMs = durationMs,
                     promptTokens = 0,
                     completionTokens = tokens,
-                    timestampMs = spokenAt
+                    timestampMs = spokenAt,
                 )
                 Log.i(
                     TAG,
-                    "Submitted platform STT audit session=$session wav=${wavBytes?.size ?: 0}B transcript='${transcript.take(40)}'"
+                    "Submitted platform STT audit session=$session wav=${wavBytes?.size ?: 0}B transcript='${transcript.take(40)}'",
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "submitPlatformSttAudit failed: ${e.message}")

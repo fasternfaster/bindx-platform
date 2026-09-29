@@ -11,7 +11,7 @@ data class ModelSidecar(
     val contextWindow: Int,
     val engine: String,
     /** Comma-separated modality tags for UI chips (may include ANY_TO_ANY / extras). */
-    val modalitiesCsv: String = ""
+    val modalitiesCsv: String = "",
 )
 
 data class ScannedFile(
@@ -20,7 +20,7 @@ data class ScannedFile(
     val uriString: String,
     val parentDirName: String?,
     val dirKey: String,
-    val openStream: () -> java.io.InputStream?
+    val openStream: () -> java.io.InputStream?,
 )
 
 data class ShardInfo(
@@ -28,5 +28,5 @@ data class ShardInfo(
     val isPrimary: Boolean,
     val groupKey: String,
     val partIndex: Int,
-    val totalParts: Int
+    val totalParts: Int,
 )

@@ -26,6 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -33,11 +38,6 @@ import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.service.ConsentNotificationManager
 import org.bindx.runtime.ui.components.AppIconImage
 import org.bindx.runtime.ui.components.ModalityChip
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 class ConsentActivity : ComponentActivity() {
 
@@ -46,6 +46,7 @@ class ConsentActivity : ComponentActivity() {
         const val EXTRA_CERT_HASH = "extra_cert_hash"
         const val EXTRA_APP_NAME = "extra_app_name"
         const val EXTRA_MODALITY = "extra_modality"
+
         /** Comma-separated list of all modalities in this consent batch. */
         const val EXTRA_MODALITIES = "extra_modalities"
     }
@@ -77,7 +78,7 @@ class ConsentActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xB3000000)
+                    color = Color(0xB3000000),
                 ) {
                     var modalities by remember(packageName, initialModalities) {
                         mutableStateOf(initialModalities)
@@ -107,7 +108,7 @@ class ConsentActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         ConsentDialogCard(
                             appName = appName,
@@ -126,13 +127,13 @@ class ConsentActivity : ComponentActivity() {
                                     missingModalities = modalityStatus
                                         .filter { !it.value.ready }
                                         .keys
-                                        .toList()
+                                        .toList(),
                                 )
                             },
                             onDeny = {
                                 consentManager.dismissConsentNotification(packageName)
                                 finish()
-                            }
+                            },
                         )
                     }
                 }
@@ -152,7 +153,7 @@ class ConsentActivity : ComponentActivity() {
     }
 
     private suspend fun resolveModalityInventory(
-        modalities: List<String>
+        modalities: List<String>,
     ): Map<String, ModalityInventoryStatus> {
         val db = BindXApplication.instance.database
         val all = try {
@@ -168,12 +169,12 @@ class ConsentActivity : ComponentActivity() {
             if (best != null) {
                 ModalityInventoryStatus(
                     ready = true,
-                    detail = "Ready — ${best.displayName.ifBlank { best.modelId }}"
+                    detail = "Ready — ${best.displayName.ifBlank { best.modelId }}",
                 )
             } else {
                 ModalityInventoryStatus(
                     ready = false,
-                    detail = "Needs download — add from Models"
+                    detail = "Needs download — add from Models",
                 )
             }
         }
@@ -194,7 +195,7 @@ class ConsentActivity : ComponentActivity() {
         modalities: List<String>,
         durationHours: Int,
         openModelsAfter: Boolean,
-        missingModalities: List<String>
+        missingModalities: List<String>,
     ) {
         val expiresAt = when {
             durationHours == 0 -> System.currentTimeMillis() + (15 * 60 * 1000L)
@@ -206,8 +207,10 @@ class ConsentActivity : ComponentActivity() {
             val existing = BindXApplication.instance.database.authorizedAppDao()
                 .getApp(packageName, certHash)
             val mergedModalities = (
-                (existing?.allowedModalities?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
-                    ?: emptyList()) + modalities
+                (
+                    existing?.allowedModalities?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+                        ?: emptyList()
+                    ) + modalities
                 ).distinct().joinToString(",")
 
             BindXApplication.instance.database.authorizedAppDao().insertOrUpdate(
@@ -216,8 +219,8 @@ class ConsentActivity : ComponentActivity() {
                     certHash = certHash,
                     appName = appName,
                     allowedModalities = mergedModalities,
-                    expiresAt = expiresAt
-                )
+                    expiresAt = expiresAt,
+                ),
             )
             consentManager.dismissConsentNotification(packageName)
 
@@ -247,7 +250,7 @@ class ConsentActivity : ComponentActivity() {
 
 data class ModalityInventoryStatus(
     val ready: Boolean,
-    val detail: String
+    val detail: String,
 )
 
 @Composable
@@ -258,7 +261,7 @@ fun ConsentDialogCard(
     modalityStatus: Map<String, ModalityInventoryStatus>,
     defaultDurationHours: Int = ConsentPrefs.DEFAULT_DURATION_HOURS,
     onApprove: (durationHours: Int, openModelsAfter: Boolean) -> Unit,
-    onDeny: () -> Unit
+    onDeny: () -> Unit,
 ) {
     var selectedDuration by remember(defaultDurationHours) { mutableIntStateOf(defaultDurationHours) }
     val anyMissing = modalities.any { modalityStatus[it]?.ready == false }
@@ -274,27 +277,27 @@ fun ConsentDialogCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = maxCardHeight)
-            .wrapContentHeight()
+            .wrapContentHeight(),
     ) {
         Column(
             modifier = Modifier
                 .padding(20.dp)
-                .fillMaxWidth()
+                .fillMaxWidth(),
         ) {
             // --- Header (always visible) ---
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0xFF2A2A2A),
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         AppIconImage(
                             packageName = packageName,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(36.dp),
                         )
                     }
                 }
@@ -306,26 +309,26 @@ fun ConsentDialogCard(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = "wants access to on-device AI",
                         fontSize = 12.sp,
-                        color = Color(0xFF9E9E9E)
+                        color = Color(0xFF9E9E9E),
                     )
                     Text(
                         text = packageName,
                         fontSize = 10.sp,
                         color = Color(0xFF666666),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Icon(
                     Icons.Default.Security,
                     contentDescription = null,
                     tint = Color(0xFF00E676),
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(22.dp),
                 )
             }
 
@@ -334,16 +337,16 @@ fun ConsentDialogCard(
             // --- Primary actions FIRST (next-next-next / no scroll for OK) ---
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
                     onClick = onDeny,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFFFF5252)
+                        contentColor = Color(0xFFFF5252),
                     ),
                     border = BorderStroke(1.dp, Color(0xFFFF5252).copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Deny", fontWeight = FontWeight.Bold)
                 }
@@ -353,9 +356,9 @@ fun ConsentDialogCard(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF00E676),
-                        contentColor = Color.Black
+                        contentColor = Color.Black,
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Text("Approve", fontWeight = FontWeight.Bold)
                 }
@@ -367,15 +370,15 @@ fun ConsentDialogCard(
                     onClick = { onApprove(selectedDuration, true) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = Color(0xFFFFB74D)
+                        contentColor = Color(0xFFFFB74D),
                     ),
                     border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.55f)),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(
                         Icons.Default.Download,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Approve & add missing models", fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -391,13 +394,13 @@ fun ConsentDialogCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = detailsMaxHeight)
-                    .verticalScroll(scroll)
+                    .verticalScroll(scroll),
             ) {
                 Text(
                     text = "Requested capabilities",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFCCCCCC)
+                    color = Color(0xFFCCCCCC),
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -412,17 +415,17 @@ fun ConsentDialogCard(
                         color = Color(0xFF262626),
                         border = BorderStroke(
                             1.dp,
-                            if (ready) Color(0xFF00E676).copy(alpha = 0.35f) else Color(0xFFFFB74D).copy(alpha = 0.35f)
+                            if (ready) Color(0xFF00E676).copy(alpha = 0.35f) else Color(0xFFFFB74D).copy(alpha = 0.35f),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = 4.dp),
                     ) {
                         Row(
                             modifier = Modifier
                                 .padding(12.dp)
                                 .fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 ModalityChip(modality = modality)
@@ -430,14 +433,14 @@ fun ConsentDialogCard(
                                 Text(
                                     text = detail,
                                     fontSize = 12.sp,
-                                    color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2)
+                                    color = if (ready) Color(0xFFA5D6A7) else Color(0xFFFFE0B2),
                                 )
                             }
                             Icon(
                                 imageVector = if (ready) Icons.Default.CheckCircle else Icons.Default.Download,
                                 contentDescription = null,
                                 tint = if (ready) Color(0xFF00E676) else Color(0xFFFFB74D),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -449,7 +452,7 @@ fun ConsentDialogCard(
                     text = "Grant Access Duration:",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFCCCCCC)
+                    color = Color(0xFFCCCCCC),
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -465,24 +468,24 @@ fun ConsentDialogCard(
                         color = if (isSelected) Color(0xFF1B382B) else Color(0xFF252525),
                         border = BorderStroke(
                             1.dp,
-                            if (isSelected) Color(0xFF00E676) else Color(0xFF333333)
+                            if (isSelected) Color(0xFF00E676) else Color(0xFF333333),
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .clickable { selectedDuration = duration }
+                            .clickable { selectedDuration = duration },
                     ) {
                         Row(
                             modifier = Modifier
                                 .padding(horizontal = 14.dp, vertical = 10.dp)
                                 .fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = if (isSelected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
                                 contentDescription = null,
                                 tint = if (isSelected) Color(0xFF00E676) else Color(0xFF666666),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(20.dp),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
@@ -490,12 +493,12 @@ fun ConsentDialogCard(
                                     text = title,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp,
-                                    color = if (isSelected) Color.White else Color(0xFFCCCCCC)
+                                    color = if (isSelected) Color.White else Color(0xFFCCCCCC),
                                 )
                                 Text(
                                     text = desc,
                                     fontSize = 11.sp,
-                                    color = if (isSelected) Color(0xFFA5D6A7) else Color(0xFF888888)
+                                    color = if (isSelected) Color(0xFFA5D6A7) else Color(0xFF888888),
                                 )
                             }
                         }

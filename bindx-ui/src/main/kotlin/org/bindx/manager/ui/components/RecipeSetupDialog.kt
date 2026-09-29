@@ -17,7 +17,7 @@ fun RecipeSetupDialog(
     suggestedModelId: String,
     hasFolder: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -29,20 +29,20 @@ fun RecipeSetupDialog(
                 Text(
                     "\"$callingApp\" needs an on-device language model for:",
                     fontSize = 13.sp,
-                    color = Color(0xFFDDDDDD)
+                    color = Color(0xFFDDDDDD),
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     "• $purpose",
                     fontSize = 12.sp,
                     color = Color(0xFF00E676),
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     color = Color(0xFF1E1E1E),
                     shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text("Recommended Model:", fontSize = 11.sp, color = Color(0xFFAAAAAA))
@@ -55,7 +55,7 @@ fun RecipeSetupDialog(
         confirmButton = {
             Button(
                 onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
             ) {
                 Text(if (hasFolder) "Download & Continue" else "Select Folder First")
             }
@@ -64,6 +64,6 @@ fun RecipeSetupDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = Color.White)
             }
-        }
+        },
     )
 }

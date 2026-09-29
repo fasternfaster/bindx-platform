@@ -6,7 +6,6 @@ import android.util.Log
  * JNI wrapper around whisper.cpp (libbindx_whisper). One warm context at a time.
  */
 class WhisperEngine {
-
     companion object {
         private const val TAG = "WhisperEngine"
 
@@ -21,20 +20,26 @@ class WhisperEngine {
     }
 
     @Volatile private var ctx: Long = 0L
+
     @Volatile private var loadedKey: String? = null
 
     fun isResident(): Boolean = ctx != 0L
 
     @Synchronized
-    fun load(path: String?, fd: Int, key: String): Boolean {
+    fun load(
+        path: String?,
+        fd: Int,
+        key: String,
+    ): Boolean {
         if (ctx != 0L && loadedKey == key) return true
         unloadLocked()
-        ctx = try {
-            nativeInit(path, fd)
-        } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "nativeInit UnsatisfiedLinkError: ${e.message}")
-            0L
-        }
+        ctx =
+            try {
+                nativeInit(path, fd)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "nativeInit UnsatisfiedLinkError: ${e.message}")
+                0L
+            }
         loadedKey = if (ctx != 0L) key else null
         if (ctx == 0L) {
             Log.e(TAG, "whisper_init failed path=$path fd=$fd")
@@ -45,7 +50,10 @@ class WhisperEngine {
     }
 
     @Synchronized
-    fun transcribe(samples: FloatArray, nThreads: Int = 4): String? {
+    fun transcribe(
+        samples: FloatArray,
+        nThreads: Int = 4,
+    ): String? {
         if (ctx == 0L || samples.isEmpty()) return null
         val threads = nThreads.coerceIn(1, 8)
         // tiny.en can drop the last word on very short clips; 240ms pad (not 500ms).
@@ -80,7 +88,16 @@ class WhisperEngine {
         }
     }
 
-    private external fun nativeInit(path: String?, fd: Int): Long
+    private external fun nativeInit(
+        path: String?,
+        fd: Int,
+    ): Long
+
     private external fun nativeFree(ctx: Long)
-    private external fun nativeTranscribe(ctx: Long, samples: FloatArray, nThreads: Int): String?
+
+    private external fun nativeTranscribe(
+        ctx: Long,
+        samples: FloatArray,
+        nThreads: Int,
+    ): String?
 }

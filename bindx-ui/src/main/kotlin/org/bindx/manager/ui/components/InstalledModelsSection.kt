@@ -18,14 +18,14 @@ import org.bindx.manager.ui.model.InstalledFileInfo
 @Composable
 fun InstalledModelsSection(
     installedFiles: List<InstalledFileInfo>,
-    onDelete: (InstalledFileInfo) -> Unit
+    onDelete: (InstalledFileInfo) -> Unit,
 ) {
     if (installedFiles.isEmpty()) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, Color(0xFF333333)),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("No models installed yet", color = Color(0xFFAAAAAA), fontSize = 13.sp)
@@ -41,15 +41,15 @@ fun InstalledModelsSection(
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(file.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text("${file.sizeBytes / (1024*1024)} MB", color = Color(0xFF00E676), fontSize = 11.sp)
+                        Text("${file.sizeBytes / (1024 * 1024)} MB", color = Color(0xFF00E676), fontSize = 11.sp)
                     }
                     IconButton(onClick = { onDelete(file) }) {
                         Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFFF5252))

@@ -4,15 +4,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import org.bindx.client.vad.SileroVad
-import org.bindx.client.vad.SileroVadGate
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
+import org.bindx.client.vad.SileroVad
+import org.bindx.client.vad.SileroVadGate
 
 /** Scripted Step 2.5 exit check: silence gate, speech forwarding, and TTS barge flush. */
 class VadBargeInReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent?) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent?,
+    ) {
         if (intent?.action != ACTION) return
         val pending = goAsync()
         Thread({
@@ -67,16 +70,17 @@ class VadBargeInReceiver : BroadcastReceiver() {
         val flushMs = (System.nanoTime() - flushStart) / 1_000_000L
         val bargeMs = bargeGate.stats.bargeLatencyMs
         val triggered = bargeGate.stats.bargeTriggered
-        val pass = silenceFwd == 0L &&
-            speechFwd > 0L &&
-            firstFwdMs in 0..199 &&
-            triggered &&
-            bargeMs in 0..249
+        val pass =
+            silenceFwd == 0L &&
+                speechFwd > 0L &&
+                firstFwdMs in 0..199 &&
+                triggered &&
+                bargeMs in 0..249
         Log.i(
             TAG,
             "TEST_VAD_BARGE_IN: silenceFwd=$silenceFwd speechFwd=$speechFwd " +
                 "firstFwdMs=$firstFwdMs bargeMs=$bargeMs flushMs=$flushMs " +
-                "bargeTriggered=$triggered aecOn=${status.aecEnabled} pass=$pass"
+                "bargeTriggered=$triggered aecOn=${status.aecEnabled} pass=$pass",
         )
         bargeVad.close()
         session.close()
@@ -84,16 +88,19 @@ class VadBargeInReceiver : BroadcastReceiver() {
 
     private fun loadSpeechFrames(context: Context): List<ShortArray> {
         val bytes = context.assets.open("org/bindx/chat/vad/speech_fixture.wav").use { it.readBytes() }
-        val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes)
-            ?: error("bundled speech_fixture.wav is not PCM16 mono WAV")
+        val decoded =
+            VoipAudioSession.decodeWavPcm16Mono(bytes)
+                ?: error("bundled speech_fixture.wav is not PCM16 mono WAV")
         val (pcmBytes, rate) = decoded
-        val pcm16 = if (rate == SileroVad.SAMPLE_RATE) {
-            bytesToShorts(pcmBytes)
-        } else {
-            bytesToShorts(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
-        }
+        val pcm16 =
+            if (rate == SileroVad.SAMPLE_RATE) {
+                bytesToShorts(pcmBytes)
+            } else {
+                bytesToShorts(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
+            }
         Log.i(TAG, "TEST_VAD_BARGE_IN: using bundled speech fixture samples=${pcm16.size}")
-        return pcm16.toList()
+        return pcm16
+            .toList()
             .chunked(SileroVad.FRAME_SAMPLES)
             .filter { it.size == SileroVad.FRAME_SAMPLES }
             .map { it.toShortArray() }
@@ -120,11 +127,12 @@ class VadBargeInReceiver : BroadcastReceiver() {
             ShortArray(SileroVad.FRAME_SAMPLES) { i ->
                 val t = (sampleIndex + i).toDouble() / SileroVad.SAMPLE_RATE
                 val envelope = (0.72 + 0.28 * sin(2.0 * PI * 3.7 * t)).coerceAtLeast(0.0)
-                val voiced = 0.55 * sin(2.0 * PI * 125.0 * t) +
-                    0.24 * sin(2.0 * PI * 250.0 * t) +
-                    0.14 * sin(2.0 * PI * 690.0 * t) +
-                    0.09 * sin(2.0 * PI * 1120.0 * t) +
-                    0.05 * sin(2.0 * PI * 2440.0 * t)
+                val voiced =
+                    0.55 * sin(2.0 * PI * 125.0 * t) +
+                        0.24 * sin(2.0 * PI * 250.0 * t) +
+                        0.14 * sin(2.0 * PI * 690.0 * t) +
+                        0.09 * sin(2.0 * PI * 1120.0 * t) +
+                        0.05 * sin(2.0 * PI * 2440.0 * t)
                 val noise = (random.nextDouble() - 0.5) * 0.04
                 ((voiced * envelope + noise) * 18_000.0).toInt().coerceIn(-32768, 32767).toShort()
             }.also { sampleIndex += it.size }

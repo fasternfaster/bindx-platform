@@ -3,8 +3,8 @@ package org.bindx.runtime.privacy
 import android.content.Context
 import android.util.Base64
 import android.util.Log
-import org.bindx.runtime.data.db.AppDatabase
 import java.io.File
+import org.bindx.runtime.data.db.AppDatabase
 
 /**
  * Hub-side audit retention.
@@ -30,24 +30,32 @@ object AuditRetention {
     /** Default off: do not retain mic/STT audio payloads unless user opts in. */
     const val DEFAULT_KEEP_USER_VOICE = false
 
-    fun retentionDays(context: Context): Int =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getInt(KEY_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
-            .coerceAtLeast(0)
+    fun retentionDays(context: Context): Int = context
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getInt(KEY_RETENTION_DAYS, DEFAULT_RETENTION_DAYS)
+        .coerceAtLeast(0)
 
-    fun keepUserVoice(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_KEEP_USER_VOICE, DEFAULT_KEEP_USER_VOICE)
+    fun keepUserVoice(context: Context): Boolean = context
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_KEEP_USER_VOICE, DEFAULT_KEEP_USER_VOICE)
 
-    fun setRetentionDays(context: Context, days: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun setRetentionDays(
+        context: Context,
+        days: Int,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putInt(KEY_RETENTION_DAYS, days.coerceAtLeast(0))
             .apply()
     }
 
-    fun setKeepUserVoice(context: Context, keep: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun setKeepUserVoice(
+        context: Context,
+        keep: Boolean,
+    ) {
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_KEEP_USER_VOICE, keep)
             .apply()
@@ -57,11 +65,15 @@ object AuditRetention {
      * Redact STT/user-audio fields when keep-user-voice is off.
      * TTS (assistant speech) is always eligible for Hub retention.
      */
-    fun sanitizeSttPromptForAudit(context: Context, prompt: String): String {
+    fun sanitizeSttPromptForAudit(
+        context: Context,
+        prompt: String,
+    ): String {
         if (keepUserVoice(context)) return prompt
-        val looksLikeAudio = prompt.startsWith("data:audio", ignoreCase = true) ||
-            prompt.length > 500 ||
-            prompt.contains("base64,", ignoreCase = true)
+        val looksLikeAudio =
+            prompt.startsWith("data:audio", ignoreCase = true) ||
+                prompt.length > 500 ||
+                prompt.contains("base64,", ignoreCase = true)
         return if (looksLikeAudio) {
             "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
         } else {
@@ -79,7 +91,7 @@ object AuditRetention {
         context: Context,
         prompt: String,
         requestId: String,
-        forceRetain: Boolean = false
+        forceRetain: Boolean = false,
     ): String {
         if (!forceRetain && !keepUserVoice(context)) {
             return sanitizeSttPromptForAudit(context, prompt)
@@ -122,7 +134,7 @@ object AuditRetention {
         context: Context,
         pcmBytes: ByteArray,
         requestId: String,
-        forceRetain: Boolean = false
+        forceRetain: Boolean = false,
     ): String {
         if (!forceRetain && !keepUserVoice(context)) {
             return "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
@@ -154,45 +166,61 @@ object AuditRetention {
             if (b64.isEmpty() || b64.length < 16) return null
             val decoded = Base64.decode(b64, Base64.DEFAULT)
             if (decoded.isEmpty()) return null
-            if (isRiffWav(decoded)) decoded
-            else wrapPcmWithWavHeader(decoded, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+            if (isRiffWav(decoded)) {
+                decoded
+            } else {
+                wrapPcmWithWavHeader(decoded, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "decodeAudioPayloadBytes failed: ${e.message}")
             null
         }
     }
 
-    private fun isRiffWav(bytes: ByteArray): Boolean =
-        bytes.size >= 12 &&
-            bytes[0] == 'R'.code.toByte() &&
-            bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() &&
-            bytes[3] == 'F'.code.toByte() &&
-            bytes[8] == 'W'.code.toByte() &&
-            bytes[9] == 'A'.code.toByte() &&
-            bytes[10] == 'V'.code.toByte() &&
-            bytes[11] == 'E'.code.toByte()
+    private fun isRiffWav(bytes: ByteArray): Boolean = bytes.size >= 12 &&
+        bytes[0] == 'R'.code.toByte() &&
+        bytes[1] == 'I'.code.toByte() &&
+        bytes[2] == 'F'.code.toByte() &&
+        bytes[3] == 'F'.code.toByte() &&
+        bytes[8] == 'W'.code.toByte() &&
+        bytes[9] == 'A'.code.toByte() &&
+        bytes[10] == 'V'.code.toByte() &&
+        bytes[11] == 'E'.code.toByte()
 
     /** Minimal PCM → WAV wrapper (same layout as PiperTtsEngine). */
     fun wrapPcmWithWavHeader(
         pcmData: ByteArray,
         sampleRate: Int,
         channels: Int,
-        bitsPerSample: Int
+        bitsPerSample: Int,
     ): ByteArray {
         val totalDataLen = pcmData.size + 36
         val byteRate = sampleRate * channels * (bitsPerSample / 8)
         val header = ByteArray(44)
-        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte(); header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+        header[0] = 'R'.code.toByte()
+        header[1] = 'I'.code.toByte()
+        header[2] = 'F'.code.toByte()
+        header[3] = 'F'.code.toByte()
         header[4] = (totalDataLen and 0xff).toByte()
         header[5] = ((totalDataLen shr 8) and 0xff).toByte()
         header[6] = ((totalDataLen shr 16) and 0xff).toByte()
         header[7] = ((totalDataLen shr 24) and 0xff).toByte()
-        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte(); header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
-        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte(); header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
-        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
-        header[20] = 1; header[21] = 0
-        header[22] = channels.toByte(); header[23] = 0
+        header[8] = 'W'.code.toByte()
+        header[9] = 'A'.code.toByte()
+        header[10] = 'V'.code.toByte()
+        header[11] = 'E'.code.toByte()
+        header[12] = 'f'.code.toByte()
+        header[13] = 'm'.code.toByte()
+        header[14] = 't'.code.toByte()
+        header[15] = ' '.code.toByte()
+        header[16] = 16
+        header[17] = 0
+        header[18] = 0
+        header[19] = 0
+        header[20] = 1
+        header[21] = 0
+        header[22] = channels.toByte()
+        header[23] = 0
         header[24] = (sampleRate and 0xff).toByte()
         header[25] = ((sampleRate shr 8) and 0xff).toByte()
         header[26] = ((sampleRate shr 16) and 0xff).toByte()
@@ -201,9 +229,14 @@ object AuditRetention {
         header[29] = ((byteRate shr 8) and 0xff).toByte()
         header[30] = ((byteRate shr 16) and 0xff).toByte()
         header[31] = ((byteRate shr 24) and 0xff).toByte()
-        header[32] = (channels * (bitsPerSample / 8)).toByte(); header[33] = 0
-        header[34] = bitsPerSample.toByte(); header[35] = 0
-        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte(); header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+        header[32] = (channels * (bitsPerSample / 8)).toByte()
+        header[33] = 0
+        header[34] = bitsPerSample.toByte()
+        header[35] = 0
+        header[36] = 'd'.code.toByte()
+        header[37] = 'a'.code.toByte()
+        header[38] = 't'.code.toByte()
+        header[39] = 'a'.code.toByte()
         header[40] = (pcmData.size and 0xff).toByte()
         header[41] = ((pcmData.size shr 8) and 0xff).toByte()
         header[42] = ((pcmData.size shr 16) and 0xff).toByte()
@@ -211,7 +244,10 @@ object AuditRetention {
         return header + pcmData
     }
 
-    suspend fun pruneIfNeeded(context: Context, database: AppDatabase) {
+    suspend fun pruneIfNeeded(
+        context: Context,
+        database: AppDatabase,
+    ) {
         val days = retentionDays(context)
         if (days <= 0) return
         val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
@@ -225,11 +261,17 @@ object AuditRetention {
         }
     }
 
-    private fun pruneAudioDir(dir: File, cutoffMs: Long) {
+    private fun pruneAudioDir(
+        dir: File,
+        cutoffMs: Long,
+    ) {
         if (!dir.isDirectory) return
         dir.listFiles()?.forEach { f ->
             if (f.isFile && f.lastModified() < cutoffMs) {
-                try { f.delete() } catch (_: Exception) {}
+                try {
+                    f.delete()
+                } catch (_: Exception) {
+                }
             }
         }
     }

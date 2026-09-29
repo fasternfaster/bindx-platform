@@ -5,13 +5,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import org.bindx.chat.data.AttachmentItem
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import org.bindx.chat.data.AttachmentItem
 
 class AttachmentCoordinator(
     private val context: Context,
-    private val pendingAttachments: SnapshotStateList<AttachmentItem>
+    private val pendingAttachments: SnapshotStateList<AttachmentItem>,
 ) {
     fun handlePickedUri(uri: Uri) {
         val mime = context.contentResolver.getType(uri).orEmpty()
@@ -54,8 +54,8 @@ class AttachmentCoordinator(
                     mimeType = "text/plain",
                     uriString = uri.toString(),
                     extractedText = textBuilder.toString(),
-                    sizeBytes = fileSize
-                )
+                    sizeBytes = fileSize,
+                ),
             )
             Toast.makeText(context, "Attached $fileName (${fileSize / 1024} KB)", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
@@ -63,7 +63,10 @@ class AttachmentCoordinator(
         }
     }
 
-    fun handleImageUri(uri: Uri, fromCamera: Boolean = false) {
+    fun handleImageUri(
+        uri: Uri,
+        fromCamera: Boolean = false,
+    ) {
         val name = displayName(uri) ?: "Photo_${System.currentTimeMillis()}.jpg"
         val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val (kind, label) = resolveImageSource(uri, fromCamera)
@@ -74,13 +77,16 @@ class AttachmentCoordinator(
                 mimeType = mime,
                 uriString = uri.toString(),
                 sourceKind = kind,
-                sourceLabel = label
-            )
+                sourceLabel = label,
+            ),
         )
         Toast.makeText(context, "Attached $name", Toast.LENGTH_SHORT).show()
     }
 
-    private fun resolveImageSource(uri: Uri, fromCamera: Boolean): Pair<String, String> {
+    private fun resolveImageSource(
+        uri: Uri,
+        fromCamera: Boolean,
+    ): Pair<String, String> {
         if (fromCamera) return "camera" to "Camera"
         val relative = queryRelativePath(uri)
         if (!relative.isNullOrBlank()) {
@@ -96,15 +102,13 @@ class AttachmentCoordinator(
         }
     }
 
-    private fun queryRelativePath(uri: Uri): String? {
-        return try {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val idx = cursor.getColumnIndex("relative_path")
-                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
-            }
-        } catch (_: Exception) {
-            null
+    private fun queryRelativePath(uri: Uri): String? = try {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val idx = cursor.getColumnIndex("relative_path")
+            if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
         }
+    } catch (_: Exception) {
+        null
     }
 
     private fun displayName(uri: Uri): String? {

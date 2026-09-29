@@ -64,7 +64,7 @@ fun ModelTuningSheet(
     onDismiss: () -> Unit,
     onRename: ((LocalModelEntity) -> Unit)? = null,
     onDelete: ((LocalModelEntity) -> Unit)? = null,
-    onToggleEnabled: ((LocalModelEntity, Boolean) -> Unit)? = null
+    onToggleEnabled: ((LocalModelEntity, Boolean) -> Unit)? = null,
 ) {
     val prefs = ModelTuningPrefs.prefs(app)
     val deviceDefaultThreads = remember { defaultCpuThreads() }
@@ -213,7 +213,7 @@ fun ModelTuningSheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Card(
             shape = RoundedCornerShape(20.dp),
@@ -221,12 +221,12 @@ fun ModelTuningSheet(
             modifier = Modifier
                 .fillMaxWidth(0.94f)
                 .heightIn(max = dialogMaxHeight)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 8.dp),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(20.dp)
+                    .padding(20.dp),
             ) {
                 ModelTuningHeader(
                     displayName = model.displayName,
@@ -258,19 +258,19 @@ fun ModelTuningSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f, fill = false)
-                        .heightIn(max = dialogMaxHeight - 160.dp)
+                        .heightIn(max = dialogMaxHeight - 160.dp),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         val optReport = remember(model.fileUriString, model.hasSidecar, model.modality) {
                             HardwareAssetMatrix.evaluate(
                                 modelUriOrPath = model.fileUriString,
                                 hasSidecar = model.hasSidecar,
-                                modality = model.modality
+                                modality = model.modality,
                             )
                         }
                         val compatibility = optReport.takeIf {
@@ -325,30 +325,30 @@ fun ModelTuningSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF14241B)),
-                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f))
+                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Bolt,
                                         contentDescription = "Dedicated Qualcomm NPU",
                                         tint = Color(0xFF00E676),
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(24.dp),
                                     )
                                     Column {
                                         Text(
                                             "Hardware: Qualcomm Hexagon NPU",
                                             color = Color(0xFF00E676),
                                             fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
                                         )
                                         Text(
                                             "Diffusion model graphs execute natively on the Qualcomm Hexagon NPU via QNN FastRPC. General CPU and GPU acceleration modes are not applicable.",
                                             color = Color.LightGray,
-                                            fontSize = 11.sp
+                                            fontSize = 11.sp,
                                         )
                                     }
                                 }
@@ -372,7 +372,7 @@ fun ModelTuningSheet(
                                 negativeImportant = negativeImportant,
                                 onNegativeImportantChange = { negativeImportant = it },
                                 inspectAllSteps = inspectAllSteps,
-                                onInspectAllStepsChange = { inspectAllSteps = it }
+                                onInspectAllStepsChange = { inspectAllSteps = it },
                             )
                         }
                         if (isTextLikeSampling) {
@@ -407,24 +407,24 @@ fun ModelTuningSheet(
                                     Brush.verticalGradient(
                                         colors = listOf(
                                             Color(0xFF1E1E1E).copy(alpha = 0f),
-                                            Color(0xFF1E1E1E)
-                                        )
-                                    )
+                                            Color(0xFF1E1E1E),
+                                        ),
+                                    ),
                                 ),
-                            contentAlignment = Alignment.BottomCenter
+                            contentAlignment = Alignment.BottomCenter,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     Icons.Default.KeyboardArrowDown,
                                     contentDescription = "Scroll for more",
                                     tint = Color(0xFF80D8FF),
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     "Scroll for more",
                                     fontSize = 10.sp,
                                     color = Color(0xFF80D8FF),
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
                                 )
                             }
                         }
@@ -436,7 +436,7 @@ fun ModelTuningSheet(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
@@ -444,7 +444,7 @@ fun ModelTuningSheet(
                         border = BorderStroke(1.dp, Color(0xFF555555)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Gray),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Text("Cancel", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
@@ -491,12 +491,12 @@ fun ModelTuningSheet(
                                     app.database.localModelDao().updateModality(
                                         model.modelId,
                                         selectedModality,
-                                        available = isModelEnabled
+                                        available = isModelEnabled,
                                     )
                                 } else {
                                     app.database.localModelDao().updateAvailability(
                                         model.modelId,
-                                        available = isModelEnabled
+                                        available = isModelEnabled,
                                     )
                                 }
                             }
@@ -507,13 +507,13 @@ fun ModelTuningSheet(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Text(
                             "Save",
                             color = Color.Black,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            maxLines = 1,
                         )
                     }
                 }

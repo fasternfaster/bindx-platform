@@ -10,7 +10,10 @@ import org.json.JSONObject
  */
 internal object ScannedModelAssembler {
     fun assemble(scannedFiles: List<ScannedFile>): List<LocalModelEntity> {
-        android.util.Log.i("SafModelLoader", ">>> processScannedFiles() started with ${scannedFiles.size} files: ${scannedFiles.map { it.name }}")
+        android.util.Log.i(
+            "SafModelLoader",
+            ">>> processScannedFiles() started with ${scannedFiles.size} files: ${scannedFiles.map { it.name }}",
+        )
         val index = ModelSidecarIndex()
         val genieBundleDirs = mutableMapOf<String, ScannedFile>()
 
@@ -47,23 +50,25 @@ internal object ScannedModelAssembler {
         val mmprojFiles = scannedFiles.filter { it.name.contains("mmproj", ignoreCase = true) }
 
         // Candidate weight files
-        val candidateFiles = scannedFiles.filter { file ->
-            val name = file.name
-            !name.contains("mmproj", ignoreCase = true) && (
-                name.endsWith(".gguf", ignoreCase = true) || name.endsWith(".bin", ignoreCase = true) ||
-                name.endsWith(".task", ignoreCase = true) || name.endsWith(".onnx", ignoreCase = true) ||
-                name.endsWith(".tflite", ignoreCase = true) || name.endsWith(".litertlm", ignoreCase = true) ||
-                name.endsWith(".safetensors", ignoreCase = true)
-            )
-        }
+        val candidateFiles =
+            scannedFiles.filter { file ->
+                val name = file.name
+                !name.contains("mmproj", ignoreCase = true) && (
+                    name.endsWith(".gguf", ignoreCase = true) || name.endsWith(".bin", ignoreCase = true) ||
+                        name.endsWith(".task", ignoreCase = true) || name.endsWith(".onnx", ignoreCase = true) ||
+                        name.endsWith(".tflite", ignoreCase = true) || name.endsWith(".litertlm", ignoreCase = true) ||
+                        name.endsWith(".safetensors", ignoreCase = true)
+                    )
+            }
 
         // MTP (multi-token prediction) draft models: companions for speculative decoding.
         // Excluded from base-model counts and never assigned a projector.
         val mtpRegex = Regex("""(?i)(^|[-_.])mtp([-_.]|${'$'})""")
-        val mtpUriSet: Set<String> = candidateFiles
-            .filter { mtpRegex.containsMatchIn(it.name) }
-            .map { it.uriString }
-            .toSet()
+        val mtpUriSet: Set<String> =
+            candidateFiles
+                .filter { mtpRegex.containsMatchIn(it.name) }
+                .map { it.uriString }
+                .toSet()
 
         // Pass 3: Multi-part Shard aggregation
         val secondaryShardLengths = mutableMapOf<String, Long>()
@@ -77,9 +82,10 @@ internal object ScannedModelAssembler {
                 android.util.Log.i("SafModelLoader", "Suppressing Genie child shard: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
-            val isInsideSherpaPack = file.uriString in sherpaComponentUris ||
-                file.dirKey in sherpaPacksByDir ||
-                (file.parentDirName != null && file.parentDirName in sherpaPacksByDir)
+            val isInsideSherpaPack =
+                file.uriString in sherpaComponentUris ||
+                    file.dirKey in sherpaPacksByDir ||
+                    (file.parentDirName != null && file.parentDirName in sherpaPacksByDir)
             if (isInsideSherpaPack && SherpaPackGrouper.isComponent(file.name)) {
                 secondaryShardUris.add(file.uriString)
                 android.util.Log.i("SafModelLoader", "Suppressing Sherpa pack component: ${file.name} in dirKey=${file.dirKey}")
@@ -88,7 +94,10 @@ internal object ScannedModelAssembler {
 
             val dirBins = index.ctxBins(file.dirKey, file.parentDirName)
             val shardInfo = ShardClassifier.classify(file.name, dirBins)
-            android.util.Log.i("SafModelLoader", "Pass 3 candidate: ${file.name}, isShard=${shardInfo.isShard}, isPrimary=${shardInfo.isPrimary}, partIndex=${shardInfo.partIndex}, totalParts=${shardInfo.totalParts}, groupKey=${shardInfo.groupKey}")
+            android.util.Log.i(
+                "SafModelLoader",
+                "Pass 3 candidate: ${file.name}, isShard=${shardInfo.isShard}, isPrimary=${shardInfo.isPrimary}, partIndex=${shardInfo.partIndex}, totalParts=${shardInfo.totalParts}, groupKey=${shardInfo.groupKey}",
+            )
             if (shardInfo.isShard && !shardInfo.isPrimary) {
                 val key1 = "${file.dirKey}:${shardInfo.groupKey}"
                 val key2 = "${file.parentDirName}:${shardInfo.groupKey}"
@@ -103,11 +112,15 @@ internal object ScannedModelAssembler {
 
         // Pre-inspect all mmproj files for dimension and projector-type metadata.
         // projectionDim may be 0 in older conversions; treat 0 as unknown (skip check).
-        val mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?> = mmprojFiles.associate { proj ->
-            proj.uriString to try {
-                proj.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, proj.name) }
-            } catch (_: Exception) { null }
-        }
+        val mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?> =
+            mmprojFiles.associate { proj ->
+                proj.uriString to
+                    try {
+                        proj.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, proj.name) }
+                    } catch (_: Exception) {
+                        null
+                    }
+            }
 
         // Pass 4: Build LocalModelEntities for primary files
         val models = mutableListOf<LocalModelEntity>()
@@ -117,7 +130,10 @@ internal object ScannedModelAssembler {
 
             // Direct unconditional secondary shard suppression
             if (shardInfo.isShard && !shardInfo.isPrimary) {
-                android.util.Log.i("SafModelLoader", "SUPPRESSING secondary shard from models list: ${file.name} (isShard=${shardInfo.isShard}, isPrimary=${shardInfo.isPrimary})")
+                android.util.Log.i(
+                    "SafModelLoader",
+                    "SUPPRESSING secondary shard from models list: ${file.name} (isShard=${shardInfo.isShard}, isPrimary=${shardInfo.isPrimary})",
+                )
                 continue
             }
             if (file.uriString in secondaryShardUris) {
@@ -131,194 +147,271 @@ internal object ScannedModelAssembler {
             }
 
             val baseName = file.name.substringBeforeLast(".")
-            val extraSize = secondaryShardLengths["${file.dirKey}:${shardInfo.groupKey}"]
-                ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
-                ?: secondaryShardLengths[shardInfo.groupKey]
-                ?: 0L
+            val extraSize =
+                secondaryShardLengths["${file.dirKey}:${shardInfo.groupKey}"]
+                    ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
+                    ?: secondaryShardLengths[shardInfo.groupKey]
+                    ?: 0L
             val aggregatedLength = file.length + extraSize
 
             val sidecar = index.lookup(file.name, file.dirKey)
 
-            val isLiteRt = file.name.endsWith(".litertlm", ignoreCase = true) ||
-                file.name.endsWith(".tflite", ignoreCase = true)
+            val isLiteRt =
+                file.name.endsWith(".litertlm", ignoreCase = true) ||
+                    file.name.endsWith(".tflite", ignoreCase = true)
 
             // Inspect base model header for embedding_length (used in dimension compatibility check)
             // and modality. For non-.gguf files fall back to inspectWeightFile / inspect.
-            val baseInfo: WeightFileInspector.GgufInfo? = if (file.name.endsWith(".gguf", ignoreCase = true)) {
-                try { file.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, file.name) } }
-                catch (_: Exception) { null }
-            } else null
+            val baseInfo: WeightFileInspector.GgufInfo? =
+                if (file.name.endsWith(".gguf", ignoreCase = true)) {
+                    try {
+                        file.openStream()?.use { WeightFileInspector.inspectGgufInfo(it, file.name) }
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
 
-            val weightInfo: WeightFileInspector.WeightFileInfo? = try {
-                file.openStream()?.use { WeightFileInspector.inspectWeightFile(it, file.name) }
-            } catch (_: Exception) { null }
+            val weightInfo: WeightFileInspector.WeightFileInfo? =
+                try {
+                    file.openStream()?.use { WeightFileInspector.inspectWeightFile(it, file.name) }
+                } catch (_: Exception) {
+                    null
+                }
 
-            val fileModality = baseInfo?.modality ?: weightInfo?.primaryModality ?: try {
-                file.openStream()?.use { WeightFileInspector.inspect(it, file.name) }
-            } catch (_: Exception) { null }
+            val fileModality =
+                baseInfo?.modality ?: weightInfo?.primaryModality ?: try {
+                    file.openStream()?.use { WeightFileInspector.inspect(it, file.name) }
+                } catch (_: Exception) {
+                    null
+                }
 
             val isMtp = file.uriString in mtpUriSet
             // Only query for mmproj-*.gguf when handling GGUF architectures. For monolithic formats (.litertlm), companionPath is null.
-            val matchingProjector: ScannedFile? = if (isMtp || isLiteRt) null else findProjector(
-                file, baseInfo, candidateFiles, mmprojFiles, mmprojInfoByUri, mtpUriSet
-            )
-            val matchingDraftModel: ScannedFile? = if (isMtp) null else findDraftModel(
-                file, candidateFiles, mtpUriSet
-            )
+            val matchingProjector: ScannedFile? =
+                if (isMtp || isLiteRt) {
+                    null
+                } else {
+                    findProjector(
+                        file,
+                        baseInfo,
+                        candidateFiles,
+                        mmprojFiles,
+                        mmprojInfoByUri,
+                        mtpUriSet,
+                    )
+                }
+            val matchingDraftModel: ScannedFile? =
+                if (isMtp) {
+                    null
+                } else {
+                    findDraftModel(
+                        file,
+                        candidateFiles,
+                        mtpUriSet,
+                    )
+                }
 
-            val isGenieOrQnn = dirBins.isNotEmpty() ||
-                file.name.endsWith(".serialized.bin", ignoreCase = true) ||
-                sidecar?.engine?.contains("qnn", ignoreCase = true) == true
+            val isGenieOrQnn =
+                dirBins.isNotEmpty() ||
+                    file.name.endsWith(".serialized.bin", ignoreCase = true) ||
+                    sidecar?.engine?.contains("qnn", ignoreCase = true) == true
 
-            val modality = ModelModalityClassifier.resolveModality(
-                sidecarModality = sidecar?.modality,
-                fileModality = fileModality,
-                hasProjector = matchingProjector != null,
-                isGenieOrQnn = isGenieOrQnn,
-                isLiteRt = false
-            )
+            val modality =
+                ModelModalityClassifier.resolveModality(
+                    sidecarModality = sidecar?.modality,
+                    fileModality = fileModality,
+                    hasProjector = matchingProjector != null,
+                    isGenieOrQnn = isGenieOrQnn,
+                    isLiteRt = false,
+                )
 
-            val tier = sidecar?.tier ?: when {
-                aggregatedLength < 800_000_000L -> ModelTier.NANO
-                aggregatedLength < 2_000_000_000L -> ModelTier.SMALL
-                aggregatedLength < 4_500_000_000L -> ModelTier.MEDIUM
-                else -> ModelTier.LARGE
-            }
+            val tier =
+                sidecar?.tier ?: when {
+                    aggregatedLength < 800_000_000L -> ModelTier.NANO
+                    aggregatedLength < 2_000_000_000L -> ModelTier.SMALL
+                    aggregatedLength < 4_500_000_000L -> ModelTier.MEDIUM
+                    else -> ModelTier.LARGE
+                }
 
-            val dirMetadataSidecar = if (file.dirKey.isNotBlank()) {
-                index["${file.dirKey}:metadata"]
-                    ?: file.parentDirName?.let { index["$it:metadata"] }
-            } else null
+            val dirMetadataSidecar =
+                if (file.dirKey.isNotBlank()) {
+                    index["${file.dirKey}:metadata"]
+                        ?: file.parentDirName?.let { index["$it:metadata"] }
+                } else {
+                    null
+                }
             val resolvedDisplayName = index.resolveDisplayName(sidecar, baseName, file.parentDirName, shardInfo, dirMetadataSidecar)
             val resolvedModelId = index.resolveModelId(sidecar, baseName, file.parentDirName, shardInfo, dirMetadataSidecar)
 
             val existingModalitiesCsv = sidecar?.modalitiesCsv?.ifBlank { dirMetadataSidecar?.modalitiesCsv }.orEmpty()
-            val resolvedModalitiesCsv = if (matchingProjector != null) {
-                if (existingModalitiesCsv.isNotBlank()) {
-                    val parts = existingModalitiesCsv.split(',').map { it.trim() }.toMutableList()
-                    if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
-                    if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
-                    parts.joinToString(",")
+            val resolvedModalitiesCsv =
+                if (matchingProjector != null) {
+                    if (existingModalitiesCsv.isNotBlank()) {
+                        val parts = existingModalitiesCsv.split(',').map { it.trim() }.toMutableList()
+                        if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
+                        if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
+                        parts.joinToString(",")
+                    } else {
+                        "${Modality.TEXT_LLM},${Modality.VISION}"
+                    }
+                } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {
+                    val set = linkedSetOf<String>()
+                    if (existingModalitiesCsv.isNotBlank()) {
+                        set.addAll(existingModalitiesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() })
+                    }
+                    set.addAll(weightInfo.modalities)
+                    set.joinToString(",")
                 } else {
-                    "${Modality.TEXT_LLM},${Modality.VISION}"
+                    existingModalitiesCsv
                 }
-            } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {
-                val set = linkedSetOf<String>()
-                if (existingModalitiesCsv.isNotBlank()) {
-                    set.addAll(existingModalitiesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() })
-                }
-                set.addAll(weightInfo.modalities)
-                set.joinToString(",")
-            } else {
-                existingModalitiesCsv
-            }
 
-            val entity = LocalModelEntity(
-                modelId = resolvedModelId,
-                displayName = resolvedDisplayName,
-                modality = modality,
-                tier = tier,
-                contextWindow = sidecar?.contextWindow?.takeIf { it > 0 }
-                    ?: dirMetadataSidecar?.contextWindow?.takeIf { it > 0 }
-                    ?: 2048,
-                fileUriString = file.uriString,
-                sizeBytes = aggregatedLength,
-                isAvailable = Modality.isUsable(modality),
-                pairedProjectorUriString = matchingProjector?.uriString,
-                pairedDraftModelUriString = matchingDraftModel?.uriString,
-                hasSidecar = sidecar != null || dirMetadataSidecar != null,
-                modalitiesCsv = resolvedModalitiesCsv
-            )
+            val entity =
+                LocalModelEntity(
+                    modelId = resolvedModelId,
+                    displayName = resolvedDisplayName,
+                    modality = modality,
+                    tier = tier,
+                    contextWindow =
+                        sidecar?.contextWindow?.takeIf { it > 0 }
+                            ?: dirMetadataSidecar?.contextWindow?.takeIf { it > 0 }
+                            ?: 2048,
+                    fileUriString = file.uriString,
+                    sizeBytes = aggregatedLength,
+                    isAvailable = Modality.isUsable(modality),
+                    pairedProjectorUriString = matchingProjector?.uriString,
+                    pairedDraftModelUriString = matchingDraftModel?.uriString,
+                    hasSidecar = sidecar != null || dirMetadataSidecar != null,
+                    modalitiesCsv = resolvedModalitiesCsv,
+                )
             models.add(entity)
-            android.util.Log.i("SafModelLoader", "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}, draft=${entity.pairedDraftModelUriString}, mmproj=${entity.pairedProjectorUriString}")
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}, draft=${entity.pairedDraftModelUriString}, mmproj=${entity.pairedProjectorUriString}",
+            )
         }
 
         // Pass 4b: Emit unified GENIE_BUNDLE model entities for directories with genie_config.json
         for (genieFile in genieBundleDirs.values.distinctBy { it.dirKey }) {
             val dirKey = genieFile.dirKey
             val parentDirName = genieFile.parentDirName ?: "qwen3_4b"
-            val dirMetadataSidecar = index["$dirKey:metadata"]
-                ?: index["$parentDirName:metadata"]
-                ?: index["$dirKey:genie_config"]
-                ?: index["$parentDirName:genie_config"]
+            val dirMetadataSidecar =
+                index["$dirKey:metadata"]
+                    ?: index["$parentDirName:metadata"]
+                    ?: index["$dirKey:genie_config"]
+                    ?: index["$parentDirName:genie_config"]
 
-            val resolvedModelId = dirMetadataSidecar?.id?.takeIf { it.isNotBlank() }
-                ?: if (parentDirName.contains("qwen3_4b", ignoreCase = true)) "qwen3_4b" else parentDirName.lowercase()
-            val resolvedDisplayName = dirMetadataSidecar?.displayName?.takeIf { it.isNotBlank() }
-                ?: if (parentDirName.contains("qwen3_4b", ignoreCase = true)) "Qwen3-4B" else parentDirName.replace("-", " ").replace("_", " ")
+            val resolvedModelId =
+                dirMetadataSidecar?.id?.takeIf { it.isNotBlank() }
+                    ?: if (parentDirName.contains("qwen3_4b", ignoreCase = true)) "qwen3_4b" else parentDirName.lowercase()
+            val resolvedDisplayName =
+                dirMetadataSidecar?.displayName?.takeIf { it.isNotBlank() }
+                    ?: if (parentDirName.contains(
+                            "qwen3_4b",
+                            ignoreCase = true,
+                        )
+                    ) {
+                        "Qwen3-4B"
+                    } else {
+                        parentDirName.replace("-", " ").replace("_", " ")
+                    }
 
             val totalBundleSize = candidateFiles.filter { it.dirKey == dirKey || it.parentDirName == parentDirName }.sumOf { it.length }
 
-            val bundleUriString = if (genieFile.uriString.endsWith("genie_config.json", ignoreCase = true)) {
-                genieFile.uriString.substringBeforeLast('/')
-            } else {
-                genieFile.uriString
-            }
+            val bundleUriString =
+                if (genieFile.uriString.endsWith("genie_config.json", ignoreCase = true)) {
+                    genieFile.uriString.substringBeforeLast('/')
+                } else {
+                    genieFile.uriString
+                }
 
-            val entity = LocalModelEntity(
-                modelId = resolvedModelId,
-                displayName = resolvedDisplayName,
-                modality = Modality.TEXT_LLM,
-                tier = ModelTier.MEDIUM,
-                contextWindow = dirMetadataSidecar?.contextWindow?.takeIf { it > 0 } ?: 4096,
-                fileUriString = bundleUriString,
-                sizeBytes = if (totalBundleSize > 0) totalBundleSize else 3_166_769_152L,
-                isAvailable = true,
-                hasSidecar = true,
-                modalitiesCsv = Modality.TEXT_LLM
-            )
+            val entity =
+                LocalModelEntity(
+                    modelId = resolvedModelId,
+                    displayName = resolvedDisplayName,
+                    modality = Modality.TEXT_LLM,
+                    tier = ModelTier.MEDIUM,
+                    contextWindow = dirMetadataSidecar?.contextWindow?.takeIf { it > 0 } ?: 4096,
+                    fileUriString = bundleUriString,
+                    sizeBytes = if (totalBundleSize > 0) totalBundleSize else 3_166_769_152L,
+                    isAvailable = true,
+                    hasSidecar = true,
+                    modalitiesCsv = Modality.TEXT_LLM,
+                )
             models.add(entity)
-            android.util.Log.i("SafModelLoader", "EMITTING UNIFIED GENIE_BUNDLE MODEL: id=${entity.modelId}, name=${entity.displayName}, size=${entity.sizeBytes}, uri=${entity.fileUriString}")
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING UNIFIED GENIE_BUNDLE MODEL: id=${entity.modelId}, name=${entity.displayName}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
+            )
         }
 
         // Pass 4c: Emit unified Sherpa STT pack entities (AST-01.5 / ENG-03.4)
         for (pack in sherpaPacksByDir.values.distinctBy { it.dirKey }) {
-            val parentDirName = pack.parentDirName ?: pack.dirKey.substringAfterLast('/').substringAfterLast('\\').ifBlank { "sherpa-stt" }
-            val dirMetadataSidecar = index["${pack.dirKey}:metadata"]
-                ?: index["$parentDirName:metadata"]
-                ?: index["${pack.dirKey}:$parentDirName"]
-                ?: index.lookup("$parentDirName.json", pack.dirKey)
+            val parentDirName =
+                pack.parentDirName ?: pack.dirKey
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .ifBlank { "sherpa-stt" }
+            val dirMetadataSidecar =
+                index["${pack.dirKey}:metadata"]
+                    ?: index["$parentDirName:metadata"]
+                    ?: index["${pack.dirKey}:$parentDirName"]
+                    ?: index.lookup("$parentDirName.json", pack.dirKey)
 
-            val resolvedModelId = dirMetadataSidecar?.id?.takeIf { it.isNotBlank() }
-                ?: parentDirName.lowercase().replace(" ", "_")
-            val baseDisplay = dirMetadataSidecar?.displayName?.takeIf { it.isNotBlank() }
-                ?: parentDirName.replace("-", " ").replace("_", " ")
-            val resolvedDisplayName = if (pack.complete) {
-                baseDisplay
-            } else {
-                "$baseDisplay (missing ${pack.missing.joinToString(", ")})"
-            }
+            val resolvedModelId =
+                dirMetadataSidecar?.id?.takeIf { it.isNotBlank() }
+                    ?: parentDirName.lowercase().replace(" ", "_")
+            val baseDisplay =
+                dirMetadataSidecar?.displayName?.takeIf { it.isNotBlank() }
+                    ?: parentDirName.replace("-", " ").replace("_", " ")
+            val resolvedDisplayName =
+                if (pack.complete) {
+                    baseDisplay
+                } else {
+                    "$baseDisplay (missing ${pack.missing.joinToString(", ")})"
+                }
 
             val modality = if (pack.complete) Modality.STT else Modality.UNCLASSIFIED
             // STT packs are tens–hundreds of MB; use tighter bands than LLM GGUF thresholds.
-            val tier = dirMetadataSidecar?.tier?.takeIf { it.isNotBlank() } ?: when {
-                pack.totalSize < 100_000_000L -> ModelTier.NANO   // ~33-80 MB mobile Zipformer
-                pack.totalSize < 350_000_000L -> ModelTier.SMALL  // ~200-313 MB packs
-                pack.totalSize < 700_000_000L -> ModelTier.MEDIUM
-                else -> ModelTier.LARGE
-            }
+            val tier =
+                dirMetadataSidecar?.tier?.takeIf { it.isNotBlank() } ?: when {
+                    pack.totalSize < 100_000_000L -> ModelTier.NANO
 
-            val entity = LocalModelEntity(
-                modelId = resolvedModelId,
-                displayName = resolvedDisplayName,
-                modality = modality,
-                tier = tier,
-                contextWindow = dirMetadataSidecar?.contextWindow?.takeIf { it > 0 } ?: 0,
-                fileUriString = pack.directoryUri,
-                sizeBytes = pack.totalSize,
-                isAvailable = pack.complete && Modality.isUsable(modality),
-                hasSidecar = dirMetadataSidecar != null,
-                modalitiesCsv = if (pack.complete) Modality.STT else ""
-            )
+                    // ~33-80 MB mobile Zipformer
+                    pack.totalSize < 350_000_000L -> ModelTier.SMALL
+
+                    // ~200-313 MB packs
+                    pack.totalSize < 700_000_000L -> ModelTier.MEDIUM
+
+                    else -> ModelTier.LARGE
+                }
+
+            val entity =
+                LocalModelEntity(
+                    modelId = resolvedModelId,
+                    displayName = resolvedDisplayName,
+                    modality = modality,
+                    tier = tier,
+                    contextWindow = dirMetadataSidecar?.contextWindow?.takeIf { it > 0 } ?: 0,
+                    fileUriString = pack.directoryUri,
+                    sizeBytes = pack.totalSize,
+                    isAvailable = pack.complete && Modality.isUsable(modality),
+                    hasSidecar = dirMetadataSidecar != null,
+                    modalitiesCsv = if (pack.complete) Modality.STT else "",
+                )
             models.add(entity)
             android.util.Log.i(
                 "SafModelLoader",
                 "EMITTING UNIFIED SHERPA_STT PACK: id=${entity.modelId}, name=${entity.displayName}, " +
-                    "complete=${pack.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}"
+                    "complete=${pack.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
             )
         }
 
-        android.util.Log.i("SafModelLoader", ">>> processScannedFiles() DONE. Emitted ${models.size} models: ${models.map { "${it.displayName} [${it.modelId}]" }}")
+        android.util.Log.i(
+            "SafModelLoader",
+            ">>> processScannedFiles() DONE. Emitted ${models.size} models: ${models.map { "${it.displayName} [${it.modelId}]" }}",
+        )
         return models
     }
 
@@ -336,7 +429,7 @@ internal object ScannedModelAssembler {
         candidateFiles: List<ScannedFile>,
         mmprojFiles: List<ScannedFile>,
         mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?>,
-        mtpUriSet: Set<String>
+        mtpUriSet: Set<String>,
     ): ScannedFile? {
         // Step 1: co-location prerequisite — only consider projectors in the same directory.
         val sameDirProjectors = mmprojFiles.filter { it.dirKey == file.dirKey }
@@ -344,49 +437,60 @@ internal object ScannedModelAssembler {
 
         // Step 2: Case A — strict 1-to-1 (exactly one base model AND one projector in folder).
         // MTP files are excluded from the base-model count; they are not base models.
-        val allBaseFilesInDir = candidateFiles.filter {
-            it.dirKey == file.dirKey && it.uriString !in mtpUriSet
-        }
+        val allBaseFilesInDir =
+            candidateFiles.filter {
+                it.dirKey == file.dirKey && it.uriString !in mtpUriSet
+            }
         if (allBaseFilesInDir.size == 1 && sameDirProjectors.size == 1) {
-            android.util.Log.i("SafModelLoader",
-                "mmproj Case A pair: ${file.name} <-> ${sameDirProjectors.first().name}")
+            android.util.Log.i(
+                "SafModelLoader",
+                "mmproj Case A pair: ${file.name} <-> ${sameDirProjectors.first().name}",
+            )
             return sameDirProjectors.first()
         }
 
         // Step 3: filter physically incompatible candidates.
         val baseDim = baseInfo?.embeddingLength ?: 0
         val baseScale = extractScaleToken(file.name)
-        val candidates = sameDirProjectors.filter { proj ->
-            val info = mmprojInfoByUri[proj.uriString]
-            val projDim = info?.projectionDim ?: 0
-            val dimConflict = projDim > 0 && baseDim > 0 && projDim != baseDim
-            val projScale = extractScaleToken(proj.name)
-            val scaleConflict = baseScale != null && projScale != null && baseScale != projScale
-            !dimConflict && !scaleConflict
-        }
+        val candidates =
+            sameDirProjectors.filter { proj ->
+                val info = mmprojInfoByUri[proj.uriString]
+                val projDim = info?.projectionDim ?: 0
+                val dimConflict = projDim > 0 && baseDim > 0 && projDim != baseDim
+                val projScale = extractScaleToken(proj.name)
+                val scaleConflict = baseScale != null && projScale != null && baseScale != projScale
+                !dimConflict && !scaleConflict
+            }
         if (candidates.isEmpty()) {
-            android.util.Log.i("SafModelLoader",
-                "mmproj no compatible candidate for ${file.name} (scale/dim filter eliminated all)")
+            android.util.Log.i(
+                "SafModelLoader",
+                "mmproj no compatible candidate for ${file.name} (scale/dim filter eliminated all)",
+            )
             return null
         }
 
         // Step 4: token-Jaccard scoring.
         val baseTokens = normalizeTokens(file.name)
-        val scored = candidates
-            .map { proj -> proj to jaccard(baseTokens, normalizeTokens(proj.name)) }
-            .sortedByDescending { it.second }
+        val scored =
+            candidates
+                .map { proj -> proj to jaccard(baseTokens, normalizeTokens(proj.name)) }
+                .sortedByDescending { it.second }
 
         val (best, bestScore) = scored[0]
         val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
 
         return if (bestScore >= 0.65 && (scored.size == 1 || bestScore - runnerUpScore > 0.15)) {
-            android.util.Log.i("SafModelLoader",
-                "mmproj Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)")
+            android.util.Log.i(
+                "SafModelLoader",
+                "mmproj Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)",
+            )
             best
         } else {
-            android.util.Log.w("SafModelLoader",
+            android.util.Log.w(
+                "SafModelLoader",
                 "mmproj pairing ambiguous for ${file.name}. " +
-                    "Candidates: ${scored.map { "${it.first.name}:${'$'}{\"%.2f\".format(it.second)}" }}")
+                    "Candidates: ${scored.map { "${it.first.name}:${'$'}{\"%.2f\".format(it.second)}" }}",
+            )
             null
         }
     }
@@ -397,10 +501,10 @@ internal object ScannedModelAssembler {
      * Uses token splitting rather than \\b word-boundary anchors because Java treats '_'
      * as a word character, which causes \\b to fail on underscore-delimited filenames.
      */
-    internal fun extractScaleToken(name: String): String? =
-        name.lowercase()
-            .split(Regex("""[-_.\s]+"""))
-            .firstOrNull { it.matches(Regex("""e?\d+b""")) }
+    internal fun extractScaleToken(name: String): String? = name
+        .lowercase()
+        .split(Regex("""[-_.\s]+"""))
+        .firstOrNull { it.matches(Regex("""e?\d+b""")) }
 
     /**
      * Normalizes [fileName] to a set of semantic tokens for Jaccard comparison.
@@ -417,20 +521,25 @@ internal object ScannedModelAssembler {
         var s = fileName.substringBeforeLast(".")
         // Strip quant/precision tags: -Q4_K_M, -BF16, _F16, etc.
         // q\d[a-z0-9_]* covers Q4, Q4_K_M, Q8_0 without leaving stray suffix tokens.
-        s = s.replace(
-            Regex("""(?i)[-_](q\d[a-z0-9_]*|iq\d[a-z0-9_]*|bf16|fp16|f16|fp32|f32)(?=${'$'}|[._-])"""),
-            ""
-        )
+        s =
+            s.replace(
+                Regex("""(?i)[-_](q\d[a-z0-9_]*|iq\d[a-z0-9_]*|bf16|fp16|f16|fp32|f32)(?=${'$'}|[._-])"""),
+                "",
+            )
         // Strip known leading role prefixes (requires a delimiter after the keyword).
         s = s.replace(Regex("""(?i)^(mmproj|model|ggml)[-_.]"""), "")
-        return s.lowercase()
+        return s
+            .lowercase()
             .split(Regex("""[-_.\s]+"""))
             .filter { it.isNotBlank() }
             .toSet()
     }
 
     /** Jaccard similarity between two token sets. Returns 0.0 when both sets are empty. */
-    internal fun jaccard(a: Set<String>, b: Set<String>): Double {
+    internal fun jaccard(
+        a: Set<String>,
+        b: Set<String>,
+    ): Double {
         val union = a.union(b).size
         return if (union == 0) 0.0 else a.intersect(b).size.toDouble() / union
     }
@@ -446,7 +555,7 @@ internal object ScannedModelAssembler {
     internal fun findDraftModel(
         file: ScannedFile,
         candidateFiles: List<ScannedFile>,
-        mtpUriSet: Set<String>
+        mtpUriSet: Set<String>,
     ): ScannedFile? {
         val sameDirMtpFiles = candidateFiles.filter { it.dirKey == file.dirKey && it.uriString in mtpUriSet }
         if (sameDirMtpFiles.isEmpty()) return null
@@ -458,21 +567,22 @@ internal object ScannedModelAssembler {
         }
 
         val baseScale = extractScaleToken(file.name)
-        val compatibleMtp = sameDirMtpFiles.filter { mtp ->
-            val mtpScale = extractScaleToken(mtp.name)
-            baseScale == null || mtpScale == null || baseScale == mtpScale
-        }
+        val compatibleMtp =
+            sameDirMtpFiles.filter { mtp ->
+                val mtpScale = extractScaleToken(mtp.name)
+                baseScale == null || mtpScale == null || baseScale == mtpScale
+            }
         if (compatibleMtp.isEmpty()) return null
         if (compatibleMtp.size == 1) return compatibleMtp.first()
 
         val baseTokens = normalizeTokens(file.name)
-        val scored = compatibleMtp
-            .map { mtp ->
-                // Normalize MTP tokens stripping 'mtp' prefix/token for comparison
-                val mtpTokens = normalizeTokens(mtp.name).filter { it != "mtp" }.toSet()
-                mtp to jaccard(baseTokens, mtpTokens)
-            }
-            .sortedByDescending { it.second }
+        val scored =
+            compatibleMtp
+                .map { mtp ->
+                    // Normalize MTP tokens stripping 'mtp' prefix/token for comparison
+                    val mtpTokens = normalizeTokens(mtp.name).filter { it != "mtp" }.toSet()
+                    mtp to jaccard(baseTokens, mtpTokens)
+                }.sortedByDescending { it.second }
 
         val (best, bestScore) = scored[0]
         val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
@@ -485,4 +595,3 @@ internal object ScannedModelAssembler {
         }
     }
 }
-

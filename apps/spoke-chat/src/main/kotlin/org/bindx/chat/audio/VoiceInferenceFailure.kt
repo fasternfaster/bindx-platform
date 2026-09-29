@@ -15,6 +15,8 @@ object VoiceInferenceFailure {
     }
 
     /** Continuous voice should re-arm listen after a failed turn (do not freeze in THINKING). */
-    fun shouldRearmListen(showVoiceOverlay: Boolean, continuousMode: Boolean): Boolean =
-        showVoiceOverlay && continuousMode
+    fun shouldRearmListen(
+        showVoiceOverlay: Boolean,
+        continuousMode: Boolean,
+    ): Boolean = showVoiceOverlay && continuousMode
 }

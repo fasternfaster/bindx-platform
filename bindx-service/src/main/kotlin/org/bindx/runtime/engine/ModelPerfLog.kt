@@ -28,7 +28,7 @@ object ModelPerfLog {
         val ttftMs: Long,
         val genDurationMs: Long = 0L,
         val requestId: String = "",
-        val timestampMs: Long = System.currentTimeMillis()
+        val timestampMs: Long = System.currentTimeMillis(),
     )
 
     fun logLoad(
@@ -36,12 +36,12 @@ object ModelPerfLog {
         modality: String,
         loadDurationMs: Long,
         coldLoad: Boolean,
-        requestId: String = ""
+        requestId: String = "",
     ) {
         Log.i(
             TAG,
             "PERF model_load modelId=$modelId modality=$modality coldLoad=$coldLoad " +
-                "load_ms=$loadDurationMs requestId=$requestId"
+                "load_ms=$loadDurationMs requestId=$requestId",
         )
     }
 
@@ -51,12 +51,12 @@ object ModelPerfLog {
         ttftMs: Long,
         loadDurationMs: Long,
         coldLoad: Boolean,
-        requestId: String = ""
+        requestId: String = "",
     ) {
         Log.i(
             TAG,
             "PERF ttft modelId=$modelId modality=$modality coldLoad=$coldLoad " +
-                "ttft_ms=$ttftMs load_ms=$loadDurationMs requestId=$requestId"
+                "ttft_ms=$ttftMs load_ms=$loadDurationMs requestId=$requestId",
         )
     }
 
@@ -67,7 +67,7 @@ object ModelPerfLog {
             "PERF sample modelId=${sample.modelId} modality=${sample.modality} " +
                 "coldLoad=${sample.coldLoad} load_ms=${sample.loadDurationMs} " +
                 "ttft_ms=${sample.ttftMs} gen_ms=${sample.genDurationMs} " +
-                "requestId=${sample.requestId} ts=${sample.timestampMs}"
+                "requestId=${sample.requestId} ts=${sample.timestampMs}",
         )
         // TODO(Room time-series): inferencePerfDao().insert(sample) once ModelPerfSample lands.
     }
@@ -77,7 +77,7 @@ object ModelPerfLog {
         loadDurationMs: Long,
         ttftMs: Long,
         genDurationMs: Long,
-        coldLoad: Boolean
+        coldLoad: Boolean,
     ): String {
         val cold = if (coldLoad) 1 else 0
         return "<!--bindx:perf load_ms=$loadDurationMs ttft_ms=$ttftMs gen_ms=$genDurationMs cold=$cold-->\n"
@@ -88,13 +88,11 @@ object ModelPerfLog {
         loadDurationMs: Long,
         ttftMs: Long,
         genDurationMs: Long,
-        coldLoad: Boolean
-    ): String {
-        return "{" +
-            "\"loadDurationMs\":$loadDurationMs," +
-            "\"ttftMs\":$ttftMs," +
-            "\"genDurationMs\":$genDurationMs," +
-            "\"coldLoad\":$coldLoad" +
-            "}"
-    }
+        coldLoad: Boolean,
+    ): String = "{" +
+        "\"loadDurationMs\":$loadDurationMs," +
+        "\"ttftMs\":$ttftMs," +
+        "\"genDurationMs\":$genDurationMs," +
+        "\"coldLoad\":$coldLoad" +
+        "}"
 }

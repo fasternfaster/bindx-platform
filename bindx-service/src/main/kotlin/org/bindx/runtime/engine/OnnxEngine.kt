@@ -1,10 +1,10 @@
 ﻿package org.bindx.runtime.engine
 
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -17,8 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
  * that onnxruntime-android's libonnxruntime4j_jni.so needs (currently VERS_1.28.0).
  * Sherpa's prebuilt c-api is patched to the same VERS so STT and Piper share one ORT.
  */
-class OnnxEngine(private val context: Context) {
-
+class OnnxEngine(
+    private val context: Context,
+) {
     companion object {
         private const val TAG = "OnnxEngine"
 
@@ -61,42 +62,47 @@ class OnnxEngine(private val context: Context) {
     /**
      * Load an ONNX session from raw file path.
      */
-    fun loadSessionFromPath(modelId: String, path: String): OrtSession? {
-        return try {
-            activeSessions[modelId]?.close()
-            val options = createDefaultSessionOptions()
-            val session = env.createSession(path, options)
-            activeSessions[modelId] = session
-            Log.i(TAG, "Successfully loaded ONNX session '$modelId' from path: $path")
-            session
-        } catch (t: Throwable) {
-            // UnsatisfiedLinkError is an Error, not Exception — must not kill the runtime process.
-            Log.e(TAG, "Failed to load ONNX model from $path: ${t.message}", t)
-            null
-        }
+    fun loadSessionFromPath(
+        modelId: String,
+        path: String,
+    ): OrtSession? = try {
+        activeSessions[modelId]?.close()
+        val options = createDefaultSessionOptions()
+        val session = env.createSession(path, options)
+        activeSessions[modelId] = session
+        Log.i(TAG, "Successfully loaded ONNX session '$modelId' from path: $path")
+        session
+    } catch (t: Throwable) {
+        // UnsatisfiedLinkError is an Error, not Exception — must not kill the runtime process.
+        Log.e(TAG, "Failed to load ONNX model from $path: ${t.message}", t)
+        null
     }
 
     /**
      * Load an ONNX session from byte array.
      */
-    fun loadSessionFromBytes(modelId: String, bytes: ByteArray): OrtSession? {
-        return try {
-            activeSessions[modelId]?.close()
-            val options = createDefaultSessionOptions()
-            val session = env.createSession(bytes, options)
-            activeSessions[modelId] = session
-            Log.i(TAG, "Successfully loaded ONNX session '$modelId' (${bytes.size} bytes)")
-            session
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to load ONNX model bytes for '$modelId': ${t.message}", t)
-            null
-        }
+    fun loadSessionFromBytes(
+        modelId: String,
+        bytes: ByteArray,
+    ): OrtSession? = try {
+        activeSessions[modelId]?.close()
+        val options = createDefaultSessionOptions()
+        val session = env.createSession(bytes, options)
+        activeSessions[modelId] = session
+        Log.i(TAG, "Successfully loaded ONNX session '$modelId' (${bytes.size} bytes)")
+        session
+    } catch (t: Throwable) {
+        Log.e(TAG, "Failed to load ONNX model bytes for '$modelId': ${t.message}", t)
+        null
     }
 
     /**
      * Load an ONNX session from a content/file URI.
      */
-    fun loadSessionFromUri(modelId: String, uri: Uri): OrtSession? {
+    fun loadSessionFromUri(
+        modelId: String,
+        uri: Uri,
+    ): OrtSession? {
         return try {
             if (uri.scheme == "file") {
                 val file = File(uri.path ?: "")
@@ -141,7 +147,10 @@ class OnnxEngine(private val context: Context) {
      * Close and drop a session that may be reclaim-damaged. Next synth must load fresh.
      * Never reuse the OrtSession after OOM / failed run / short PCM.
      */
-    fun invalidate(modelId: String, reason: String) {
+    fun invalidate(
+        modelId: String,
+        reason: String,
+    ) {
         Log.e(TAG, "Invalidating ONNX session '$modelId': $reason (will not reuse)")
         unload(modelId)
     }

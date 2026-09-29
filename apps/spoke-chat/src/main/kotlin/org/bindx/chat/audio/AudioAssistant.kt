@@ -18,27 +18,30 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
-import org.bindx.core.Modality
-import kotlinx.coroutines.flow.map
-import org.bindx.core.ExecutionMode
-import org.bindx.core.InferenceRequest
-import org.bindx.core.AudioChunk
-import org.bindx.client.BindXClient
-import org.bindx.client.HubSttMode
-import org.bindx.client.AudioStreamEvent
-import org.bindx.client.vad.SileroVad
-import org.bindx.client.vad.SileroVadGate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.channels.ReceiveChannel
 import java.io.File
 import java.util.Locale
 import kotlin.math.sqrt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import org.bindx.client.AudioStreamEvent
+import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
+import org.bindx.client.vad.SileroVad
+import org.bindx.client.vad.SileroVadGate
+import org.bindx.core.AudioChunk
+import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 
 enum class TtsPlaybackState {
-    IDLE, LOADING, PLAYING, PAUSED
+    IDLE,
+    LOADING,
+    PLAYING,
+    PAUSED,
 }
 
 class AudioAssistant(
@@ -47,11 +50,13 @@ class AudioAssistant(
     private val onSpeechResult: (String) -> Unit,
     private val onSpeechPartial: ((String) -> Unit)? = null,
     private val onRmsChanged: ((Float) -> Unit)? = null,
-    private val onError: ((String) -> Unit)? = null
+    private val onError: ((String) -> Unit)? = null,
 ) {
     private val TAG = "SpokeAudioAssistant"
+
     /** Fired after barge-in cancels TTS and schedules STT (tap or VAD). */
     var onBargeInListening: (() -> Unit)? = null
+
     /** Final utterance handed to Hub Whisper — overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
@@ -62,18 +67,32 @@ class AudioAssistant(
         override val lock: Any get() = this@AudioAssistant
         override val isContinuousMode: Boolean get() = this@AudioAssistant.isContinuousMode
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
-        override fun onError(message: String) { onError?.invoke(message) }
-        override fun stopBargeInMonitor() { barge.stopBargeInMonitor() }
-        override fun onTtsPlaybackStarted() { this@AudioAssistant.onTtsPlaybackStarted() }
+        override fun onError(message: String) {
+            onError?.invoke(message)
+        }
+        override fun stopBargeInMonitor() {
+            barge.stopBargeInMonitor()
+        }
+        override fun onTtsPlaybackStarted() {
+            this@AudioAssistant.onTtsPlaybackStarted()
+        }
         override fun requestTtsAudioFocus(): Boolean = this@AudioAssistant.requestTtsAudioFocus()
-        override fun abandonTtsAudioFocus() { this@AudioAssistant.abandonTtsAudioFocus() }
-        override fun applyBargeInDuck(player: MediaPlayer?) { this@AudioAssistant.applyBargeInDuck(player) }
+        override fun abandonTtsAudioFocus() {
+            this@AudioAssistant.abandonTtsAudioFocus()
+        }
+        override fun applyBargeInDuck(player: MediaPlayer?) {
+            this@AudioAssistant.applyBargeInDuck(player)
+        }
         override fun applyPlaybackAudioAttributes(player: MediaPlayer) {
             this@AudioAssistant.applyPlaybackAudioAttributes(player)
         }
         override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
-        override fun startListeningAfterDelay() { this@AudioAssistant.startListeningAfterDelay() }
-        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
+        override fun startListeningAfterDelay() {
+            this@AudioAssistant.startListeningAfterDelay()
+        }
+        override fun postToMain(block: () -> Unit) {
+            mainHandler.post(block)
+        }
     }
     private val tts: TtsPlayback = TtsPlayback(
         context = context,
@@ -83,14 +102,14 @@ class AudioAssistant(
     )
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)?
         get() = tts.onPlaybackStateChanged
-        set(value) { tts.onPlaybackStateChanged = value }
+        set(value) {
+            tts.onPlaybackStateChanged = value
+        }
     val playbackState: TtsPlaybackState get() = tts.playbackState
 
-    fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) =
-        tts.speak(text, preferredVoice, onDone)
+    fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) = tts.speak(text, preferredVoice, onDone)
 
-    fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) =
-        tts.beginStreamingSpeak(preferredVoice, onDone)
+    fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) = tts.beginStreamingSpeak(preferredVoice, onDone)
 
     fun enqueueSpeakChunk(text: String) = tts.enqueueSpeakChunk(text)
 
@@ -124,8 +143,10 @@ class AudioAssistant(
 
     /** Spoke conversation id — must match TEXT_LLM audit sessionId. */
     var auditSessionId: String? = null
+
     /** When false, Chat uses platform SpeechRecognizer even if Hub has Whisper. */
     var preferHubStt: () -> Boolean = { true }
+
     /** Streaming Sherpa vs batch Whisper; NONE falls back to platform SpeechRecognizer. */
     var preferHubSttMode: () -> HubSttMode = { HubSttMode.NONE }
 
@@ -137,12 +158,18 @@ class AudioAssistant(
     private val ttsFocus = TtsAudioFocus(
         context,
         object : TtsAudioFocus.Host {
-            override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
+            override fun stopSpeaking() {
+                this@AudioAssistant.stopSpeaking()
+            }
             override fun setMediaPlayerVolume(gain: Float) {
-                try { tts.mediaPlayer?.setVolume(gain, gain) } catch (_: Exception) {}
+                try {
+                    tts.mediaPlayer?.setVolume(gain, gain)
+                } catch (_: Exception) {}
             }
             override fun setVoipVolume(gain: Float) {
-                try { voip.current?.setPlaybackVolume(gain) } catch (_: Exception) {}
+                try {
+                    voip.current?.setPlaybackVolume(gain)
+                } catch (_: Exception) {}
             }
         },
     )
@@ -176,7 +203,9 @@ class AudioAssistant(
         hubClientProvider = hubClientProvider,
         host = bargeHost,
     )
+
     @Volatile private var hubSttRecording = false
+
     @Volatile private var hubSttDiscarded = false
     val isHubSttRecording: Boolean get() = hubSttRecording
     val isHubSttBusy: Boolean get() =
@@ -185,32 +214,62 @@ class AudioAssistant(
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
         override var hubRecording: Boolean
             get() = hubSttRecording
-            set(value) { hubSttRecording = value }
+            set(value) {
+                hubSttRecording = value
+            }
         override var hubDiscarded: Boolean
             get() = hubSttDiscarded
-            set(value) { hubSttDiscarded = value }
+            set(value) {
+                hubSttDiscarded = value
+            }
         override var speechStartTime: Long
             get() = this@AudioAssistant.speechStartTime
-            set(value) { this@AudioAssistant.speechStartTime = value }
+            set(value) {
+                this@AudioAssistant.speechStartTime = value
+            }
         override var bargePreroll: ShortArray?
             get() = barge.lastBargeInPreroll
-            set(value) { barge.lastBargeInPreroll = value }
+            set(value) {
+                barge.lastBargeInPreroll = value
+            }
         override var bargeConfirmText: String?
             get() = barge.lastBargeConfirmText
-            set(value) { barge.lastBargeConfirmText = value }
-        override fun clearBargeRing() { barge.bargeInRing.clear() }
-        override fun onError(message: String) { onError?.invoke(message) }
-        override fun onSpeechPartial(text: String) { this@AudioAssistant.onSpeechPartial?.invoke(text) }
-        override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
-        override fun discardHubSttRecord() { this@AudioAssistant.discardHubSttRecord() }
-        override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
-        override fun destroyWarmedSpeechRecognizer() { platform.destroyWarmed() }
+            set(value) {
+                barge.lastBargeConfirmText = value
+            }
+        override fun clearBargeRing() {
+            barge.bargeInRing.clear()
+        }
+        override fun onError(message: String) {
+            onError?.invoke(message)
+        }
+        override fun onSpeechPartial(text: String) {
+            this@AudioAssistant.onSpeechPartial?.invoke(text)
+        }
+        override fun onSpeechResult(text: String) {
+            this@AudioAssistant.onSpeechResult(text)
+        }
+        override fun discardHubSttRecord() {
+            this@AudioAssistant.discardHubSttRecord()
+        }
+        override fun stopListeningInternal() {
+            this@AudioAssistant.stopListeningInternal()
+        }
+        override fun destroyWarmedSpeechRecognizer() {
+            platform.destroyWarmed()
+        }
         override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
         override fun voipSession(): VoipAudioSession? = voip.current
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
-        override fun startBatchListening() { this@AudioAssistant.hubBatch.start() }
-        override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
-        override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
+        override fun startBatchListening() {
+            this@AudioAssistant.hubBatch.start()
+        }
+        override fun beginSttCapture() {
+            this@AudioAssistant.beginSttCapture()
+        }
+        override fun appendSttPcm(bytes: ByteArray) {
+            this@AudioAssistant.appendSttPcm(bytes)
+        }
     }
     private val stream: HubStreamingStt = HubStreamingStt(
         context = context,
@@ -219,34 +278,65 @@ class AudioAssistant(
         host = streamHost,
     )
 
-
     private val batchHost: HubBatchStt.Host = object : HubBatchStt.Host {
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
         override var hubRecording: Boolean
             get() = hubSttRecording
-            set(value) { hubSttRecording = value }
+            set(value) {
+                hubSttRecording = value
+            }
         override var hubDiscarded: Boolean
             get() = hubSttDiscarded
-            set(value) { hubSttDiscarded = value }
+            set(value) {
+                hubSttDiscarded = value
+            }
         override var speechStartTime: Long
             get() = this@AudioAssistant.speechStartTime
-            set(value) { this@AudioAssistant.speechStartTime = value }
+            set(value) {
+                this@AudioAssistant.speechStartTime = value
+            }
         override var bargePreroll: ShortArray?
             get() = barge.lastBargeInPreroll
-            set(value) { barge.lastBargeInPreroll = value }
+            set(value) {
+                barge.lastBargeInPreroll = value
+            }
         override fun bargeRingSnapshot(): ShortArray = barge.bargeInRing.snapshot()
-        override fun clearBargeRing() { barge.bargeInRing.clear() }
-        override fun releaseBargeRecord() { barge.releaseBargeInRecord() }
-        override fun onError(message: String) { onError?.invoke(message) }
-        override fun onSpeechPartial(text: String) { this@AudioAssistant.onSpeechPartial?.invoke(text) }
-        override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
-        override fun onTranscribing() { this@AudioAssistant.onTranscribing?.invoke() }
-        override fun onRms(level: Float) { this@AudioAssistant.onRmsChanged?.invoke(level) }
-        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
-        override fun discardHubSttRecord() { this@AudioAssistant.discardHubSttRecord() }
-        override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
-        override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
-        override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
+        override fun clearBargeRing() {
+            barge.bargeInRing.clear()
+        }
+        override fun releaseBargeRecord() {
+            barge.releaseBargeInRecord()
+        }
+        override fun onError(message: String) {
+            onError?.invoke(message)
+        }
+        override fun onSpeechPartial(text: String) {
+            this@AudioAssistant.onSpeechPartial?.invoke(text)
+        }
+        override fun onSpeechResult(text: String) {
+            this@AudioAssistant.onSpeechResult(text)
+        }
+        override fun onTranscribing() {
+            this@AudioAssistant.onTranscribing?.invoke()
+        }
+        override fun onRms(level: Float) {
+            this@AudioAssistant.onRmsChanged?.invoke(level)
+        }
+        override fun postToMain(block: () -> Unit) {
+            mainHandler.post(block)
+        }
+        override fun discardHubSttRecord() {
+            this@AudioAssistant.discardHubSttRecord()
+        }
+        override fun stopListeningInternal() {
+            this@AudioAssistant.stopListeningInternal()
+        }
+        override fun beginSttCapture() {
+            this@AudioAssistant.beginSttCapture()
+        }
+        override fun appendSttPcm(bytes: ByteArray) {
+            this@AudioAssistant.appendSttPcm(bytes)
+        }
         override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
         override fun captureHasPcm(): Boolean = sttCapture.hasPcm()
     }
@@ -259,43 +349,87 @@ class AudioAssistant(
         override val lock: Any get() = this@AudioAssistant
         override var isContinuousMode: Boolean
             get() = this@AudioAssistant.isContinuousMode
-            set(value) { this@AudioAssistant.isContinuousMode = value }
+            set(value) {
+                this@AudioAssistant.isContinuousMode = value
+            }
         override var speechStartTime: Long
             get() = this@AudioAssistant.speechStartTime
-            set(value) { this@AudioAssistant.speechStartTime = value }
+            set(value) {
+                this@AudioAssistant.speechStartTime = value
+            }
         override var lastResultAudioUri: android.net.Uri?
             get() = sttCapture.lastResultAudioUri
-            set(value) { sttCapture.lastResultAudioUri = value }
+            set(value) {
+                sttCapture.lastResultAudioUri = value
+            }
         override var bargePreroll: ShortArray?
             get() = barge.lastBargeInPreroll
-            set(value) { barge.lastBargeInPreroll = value }
+            set(value) {
+                barge.lastBargeInPreroll = value
+            }
         override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
         override val ttsPlaying: Boolean get() = tts.isTtsPlaying
         override val ttsEngineSpeaking: Boolean get() = tts.platformSpeaking
-        override fun onError(message: String) { onError?.invoke(message) }
-        override fun onSpeechPartial(text: String) { this@AudioAssistant.onSpeechPartial?.invoke(text) }
-        override fun onSpeechResult(text: String) { this@AudioAssistant.onSpeechResult(text) }
-        override fun onRms(level: Float) { this@AudioAssistant.onRmsChanged?.invoke(level) }
-        override fun postToMain(block: () -> Unit) { mainHandler.post(block) }
-        override fun postDelayed(block: () -> Unit, delayMs: Long) { mainHandler.postDelayed(block, delayMs) }
-        override fun cancelPending() { this@AudioAssistant.cancelPending() }
-        override fun releaseVoipSession() { this@AudioAssistant.releaseVoipSession() }
-        override fun releaseBargeRecord() { barge.releaseBargeInRecord() }
-        override fun stopBargeMonitor() { barge.stopBargeInMonitor() }
+        override fun onError(message: String) {
+            onError?.invoke(message)
+        }
+        override fun onSpeechPartial(text: String) {
+            this@AudioAssistant.onSpeechPartial?.invoke(text)
+        }
+        override fun onSpeechResult(text: String) {
+            this@AudioAssistant.onSpeechResult(text)
+        }
+        override fun onRms(level: Float) {
+            this@AudioAssistant.onRmsChanged?.invoke(level)
+        }
+        override fun postToMain(block: () -> Unit) {
+            mainHandler.post(block)
+        }
+        override fun postDelayed(block: () -> Unit, delayMs: Long) {
+            mainHandler.postDelayed(block, delayMs)
+        }
+        override fun cancelPending() {
+            this@AudioAssistant.cancelPending()
+        }
+        override fun releaseVoipSession() {
+            this@AudioAssistant.releaseVoipSession()
+        }
+        override fun releaseBargeRecord() {
+            barge.releaseBargeInRecord()
+        }
+        override fun stopBargeMonitor() {
+            barge.stopBargeInMonitor()
+        }
         override fun stopSpeakingLockedForBarge() {
             synchronized(this@AudioAssistant) {
                 tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true)
             }
         }
-        override fun abandonAudioFocus() { this@AudioAssistant.abandonTtsAudioFocus() }
-        override fun notifyPlaybackIdle() { tts.notifyPlayback(TtsPlaybackState.IDLE) }
-        override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
-        override fun clearBargeRing() { barge.bargeInRing.clear() }
-        override fun appendSttPcm(bytes: ByteArray) { this@AudioAssistant.appendSttPcm(bytes) }
-        override fun beginSttCapture() { this@AudioAssistant.beginSttCapture() }
+        override fun abandonAudioFocus() {
+            this@AudioAssistant.abandonTtsAudioFocus()
+        }
+        override fun notifyPlaybackIdle() {
+            tts.notifyPlayback(TtsPlaybackState.IDLE)
+        }
+        override fun stopSpeaking() {
+            this@AudioAssistant.stopSpeaking()
+        }
+        override fun clearBargeRing() {
+            barge.bargeInRing.clear()
+        }
+        override fun appendSttPcm(bytes: ByteArray) {
+            this@AudioAssistant.appendSttPcm(bytes)
+        }
+        override fun beginSttCapture() {
+            this@AudioAssistant.beginSttCapture()
+        }
         override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
-        override fun stopListeningInternal() { this@AudioAssistant.stopListeningInternal() }
-        override fun startListening() { this@AudioAssistant.startListening() }
+        override fun stopListeningInternal() {
+            this@AudioAssistant.stopListeningInternal()
+        }
+        override fun startListening() {
+            this@AudioAssistant.startListening()
+        }
     }
     private val platform: PlatformSpeechRecognizer = PlatformSpeechRecognizer(
         context = context,
@@ -306,19 +440,37 @@ class AudioAssistant(
     private val voiceStopHost: VoiceModeStop.Host = object : VoiceModeStop.Host {
         override var continuous: Boolean
             get() = isContinuousMode
-            set(value) { isContinuousMode = value }
+            set(value) {
+                isContinuousMode = value
+            }
         override var recording: Boolean
             get() = hubSttRecording
-            set(value) { hubSttRecording = value }
+            set(value) {
+                hubSttRecording = value
+            }
         override var discarded: Boolean
             get() = hubSttDiscarded
-            set(value) { hubSttDiscarded = value }
-        override fun discardRecord() { discardHubSttRecord() }
-        override fun stopSession() { stopListeningInternal() }
-        override fun abandonFocus() { abandonTtsAudioFocus() }
-        override fun clearNomination() { setNominatingDuck(false) }
-        override fun onPartial(text: String) { onSpeechPartial?.invoke(text) }
-        override fun onResult(text: String) { onSpeechResult(text) }
+            set(value) {
+                hubSttDiscarded = value
+            }
+        override fun discardRecord() {
+            discardHubSttRecord()
+        }
+        override fun stopSession() {
+            stopListeningInternal()
+        }
+        override fun abandonFocus() {
+            abandonTtsAudioFocus()
+        }
+        override fun clearNomination() {
+            setNominatingDuck(false)
+        }
+        override fun onPartial(text: String) {
+            onSpeechPartial?.invoke(text)
+        }
+        override fun onResult(text: String) {
+            onSpeechResult(text)
+        }
     }
     private val voiceStop: VoiceModeStop = VoiceModeStop(
         context = context,
@@ -342,15 +494,27 @@ class AudioAssistant(
         host = object : VoiceTestHarness.Host {
             override var continuous: Boolean
                 get() = isContinuousMode
-                set(value) { isContinuousMode = value }
+                set(value) {
+                    isContinuousMode = value
+                }
             override var recording: Boolean
                 get() = hubSttRecording
-                set(value) { hubSttRecording = value }
+                set(value) {
+                    hubSttRecording = value
+                }
             override val auditSessionId: String? get() = this@AudioAssistant.auditSessionId
-            override fun stopSpeaking() { this@AudioAssistant.stopSpeaking() }
-            override fun stopListening() { this@AudioAssistant.stopListening() }
-            override fun onPartial(text: String) { onSpeechPartial?.invoke(text) }
-            override fun onResult(text: String) { onSpeechResult(text) }
+            override fun stopSpeaking() {
+                this@AudioAssistant.stopSpeaking()
+            }
+            override fun stopListening() {
+                this@AudioAssistant.stopListening()
+            }
+            override fun onPartial(text: String) {
+                onSpeechPartial?.invoke(text)
+            }
+            override fun onResult(text: String) {
+                onSpeechResult(text)
+            }
         },
     )
     companion object {
@@ -361,20 +525,27 @@ class AudioAssistant(
          */
         internal const val BARGE_IN_ARM_STT_DELAY_MS = 80L // brief settle; leading words recovered via speech-gated preroll
         internal const val BARGE_IN_SAMPLE_RATE = 16_000
+
         /** Absolute PCM RMS floor (16-bit) after ducking; relative check uses noise floor. */
         private const val BARGE_IN_ABS_RMS = 700.0
         private const val BARGE_IN_REL_MULT = 2.2
+
         /** Fire sooner so leading words are still being spoken when STT arms. */
         private const val BARGE_IN_HOT_FRAMES = 2
+
         /** Natural end-of-TTS → listen handoff (not barge-in). */
         private const val POST_TTS_LISTEN_DELAY_MS = 350L
+
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 14). */
         internal const val HUB_STT_SILENCE_END_MS = 1500
+
         /** Silence PCM appended before isLast so Sherpa can finish last words. */
         internal const val HUB_STT_LEADING_PAD_MS = 400
         internal const val HUB_STT_TRAILING_PAD_MS = 400
+
         /** Raw lookback prepended on first Silero forward so onset words are not dropped. */
         internal const val HUB_STT_ONSET_LOOKBACK_MS = 600
+
         /** Energy silence can end utterance even if Silero stays open on noise. */
         internal const val HUB_STT_ENERGY_END_MS = 3200
         internal const val HUB_STT_NO_SPEECH_MS = 8_000
@@ -382,15 +553,10 @@ class AudioAssistant(
         internal const val HUB_STT_SPEECH_RMS = 700.0
     }
 
-
     private fun cancelPending() {
         pendingRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingRunnable = null
     }
-
-
-
-
 
     /** Take assistant focus. Already held, granted, or a failed-open request all return true. */
     private fun requestTtsAudioFocus(): Boolean = ttsFocus.request()
@@ -398,16 +564,13 @@ class AudioAssistant(
     /** Release assistant focus. Does not arm the microphone. */
     private fun abandonTtsAudioFocus() = ttsFocus.abandon()
 
-    private fun applyPlaybackAudioAttributes(player: MediaPlayer) =
-        ttsFocus.applyPlaybackAttributes(player)
+    private fun applyPlaybackAudioAttributes(player: MediaPlayer) = ttsFocus.applyPlaybackAttributes(player)
 
     /** Reapply the gain [setNominatingDuck] remembered. Does not change the remembered flag. */
     private fun applyBargeInDuck(player: MediaPlayer?) = ttsFocus.applyBargeDuck(player)
 
     /** Remember a Silero nomination and lower TTS. Passing false restores full gain. */
     private fun setNominatingDuck(active: Boolean) = ttsFocus.setNominatingDuck(active)
-
-
 
     /** Open the VoIP session, or return the one that is already open. */
     private fun ensureVoipSession(): VoipAudioSession? = voip.ensure()
@@ -419,16 +582,10 @@ class AudioAssistant(
         ttsPlayStartedAtMs = System.currentTimeMillis()
         // Step 2.5: Silero v5 (with context window) on VoIP post-AEC PCM.
         barge.startBargeInMonitor()
-        try { tts.mediaPlayer?.setVolume(1f, 1f) } catch (_: Exception) {}
+        try {
+            tts.mediaPlayer?.setVolume(1f, 1f)
+        } catch (_: Exception) {}
     }
-
-
-
-
-
-
-
-
 
     /**
      * speaking → (VAD or tap) → cancel TTS → abandon player focus → arm STT.
@@ -441,15 +598,15 @@ class AudioAssistant(
         Log.i(
             TAG,
             "bargeInToListen: stop TTS, abandon focus, arm STT " +
-                "(prerollMs=$prerollMs alreadyListening=$alreadyListening delayMs=$BARGE_IN_ARM_STT_DELAY_MS)"
+                "(prerollMs=$prerollMs alreadyListening=$alreadyListening delayMs=$BARGE_IN_ARM_STT_DELAY_MS)",
         )
         VoiceCapture.event(
             "barge_in_to_listen",
             mapOf(
                 "prerollMs" to prerollMs,
                 "alreadyListening" to alreadyListening,
-                "delayMs" to BARGE_IN_ARM_STT_DELAY_MS
-            )
+                "delayMs" to BARGE_IN_ARM_STT_DELAY_MS,
+            ),
         )
         barge.stopBargeInMonitor(releaseRecord = false)
         synchronized(this) { tts.stopSpeakingLocked(bumpGeneration = true, clearCache = true) }
@@ -482,7 +639,6 @@ class AudioAssistant(
         }
     }
 
-
     fun startListening() {
         cancelPending()
         if (hubBatch.transcribeJob?.isActive == true) {
@@ -498,10 +654,12 @@ class AudioAssistant(
                 Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: mode=MODE_IN_COMMUNICATION usesHubStt=true sttMode=streaming")
                 stream.start()
             }
+
             HubSttMode.BATCH -> {
                 Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch (Whisper fallback)")
                 hubBatch.start()
             }
+
             HubSttMode.NONE -> {
                 if (hubSttAvailable()) {
                     // Legacy preferHubStt without mode → batch Whisper path (kept).
@@ -513,9 +671,7 @@ class AudioAssistant(
         }
     }
 
-    private fun hubSttAvailable(): Boolean =
-        preferHubStt() && hubClientProvider?.invoke()?.hasCapability(Modality.STT) == true
-
+    private fun hubSttAvailable(): Boolean = preferHubStt() && hubClientProvider?.invoke()?.hasCapability(Modality.STT) == true
 
     private fun stopListeningInternal() {
         stream.stop()
@@ -559,19 +715,6 @@ class AudioAssistant(
         barge.bargeInRing.clear()
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
     private fun startListeningAfterDelay() {
         cancelPending()
         if (!hubSttAvailable()) platform.warm()
@@ -583,17 +726,8 @@ class AudioAssistant(
         mainHandler.postDelayed(pendingRunnable!!, POST_TTS_LISTEN_DELAY_MS)
     }
 
-
-
-
-
-
-
-
-
     /** Feed a WAV into the live Sherpa PCM path. Bundled speech_fixture.wav unless [wavPath] is set. */
-    fun injectStreamingSpeechFixture(wavPath: String? = null) =
-        voiceTests.injectStreamingSpeechFixture(wavPath)
+    fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceTests.injectStreamingSpeechFixture(wavPath)
 
     /** Deliver [text] as a finished device-recognizer turn. Does not open the microphone. */
     fun simulateVoiceTurn(text: String) = voiceTests.simulateVoiceTurn(text)
@@ -602,15 +736,7 @@ class AudioAssistant(
      * Speak [text] with Hub TTS, then send that WAV to Hub STT.
      * Does not use the device recognizer.
      */
-    fun testHubSttFromText(text: String, preferredVoice: String? = null) =
-        voiceTests.testHubSttFromText(text, preferredVoice)
-
-
-
-
-
-
-
+    fun testHubSttFromText(text: String, preferredVoice: String? = null) = voiceTests.testHubSttFromText(text, preferredVoice)
 
     /** Stop the recorder only. Never cancel an in-flight final Whisper job. */
     private fun discardHubSttRecord() {
@@ -624,17 +750,13 @@ class AudioAssistant(
         }
     }
 
-
-
     /** Drop buffered PCM and any recognizer URI. [SttCapture.clearChunks] leaves the URI. */
     private fun beginSttCapture() = sttCapture.begin()
 
     private fun appendSttPcm(bytes: ByteArray) = sttCapture.append(bytes)
 
     /** Wrap the capture as WAV. Barge preroll is prepended and is not cleared here. */
-    private fun finalizeSttCaptureWav(): ByteArray? =
-        sttCapture.finalizeWav(barge.lastBargeInPreroll)
-
+    private fun finalizeSttCaptureWav(): ByteArray? = sttCapture.finalizeWav(barge.lastBargeInPreroll)
 
     fun release() {
         releaseVoipSession()

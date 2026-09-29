@@ -8,10 +8,12 @@ import org.json.JSONObject
 data class SessionSummary(
     val id: String,
     val title: String,
-    val updatedAt: Long
+    val updatedAt: Long,
 )
 
-class ChatSessionManager(private val context: Context) {
+class ChatSessionManager(
+    private val context: Context,
+) {
     private val prefs: SharedPreferences = context.getSharedPreferences("spoke_chat_sessions", Context.MODE_PRIVATE)
 
     fun getSessions(): List<SessionSummary> {
@@ -25,22 +27,24 @@ class ChatSessionManager(private val context: Context) {
                     SessionSummary(
                         id = obj.getString("id"),
                         title = obj.getString("title"),
-                        updatedAt = obj.getLong("updatedAt")
-                    )
+                        updatedAt = obj.getLong("updatedAt"),
+                    ),
                 )
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         return list.sortedByDescending { it.updatedAt }
     }
 
     fun saveSession(tree: ConversationTree) {
         val sessions = getSessions().toMutableList()
         val existingIdx = sessions.indexOfFirst { it.id == tree.sessionId }
-        val summary = SessionSummary(
-            id = tree.sessionId,
-            title = tree.title,
-            updatedAt = System.currentTimeMillis()
-        )
+        val summary =
+            SessionSummary(
+                id = tree.sessionId,
+                title = tree.title,
+                updatedAt = System.currentTimeMillis(),
+            )
         if (existingIdx >= 0) {
             sessions[existingIdx] = summary
         } else {
@@ -49,14 +53,16 @@ class ChatSessionManager(private val context: Context) {
 
         val array = JSONArray()
         for (s in sessions) {
-            val obj = JSONObject().apply {
-                put("id", s.id)
-                put("title", s.title)
-                put("updatedAt", s.updatedAt)
-            }
+            val obj =
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("updatedAt", s.updatedAt)
+                }
             array.put(obj)
         }
-        prefs.edit()
+        prefs
+            .edit()
             .putString("session_list", array.toString())
             .putString("tree_" + tree.sessionId, tree.toJson())
             .apply()
@@ -67,18 +73,22 @@ class ChatSessionManager(private val context: Context) {
         return ConversationTree.fromJson(jsonStr)
     }
 
-    fun renameSession(sessionId: String, newTitle: String) {
+    fun renameSession(
+        sessionId: String,
+        newTitle: String,
+    ) {
         val sessions = getSessions().toMutableList()
         val idx = sessions.indexOfFirst { it.id == sessionId }
         if (idx >= 0) {
             sessions[idx] = sessions[idx].copy(title = newTitle, updatedAt = System.currentTimeMillis())
             val array = JSONArray()
             for (s in sessions) {
-                val obj = JSONObject().apply {
-                    put("id", s.id)
-                    put("title", s.title)
-                    put("updatedAt", s.updatedAt)
-                }
+                val obj =
+                    JSONObject().apply {
+                        put("id", s.id)
+                        put("title", s.title)
+                        put("updatedAt", s.updatedAt)
+                    }
                 array.put(obj)
             }
             // Update tree title if stored
@@ -96,14 +106,16 @@ class ChatSessionManager(private val context: Context) {
         val sessions = getSessions().filter { it.id != sessionId }
         val array = JSONArray()
         for (s in sessions) {
-            val obj = JSONObject().apply {
-                put("id", s.id)
-                put("title", s.title)
-                put("updatedAt", s.updatedAt)
-            }
+            val obj =
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("title", s.title)
+                    put("updatedAt", s.updatedAt)
+                }
             array.put(obj)
         }
-        prefs.edit()
+        prefs
+            .edit()
             .putString("session_list", array.toString())
             .remove("tree_$sessionId")
             .apply()

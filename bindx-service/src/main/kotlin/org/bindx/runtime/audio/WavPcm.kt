@@ -13,14 +13,17 @@ object WavPcm {
 
     data class Pcm(
         val samples: FloatArray,
-        val sampleRate: Int
+        val sampleRate: Int,
     )
 
     fun decodePrompt(prompt: String): Pcm? {
         val bytes = decodeBytes(prompt) ?: return null
         return decodeWav(bytes)?.let { pcm ->
-            if (pcm.sampleRate == WHISPER_RATE) pcm
-            else Pcm(resampleTo(pcm.samples, pcm.sampleRate, WHISPER_RATE), WHISPER_RATE)
+            if (pcm.sampleRate == WHISPER_RATE) {
+                pcm
+            } else {
+                Pcm(resampleTo(pcm.samples, pcm.sampleRate, WHISPER_RATE), WHISPER_RATE)
+            }
         }
     }
 
@@ -46,7 +49,9 @@ object WavPcm {
         if (bytes.size < 44) return null
         if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
             bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte()
-        ) return null
+        ) {
+            return null
+        }
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         var offset = 12
         var sampleRate = 0
@@ -83,7 +88,11 @@ object WavPcm {
         return Pcm(samples, sampleRate)
     }
 
-    internal fun resampleTo(src: FloatArray, fromRate: Int, toRate: Int): FloatArray {
+    internal fun resampleTo(
+        src: FloatArray,
+        fromRate: Int,
+        toRate: Int,
+    ): FloatArray {
         if (fromRate == toRate || src.isEmpty()) return src
         val outLen = ((src.size.toLong() * toRate) / fromRate).toInt().coerceAtLeast(1)
         val out = FloatArray(outLen)

@@ -6,8 +6,8 @@ import android.content.SharedPreferences
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
-import org.bindx.client.BindXClient
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
 import org.bindx.chat.audio.StreamingTtsMode
@@ -21,7 +21,7 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.viewmodel.InferenceCoordinator
 import org.bindx.chat.viewmodel.VoiceCoordinator
-import java.io.File
+import org.bindx.client.BindXClient
 
 class InferenceOrchestrator(
     private val context: Context,
@@ -38,7 +38,7 @@ class InferenceOrchestrator(
     private val onSessionSave: () -> Unit,
     private val onGenerationStateChanged: (Boolean) -> Unit,
     private val selectedVisionModelIdProvider: () -> String? = { null },
-    private val selectedImageGenModelIdProvider: () -> String? = { null }
+    private val selectedImageGenModelIdProvider: () -> String? = { null },
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
@@ -48,13 +48,17 @@ class InferenceOrchestrator(
         val am: ActivityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi: ActivityManager.MemoryInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
-        val llm: ModelOption? = availableModelsProvider().find { it.name == currentModelNameProvider() || it.id == currentModelNameProvider() }
+        val llm: ModelOption? =
+            availableModelsProvider().find {
+                it.name == currentModelNameProvider() ||
+                    it.id == currentModelNameProvider()
+            }
         return StreamingTtsSnapshot(
             availMemBytes = mi.availMem,
             totalMemBytes = mi.totalMem,
             lowMemory = mi.lowMemory,
             loadedLlmSizeBytes = llm?.sizeBytes ?: 0L,
-            override = ttsStreamOverrideReader(prefs)
+            override = ttsStreamOverrideReader(prefs),
         )
     }
 
@@ -67,7 +71,7 @@ class InferenceOrchestrator(
         onMissingCapability: (String, String) -> Unit,
         onRequireHub: () -> Unit,
         onRequireModels: () -> Unit,
-        onTtsPlayingNodeChanged: (String?) -> Unit
+        onTtsPlayingNodeChanged: (String?) -> Unit,
     ) {
         if (!isHubInstalled) {
             Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
@@ -105,8 +109,12 @@ class InferenceOrchestrator(
         Log.i("ChatViewModel", "TEST_CHAT_USER_MSG: session=${conversationTree.sessionId} text='${rawPrompt.take(80)}'")
 
         val lastNode = conversationTree.findLastNode()
-        val userNode = if (lastNode == null) conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
-        else conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+        val userNode =
+            if (lastNode == null) {
+                conversationTree.addRootMessage("USER", rawPrompt, attachments = attachmentsList)
+            } else {
+                conversationTree.appendChild(lastNode.id, "USER", rawPrompt, attachmentsList)
+            }
 
         if (conversationTree.title == "New Chat" && rawPrompt.isNotBlank()) {
             conversationTree.title = rawPrompt.take(28)
@@ -125,7 +133,10 @@ class InferenceOrchestrator(
         activeStreamingMode = if (hasLocalTtsProvider()) ttsDecision.mode else StreamingTtsMode.SERIAL
         val voiceAnswerStream: Boolean = voiceMode
 
-        Log.i(StreamingTtsBudget.TAG, "mode=$activeStreamingMode reason=${ttsDecision.reason} hasLocalTts=${hasLocalTtsProvider()} voiceAnswerStream=$voiceAnswerStream")
+        Log.i(
+            StreamingTtsBudget.TAG,
+            "mode=$activeStreamingMode reason=${ttsDecision.reason} hasLocalTts=${hasLocalTtsProvider()} voiceAnswerStream=$voiceAnswerStream",
+        )
 
         if (voiceMode && voiceCoordinator.voiceState != LiveVoiceState.THINKING) {
             voiceCoordinator.enterThinkingWithAck()
@@ -145,7 +156,8 @@ class InferenceOrchestrator(
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text
             },
             onVisibleTextDelta = { delta: String, _: String ->
-                val streamNow: Boolean = voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay)
+                val streamNow: Boolean =
+                    voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay)
                 if (!streamNow) return@streamInference
                 val sentences: List<String> = streamingSentenceBuffer.append(delta)
                 for (raw in sentences) {
@@ -155,8 +167,11 @@ class InferenceOrchestrator(
             },
             onThinkingActiveChanged = { active: Boolean ->
                 if (!voiceCoordinator.showVoiceOverlay) return@streamInference
-                if (active) voiceCoordinator.updateWorkingHint("Thinking… (answer next)")
-                else voiceCoordinator.updateWorkingHint("Almost ready…")
+                if (active) {
+                    voiceCoordinator.updateWorkingHint("Thinking… (answer next)")
+                } else {
+                    voiceCoordinator.updateWorkingHint("Almost ready…")
+                }
             },
             onInferenceCompleted = { completedAiNode, fullText: String ->
                 onSessionSave()
@@ -196,11 +211,15 @@ class InferenceOrchestrator(
             },
             onGenerationStateChanged = onGenerationStateChanged,
             selectedVisionModelId = selectedVisionModelIdProvider(),
-            selectedImageGenModelId = selectedImageGenModelIdProvider()
+            selectedImageGenModelId = selectedImageGenModelIdProvider(),
         )
     }
 
-    private fun enqueueVoiceAnswerSentence(aiNodeId: String, sentence: String, onTtsPlayingNodeChanged: (String?) -> Unit) {
+    private fun enqueueVoiceAnswerSentence(
+        aiNodeId: String,
+        sentence: String,
+        onTtsPlayingNodeChanged: (String?) -> Unit,
+    ) {
         if (sentence.isBlank()) return
         if (!voiceCoordinator.isStreamingSpeak) {
             onTtsPlayingNodeChanged(aiNodeId)
@@ -218,13 +237,18 @@ class InferenceOrchestrator(
     }
 
     companion object {
-        fun readTtsStreamOverrideStatic(context: Context, prefs: SharedPreferences): String? {
+        fun readTtsStreamOverrideStatic(
+            context: Context,
+            prefs: SharedPreferences,
+        ): String? {
             val pref: String? = prefs.getString("tts_stream_mode", null)?.trim()?.takeIf { it.isNotEmpty() && it != "auto" }
             if (pref != null) return pref
             return try {
                 val f: File = File(context.getExternalFilesDir(null), "tts_stream_mode")
                 if (f.exists()) f.readText().trim().takeIf { it.isNotEmpty() && it != "auto" } else null
-            } catch (_: Exception) { null }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 }

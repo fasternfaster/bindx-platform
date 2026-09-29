@@ -33,17 +33,17 @@ internal fun ModelCompatibilityNotice(
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2418)),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.5f)),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 Icons.Default.Warning,
                 contentDescription = null,
                 tint = Color(0xFFFFB74D),
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
             Column {
@@ -51,13 +51,13 @@ internal fun ModelCompatibilityNotice(
                     text = "$badge • Compatibility Mode",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFFFCC80)
+                    color = Color(0xFFFFCC80),
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = message,
                     fontSize = 11.sp,
-                    color = Color(0xFFFFE0B2)
+                    color = Color(0xFFFFE0B2),
                 )
             }
         }
@@ -74,17 +74,17 @@ internal fun ModelClassificationNotice(
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2418)),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f))
+        border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.Top,
         ) {
             Icon(
                 Icons.Default.Warning,
                 contentDescription = null,
                 tint = Color(0xFFFFB74D),
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
@@ -98,7 +98,7 @@ internal fun ModelClassificationNotice(
                 },
                 fontSize = 12.sp,
                 color = Color(0xFFFFE0B2),
-                lineHeight = 16.sp
+                lineHeight = 16.sp,
             )
         }
     }
@@ -108,13 +108,13 @@ internal fun ModelClassificationNotice(
 internal fun ModelTuningPrivacyNote() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier.padding(horizontal = 4.dp),
     ) {
         Text(
             text = "🔒 Privacy: 100% On-Device. BindX operates without internet permission; inference executes locally and prompt data never leaves this device.",
             fontSize = 11.sp,
             color = Color(0xFF81C784),
-            lineHeight = 15.sp
+            lineHeight = 15.sp,
         )
     }
 }

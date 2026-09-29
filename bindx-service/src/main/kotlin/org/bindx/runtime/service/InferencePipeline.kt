@@ -5,57 +5,60 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.*
 import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IInferenceCallback
-import org.bindx.core.InferenceRequest
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceAckReason
-import org.bindx.core.ImageGenerationParams
-import org.bindx.core.TextGenerationParams
+import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
+import org.bindx.core.TextGenerationParams
+import org.bindx.core.TextPipeHelper
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.data.db.AppliedImageGenSettings
+import org.bindx.runtime.data.db.AuthorizedApp
+import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.DiffusionProgressListener
 import org.bindx.runtime.engine.ModalityEvictAction
 import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityResidencySnapshot
 import org.bindx.runtime.engine.ModelPerfLog
-import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.data.db.AuthorizedApp
-import org.bindx.runtime.data.db.AppliedImageGenSettings
-import org.bindx.runtime.data.db.InferenceAuditLog
-import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.ui.inspector.splitThinkingTrace
-import org.bindx.core.FrameMemoryHelper
-import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.ui.models.ModelTuningPrefs
-import org.bindx.runtime.data.db.LocalModelEntity
-import kotlinx.coroutines.*
-import kotlin.coroutines.coroutineContext
-import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.io.File
-import java.io.FileOutputStream
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import android.os.ParcelFileDescriptor
-import org.bindx.core.TokenPipeHelper
-import org.bindx.core.TokenPipeWriter
 
 class InferencePipeline(
     private val context: Context,
-    private val consentManager: ConsentNotificationManager
+    private val consentManager: ConsentNotificationManager,
 ) {
     private val TAG = "InferencePipeline"
     private val app by lazy { context.applicationContext as BindXApplication }
     private val activeJobs = ConcurrentHashMap<String, Job>()
+
     /** Single-flight TTS: duplicate prompts were synthesizing twice -> memory thrash / gibberish. */
     private val ttsJobs = ConcurrentHashMap<String, Job>()
+
     @Volatile private var activeTtsRequestId: String? = null
+
     /** Last voice whose OrtSession we are keeping warm (same-voice multi-chunk speak). */
     @Volatile private var warmTtsModelId: String? = null
 
@@ -77,65 +80,68 @@ class InferencePipeline(
         }
     }
 
-class PipedCallback(
-    val callback: IInferenceCallback,
-    val tokenPipe: ParcelFileDescriptor?
-) {
-    val writer: TokenPipeWriter? = tokenPipe?.let {
-        TokenPipeWriter(TokenPipeHelper.openOutputStream(it))
-    }
-    /** CHUNK frames actually written on the token pipe (drain assertion uses this, not LLM token count). */
-    private var chunksWritten = 0
+    class PipedCallback(
+        val callback: IInferenceCallback,
+        val tokenPipe: ParcelFileDescriptor?,
+    ) {
+        val writer: TokenPipeWriter? = tokenPipe?.let {
+            TokenPipeWriter(TokenPipeHelper.openOutputStream(it))
+        }
 
-    fun onRoutingDecided(route: String) {
-        try { callback.onRoutingDecided(route) } catch (_: Exception) {}
-    }
+        /** CHUNK frames actually written on the token pipe (drain assertion uses this, not LLM token count). */
+        private var chunksWritten = 0
 
-    fun onToken(token: String) {
-        val w = writer ?: return
-        try {
-            w.writeChunk(token)
-            chunksWritten++
-        } catch (e: Exception) {
-            Log.w("InferencePipeline", "Pipe writeChunk error: ${e.message}")
+        fun onRoutingDecided(route: String) {
+            try {
+                callback.onRoutingDecided(route)
+            } catch (_: Exception) {}
+        }
+
+        fun onToken(token: String) {
+            val w = writer ?: return
+            try {
+                w.writeChunk(token)
+                chunksWritten++
+            } catch (e: Exception) {
+                Log.w("InferencePipeline", "Pipe writeChunk error: ${e.message}")
+            }
+        }
+
+        fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
+            try {
+                // IPC-02.3: COMPLETE.completionTokens MUST equal CHUNK frames on the wire.
+                // AdaptiveTokenMicroBatcher merges LLM tokens into fewer CHUNKs; image gen used a
+                // hardcoded audit "4". Client BindXClient counts CHUNKs — mismatch was a false 508.
+                writer?.writeComplete(promptTokens, chunksWritten, durationMs, finishReason)
+            } catch (_: Exception) {}
+            try {
+                writer?.close()
+            } catch (_: Exception) {}
+            TokenPipeHelper.closePipe(tokenPipe)
+            try {
+                callback.onComplete(finishReason, promptTokens, completionTokens)
+            } catch (_: Exception) {}
+        }
+
+        fun onError(errorCode: Int, errorMessage: String) {
+            try {
+                writer?.writeError(errorCode, errorMessage)
+            } catch (_: Exception) {}
+            try {
+                writer?.close()
+            } catch (_: Exception) {}
+            TokenPipeHelper.closePipe(tokenPipe)
+            try {
+                callback.onError(errorCode, errorMessage)
+            } catch (_: Exception) {}
+        }
+
+        fun onParamsAcknowledged(ack: InferenceAck) {
+            try {
+                callback.onParamsAcknowledged(ack)
+            } catch (_: Exception) {}
         }
     }
-
-    fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
-        try {
-            // IPC-02.3: COMPLETE.completionTokens MUST equal CHUNK frames on the wire.
-            // AdaptiveTokenMicroBatcher merges LLM tokens into fewer CHUNKs; image gen used a
-            // hardcoded audit "4". Client BindXClient counts CHUNKs — mismatch was a false 508.
-            writer?.writeComplete(promptTokens, chunksWritten, durationMs, finishReason)
-        } catch (_: Exception) {}
-        try {
-            writer?.close()
-        } catch (_: Exception) {}
-        TokenPipeHelper.closePipe(tokenPipe)
-        try {
-            callback.onComplete(finishReason, promptTokens, completionTokens)
-        } catch (_: Exception) {}
-    }
-
-    fun onError(errorCode: Int, errorMessage: String) {
-        try {
-            writer?.writeError(errorCode, errorMessage)
-        } catch (_: Exception) {}
-        try {
-            writer?.close()
-        } catch (_: Exception) {}
-        TokenPipeHelper.closePipe(tokenPipe)
-        try {
-            callback.onError(errorCode, errorMessage)
-        } catch (_: Exception) {}
-    }
-
-    fun onParamsAcknowledged(ack: InferenceAck) {
-        try {
-            callback.onParamsAcknowledged(ack)
-        } catch (_: Exception) {}
-    }
-}
 
     suspend fun executeApprovedInference(
         appInfo: AuthorizedApp,
@@ -145,7 +151,7 @@ class PipedCallback(
         onInferenceStarted: () -> Unit,
         onInferenceFinished: () -> Unit,
         frame: FrameMemoryHelper.MappedFrame? = null,
-        tokenPipe: ParcelFileDescriptor? = null
+        tokenPipe: ParcelFileDescriptor? = null,
     ) {
         val piped = PipedCallback(callback, tokenPipe)
         // 1. Check Modality Kill-Switch
@@ -153,7 +159,7 @@ class PipedCallback(
             frame?.close()
             piped.onError(
                 BindXError.ERROR_MODALITY_DISABLED,
-                "Modality ${request.modality} is disabled by user policy."
+                "Modality ${request.modality} is disabled by user policy.",
             )
             return
         }
@@ -163,7 +169,7 @@ class PipedCallback(
             frame?.close()
             piped.onError(
                 BindXError.ERROR_FORBIDDEN,
-                "Application is not authorized for modality: ${request.modality}"
+                "Application is not authorized for modality: ${request.modality}",
             )
             return
         }
@@ -203,7 +209,7 @@ class PipedCallback(
             consentManager.postNoModelsNotification(request.modality)
             piped.onError(
                 BindXError.ERROR_NOT_FOUND,
-                "No installed model found for modality '${request.modality}'. Please open BindX to configure or import a model."
+                "No installed model found for modality '${request.modality}'. Please open BindX to configure or import a model.",
             )
             return
         }
@@ -231,7 +237,7 @@ class PipedCallback(
                 onInferenceFinished()
                 piped.onError(
                     BindXError.ERROR_INTERNAL,
-                    "Failed to read large prompt from pipe: ${e.message}"
+                    "Failed to read large prompt from pipe: ${e.message}",
                 )
                 return
             }
@@ -305,8 +311,8 @@ class PipedCallback(
                                     promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
                                     completionTokens = 0,
                                     routeUsed = "ABORTED [user stop]",
-                                    durationMs = System.currentTimeMillis() - startTime
-                                )
+                                    durationMs = System.currentTimeMillis() - startTime,
+                                ),
                             )
                         }
                     } catch (_: Exception) {
@@ -334,11 +340,10 @@ class PipedCallback(
         activeJobs[request.requestId] = job
     }
 
-
     /** Snapshot ActivityManager memory for ENG-07.2 residency decisions. */
     private fun memorySnapshot(
         bytesToLoad: Long = 0L,
-        otherResidentBytes: Long = 0L
+        otherResidentBytes: Long = 0L,
     ): ModalityResidencySnapshot {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
@@ -347,7 +352,7 @@ class PipedCallback(
             availMemBytes = memInfo.availMem,
             lowMemory = memInfo.lowMemory,
             bytesToLoad = bytesToLoad,
-            otherResidentBytes = otherResidentBytes
+            otherResidentBytes = otherResidentBytes,
         )
     }
 
@@ -377,14 +382,14 @@ class PipedCallback(
             return
         }
         val decision = ModalityResidencyPolicy.decide(
-            memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = other)
+            memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = other),
         )
         // Safe fallback: always unload-before-load. availMem-based KEEP co-residency
         // under-counted peak LiteRT/GGUF load and LMKD-killed Hub+Spoke (adj 0).
         Log.i(
             TAG,
             "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}; " +
-                "forcing EVICT (safe unload-before-load)"
+                "forcing EVICT (safe unload-before-load)",
         )
         try {
             if (app.qnnEngine.isDiffusionResident()) {
@@ -423,13 +428,13 @@ class PipedCallback(
             1500L * 1024 * 1024
         }
         val decision = ModalityResidencyPolicy.decide(
-            memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = llmBytes)
+            memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = llmBytes),
         )
         // Safe fallback: always unload LLM before TEXT_TO_IMAGE (same LMKD rationale).
         Log.i(
             TAG,
             "Sequential staging: LLM decision=${decision.action} ($reason) ${decision.reason}; " +
-                "forcing EVICT (safe unload-before-load)"
+                "forcing EVICT (safe unload-before-load)",
         )
         try {
             Log.i(TAG, "Sequential staging: unloading LLM ($reason)")
@@ -446,7 +451,7 @@ class PipedCallback(
         appInfo: AuthorizedApp,
         callback: PipedCallback,
         startTime: Long,
-        frame: FrameMemoryHelper.MappedFrame? = null
+        frame: FrameMemoryHelper.MappedFrame? = null,
     ) {
         val tuningPrefs = ModelTuningPrefs.prefs(context)
         var loadDurationMs = 0L
@@ -510,7 +515,7 @@ class PipedCallback(
                             Log.w(
                                 TAG,
                                 "Capping LiteRT nCtx $nCtx -> $liteRtCap for ${selectedModel.modelId} " +
-                                    "(size=${selectedModel.sizeBytes}) to avoid LMKD mid-load"
+                                    "(size=${selectedModel.sizeBytes}) to avoid LMKD mid-load",
                             )
                             nCtx = liteRtCap
                         }
@@ -521,15 +526,17 @@ class PipedCallback(
                     val temperature = ModelTuningPrefs.resolveTemperature(
                         tuningPrefs,
                         selectedModel.modelId,
-                        request.textParams?.temperature
+                        request.textParams?.temperature,
                     ).value
                     val format = when {
                         selectedModel.fileUriString.endsWith(".litertlm", ignoreCase = true) ||
-                        selectedModel.fileUriString.endsWith(".tflite", ignoreCase = true) ->
+                            selectedModel.fileUriString.endsWith(".tflite", ignoreCase = true) ->
                             org.bindx.runtime.engine.ModelFormat.LITERT_BUNDLE
+
                         selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
-                        selectedModel.fileUriString.endsWith(".serialized.bin", ignoreCase = true) ->
+                            selectedModel.fileUriString.endsWith(".serialized.bin", ignoreCase = true) ->
                             org.bindx.runtime.engine.ModelFormat.QNN_SERIALIZED_BIN
+
                         else -> org.bindx.runtime.engine.ModelFormat.GGUF
                     }
                     val config = org.bindx.runtime.engine.EngineConfig(
@@ -545,7 +552,7 @@ class PipedCallback(
                             selectedModel.pairedProjectorUriString
                         } else {
                             null
-                        }
+                        },
                     )
                     Log.i(TAG, "Attempting loadModel (fd=$fd, size=${selectedModel.sizeBytes}, format=$format, accel=$accelPref, nCtx=$nCtx, nThreads=$nThreads, topK=$topK, temp=$temperature, mmproj=${config.projectorUri != null})")
                     val loaded = app.nativeEngine.loadModel(fd, selectedModel.sizeBytes, config)
@@ -556,7 +563,7 @@ class PipedCallback(
                             modality = request.modality,
                             loadDurationMs = loadDurationMs,
                             coldLoad = true,
-                            requestId = request.requestId
+                            requestId = request.requestId,
                         )
                         app.lifecycleManager.setModelLoaded(selectedModel.modelId, selectedModel.modality, selectedModel.tier, accelPref)
                     } else {
@@ -581,7 +588,7 @@ class PipedCallback(
             hasSidecar = selectedModel?.hasSidecar ?: false,
             isQnnActive = isNpuActive,
             modality = selectedModel?.modality ?: request.modality,
-            activeBackend = activeEngineName
+            activeBackend = activeEngineName,
         )
         val route = optReport.formatRouteLabel(modelName)
         callback.onRoutingDecided(route)
@@ -613,9 +620,9 @@ class PipedCallback(
             providedText = TextGenerationParams(
                 temperature = temperature,
                 maxTokens = maxTokens,
-                applyChatTemplate = applyChatTemplate
+                applyChatTemplate = applyChatTemplate,
             ),
-            providedImage = null
+            providedImage = null,
         )
 
         val batcher = AdaptiveTokenMicroBatcher { chunk ->
@@ -642,7 +649,7 @@ class PipedCallback(
             Log.e(TAG, "TEST_ENG_12_3_NO_PROJECTOR")
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                "Attached image needs a LiteRT model or a loaded llama.cpp projector."
+                "Attached image needs a LiteRT model or a loaded llama.cpp projector.",
             )
             return
         }
@@ -653,7 +660,7 @@ class PipedCallback(
             Log.e(TAG, "Model lacks embedded chat template and standard control tokens in vocabulary")
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                "Model '${selectedModel?.displayName ?: selectedModel?.modelId}' does not embed a chat template in its GGUF metadata and lacks recognized chat delimiter tokens."
+                "Model '${selectedModel?.displayName ?: selectedModel?.modelId}' does not embed a chat template in its GGUF metadata and lacks recognized chat delimiter tokens.",
             )
             return
         }
@@ -670,7 +677,7 @@ class PipedCallback(
                             prompt = prompt,
                             rgba = frame!!.pixels,
                             width = frame.width,
-                            height = frame.height
+                            height = frame.height,
                         ) { token ->
                             generatedAny = true
                             responseBuilder.append(token)
@@ -683,7 +690,7 @@ class PipedCallback(
                                     ttftMs = ttftMs,
                                     loadDurationMs = loadDurationMs,
                                     coldLoad = coldLoadThisTurn,
-                                    requestId = request.requestId
+                                    requestId = request.requestId,
                                 )
                             }
                             batcher.offer(token)
@@ -698,7 +705,7 @@ class PipedCallback(
                             frame = frame?.pixels,
                             frameWidth = frame?.width ?: 0,
                             frameHeight = frame?.height ?: 0,
-                            applyChatTemplate = applyChatTemplate
+                            applyChatTemplate = applyChatTemplate,
                         ) { token ->
                             generatedAny = true
                             responseBuilder.append(token)
@@ -711,7 +718,7 @@ class PipedCallback(
                                     ttftMs = ttftMs,
                                     loadDurationMs = loadDurationMs,
                                     coldLoad = coldLoadThisTurn,
-                                    requestId = request.requestId
+                                    requestId = request.requestId,
                                 )
                             }
                             batcher.offer(token)
@@ -729,7 +736,7 @@ class PipedCallback(
                                     ttftMs = ttftMs,
                                     loadDurationMs = loadDurationMs,
                                     coldLoad = coldLoadThisTurn,
-                                    requestId = request.requestId
+                                    requestId = request.requestId,
                                 )
                             }
                             batcher.offer(token)
@@ -744,7 +751,9 @@ class PipedCallback(
         } catch (e: CancellationException) {
             abortedByUser = true
             Log.i(TAG, "TEXT_LLM aborted by user session=${request.sessionId} request=${request.requestId} partialChars=${responseBuilder.length}")
-            try { batcher.flush() } catch (_: Exception) {}
+            try {
+                batcher.flush()
+            } catch (_: Exception) {}
             false
         }
 
@@ -757,7 +766,7 @@ class PipedCallback(
             val compTokens = (responseBuilder.length / 4).coerceAtLeast(1)
             val auditText = when {
                 partialResponse.isBlank() -> "[Generation stopped by user]\n\n[ABORTED: user cancelled before first token]"
-                else -> formatAuditResponseText(partialResponse) + "\n\n[ABORTED: user cancelled after ${responseBuilder.length} chars / ${completionTokens} tokens]"
+                else -> formatAuditResponseText(partialResponse) + "\n\n[ABORTED: user cancelled after ${responseBuilder.length} chars / $completionTokens tokens]"
             }
             try {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
@@ -774,8 +783,8 @@ class PipedCallback(
                             promptTokens = promptTokens,
                             completionTokens = compTokens,
                             routeUsed = "$route [ABORTED: user stop]",
-                            durationMs = duration
-                        )
+                            durationMs = duration,
+                        ),
                     )
                 }
             } catch (e: Exception) {
@@ -787,7 +796,7 @@ class PipedCallback(
             return
         }
 
-                // Guarantee any remaining buffered tokens are flushed on completion
+        // Guarantee any remaining buffered tokens are flushed on completion
         batcher.flush()
 
         val rawResponse = responseBuilder.toString()
@@ -820,12 +829,12 @@ class PipedCallback(
                     promptTokens = promptTokens,
                     completionTokens = 0,
                     routeUsed = route,
-                    durationMs = duration
-                )
+                    durationMs = duration,
+                ),
             )
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                failureMessage
+                failureMessage,
             )
             return
         }
@@ -851,15 +860,15 @@ class PipedCallback(
                     loadDurationMs = loadDurationMs,
                     ttftMs = ttftMs.coerceAtLeast(0L),
                     genDurationMs = duration,
-                    coldLoad = coldLoadThisTurn
-                )
-            )
+                    coldLoad = coldLoadThisTurn,
+                ),
+            ),
         )
 
         app.database.authorizedAppDao().recordTokens(
             appInfo.packageName,
             appInfo.certHash,
-            (promptTokens + completionTokens).toLong()
+            (promptTokens + completionTokens).toLong(),
         )
 
         ModelPerfLog.logSample(
@@ -870,8 +879,8 @@ class PipedCallback(
                 loadDurationMs = loadDurationMs,
                 ttftMs = ttftMs.coerceAtLeast(0L),
                 genDurationMs = duration,
-                requestId = request.requestId
-            )
+                requestId = request.requestId,
+            ),
         )
         // Spoke strips this marker; conveys load vs gen split for UI tok/s.
         callback.onToken(
@@ -879,8 +888,8 @@ class PipedCallback(
                 loadDurationMs = loadDurationMs,
                 ttftMs = ttftMs.coerceAtLeast(0L),
                 genDurationMs = duration,
-                coldLoad = coldLoadThisTurn
-            )
+                coldLoad = coldLoadThisTurn,
+            ),
         )
         activeJobs.remove(request.requestId)
 
@@ -893,13 +902,13 @@ class PipedCallback(
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
         callback: PipedCallback,
-        startTime: Long
+        startTime: Long,
     ) {
         if (selectedModel == null) {
             activeJobs.remove(request.requestId)
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
-                "No text-to-image model found on device."
+                "No text-to-image model found on device.",
             )
             return
         }
@@ -910,12 +919,16 @@ class PipedCallback(
         var imageLoadDurationMs = 0L
         var imageTtftMs = -1L
         val imageGenStartedAt = System.currentTimeMillis()
-        val imageColdLoad = try { !app.qnnEngine.isDiffusionResident() && !app.sdEngine.isResident() } catch (_: Exception) { true }
+        val imageColdLoad = try {
+            !app.qnnEngine.isDiffusionResident() && !app.sdEngine.isResident()
+        } catch (_: Exception) {
+            true
+        }
 
         // ENG-07.2: unload LLM only when free RAM cannot fit diffusion (~1.2GB) + safety.
         releaseLlmMemoryIfNeeded(
             "before TEXT_TO_IMAGE",
-            bytesToLoad = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
+            bytesToLoad = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
         )
 
         var fdToClose: ParcelFileDescriptor? = null
@@ -926,7 +939,9 @@ class PipedCallback(
                 if (pfd != null) {
                     fdToClose = pfd
                     "/proc/self/fd/${pfd.fd}"
-                } else null
+                } else {
+                    null
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed opening fd for content URI: ${e.message}")
                 null
@@ -939,10 +954,12 @@ class PipedCallback(
 
         if (resolvedPath == null || (!resolvedPath.startsWith("/proc/self/fd/") && !File(resolvedPath).canRead())) {
             activeJobs.remove(request.requestId)
-            try { fdToClose?.close() } catch (_: Exception) {}
+            try {
+                fdToClose?.close()
+            } catch (_: Exception) {}
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
-                "Could not open model file for '${selectedModel.displayName}': ${selectedModel.fileUriString}"
+                "Could not open model file for '${selectedModel.displayName}': ${selectedModel.fileUriString}",
             )
             return
         }
@@ -950,23 +967,33 @@ class PipedCallback(
         val tuningPrefs = ModelTuningPrefs.prefs(context)
         val askedImage = request.imageParams
         val resolvedSteps = ModelTuningPrefs.resolveDiffusionStepsDetailed(
-            tuningPrefs, selectedModel.modelId, askedImage?.steps ?: 0
+            tuningPrefs,
+            selectedModel.modelId,
+            askedImage?.steps ?: 0,
         )
         val resolvedCfg = ModelTuningPrefs.resolveDiffusionCfgDetailed(
-            tuningPrefs, selectedModel.modelId, askedImage?.cfgScale ?: 0f
+            tuningPrefs,
+            selectedModel.modelId,
+            askedImage?.cfgScale ?: 0f,
         )
         val resolvedNeg = ModelTuningPrefs.resolveNegativePromptDetailed(
-            tuningPrefs, selectedModel.modelId, askedImage?.negativePrompt
+            tuningPrefs,
+            selectedModel.modelId,
+            askedImage?.negativePrompt,
         )
         val resolvedSeed = ModelTuningPrefs.resolveDiffusionSeedDetailed(
-            tuningPrefs, selectedModel.modelId, askedImage?.seed ?: 0L
+            tuningPrefs,
+            selectedModel.modelId,
+            askedImage?.seed ?: 0L,
         )
         val steps = resolvedSteps.value
         val cfgScale = resolvedCfg.value
         val negativePrompt = resolvedNeg.value
         val seed = resolvedSeed.value
         val inspectAllSteps = ModelTuningPrefs.resolveInspectAllSteps(
-            tuningPrefs, selectedModel.modelId, askedImage?.inspectAllSteps == true
+            tuningPrefs,
+            selectedModel.modelId,
+            askedImage?.inspectAllSteps == true,
         )
         emitInferenceAckIfNeeded(
             callback = callback,
@@ -978,7 +1005,7 @@ class PipedCallback(
                 resolvedSteps to "steps",
                 resolvedCfg to "cfgScale",
                 resolvedSeed to "seed",
-                resolvedNeg to "negativePrompt"
+                resolvedNeg to "negativePrompt",
             ),
             providedText = null,
             providedImage = ImageGenerationParams(
@@ -986,8 +1013,8 @@ class PipedCallback(
                 cfgScale = cfgScale,
                 seed = seed,
                 negativePrompt = negativePrompt,
-                inspectAllSteps = inspectAllSteps
-            )
+                inspectAllSteps = inspectAllSteps,
+            ),
         )
 
         val isQnn = selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
@@ -1006,14 +1033,20 @@ class PipedCallback(
             }
             Log.i(TAG, "Routing image diffusion to Qualcomm QNN HTP NPU: modelDir=$modelDir (steps=$steps, cfg=$cfgScale, seed=$seed)")
             val loadStartedAt = System.currentTimeMillis()
-            val alreadyWarm = try { app.qnnEngine.isDiffusionResident() } catch (_: Exception) { false }
+            val alreadyWarm = try {
+                app.qnnEngine.isDiffusionResident()
+            } catch (_: Exception) {
+                false
+            }
             val loaded = try {
                 app.qnnEngine.loadDiffusionModel(modelDir)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed loading QNN diffusion model: ${e.message}", e)
                 false
             } finally {
-                try { fdToClose?.close() } catch (_: Exception) {}
+                try {
+                    fdToClose?.close()
+                } catch (_: Exception) {}
             }
             val diffusionLoadMs = System.currentTimeMillis() - loadStartedAt
             if (loaded) {
@@ -1023,14 +1056,14 @@ class PipedCallback(
                     modality = request.modality,
                     loadDurationMs = diffusionLoadMs,
                     coldLoad = !alreadyWarm,
-                    requestId = request.requestId
+                    requestId = request.requestId,
                 )
             }
             if (!loaded) {
                 activeJobs.remove(request.requestId)
                 callback.onError(
                     BindXError.ERROR_INTERNAL,
-                    "Failed initializing QNN Stable Diffusion context for $modelDir"
+                    "Failed initializing QNN Stable Diffusion context for $modelDir",
                 )
                 return
             }
@@ -1046,29 +1079,32 @@ class PipedCallback(
                             ttftMs = imageTtftMs,
                             loadDurationMs = imageLoadDurationMs,
                             coldLoad = imageColdLoad,
-                            requestId = request.requestId
+                            requestId = request.requestId,
                         )
                     }
                     // ENG-05.2.1 wire over existing token pipe (control markers + markdown)
                     callback.onToken(
                         "<!--bindx:diff-progress step=$done total=$totalSteps pct=$pct-->\n" +
-                            "*Generating… $pct% (step $done/$totalSteps)*\n"
+                            "*Generating… $pct% (step $done/$totalSteps)*\n",
                     )
                     if (previewRgba != null && previewRgba.size == 512 * 512 * 4) {
                         try {
                             val bmp = android.graphics.Bitmap.createBitmap(
-                                512, 512, android.graphics.Bitmap.Config.ARGB_8888
+                                512,
+                                512,
+                                android.graphics.Bitmap.Config.ARGB_8888,
                             )
                             bmp.copyPixelsFromBuffer(ByteBuffer.wrap(previewRgba))
                             val baos = ByteArrayOutputStream()
                             bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 55, baos)
                             bmp.recycle()
                             val b64 = android.util.Base64.encodeToString(
-                                baos.toByteArray(), android.util.Base64.NO_WRAP
+                                baos.toByteArray(),
+                                android.util.Base64.NO_WRAP,
                             )
                             callback.onToken(
                                 "<!--bindx:diff-preview step=$done-->\n" +
-                                    "![preview](data:image/jpeg;base64,$b64)\n"
+                                    "![preview](data:image/jpeg;base64,$b64)\n",
                             )
                         } catch (e: Exception) {
                             Log.w(TAG, "ENG-05.2.1 preview encode failed: ${e.message}")
@@ -1078,7 +1114,7 @@ class PipedCallback(
                 }
                 Log.i(
                     TAG,
-                    "ENG-05.2.1 progressive previews inspectAllSteps=$inspectAllSteps steps=$steps"
+                    "ENG-05.2.1 progressive previews inspectAllSteps=$inspectAllSteps steps=$steps",
                 )
                 app.qnnEngine.generateImage(
                     prompt = request.prompt,
@@ -1087,7 +1123,7 @@ class PipedCallback(
                     cfgScale = cfgScale,
                     negativePrompt = negativePrompt,
                     inspectAllSteps = inspectAllSteps,
-                    progressListener = progressListener
+                    progressListener = progressListener,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Error generating image via QNN NPU: ${e.message}", e)
@@ -1095,11 +1131,13 @@ class PipedCallback(
             }
         } else {
             if (!org.bindx.runtime.engine.StableDiffusionEngine.isNativeAvailable) {
-                try { fdToClose?.close() } catch (_: Exception) {}
+                try {
+                    fdToClose?.close()
+                } catch (_: Exception) {}
                 activeJobs.remove(request.requestId)
                 callback.onError(
                     BindXError.ERROR_INTERNAL,
-                    "Vulkan Stable Diffusion native is paused (bindx.buildSd=false). Use a QNN image model, or set bindx.buildSd=true and rebuild."
+                    "Vulkan Stable Diffusion native is paused (bindx.buildSd=false). Use a QNN image model, or set bindx.buildSd=true and rebuild.",
                 )
                 return
             }
@@ -1107,7 +1145,7 @@ class PipedCallback(
             val nThreads = ModelTuningPrefs.resolveThreads(
                 tuningPrefs,
                 selectedModel.modelId,
-                fallback = Runtime.getRuntime().availableProcessors().coerceIn(1, 8)
+                fallback = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
             )
 
             val loaded = try {
@@ -1116,14 +1154,16 @@ class PipedCallback(
                 Log.e(TAG, "Failed loading Stable Diffusion model: ${e.message}", e)
                 false
             } finally {
-                try { fdToClose?.close() } catch (_: Exception) {}
+                try {
+                    fdToClose?.close()
+                } catch (_: Exception) {}
             }
 
             if (!loaded) {
                 activeJobs.remove(request.requestId)
                 callback.onError(
                     BindXError.ERROR_INTERNAL,
-                    "Failed initializing Stable Diffusion context for $resolvedPath"
+                    "Failed initializing Stable Diffusion context for $resolvedPath",
                 )
                 return
             }
@@ -1136,7 +1176,7 @@ class PipedCallback(
                     steps = steps,
                     width = 512,
                     height = 512,
-                    seed = seed
+                    seed = seed,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Error generating image: ${e.message}", e)
@@ -1148,7 +1188,7 @@ class PipedCallback(
             activeJobs.remove(request.requestId)
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                "Stable Diffusion inference failed to sample image."
+                "Stable Diffusion inference failed to sample image.",
             )
             return
         }
@@ -1185,7 +1225,7 @@ class PipedCallback(
             negativePrompt = negativePrompt,
             inspectAllSteps = inspectAllSteps,
             width = 512,
-            height = 512
+            height = 512,
         )
         // SPOKE-03.9: emit settings marker so Spoke Chat image panel can show the same details
         callback.onToken("<!--bindx:image-settings ${appliedImageSettings.toJson()} -->\n")
@@ -1213,14 +1253,14 @@ class PipedCallback(
                     o.put("genDurationMs", duration)
                     o.put("coldLoad", imageColdLoad)
                     o.toString()
-                }
-            )
+                },
+            ),
         )
 
         app.database.authorizedAppDao().recordTokens(
             appInfo.packageName,
             appInfo.certHash,
-            (promptTokens + completionTokens).toLong()
+            (promptTokens + completionTokens).toLong(),
         )
 
         activeJobs.remove(request.requestId)
@@ -1233,16 +1273,16 @@ class PipedCallback(
                 loadDurationMs = imageLoadDurationMs,
                 ttftMs = imageTtftMs.coerceAtLeast(0L),
                 genDurationMs = duration,
-                requestId = request.requestId
-            )
+                requestId = request.requestId,
+            ),
         )
         callback.onToken(
             ModelPerfLog.pipeMarker(
                 loadDurationMs = imageLoadDurationMs,
                 ttftMs = imageTtftMs.coerceAtLeast(0L),
                 genDurationMs = duration,
-                coldLoad = imageColdLoad
-            )
+                coldLoad = imageColdLoad,
+            ),
         )
         Log.i(TAG, "TEXT_TO_IMAGE perf wall_ms=$wallDuration gen_ms=$duration load_ms=$imageLoadDurationMs ttft_ms=${imageTtftMs.coerceAtLeast(0L)} cold=$imageColdLoad")
         callback.onComplete("STOP", promptTokens, completionTokens, duration)
@@ -1255,7 +1295,7 @@ class PipedCallback(
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
         callback: PipedCallback,
-        startTime: Long
+        startTime: Long,
     ) {
         val modelName = selectedModel?.displayName ?: "Piper Neural TTS (ONNX)"
         val route = "$modelName (ONNX/VITS)"
@@ -1275,14 +1315,16 @@ class PipedCallback(
         Log.i(
             TAG,
             "TTS start requestId=${request.requestId} modelId=$modelId uri=$modelUri " +
-                "promptChars=${request.prompt.length} preferred=${request.preferredModelId}"
+                "promptChars=${request.prompt.length} preferred=${request.preferredModelId}",
         )
 
         // Keep OrtSession warm across sentence chunks of the same voice.
         // Unload only: new LLM loadModel, idle timeout, cancel, voice change, or invalidate-on-failure.
         if (warmTtsModelId != null && warmTtsModelId != modelId) {
             Log.i(TAG, "TTS voice change $warmTtsModelId -> $modelId; unloading previous session")
-            try { app.onnxEngine.unload(warmTtsModelId!!) } catch (_: Exception) {}
+            try {
+                app.onnxEngine.unload(warmTtsModelId!!)
+            } catch (_: Exception) {}
             warmTtsModelId = null
         }
 
@@ -1312,8 +1354,8 @@ class PipedCallback(
                             promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
                             completionTokens = 1,
                             routeUsed = "$route (ABORTED)",
-                            durationMs = System.currentTimeMillis() - startTime
-                        )
+                            durationMs = System.currentTimeMillis() - startTime,
+                        ),
                     )
                 }
             } catch (_: Exception) {}
@@ -1323,7 +1365,7 @@ class PipedCallback(
             callback.onError(
                 BindXError.ERROR_NOT_FOUND,
                 e.message
-                    ?: "Piper voice JSON sidecar missing phoneme_id_map. Place .json next to the .onnx (same folder)."
+                    ?: "Piper voice JSON sidecar missing phoneme_id_map. Place .json next to the .onnx (same folder).",
             )
             return
         } catch (e: IllegalStateException) {
@@ -1338,7 +1380,7 @@ class PipedCallback(
             warmTtsModelId = null
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                "Piper TTS OOM for '$modelId'. On-device LLM+TTS parallel is unsafe under memory pressure."
+                "Piper TTS OOM for '$modelId'. On-device LLM+TTS parallel is unsafe under memory pressure.",
             )
             return
         } finally {
@@ -1379,14 +1421,14 @@ class PipedCallback(
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
                 routeUsed = route,
-                durationMs = duration
-            )
+                durationMs = duration,
+            ),
         )
 
         app.database.authorizedAppDao().recordTokens(
             appInfo.packageName,
             appInfo.certHash,
-            (promptTokens + completionTokens).toLong()
+            (promptTokens + completionTokens).toLong(),
         )
 
         activeJobs.remove(request.requestId)
@@ -1406,7 +1448,7 @@ class PipedCallback(
         durationMs: Long,
         promptTokens: Int,
         completionTokens: Int,
-        timestampMs: Long
+        timestampMs: Long,
     ) {
         val modality = request.modality.ifBlank { "STT" }
         val auditPrompt = if (modality.trim().equals(Modality.STT, ignoreCase = true)) {
@@ -1433,8 +1475,8 @@ class PipedCallback(
                 completionTokens = completionTokens,
                 routeUsed = routeUsed?.takeIf { it.isNotBlank() } ?: "Client audit",
                 durationMs = durationMs,
-                timestamp = ts
-            )
+                timestamp = ts,
+            ),
         )
         Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=${request.sessionId} dur=${durationMs}ms")
     }
@@ -1444,7 +1486,7 @@ class PipedCallback(
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
         callback: PipedCallback,
-        startTime: Long
+        startTime: Long,
     ) {
         val modelName = selectedModel?.displayName ?: "Whisper Tiny"
         val route = "$modelName (whisper.cpp)"
@@ -1459,7 +1501,7 @@ class PipedCallback(
         if (pcm == null || pcm.samples.isEmpty()) {
             callback.onError(
                 BindXError.ERROR_INTERNAL,
-                "STT prompt must be a data:audio/wav;base64, payload."
+                "STT prompt must be a data:audio/wav;base64, payload.",
             )
             return
         }
@@ -1489,7 +1531,7 @@ class PipedCallback(
 
         val nThreads = ModelTuningPrefs.resolveThreads(
             ModelTuningPrefs.prefs(context),
-            selectedModel.modelId
+            selectedModel.modelId,
         )
         val transcript = app.whisperEngine.transcribe(pcm.samples, nThreads)
         if (transcript.isNullOrBlank()) {
@@ -1516,14 +1558,14 @@ class PipedCallback(
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
                 routeUsed = route,
-                durationMs = duration
-            )
+                durationMs = duration,
+            ),
         )
 
         app.database.authorizedAppDao().recordTokens(
             appInfo.packageName,
             appInfo.certHash,
-            (promptTokens + completionTokens).toLong()
+            (promptTokens + completionTokens).toLong(),
         )
 
         activeJobs.remove(request.requestId)
@@ -1560,7 +1602,7 @@ class PipedCallback(
         textResolutions: List<Pair<ModelTuningPrefs.ResolvedScalar<*>, String>>,
         imageResolutions: List<Pair<ModelTuningPrefs.ResolvedScalar<*>, String>>,
         providedText: TextGenerationParams?,
-        providedImage: ImageGenerationParams?
+        providedImage: ImageGenerationParams?,
     ) {
         val reasons = linkedSetOf<String>()
         val details = mutableListOf<String>()
@@ -1609,7 +1651,7 @@ class PipedCallback(
             askedTextParams = request.textParams,
             providedTextParams = providedText,
             askedImageParams = request.imageParams,
-            providedImageParams = providedImage
+            providedImageParams = providedImage,
         )
         try {
             callback.onParamsAcknowledged(ack)
@@ -1631,26 +1673,24 @@ class AdaptiveTokenMicroBatcher(
     private val maxFlushDelayMs: Long = 25L,
     private val clock: () -> Long = System::currentTimeMillis,
     private val schedule: (Long, () -> Unit) -> (() -> Unit) = ::defaultSchedule,
-    private val onFlush: (String) -> Boolean
+    private val onFlush: (String) -> Boolean,
 ) {
     private val buffer = StringBuilder()
     private var tokenCount = 0
     private var lastFlushTime = clock()
     private var cancelPending: (() -> Unit)? = null
 
-    private fun isBoundary(token: String): Boolean {
-        return token.contains('\n') ||
-                token.contains('.') ||
-                token.contains('!') ||
-                token.contains('?') ||
-                token.contains('`') ||
-                token.contains(':') ||
-                token.contains(';') ||
-                token.contains('，') ||
-                token.contains('。') ||
-                token.contains('！') ||
-                token.contains('？')
-    }
+    private fun isBoundary(token: String): Boolean = token.contains('\n') ||
+        token.contains('.') ||
+        token.contains('!') ||
+        token.contains('?') ||
+        token.contains('`') ||
+        token.contains(':') ||
+        token.contains(';') ||
+        token.contains('，') ||
+        token.contains('。') ||
+        token.contains('！') ||
+        token.contains('？')
 
     @Synchronized
     fun offer(token: String): Boolean {
@@ -1713,6 +1753,4 @@ class AdaptiveTokenMicroBatcher(
             }
         }
     }
-
-
 }

@@ -42,14 +42,15 @@ class VoiceAnswerGate {
     }
 
     companion object {
-        private val thinkingLead = Regex(
-            """^(?i)(""" +
-                """let me think|let's think|i('m| am) thinking|okay[,.]?\s*so|hmm+|huh+|wait[,.]|""" +
-                """actually[,.]|first[,.]?\s*i|the user (asked|wants|said)|looking at (this|the)|""" +
-                """i need to (figure|consider|analyze|reason)|step[- ]by[- ]step|reasoning:|""" +
-                """my thoughts:|internal (monologue|reasoning)|chain of thought""" +
-                """)\b.*"""
-        )
+        private val thinkingLead =
+            Regex(
+                """^(?i)(""" +
+                    """let me think|let's think|i('m| am) thinking|okay[,.]?\s*so|hmm+|huh+|wait[,.]|""" +
+                    """actually[,.]|first[,.]?\s*i|the user (asked|wants|said)|looking at (this|the)|""" +
+                    """i need to (figure|consider|analyze|reason)|step[- ]by[- ]step|reasoning:|""" +
+                    """my thoughts:|internal (monologue|reasoning)|chain of thought""" +
+                    """)\b.*""",
+            )
 
         /** Conservative: only skip when the whole sentence is short meta-commentary. */
         fun looksLikeThinkingPreamble(sentence: String): Boolean {

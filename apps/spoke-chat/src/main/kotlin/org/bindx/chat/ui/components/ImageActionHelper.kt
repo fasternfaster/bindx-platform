@@ -87,27 +87,25 @@ object ImageActionHelper {
         }
     }
 
-    fun copyBitmapToClipboard(context: Context, bitmap: Bitmap): Boolean {
-        return try {
-            val cachePath = File(context.cacheDir, "images").apply { mkdirs() }
-            val file = File(cachePath, "clipboard_image.png")
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newUri(context.contentResolver, "Generated Image", uri)
-            clipboard.setPrimaryClip(clip)
-            Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
-            true
-        } catch (e: Exception) {
-            Toast.makeText(context, "Failed to copy: ${e.message}", Toast.LENGTH_SHORT).show()
-            false
+    fun copyBitmapToClipboard(context: Context, bitmap: Bitmap): Boolean = try {
+        val cachePath = File(context.cacheDir, "images").apply { mkdirs() }
+        val file = File(cachePath, "clipboard_image.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newUri(context.contentResolver, "Generated Image", uri)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+        true
+    } catch (e: Exception) {
+        Toast.makeText(context, "Failed to copy: ${e.message}", Toast.LENGTH_SHORT).show()
+        false
     }
 }
 
@@ -123,7 +121,7 @@ object ImageActionHelper {
 data class FullscreenImageRequest(
     val bitmap: Bitmap,
     val alt: String,
-    val specs: String
+    val specs: String,
 )
 
 class FullscreenImageHostState {
@@ -156,7 +154,7 @@ fun FullscreenImageViewer(
     specs: String,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
 
@@ -167,8 +165,8 @@ fun FullscreenImageViewer(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {}
-            )
+                onClick = {},
+            ),
     ) {
         Image(
             bitmap = bitmap.asImageBitmap(),
@@ -176,7 +174,7 @@ fun FullscreenImageViewer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 72.dp),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.Fit,
         )
 
         Row(
@@ -187,7 +185,7 @@ fun FullscreenImageViewer(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = alt.ifBlank { "Generated Image" },
@@ -198,16 +196,16 @@ fun FullscreenImageViewer(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 12.dp),
             )
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Close",
-                    tint = Color.White
+                    tint = Color.White,
                 )
             }
         }
@@ -218,25 +216,25 @@ fun FullscreenImageViewer(
                 .align(Alignment.BottomCenter)
                 .background(Color(0xEE111827))
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (specs.isNotBlank()) {
                 Text(
                     text = specs,
                     color = Color(0xFF90A4AE),
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
                     onClick = onSave,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -247,7 +245,7 @@ fun FullscreenImageViewer(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     border = BorderStroke(1.dp, Color(0xFF455A64)),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))

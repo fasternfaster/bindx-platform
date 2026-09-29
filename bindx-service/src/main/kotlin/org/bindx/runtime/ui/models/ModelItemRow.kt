@@ -5,9 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material3.*
@@ -16,6 +13,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -37,7 +37,7 @@ import org.bindx.runtime.ui.components.ModalityChipsRow
 fun ModelItemRow(
     model: LocalModelEntity,
     onClick: (LocalModelEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val unclassified = !Modality.isUsable(model.modality)
@@ -61,7 +61,7 @@ fun ModelItemRow(
             modelUriOrPath = model.fileUriString,
             hasSidecar = model.hasSidecar,
             modality = model.modality,
-            activeBackend = activeBackend
+            activeBackend = activeBackend,
         )
     }
 
@@ -83,7 +83,7 @@ fun ModelItemRow(
                 unclassified -> Color(0xFF2A2418)
                 isDisabled -> Color(0xFF1B1B1B)
                 else -> Color(0xFF242424)
-            }
+            },
         ),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(
@@ -92,42 +92,42 @@ fun ModelItemRow(
                 unclassified -> Color(0xFFFFB74D).copy(alpha = 0.5f)
                 isDisabled -> Color(0xFF2E2E2E)
                 else -> Color(0xFF333333)
-            }
+            },
         ),
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (isDisabled) 0.6f else 1f)
-            .clickable { onClick(model) }
+            .clickable { onClick(model) },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Line 1: Inactive Icon/Badge (if disabled) + Name + Modality Badge + Format Chip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
                     modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (isDisabled) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF323232),
                             border = BorderStroke(1.dp, Color(0xFF484848)),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     Icons.Default.Block,
                                     contentDescription = "Model Disabled",
                                     tint = Color(0xFFB0BEC5),
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(11.dp),
                                 )
                             }
                         }
@@ -139,7 +139,7 @@ fun ModelItemRow(
                         fontSize = 14.sp,
                         color = if (isDisabled) Color(0xFF9E9E9E) else Color.White,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -147,51 +147,51 @@ fun ModelItemRow(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (unclassified) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF3E2723),
-                            border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.6f))
+                            border = BorderStroke(1.dp, Color(0xFFFFB74D).copy(alpha = 0.6f)),
                         ) {
                             Text(
                                 text = "Needs Setup",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFFFFCC80),
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                             )
                         }
                     } else {
                         ModalityChipsRow(
                             primaryModality = model.modality,
                             modalitiesCsv = model.modalitiesCsv.ifBlank { null },
-                            compact = true
+                            compact = true,
                         )
                     }
 
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = Color(0xFF2C323D),
-                        border = BorderStroke(1.dp, Color(0xFF3F4756))
+                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Icon(
                                 painter = painterResource(id = mapFormatToIcon(formatLabel)),
                                 contentDescription = null,
                                 tint = Color(0xFFB0BEC5),
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(11.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = formatLabel,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = Color(0xFFB0BEC5)
+                                color = Color(0xFFB0BEC5),
                             )
                         }
                     }
@@ -202,7 +202,7 @@ fun ModelItemRow(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 val sizeText = "${model.sizeBytes / (1024 * 1024)} MB"
                 val cacheText = if (cacheBytes > 0) " • ${cacheBytes / (1024 * 1024)} MB cache" else ""
@@ -213,7 +213,9 @@ fun ModelItemRow(
                         "${model.contextWindow}"
                     }
                     " • $formattedCtx ctx"
-                } else ""
+                } else {
+                    ""
+                }
 
                 Text(
                     text = "$sizeText$cacheText$ctxText",
@@ -221,34 +223,34 @@ fun ModelItemRow(
                     color = if (isDisabled) Color(0xFF757575) else Color(0xFFAAAAAA),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false),
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (model.tier.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF252A34),
-                            border = BorderStroke(1.dp, Color(0xFF3D4452))
+                            border = BorderStroke(1.dp, Color(0xFF3D4452)),
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             ) {
                                 TierLevelBars(
                                     tier = model.tier,
-                                    modifier = Modifier.padding(end = 5.dp)
+                                    modifier = Modifier.padding(end = 5.dp),
                                 )
                                 Text(
                                     text = model.tier.uppercase(),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF90A4AE)
+                                    color = Color(0xFF90A4AE),
                                 )
                             }
                         }
@@ -264,14 +266,14 @@ fun ModelItemRow(
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = if (isDisabled) Color(0xFF2B2B2B) else targetBadgeColor.copy(alpha = 0.15f),
-                        border = BorderStroke(1.dp, if (isDisabled) Color(0xFF424242) else targetBadgeColor.copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, if (isDisabled) Color(0xFF424242) else targetBadgeColor.copy(alpha = 0.4f)),
                     ) {
                         Text(
                             text = targetBadgeText,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = targetBadgeColor,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                         )
                     }
                 }
@@ -289,12 +291,12 @@ fun ModelItemRow(
     onRename: (LocalModelEntity) -> Unit,
     onTune: (LocalModelEntity) -> Unit,
     onDelete: (LocalModelEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     ModelItemRow(
         model = model,
         onClick = onTune,
-        modifier = modifier
+        modifier = modifier,
     )
 }
 
@@ -302,7 +304,14 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
     val clean = fileUriString.lowercase().trimEnd('/')
     val leaf = clean.substringAfterLast('/').substringAfterLast('\\')
     val hasKnownWeightExt = listOf(
-        ".gguf", ".litertlm", ".tflite", ".onnx", ".bin", ".ggml", ".safetensors", ".task"
+        ".gguf",
+        ".litertlm",
+        ".tflite",
+        ".onnx",
+        ".bin",
+        ".ggml",
+        ".safetensors",
+        ".task",
     ).any { leaf.endsWith(it) }
     // Sherpa STT packs use a directory URI (no weight extension) — treat as ONNX (AST-01.5).
     val looksLikeSherpaPackDir = !hasKnownWeightExt && (
@@ -314,48 +323,53 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
         )
     return when {
         looksLikeSherpaPackDir -> "ONNX"
+
         clean.endsWith(".gguf") -> "GGUF"
+
         clean.endsWith(".litertlm") || clean.endsWith(".tflite") -> "LiteRT"
+
         clean.endsWith(".onnx") -> "ONNX"
+
         modality.equals(Modality.STT, ignoreCase = true) &&
             !clean.contains("whisper") -> "ONNX"
+
         clean.contains("whisper") && (clean.endsWith(".bin") || clean.endsWith(".ggml")) -> "GGML"
+
         clean.endsWith(".safetensors") -> "Safetensors"
+
         clean.endsWith(".serialized.bin") || clean.contains("qairt") || clean.contains("geniex") -> "QNN"
+
         clean.endsWith(".bin") -> "BIN"
+
         else -> clean.substringAfterLast('.', "").uppercase().ifEmpty { "BIN" }
     }
 }
 
-internal fun mapFormatToIcon(format: String): Int {
-    return when (format.uppercase()) {
-        "GGUF" -> R.drawable.ic_fmt_gguf
-        "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
-        "ONNX" -> R.drawable.ic_fmt_onnx
-        "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
-        else -> R.drawable.ic_fmt_bin
-    }
+internal fun mapFormatToIcon(format: String): Int = when (format.uppercase()) {
+    "GGUF" -> R.drawable.ic_fmt_gguf
+    "LITERT", "TFLITE" -> R.drawable.ic_fmt_litert
+    "ONNX" -> R.drawable.ic_fmt_onnx
+    "SAFETENSORS" -> R.drawable.ic_fmt_safetensors
+    else -> R.drawable.ic_fmt_bin
 }
 
-internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<String, Color> {
-    return when (optReport.tier) {
-        OptimizationTier.FULLY_ACCELERATED -> when {
-            optReport.badge.contains("GPU", ignoreCase = true) -> "🟢 GPU" to Color(0xFF81C784)
-            else -> "🟢 NPU" to Color(0xFF81C784)
-        }
-        OptimizationTier.SUB_OPTIMAL_FALLBACK -> "🟡 CPU" to Color(0xFFFFB74D)
-        OptimizationTier.PLATFORM_NATIVE -> "🟢 CPU" to Color(0xFF81C784)
+internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<String, Color> = when (optReport.tier) {
+    OptimizationTier.FULLY_ACCELERATED -> when {
+        optReport.badge.contains("GPU", ignoreCase = true) -> "🟢 GPU" to Color(0xFF81C784)
+        else -> "🟢 NPU" to Color(0xFF81C784)
     }
+
+    OptimizationTier.SUB_OPTIMAL_FALLBACK -> "🟡 CPU" to Color(0xFFFFB74D)
+
+    OptimizationTier.PLATFORM_NATIVE -> "🟢 CPU" to Color(0xFF81C784)
 }
 
-internal fun resolveTierLevel(tier: String): Int {
-    return when (tier.trim().lowercase()) {
-        "nano", "tiny", "micro" -> 1
-        "small" -> 2
-        "medium" -> 3
-        "large", "xlarge", "flagship" -> 4
-        else -> 2
-    }
+internal fun resolveTierLevel(tier: String): Int = when (tier.trim().lowercase()) {
+    "nano", "tiny", "micro" -> 1
+    "small" -> 2
+    "medium" -> 3
+    "large", "xlarge", "flagship" -> 4
+    else -> 2
 }
 
 @Composable
@@ -363,7 +377,7 @@ fun TierLevelBars(
     tier: String,
     modifier: Modifier = Modifier,
     activeColor: Color = Color.White,
-    inactiveColor: Color = Color(0xFF546E7A)
+    inactiveColor: Color = Color(0xFF546E7A),
 ) {
     val level = resolveTierLevel(tier)
     Canvas(modifier = modifier.size(width = 8.dp, height = 9.dp)) {
@@ -382,7 +396,7 @@ fun TierLevelBars(
                 color = if (isFilled) activeColor else inactiveColor,
                 topLeft = Offset(0f, y),
                 size = Size(size.width, barHeight),
-                cornerRadius = cornerRadius
+                cornerRadius = cornerRadius,
             )
         }
     }

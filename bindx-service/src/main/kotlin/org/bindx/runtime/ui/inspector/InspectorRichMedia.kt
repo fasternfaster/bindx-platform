@@ -19,12 +19,12 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -41,10 +41,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @Composable
 fun InspectorRichMediaContent(
@@ -56,31 +56,29 @@ fun InspectorRichMediaContent(
     sessionId: String? = null,
     sessionHeader: String? = null,
     durationMs: Long = 0L,
-    detailLines: List<String> = emptyList()
+    detailLines: List<String> = emptyList(),
 ) {
     val context = LocalContext.current
 
-    fun tagContent(raw: CharSequence): androidx.compose.ui.text.AnnotatedString {
-        return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-            ConversationalClipboardManager.tagBubbleText(
-                bubbleId = bubbleId,
-                speakerLabel = speakerLabel,
-                sessionId = sessionId,
-                sessionHeader = sessionHeader,
-                text = raw
-            )
-        } else if (raw is androidx.compose.ui.text.AnnotatedString) {
-            raw
-        } else {
-            androidx.compose.ui.text.AnnotatedString(raw.toString())
-        }
+    fun tagContent(raw: CharSequence): androidx.compose.ui.text.AnnotatedString = if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+        ConversationalClipboardManager.tagBubbleText(
+            bubbleId = bubbleId,
+            speakerLabel = speakerLabel,
+            sessionId = sessionId,
+            sessionHeader = sessionHeader,
+            text = raw,
+        )
+    } else if (raw is androidx.compose.ui.text.AnnotatedString) {
+        raw
+    } else {
+        androidx.compose.ui.text.AnnotatedString(raw.toString())
     }
 
     if (text.isBlank()) {
         Text(
             text = "(No content recorded)",
             fontSize = 12.sp,
-            color = Color.Gray
+            color = Color.Gray,
         )
         return
     }
@@ -100,7 +98,7 @@ fun InspectorRichMediaContent(
                     text = tagContent(textWithoutImage),
                     fontSize = 12.sp,
                     color = baseTextColor,
-                    lineHeight = 17.sp
+                    lineHeight = 17.sp,
                 )
             }
 
@@ -118,7 +116,7 @@ fun InspectorRichMediaContent(
                         bitmap = bmp
                         val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
                         val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
-                        imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • ${sizeKb} KB"
+                        imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • $sizeKb KB"
                     } catch (_: Exception) {}
                 } else {
                     try {
@@ -128,7 +126,7 @@ fun InspectorRichMediaContent(
                             bitmap = bmp
                             val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
                             val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
-                            imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • ${sizeKb} KB"
+                            imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • $sizeKb KB"
                         }
                     } catch (_: Exception) {}
                 }
@@ -145,7 +143,7 @@ fun InspectorRichMediaContent(
                     shape = RoundedCornerShape(10.dp),
                     color = Color(0xFF1B232D),
                     border = BorderStroke(1.dp, Color(0xFF2C3949)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Box(
@@ -155,14 +153,14 @@ fun InspectorRichMediaContent(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF151B22))
                                 .clickable(enabled = bitmap != null) { openFullscreen() },
-                            contentAlignment = Alignment.Center
+                            contentAlignment = Alignment.Center,
                         ) {
                             if (bitmap != null) {
                                 Image(
                                     bitmap = bitmap!!.asImageBitmap(),
                                     contentDescription = altText.ifBlank { "Generated Image" },
                                     modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
+                                    contentScale = ContentScale.Fit,
                                 )
                             } else {
                                 Text("preview", fontSize = 12.sp, color = Color(0xFF90A4AE))
@@ -173,17 +171,17 @@ fun InspectorRichMediaContent(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false)
+                                modifier = Modifier.weight(1f, fill = false),
                             ) {
                                 Icon(
                                     Icons.Default.Image,
                                     contentDescription = null,
                                     tint = Color(0xFF80D8FF),
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
@@ -192,61 +190,61 @@ fun InspectorRichMediaContent(
                                     fontWeight = FontWeight.Medium,
                                     color = Color(0xFFB0BEC5),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
 
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (detailLines.isNotEmpty()) {
                                     IconButton(
                                         onClick = { detailsExpanded = !detailsExpanded },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(26.dp),
                                     ) {
                                         Icon(
                                             if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                             contentDescription = "Image details",
                                             tint = Color(0xFFCE93D8),
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(15.dp),
                                         )
                                     }
                                 }
-                            if (bitmap != null) {
+                                if (bitmap != null) {
                                     IconButton(
                                         onClick = { openFullscreen() },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(26.dp),
                                     ) {
                                         Icon(
                                             Icons.Default.Visibility,
                                             contentDescription = "View Fullscreen",
                                             tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(15.dp),
                                         )
                                     }
 
                                     IconButton(
                                         onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(26.dp),
                                     ) {
                                         Icon(
                                             Icons.Default.ContentCopy,
                                             contentDescription = "Copy Image",
                                             tint = Color(0xFFB0BEC5),
-                                            modifier = Modifier.size(14.dp)
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     }
 
                                     IconButton(
                                         onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(26.dp),
                                     ) {
                                         Icon(
                                             Icons.Default.Download,
                                             contentDescription = "Save to Gallery",
                                             tint = Color(0xFF00E676),
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(15.dp),
                                         )
                                     }
                                 }
@@ -257,13 +255,13 @@ fun InspectorRichMediaContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     "Image settings",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFCE93D8)
+                                    color = Color(0xFFCE93D8),
                                 )
                                 for (line in detailLines) {
                                     Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
@@ -279,10 +277,10 @@ fun InspectorRichMediaContent(
 
     // 2. Audio Detection: Modality contains TTS, STT, or AUDIO, or text has audio URI
     val isAudio = modality.contains("TTS", ignoreCase = true) ||
-            modality.contains("STT", ignoreCase = true) ||
-            modality.contains("AUDIO", ignoreCase = true) ||
-            text.contains("data:audio/") ||
-            text.endsWith(".wav") || text.endsWith(".mp3") || text.endsWith(".pcm")
+        modality.contains("STT", ignoreCase = true) ||
+        modality.contains("AUDIO", ignoreCase = true) ||
+        text.contains("data:audio/") ||
+        text.endsWith(".wav") || text.endsWith(".mp3") || text.endsWith(".pcm")
 
     if (isAudio) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -292,7 +290,7 @@ fun InspectorRichMediaContent(
                     text = tagContent(displayText),
                     fontSize = 12.sp,
                     color = baseTextColor,
-                    lineHeight = 17.sp
+                    lineHeight = 17.sp,
                 )
             }
             DisableSelection {
@@ -307,14 +305,14 @@ fun InspectorRichMediaContent(
         text = tagContent(text),
         fontSize = 12.sp,
         color = baseTextColor,
-        lineHeight = 17.sp
+        lineHeight = 17.sp,
     )
 }
 
 @Composable
 fun InspectorAudioPlayerCard(
     modality: String,
-    audioText: String
+    audioText: String,
 ) {
     val context = LocalContext.current
     val audioFile = remember(audioText) { resolveAudioFile(audioText, context) }
@@ -332,7 +330,7 @@ fun InspectorAudioPlayerCard(
                         AudioAttributes.Builder()
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .build()
+                            .build(),
                     )
                     setDataSource(audioFile.absolutePath)
                     prepare()
@@ -382,13 +380,13 @@ fun InspectorAudioPlayerCard(
         shape = RoundedCornerShape(8.dp),
         color = Color(0xFF16222A),
         border = BorderStroke(1.dp, Color(0xFF263C4A)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             // Compact Single-Line Player Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Sleek Listen / Playing Pill Button
                 Row(
@@ -408,20 +406,26 @@ fun InspectorAudioPlayerCard(
                                 }
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Icon(
                         if (isPlaying) Icons.Default.Pause else Icons.Default.VolumeUp,
                         contentDescription = if (isPlaying) "Pause" else "Listen",
                         tint = if (audioFile != null) Color(0xFF00E676) else Color.Gray,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(15.dp),
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
-                        text = if (isPlaying) "Playing (${curSec}s)" else if (durationSeconds > 0) "Listen (${durationSeconds}s)" else "Listen",
+                        text = if (isPlaying) {
+                            "Playing (${curSec}s)"
+                        } else if (durationSeconds > 0) {
+                            "Listen (${durationSeconds}s)"
+                        } else {
+                            "Listen"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFF81C784)
+                        color = Color(0xFF81C784),
                     )
                 }
 
@@ -431,19 +435,19 @@ fun InspectorAudioPlayerCard(
                     text = if (modality.contains("TTS", ignoreCase = true)) "Audio" else "Audio",
                     fontSize = 11.sp,
                     color = Color(0xFF78909C),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
                 )
 
                 // Downward chevron to expand media details
                 IconButton(
                     onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(28.dp),
                 ) {
                     Icon(
                         if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = "Media Details",
                         tint = Color(0xFF90A4AE),
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -453,7 +457,9 @@ fun InspectorAudioPlayerCard(
                 value = currentPositionMs.toFloat().coerceIn(0f, maxDuration),
                 onValueChange = { newPos ->
                     currentPositionMs = newPos.toInt()
-                    try { mediaPlayer?.seekTo(newPos.toInt()) } catch (_: Exception) {}
+                    try {
+                        mediaPlayer?.seekTo(newPos.toInt())
+                    } catch (_: Exception) {}
                 },
                 enabled = mediaPlayer != null && totalDurationMs > 0,
                 valueRange = 0f..maxDuration,
@@ -463,12 +469,12 @@ fun InspectorAudioPlayerCard(
                     inactiveTrackColor = Color(0xFF2C3E50),
                     disabledThumbColor = Color(0xFF546E7A),
                     disabledActiveTrackColor = Color(0xFF37474F),
-                    disabledInactiveTrackColor = Color(0xFF2C3E50)
+                    disabledInactiveTrackColor = Color(0xFF2C3E50),
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(28.dp)
-                    .padding(top = 4.dp)
+                    .padding(top = 4.dp),
             )
 
             // Expandable Technical Media Details
@@ -477,19 +483,19 @@ fun InspectorAudioPlayerCard(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
                             text = "$sizeText - 16kHz WAV",
                             fontSize = 10.sp,
                             color = Color(0xFF81C784),
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
                         )
                         Text(
                             text = String.format(Locale.US, "%02d:%02d / %02d:%02d", curSec / 60, curSec % 60, durationSeconds / 60, durationSeconds % 60),
                             fontSize = 10.sp,
                             color = Color(0xFF80D8FF),
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
@@ -575,7 +581,7 @@ private enum class SpeakUiState { Idle, Playing, Paused }
 fun InspectorSpeakBar(
     audioHints: List<String>,
     accent: Color = Color(0xFF29B6F6),
-    idleTint: Color = Color(0xFF9E9E9E)
+    idleTint: Color = Color(0xFF9E9E9E),
 ) {
     val context = LocalContext.current
     val files = remember(audioHints) { resolveAudioFiles(audioHints, context) }
@@ -584,8 +590,12 @@ fun InspectorSpeakBar(
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
 
     fun releasePlayer() {
-        try { mediaPlayer?.stop() } catch (_: Exception) {}
-        try { mediaPlayer?.release() } catch (_: Exception) {}
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {}
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {}
         mediaPlayer = null
     }
 
@@ -600,7 +610,7 @@ fun InspectorSpeakBar(
                 AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
+                    .build(),
             )
             mp.setDataSource(files[safe].absolutePath)
             mp.setOnCompletionListener {
@@ -640,17 +650,23 @@ fun InspectorSpeakBar(
                     .clickable(enabled = files.isNotEmpty()) {
                         when (uiState) {
                             SpeakUiState.Playing -> {
-                                try { mediaPlayer?.pause() } catch (_: Exception) {}
+                                try {
+                                    mediaPlayer?.pause()
+                                } catch (_: Exception) {}
                                 uiState = SpeakUiState.Paused
                             }
+
                             SpeakUiState.Paused -> {
-                                try { mediaPlayer?.start() } catch (_: Exception) {}
+                                try {
+                                    mediaPlayer?.start()
+                                } catch (_: Exception) {}
                                 uiState = SpeakUiState.Playing
                             }
+
                             SpeakUiState.Idle -> startChunk(0)
                         }
                     },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = when (uiState) {
@@ -664,20 +680,20 @@ fun InspectorSpeakBar(
                         SpeakUiState.Idle -> "Play"
                     },
                     tint = if (files.isEmpty()) Color.Gray else activeTint,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(16.dp),
                 )
             }
             Box(
                 modifier = Modifier
                     .size(28.dp)
                     .clickable(enabled = files.isNotEmpty()) { startChunk(0) },
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Default.Replay,
                     contentDescription = "Restart from beginning",
                     tint = if (files.isEmpty()) Color.Gray else activeTint,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(16.dp),
                 )
             }
             if (files.isEmpty() && audioHints.isNotEmpty()) {
@@ -693,14 +709,14 @@ fun InspectorSpeakBar(
 fun InspectorVoiceDetailsDropdown(
     title: String,
     lines: List<String>,
-    initiallyExpanded: Boolean = false
+    initiallyExpanded: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(initiallyExpanded) }
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color(0xFF141C22),
         border = BorderStroke(1.dp, Color(0xFF263644)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             DisableSelection {
@@ -709,14 +725,14 @@ fun InspectorVoiceDetailsDropdown(
                         .fillMaxWidth()
                         .clickable { expanded = !expanded },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(title, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90CAF9))
                     Icon(
                         if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = null,
                         tint = Color(0xFF78909C),
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -727,7 +743,7 @@ fun InspectorVoiceDetailsDropdown(
                             .padding(top = 6.dp)
                             .heightIn(max = 280.dp)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         lines.filter { it.isNotBlank() }.forEach { line ->
                             Text(
@@ -735,7 +751,7 @@ fun InspectorVoiceDetailsDropdown(
                                 fontSize = 10.sp,
                                 color = Color(0xFFB0BEC5),
                                 lineHeight = 14.sp,
-                                softWrap = true
+                                softWrap = true,
                             )
                         }
                     }
@@ -750,13 +766,13 @@ fun InspectorVoiceDetailsDropdown(
 fun InspectorVoiceDetailsPanel(
     title: String,
     lines: List<String>,
-    accent: Color = Color(0xFF90CAF9)
+    accent: Color = Color(0xFF90CAF9),
 ) {
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color(0xFF141C22),
         border = BorderStroke(1.dp, Color(0xFF263644)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             DisableSelection {
@@ -768,7 +784,7 @@ fun InspectorVoiceDetailsPanel(
                         .padding(top = 6.dp)
                         .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     lines.filter { it.isNotBlank() }.forEach { line ->
                         Text(
@@ -776,7 +792,7 @@ fun InspectorVoiceDetailsPanel(
                             fontSize = 10.sp,
                             color = Color(0xFFB0BEC5),
                             lineHeight = 14.sp,
-                            softWrap = true
+                            softWrap = true,
                         )
                     }
                 }
@@ -793,7 +809,7 @@ fun InspectorVoiceDetailsPanel(
 data class InspectorFullscreenImageRequest(
     val bitmap: Bitmap,
     val alt: String,
-    val specs: String
+    val specs: String,
 )
 
 class InspectorFullscreenImageHostState {
@@ -819,7 +835,7 @@ fun InspectorFullscreenImageViewer(
     specs: String,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
-    onCopy: () -> Unit
+    onCopy: () -> Unit,
 ) {
     BackHandler(onBack = onDismiss)
 
@@ -830,8 +846,8 @@ fun InspectorFullscreenImageViewer(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = {}
-            )
+                onClick = {},
+            ),
     ) {
         Image(
             bitmap = bitmap.asImageBitmap(),
@@ -839,7 +855,7 @@ fun InspectorFullscreenImageViewer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 72.dp),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.Fit,
         )
 
         Row(
@@ -850,7 +866,7 @@ fun InspectorFullscreenImageViewer(
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = alt.ifBlank { "Generated Diffusion Image" },
@@ -861,16 +877,16 @@ fun InspectorFullscreenImageViewer(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(end = 12.dp)
+                    .padding(end = 12.dp),
             )
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Close",
-                    tint = Color.White
+                    tint = Color.White,
                 )
             }
         }
@@ -881,25 +897,25 @@ fun InspectorFullscreenImageViewer(
                 .align(Alignment.BottomCenter)
                 .background(Color(0xEE111827))
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             if (specs.isNotBlank()) {
                 Text(
                     text = specs,
                     color = Color(0xFF90A4AE),
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 8.dp)
+                    modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
                     onClick = onSave,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -910,7 +926,7 @@ fun InspectorFullscreenImageViewer(
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                     border = BorderStroke(1.dp, Color(0xFF455A64)),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(8.dp),
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -950,26 +966,23 @@ fun saveInspectorBitmapToGallery(context: Context, bitmap: Bitmap, namePrefix: S
     }
 }
 
-fun copyInspectorBitmapToClipboard(context: Context, bitmap: Bitmap): Boolean {
-    return try {
-        val cachePath = File(context.cacheDir, "images").apply { mkdirs() }
-        val file = File(cachePath, "clipboard_image.png")
-        FileOutputStream(file).use { out ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newUri(context.contentResolver, "Generated Image", uri)
-        clipboard.setPrimaryClip(clip)
-        Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
-        true
-    } catch (e: Exception) {
-        Toast.makeText(context, "Failed to copy: ${e.message}", Toast.LENGTH_SHORT).show()
-        false
+fun copyInspectorBitmapToClipboard(context: Context, bitmap: Bitmap): Boolean = try {
+    val cachePath = File(context.cacheDir, "images").apply { mkdirs() }
+    val file = File(cachePath, "clipboard_image.png")
+    FileOutputStream(file).use { out ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
     }
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    val clip = ClipData.newUri(context.contentResolver, "Generated Image", uri)
+    clipboard.setPrimaryClip(clip)
+    Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
+    true
+} catch (e: Exception) {
+    Toast.makeText(context, "Failed to copy: ${e.message}", Toast.LENGTH_SHORT).show()
+    false
 }
-

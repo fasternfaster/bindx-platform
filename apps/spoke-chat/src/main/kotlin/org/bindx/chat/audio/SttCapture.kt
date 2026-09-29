@@ -79,13 +79,11 @@ internal class SttCapture(private val context: Context) {
         return wrapPcm16MonoWav(clipped)
     }
 
-    private fun readUriBytes(uri: Uri): ByteArray? {
-        return try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
-            Log.d(TAG, "STT audio URI read failed: ${e.message}")
-            null
-        }
+    private fun readUriBytes(uri: Uri): ByteArray? = try {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    } catch (e: Exception) {
+        Log.d(TAG, "STT audio URI read failed: ${e.message}")
+        null
     }
 
     private companion object {

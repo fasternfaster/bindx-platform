@@ -5,20 +5,22 @@ package org.bindx.chat.audio
  * Display UI should keep the original markdown; only the synth path uses this.
  */
 object SpeechTextSanitizer {
-
     // Closed blocks + unclosed/mangled think tags (and redacted_reasoning) from some models
-    private val thinkBlockClosed = Regex(
-        """<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>[\s\S]*?<\s*/\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>""",
-        RegexOption.IGNORE_CASE
-    )
-    private val thinkBlockUnclosed = Regex(
-        """<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?[\s\S]*$""",
-        RegexOption.IGNORE_CASE
-    )
-    private val thinkTagFragments = Regex(
-        """<\s*/?\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""",
-        RegexOption.IGNORE_CASE
-    )
+    private val thinkBlockClosed =
+        Regex(
+            """<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>[\s\S]*?<\s*/\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>""",
+            RegexOption.IGNORE_CASE,
+        )
+    private val thinkBlockUnclosed =
+        Regex(
+            """<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?[\s\S]*$""",
+            RegexOption.IGNORE_CASE,
+        )
+    private val thinkTagFragments =
+        Regex(
+            """<\s*/?\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""",
+            RegexOption.IGNORE_CASE,
+        )
     private val codeFence = Regex("```[\\s\\S]*?```")
     private val inlineCode = Regex("`([^`]+)`")
     private val imageMd = Regex("!\\[[^\\]]*\\]\\([^)]*\\)")
@@ -31,10 +33,12 @@ object SpeechTextSanitizer {
     private val mdDecor = Regex("[*_~>`#|]")
     private val multiSpace = Regex("\\s{2,}")
     private val sentenceSplit = Regex("(?<=[.!?])\\s+")
+
     /** Model echo / chat-template role labels that must never be spoken. */
-    private val rolePrefix = Regex(
-        """^(?i)\s*(?:assistant|ai|bot|system|user|model|human)\s*[:\-–—]\s*"""
-    )
+    private val rolePrefix =
+        Regex(
+            """^(?i)\s*(?:assistant|ai|bot|system|user|model|human)\s*[:\-–—]\s*""",
+        )
     private val leadingJunk = Regex("""^[\s?？!！.。,，;；:：\-–—…"'“”‘’]+""")
 
     fun sanitizeForSpeech(text: String): String {

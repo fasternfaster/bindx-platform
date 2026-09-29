@@ -92,7 +92,9 @@ internal class VoiceTestHarness(
                     delay(20L)
                 }
                 // Close channel so Sherpa finalizes after fixture.
-                try { channel?.close() } catch (_: Exception) {}
+                try {
+                    channel?.close()
+                } catch (_: Exception) {}
                 host.recording = false
                 Log.i(TAG, "TEST_STREAM_FIXTURE_DONE: frames=$frames samples=${pcm16.size}")
             } catch (e: Exception) {
@@ -138,7 +140,7 @@ internal class VoiceTestHarness(
                     phrase,
                     modality = Modality.TTS,
                     preferredModelId = preferredVoice ?: tts.lastPreferredVoice,
-                    sessionId = host.auditSessionId
+                    sessionId = host.auditSessionId,
                 ).collect { token -> audioBuffer.append(token) }
             } catch (e: Exception) {
                 Log.e(TAG, "TEST_CHAT_STT_FAILED: TTS fixture ${e.message}")

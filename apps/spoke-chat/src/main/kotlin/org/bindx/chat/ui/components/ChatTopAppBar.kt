@@ -40,7 +40,7 @@ fun ChatTopAppBar(
     hasLocalTts: Boolean = false,
     hasLocalStt: Boolean = false,
     onOpenSettings: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     TopAppBar(
         modifier = modifier,
@@ -52,17 +52,21 @@ fun ChatTopAppBar(
                     color = Color(0xFF212121),
                     border = BorderStroke(
                         1.dp,
-                        if (!isHubInstalled) Color(0xFFE53935)
-                        else if (!isLoadingModels && availableModelsCount == 0) Color(0xFFFFA000)
-                        else Color(0xFF333333)
+                        if (!isHubInstalled) {
+                            Color(0xFFE53935)
+                        } else if (!isLoadingModels && availableModelsCount == 0) {
+                            Color(0xFFFFA000)
+                        } else {
+                            Color(0xFF333333)
+                        },
                     ),
                     modifier = Modifier
                         .widthIn(max = 240.dp)
-                        .clickable { onModelPillClick() }
+                        .clickable { onModelPillClick() },
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // Connection status dot
                         Box(
@@ -75,8 +79,8 @@ fun ChatTopAppBar(
                                         !isLoadingModels && availableModelsCount == 0 -> Color(0xFFFFA000)
                                         isHubConnected -> Color(0xFF00E676)
                                         else -> Color(0xFF757575)
-                                    }
-                                )
+                                    },
+                                ),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -86,20 +90,20 @@ fun ChatTopAppBar(
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         if (!isHubInstalled) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF3E1A1A)
+                                color = Color(0xFF3E1A1A),
                             ) {
                                 Text(
                                     text = "Install Hub",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFF8A80),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 )
                             }
                         } else if (isLoadingModels) {
@@ -107,28 +111,28 @@ fun ChatTopAppBar(
                         } else if (availableModelsCount == 0) {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF3E2D1A)
+                                color = Color(0xFF3E2D1A),
                             ) {
                                 Text(
                                     text = "No Models",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFFFFD54F),
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                                 )
                             }
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
                                 color = Color(0xFF1B3828),
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         Icons.Default.Shield,
                                         contentDescription = "On-Device",
                                         tint = Color(0xFF81C784),
-                                        modifier = Modifier.size(11.dp)
+                                        modifier = Modifier.size(11.dp),
                                     )
                                 }
                             }
@@ -138,14 +142,14 @@ fun ChatTopAppBar(
                                     shape = RoundedCornerShape(4.dp),
                                     color = Color(0xFF3E2714),
                                     border = BorderStroke(0.5.dp, Color(0xFFFF9800)),
-                                    modifier = Modifier.clickable { onOpenSettings?.invoke() }
+                                    modifier = Modifier.clickable { onOpenSettings?.invoke() },
                                 ) {
                                     Text(
                                         text = if (hasLocalTts && !hasLocalStt) "🎙️ Sys" else "☁️ Fallback",
                                         fontSize = 8.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color(0xFFFFB74D),
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
                                     )
                                 }
                             }
@@ -155,7 +159,7 @@ fun ChatTopAppBar(
                             Icons.Default.ArrowDropDown,
                             contentDescription = null,
                             tint = Color.Gray,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
@@ -173,12 +177,12 @@ fun ChatTopAppBar(
                 maxContextTokens = maxContextTokens,
                 modelName = currentModelName.substringBefore(" ("),
                 onCompressContext = onCompressContext,
-                modifier = Modifier.padding(end = 2.dp)
+                modifier = Modifier.padding(end = 2.dp),
             )
             IconButton(onClick = onNewChatClick) {
                 Icon(Icons.Default.Add, contentDescription = "New Chat", tint = Color.White)
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF121212))
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF121212)),
     )
 }

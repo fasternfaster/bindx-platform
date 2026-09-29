@@ -11,19 +11,19 @@ import org.bindx.runtime.ui.inspector.ConversationInspectorTreeCard
 @Composable
 fun InspectorTabContent(
     auditLogs: List<InferenceAuditLog>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp)
+        contentPadding = PaddingValues(vertical = 16.dp),
     ) {
         item {
             ConversationInspectorTreeCard(
                 auditLogs = auditLogs,
-                defaultExpanded = true
+                defaultExpanded = true,
             )
         }
     }

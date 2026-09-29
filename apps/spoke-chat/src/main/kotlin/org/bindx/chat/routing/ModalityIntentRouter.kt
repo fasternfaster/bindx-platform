@@ -1,7 +1,7 @@
 package org.bindx.chat.routing
 
-import org.bindx.core.Modality
 import org.bindx.client.BindXClient
+import org.bindx.core.Modality
 
 sealed class RoutingDecision {
     object DirectText : RoutingDecision()
@@ -23,13 +23,13 @@ object ModalityIntentRouter {
         "paint a",
         "illustrate",
         "sketch a",
-        "picture of"
+        "picture of",
     )
 
     fun analyze(
         prompt: String,
         hasImageAttachment: Boolean,
-        hubClient: BindXClient?
+        hubClient: BindXClient?,
     ): RoutingDecision {
         val lower = prompt.trim().lowercase()
 
@@ -38,7 +38,7 @@ object ModalityIntentRouter {
             if (!hasVision) {
                 return RoutingDecision.MissingCapability(
                     requiredModality = Modality.VISION,
-                    reason = "On-device image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or active."
+                    reason = "On-device image understanding requires a Multimodal or Vision model (e.g. Gemma 4 E2B or paired mmproj). No vision model is currently installed or active.",
                 )
             }
             return RoutingDecision.DirectText
@@ -54,7 +54,7 @@ object ModalityIntentRouter {
             } else {
                 RoutingDecision.MissingCapability(
                     requiredModality = Modality.TEXT_TO_IMAGE,
-                    reason = "On-device image generation requires a Text-to-Image model (e.g. Stable Diffusion NANO). No image generator is currently installed."
+                    reason = "On-device image generation requires a Text-to-Image model (e.g. Stable Diffusion NANO). No image generator is currently installed.",
                 )
             }
         }

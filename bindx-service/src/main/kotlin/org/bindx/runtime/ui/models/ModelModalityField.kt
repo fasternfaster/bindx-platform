@@ -29,7 +29,7 @@ internal val MODEL_MODALITY_OPTIONS = listOf(
     Modality.TEXT_TO_IMAGE to "Image Generation (Diffusion)",
     Modality.VISION to "Vision & Image Analysis",
     Modality.TTS to "Text-to-Speech (TTS)",
-    Modality.STT to "Speech-to-Text (STT)"
+    Modality.STT to "Speech-to-Text (STT)",
 )
 
 /** Modality editor = dropdown only (no chip above — avoids 3× "Text Generation"). */
@@ -46,7 +46,7 @@ internal fun ModelModalityField(
         Spacer(modifier = Modifier.height(6.dp))
         ExposedDropdownMenuBox(
             expanded = expanded,
-            onExpandedChange = onExpandedChange
+            onExpandedChange = onExpandedChange,
         ) {
             OutlinedTextField(
                 value = MODEL_MODALITY_OPTIONS.find { it.first == selectedModality }?.second
@@ -61,12 +61,12 @@ internal fun ModelModalityField(
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     focusedBorderColor = Color(0xFF00B0FF),
-                    unfocusedBorderColor = Color(0xFF555555)
-                )
+                    unfocusedBorderColor = Color(0xFF555555),
+                ),
             )
             ExposedDropdownMenu(
                 expanded = expanded,
-                onDismissRequest = { onExpandedChange(false) }
+                onDismissRequest = { onExpandedChange(false) },
             ) {
                 MODEL_MODALITY_OPTIONS.forEach { (code, label) ->
                     DropdownMenuItem(
@@ -80,7 +80,7 @@ internal fun ModelModalityField(
                         onClick = {
                             onModalitySelected(code)
                             onExpandedChange(false)
-                        }
+                        },
                     )
                 }
             }

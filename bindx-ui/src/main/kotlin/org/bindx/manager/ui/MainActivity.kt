@@ -22,7 +22,6 @@ import org.bindx.manager.ui.model.CatalogModel
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
-
     private val catalog = ModelCatalog.default
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,7 +38,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFF121212)
+                    color = Color(0xFF121212),
                 ) {
                     ManagerDashboard(
                         app = app,
@@ -55,41 +54,51 @@ class MainActivity : ComponentActivity() {
                         },
                         onDownload = { model, treeUri ->
                             startDownload(model, treeUri)
-                        }
+                        },
                     )
                 }
             }
         }
     }
 
-    private fun startDownload(model: CatalogModel, treeUri: Uri) {
-        val sidecarJson = JSONObject().apply {
-            put("id", model.id)
-            put("display_name", model.name)
-            put("modality", model.modalityCode)
-            put("tier", model.tier)
-            put("context_window", if (model.modalityCode == "TEXT_TO_IMAGE") 77 else 2048)
-            put("engine", when (model.modalityCode) {
-                "TEXT_TO_IMAGE" -> "STABLE_DIFFUSION_CPP"
-                "STT" -> "WHISPER_CPP"
-                "TTS" -> "PIPER"
-                else -> "LLAMA_CPP"
-            })
-        }.toString()
+    private fun startDownload(
+        model: CatalogModel,
+        treeUri: Uri,
+    ) {
+        val sidecarJson =
+            JSONObject()
+                .apply {
+                    put("id", model.id)
+                    put("display_name", model.name)
+                    put("modality", model.modalityCode)
+                    put("tier", model.tier)
+                    put("context_window", if (model.modalityCode == "TEXT_TO_IMAGE") 77 else 2048)
+                    put(
+                        "engine",
+                        when (model.modalityCode) {
+                            "TEXT_TO_IMAGE" -> "STABLE_DIFFUSION_CPP"
+                            "STT" -> "WHISPER_CPP"
+                            "TTS" -> "PIPER"
+                            else -> "LLAMA_CPP"
+                        },
+                    )
+                }.toString()
 
-        val inputData = workDataOf(
-            ModelDownloadWorker.KEY_MODEL_URL to model.downloadUrl,
-            ModelDownloadWorker.KEY_MODEL_ID to model.id,
-            ModelDownloadWorker.KEY_DISPLAY_NAME to model.name,
-            ModelDownloadWorker.KEY_SAF_URI to treeUri.toString(),
-            ModelDownloadWorker.KEY_SIDECAR_JSON to sidecarJson
-        )
+        val inputData =
+            workDataOf(
+                ModelDownloadWorker.KEY_MODEL_URL to model.downloadUrl,
+                ModelDownloadWorker.KEY_MODEL_ID to model.id,
+                ModelDownloadWorker.KEY_DISPLAY_NAME to model.name,
+                ModelDownloadWorker.KEY_SAF_URI to treeUri.toString(),
+                ModelDownloadWorker.KEY_SIDECAR_JSON to sidecarJson,
+            )
 
-        val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
-            .setInputData(inputData)
-            .addTag("model_download")
-            .addTag(model.id)
-            .build()
+        val request =
+            OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+                .setInputData(inputData)
+                .addTag("model_download")
+                .addTag(model.id)
+                .build()
 
         WorkManager.getInstance(this).enqueue(request)
         Toast.makeText(this, "Started download for ${model.name}. Check notification shade for progress.", Toast.LENGTH_LONG).show()

@@ -6,7 +6,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LlmRetryPolicyTest {
-
     @Test
     fun retryMessagesAreOneThroughThreeOfThree() {
         assertEquals("Retrying 1/3...", LlmRetryPolicy.retryMessage(1))

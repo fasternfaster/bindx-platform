@@ -8,7 +8,6 @@ import android.util.Log
  * and partial token emissions for on-device live voice loops.
  */
 class SherpaSttEngine {
-
     companion object {
         private const val TAG = "SherpaSttEngine"
 
@@ -35,6 +34,7 @@ class SherpaSttEngine {
     }
 
     @Volatile private var ctx: Long = 0L
+
     @Volatile private var loadedKey: String? = null
 
     fun isResident(): Boolean = ctx != 0L
@@ -44,19 +44,20 @@ class SherpaSttEngine {
         modelDir: String,
         numThreads: Int = 2,
         provider: String = "cpu",
-        key: String = modelDir
+        key: String = modelDir,
     ): Boolean {
         if (ctx != 0L && loadedKey == key) return true
         unloadLocked()
-        ctx = try {
-            nativeInitFromDir(modelDir, numThreads, provider)
-        } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "nativeInitFromDir UnsatisfiedLinkError: ${e.message}")
-            0L
-        } catch (e: Exception) {
-            Log.e(TAG, "nativeInitFromDir failed: ${e.message}", e)
-            0L
-        }
+        ctx =
+            try {
+                nativeInitFromDir(modelDir, numThreads, provider)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "nativeInitFromDir UnsatisfiedLinkError: ${e.message}")
+                0L
+            } catch (e: Exception) {
+                Log.e(TAG, "nativeInitFromDir failed: ${e.message}", e)
+                0L
+            }
         loadedKey = if (ctx != 0L) key else null
         if (ctx == 0L) {
             Log.e(TAG, "loadFromDir failed for modelDir=$modelDir")
@@ -74,19 +75,20 @@ class SherpaSttEngine {
         tokens: String,
         numThreads: Int = 2,
         provider: String = "cpu",
-        key: String = encoder
+        key: String = encoder,
     ): Boolean {
         if (ctx != 0L && loadedKey == key) return true
         unloadLocked()
-        ctx = try {
-            nativeInit(encoder, decoder, joiner, tokens, numThreads, provider)
-        } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "nativeInit UnsatisfiedLinkError: ${e.message}")
-            0L
-        } catch (e: Exception) {
-            Log.e(TAG, "nativeInit failed: ${e.message}", e)
-            0L
-        }
+        ctx =
+            try {
+                nativeInit(encoder, decoder, joiner, tokens, numThreads, provider)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "nativeInit UnsatisfiedLinkError: ${e.message}")
+                0L
+            } catch (e: Exception) {
+                Log.e(TAG, "nativeInit failed: ${e.message}", e)
+                0L
+            }
         loadedKey = if (ctx != 0L) key else null
         if (ctx == 0L) {
             Log.e(TAG, "loadExplicit failed for encoder=$encoder")
@@ -192,19 +194,27 @@ class SherpaSttEngine {
         joiner: String,
         tokens: String,
         numThreads: Int,
-        provider: String
+        provider: String,
     ): Long
 
     private external fun nativeInitFromDir(
         modelDir: String,
         numThreads: Int,
-        provider: String
+        provider: String,
     ): Long
 
-    private external fun nativeFeedPcm(ctx: Long, samples: FloatArray): Long
+    private external fun nativeFeedPcm(
+        ctx: Long,
+        samples: FloatArray,
+    ): Long
+
     private external fun nativeGetPartial(ctx: Long): String?
+
     private external fun nativeIsEndpoint(ctx: Long): Boolean
+
     private external fun nativeInputFinished(ctx: Long)
+
     private external fun nativeReset(ctx: Long)
+
     private external fun nativeFree(ctx: Long)
 }

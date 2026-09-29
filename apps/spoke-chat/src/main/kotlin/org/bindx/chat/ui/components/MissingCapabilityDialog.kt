@@ -13,7 +13,7 @@ fun MissingCapabilityDialog(
     modality: String,
     reason: String,
     onAddToWishlist: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -25,7 +25,7 @@ fun MissingCapabilityDialog(
                 text = "Capability Required: $modality",
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = Color.White,
             )
         },
         text = {
@@ -33,13 +33,13 @@ fun MissingCapabilityDialog(
                 text = "$reason\n\nWould you like to add this capability to your BindX wish list?",
                 fontSize = 14.sp,
                 color = Color(0xFFB0BEC5),
-                lineHeight = 20.sp
+                lineHeight = 20.sp,
             )
         },
         confirmButton = {
             Button(
                 onClick = onAddToWishlist,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA000)),
             ) {
                 Text("Add to BindX Wishlist", color = Color.Black, fontWeight = FontWeight.Bold)
             }
@@ -49,6 +49,6 @@ fun MissingCapabilityDialog(
                 Text("Cancel", color = Color.LightGray)
             }
         },
-        containerColor = Color(0xFF1E1E1E)
+        containerColor = Color(0xFF1E1E1E),
     )
 }

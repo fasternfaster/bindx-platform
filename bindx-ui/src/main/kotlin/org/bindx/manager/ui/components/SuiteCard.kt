@@ -16,7 +16,7 @@ import org.bindx.manager.ui.model.CatalogModel
 @Composable
 fun SuiteCard(
     catalog: List<CatalogModel>,
-    onDownload: (CatalogModel) -> Unit
+    onDownload: (CatalogModel) -> Unit,
 ) {
     // Expects at least 4 models in catalog for suite display - fallback to first items
     val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.firstOrNull()
@@ -28,25 +28,25 @@ fun SuiteCard(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1F1735)),
         border = BorderStroke(1.dp, Color(0xFFB388FF)),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFFB388FF).copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, Color(0xFFB388FF).copy(alpha = 0.6f))
+                    border = BorderStroke(1.dp, Color(0xFFB388FF).copy(alpha = 0.6f)),
                 ) {
                     Text(
                         "🔥 GO FOR BROKE SUITE",
                         color = Color(0xFFD1C4E9),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
                 Text("Total: ~2.53 GB", color = Color(0xFFB388FF), fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -59,12 +59,12 @@ fun SuiteCard(
                 Triple("SmolLM2 360M Instruct", "Text Generation", "258 MB"),
                 Triple("Llama 3.2 1B Instruct", "Text Generation", "770 MB"),
                 Triple("Qwen 2.5 1.5B Instruct", "Text Generation", "1.04 GB"),
-                Triple("Whisper Small", "Speech Recognition", "465 MB")
+                Triple("Whisper Small", "Speech Recognition", "465 MB"),
             ).forEach { (name, tag, size) ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                         Text("•", color = Color(0xFFB388FF), fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -74,7 +74,7 @@ fun SuiteCard(
                         Surface(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f))
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
                         ) {
                             Text(tag, color = Color(0xFFF59E0B), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
                         }
@@ -90,7 +90,7 @@ fun SuiteCard(
                         onClick = { onDownload(model) },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB388FF).copy(alpha = 0.2f)),
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(4.dp)
+                        contentPadding = PaddingValues(4.dp),
                     ) {
                         Text(model.name.take(8), fontSize = 9.sp, color = Color.White)
                     }

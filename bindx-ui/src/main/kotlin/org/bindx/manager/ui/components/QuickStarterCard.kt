@@ -16,31 +16,31 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun QuickStarterCard(
-    onDownloadStarter: () -> Unit
+    onDownloadStarter: () -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF132418)),
         border = BorderStroke(1.dp, Color(0xFF00E676)),
         shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
                     color = Color(0xFF00E676).copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f))
+                    border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.5f)),
                 ) {
                     Text(
                         "⚡ QUICK STARTER",
                         color = Color(0xFF00E676),
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
                 Text("258 MB", color = Color(0xFF00E676), fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -52,7 +52,7 @@ fun QuickStarterCard(
                 Surface(
                     shape = RoundedCornerShape(4.dp),
                     color = Color(0xFFF59E0B).copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f))
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
                 ) {
                     Text("Text Generation", color = Color(0xFFF59E0B), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
                 }
@@ -65,7 +65,7 @@ fun QuickStarterCard(
             Button(
                 onClick = onDownloadStarter,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676), contentColor = Color.Black),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))

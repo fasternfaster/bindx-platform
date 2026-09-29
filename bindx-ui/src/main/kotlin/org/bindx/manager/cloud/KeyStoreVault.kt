@@ -4,27 +4,32 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-class KeyStoreVault(context: Context) {
+class KeyStoreVault(
+    context: Context,
+) {
+    private val masterKey =
+        MasterKey
+            .Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
 
-    private val masterKey = MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
+    private val prefs =
+        EncryptedSharedPreferences.create(
+            context,
+            "bindx_vault",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
 
-    private val prefs = EncryptedSharedPreferences.create(
-        context,
-        "bindx_vault",
-        masterKey,
-        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-    )
-
-    fun storeApiKey(provider: String, key: String) {
+    fun storeApiKey(
+        provider: String,
+        key: String,
+    ) {
         prefs.edit().putString("KEY_${provider.uppercase()}", key).apply()
     }
 
-    fun getApiKey(provider: String): String? {
-        return prefs.getString("KEY_${provider.uppercase()}", null)
-    }
+    fun getApiKey(provider: String): String? = prefs.getString("KEY_${provider.uppercase()}", null)
 
     fun hasApiKey(provider: String): Boolean {
         val key = getApiKey(provider)

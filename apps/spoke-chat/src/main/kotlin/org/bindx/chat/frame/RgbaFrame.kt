@@ -13,7 +13,7 @@ import kotlin.math.min
 object RgbaFrame {
     data class Orientation(
         val degrees: Int,
-        val flipHorizontal: Boolean
+        val flipHorizontal: Boolean,
     )
 
     /**
@@ -31,7 +31,12 @@ object RgbaFrame {
         else -> Orientation(0, false)
     }
 
-    fun fittedSize(srcWidth: Int, srcHeight: Int, maxWidth: Int, maxHeight: Int): Pair<Int, Int> {
+    fun fittedSize(
+        srcWidth: Int,
+        srcHeight: Int,
+        maxWidth: Int,
+        maxHeight: Int,
+    ): Pair<Int, Int> {
         if (srcWidth <= 0 || srcHeight <= 0) {
             throw IllegalArgumentException("Frame size must be positive")
         }
@@ -45,7 +50,12 @@ object RgbaFrame {
     }
 
     /** Power-of-two subsample so a decode stays near the Lane 3 cap. */
-    fun inSampleSize(srcWidth: Int, srcHeight: Int, maxWidth: Int, maxHeight: Int): Int {
+    fun inSampleSize(
+        srcWidth: Int,
+        srcHeight: Int,
+        maxWidth: Int,
+        maxHeight: Int,
+    ): Int {
         var sample = 1
         while (sample < 32 &&
             srcWidth / (sample * 2) >= maxWidth &&
@@ -56,7 +66,10 @@ object RgbaFrame {
         return sample
     }
 
-    fun packArgbToRgba(argb: IntArray, dest: ByteBuffer) {
+    fun packArgbToRgba(
+        argb: IntArray,
+        dest: ByteBuffer,
+    ) {
         dest.clear()
         dest.order(ByteOrder.BIG_ENDIAN)
         for (pixel in argb) {
@@ -70,5 +83,5 @@ object RgbaFrame {
 class RgbaImage(
     val pixels: ByteBuffer,
     val width: Int,
-    val height: Int
+    val height: Int,
 )

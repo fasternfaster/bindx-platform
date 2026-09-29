@@ -13,21 +13,22 @@ import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import java.io.OutputStream
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.OutputStream
 
 class ModelDownloadWorker(
     context: Context,
-    params: WorkerParameters
+    params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
-
-    private val httpClient = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
-        .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-        .build()
+    private val httpClient =
+        OkHttpClient
+            .Builder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
 
     companion object {
         const val KEY_MODEL_URL = "KEY_MODEL_URL"
@@ -49,8 +50,9 @@ class ModelDownloadWorker(
 
         setForeground(createForegroundInfo(displayName, 0))
 
-        val root = DocumentFile.fromTreeUri(applicationContext, Uri.parse(treeUriString))
-            ?: return Result.failure()
+        val root =
+            DocumentFile.fromTreeUri(applicationContext, Uri.parse(treeUriString))
+                ?: return Result.failure()
 
         try {
             // Check if weight file already exists to avoid redundant downloads or duplicate names
@@ -63,23 +65,27 @@ class ModelDownloadWorker(
             }
 
             // 1. Download Model Weights Binary (.gguf)
-            val weightFile = root.createFile("application/octet-stream", "$modelId.gguf")
-                ?: return Result.failure()
+            val weightFile =
+                root.createFile("application/octet-stream", "$modelId.gguf")
+                    ?: return Result.failure()
 
-            val request = Request.Builder()
-                .url(modelUrl)
-                .header("User-Agent", "BindX-Model-Manager/1.0")
-                .build()
+            val request =
+                Request
+                    .Builder()
+                    .url(modelUrl)
+                    .header("User-Agent", "BindX-Model-Manager/1.0")
+                    .build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     weightFile.delete()
                     return Result.failure()
                 }
-                val body = response.body ?: run {
-                    weightFile.delete()
-                    return Result.failure()
-                }
+                val body =
+                    response.body ?: run {
+                        weightFile.delete()
+                        return Result.failure()
+                    }
 
                 val totalBytes = body.contentLength()
                 val inputStream = body.byteStream()
@@ -113,8 +119,9 @@ class ModelDownloadWorker(
             val existingSidecar = root.findFile("$modelId.json")
             existingSidecar?.delete()
 
-            val sidecarFile = root.createFile("application/json", "$modelId.json")
-                ?: return Result.failure()
+            val sidecarFile =
+                root.createFile("application/json", "$modelId.json")
+                    ?: return Result.failure()
             applicationContext.contentResolver.openOutputStream(sidecarFile.uri, "wt")?.use { os ->
                 os.write(sidecarJson.toByteArray(Charsets.UTF_8))
                 os.flush()
@@ -126,15 +133,20 @@ class ModelDownloadWorker(
         }
     }
 
-    private fun createForegroundInfo(displayName: String, progress: Int): ForegroundInfo {
+    private fun createForegroundInfo(
+        displayName: String,
+        progress: Int,
+    ): ForegroundInfo {
         createNotificationChannel()
-        val notification: Notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setContentTitle("Downloading AI Model: $displayName")
-            .setContentText(if (progress > 0) "$progress% completed" else "Connecting...")
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setProgress(100, progress, progress == 0)
-            .setOngoing(true)
-            .build()
+        val notification: Notification =
+            NotificationCompat
+                .Builder(applicationContext, CHANNEL_ID)
+                .setContentTitle("Downloading AI Model: $displayName")
+                .setContentText(if (progress > 0) "$progress% completed" else "Connecting...")
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setProgress(100, progress, progress == 0)
+                .setOngoing(true)
+                .build()
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -145,11 +157,12 @@ class ModelDownloadWorker(
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Model Downloads",
-                NotificationManager.IMPORTANCE_LOW
-            )
+            val channel =
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Model Downloads",
+                    NotificationManager.IMPORTANCE_LOW,
+                )
             val manager = applicationContext.getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
         }

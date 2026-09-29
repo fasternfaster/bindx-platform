@@ -1,16 +1,15 @@
 package org.bindx.chat.frame
 
+import java.nio.ByteBuffer
+import java.util.UUID
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.util.UUID
 
 class RgbaFrameTest {
-
     @Test
     fun packsArgbIntAsRgbaBytes() {
         val argb = intArrayOf(0xFF112233.toInt(), 0x8000FF00.toInt())
@@ -57,11 +56,12 @@ class RgbaFrameTest {
         val argb = intArrayOf(0xFF112233.toInt())
         val rgba = ByteBuffer.allocateDirect(4)
         RgbaFrame.packArgbToRgba(argb, rgba)
-        val req = InferenceRequest(
-            requestId = UUID.randomUUID().toString(),
-            prompt = "what is this",
-            modality = Modality.TEXT_LLM
-        )
+        val req =
+            InferenceRequest(
+                requestId = UUID.randomUUID().toString(),
+                prompt = "what is this",
+                modality = Modality.TEXT_LLM,
+            )
         FrameMemoryHelper.attach(req, rgba, 1, 1).frameMemory!!.close()
         val attached = FrameMemoryHelper.attach(req, rgba, 1, 1)
         assertEquals("what is this", attached.prompt)

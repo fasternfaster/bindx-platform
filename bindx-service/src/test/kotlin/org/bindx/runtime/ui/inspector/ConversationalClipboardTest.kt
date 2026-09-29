@@ -8,11 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationalClipboardTest {
-
     private class MockClipboardManager : ClipboardManager {
         var storedText: AnnotatedString? = null
+
         override fun getText(): AnnotatedString? = storedText
+
         override fun hasText(): Boolean = storedText != null
+
         override fun setText(annotatedString: AnnotatedString) {
             storedText = annotatedString
         }
@@ -23,11 +25,12 @@ class ConversationalClipboardTest {
         val mock = MockClipboardManager()
         val manager = ConversationalClipboardManager(mock)
 
-        val text = ConversationalClipboardManager.tagBubbleText(
-            bubbleId = "user_1",
-            speakerLabel = "User",
-            text = "Hello world"
-        )
+        val text =
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = "user_1",
+                speakerLabel = "User",
+                text = "Hello world",
+            )
 
         manager.setText(text)
         assertEquals("Hello world", mock.storedText?.text)
@@ -57,21 +60,22 @@ class ConversationalClipboardTest {
 
     @Test
     fun `formatInspectorTranscript formats text turn with User and Model without thinking tags`() {
-        val log = InferenceAuditLog(
-            id = 100L,
-            requestId = "req-1",
-            sessionId = "sess-1",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "TEXT_LLM",
-            promptText = "Tell me a joke",
-            responseText = "<think>Pondering a funny joke</think>Why did the chicken cross the road?",
-            routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
-            durationMs = 250L,
-            promptTokens = 10,
-            completionTokens = 20,
-            timestamp = 1000L
-        )
+        val log =
+            InferenceAuditLog(
+                id = 100L,
+                requestId = "req-1",
+                sessionId = "sess-1",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "TEXT_LLM",
+                promptText = "Tell me a joke",
+                responseText = "<think>Pondering a funny joke</think>Why did the chicken cross the road?",
+                routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
+                durationMs = 250L,
+                promptTokens = 10,
+                completionTokens = 20,
+                timestamp = 1000L,
+            )
 
         val result = formatInspectorTranscript(listOf(log))
         assertTrue(result.startsWith("Session: Tell me a joke (ID: sess-1,"))
@@ -80,28 +84,30 @@ class ConversationalClipboardTest {
 
     @Test
     fun `formatInspectorTranscript uses provided session metadata in header`() {
-        val log = InferenceAuditLog(
-            id = 100L,
-            requestId = "req-1",
-            sessionId = "sess-123456789",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "TEXT_LLM",
-            promptText = "Hello",
-            responseText = "World",
-            routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
-            durationMs = 250L,
-            promptTokens = 5,
-            completionTokens = 5,
-            timestamp = 1000L
-        )
+        val log =
+            InferenceAuditLog(
+                id = 100L,
+                requestId = "req-1",
+                sessionId = "sess-123456789",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "TEXT_LLM",
+                promptText = "Hello",
+                responseText = "World",
+                routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
+                durationMs = 250L,
+                promptTokens = 5,
+                completionTokens = 5,
+                timestamp = 1000L,
+            )
 
-        val result = formatInspectorTranscript(
-            logs = listOf(log),
-            sessionTitle = "Custom Chat Title",
-            sessionId = "sess-custom-id",
-            startTimestamp = 1000L
-        )
+        val result =
+            formatInspectorTranscript(
+                logs = listOf(log),
+                sessionTitle = "Custom Chat Title",
+                sessionId = "sess-custom-id",
+                startTimestamp = 1000L,
+            )
         assertTrue(result.startsWith("Session: Custom Chat Title (ID: sess-cus,"))
         assertTrue(result.contains("User:\nHello\n\nQwen-2.5-Coder:\nWorld"))
     }
@@ -109,44 +115,48 @@ class ConversationalClipboardTest {
     @Test
     fun `formatInspectorTranscript keeps long session title untruncated in header`() {
         val longPrompt = "How can I organize my daily task notes efficiently and quickly across projects?"
-        val log = InferenceAuditLog(
-            id = 100L,
-            requestId = "req-1",
-            sessionId = "4962fa53-xxxx",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "TEXT_LLM",
-            promptText = longPrompt,
-            responseText = "Here are 3 tips...",
-            routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
-            durationMs = 250L,
-            promptTokens = 20,
-            completionTokens = 10,
-            timestamp = 1000L
-        )
+        val log =
+            InferenceAuditLog(
+                id = 100L,
+                requestId = "req-1",
+                sessionId = "4962fa53-xxxx",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "TEXT_LLM",
+                promptText = longPrompt,
+                responseText = "Here are 3 tips...",
+                routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
+                durationMs = 250L,
+                promptTokens = 20,
+                completionTokens = 10,
+                timestamp = 1000L,
+            )
 
         val result = formatInspectorTranscript(listOf(log))
-        assertTrue(result.startsWith("Session: How can I organize my daily task notes efficiently and quickly across projects? (ID: 4962fa53,"))
+        assertTrue(
+            result.startsWith("Session: How can I organize my daily task notes efficiently and quickly across projects? (ID: 4962fa53,"),
+        )
     }
 
     @Test
     fun `groupAuditLogs preserves full sessionTitle and truncates promptPreview`() {
         val longPrompt = "How can I organize my daily task notes efficiently and quickly across projects?"
-        val log = InferenceAuditLog(
-            id = 100L,
-            requestId = "req-1",
-            sessionId = "4962fa53-xxxx",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "TEXT_LLM",
-            promptText = longPrompt,
-            responseText = "Here are 3 tips...",
-            routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
-            durationMs = 250L,
-            promptTokens = 20,
-            completionTokens = 10,
-            timestamp = 1000L
-        )
+        val log =
+            InferenceAuditLog(
+                id = 100L,
+                requestId = "req-1",
+                sessionId = "4962fa53-xxxx",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "TEXT_LLM",
+                promptText = longPrompt,
+                responseText = "Here are 3 tips...",
+                routeUsed = "Local Qwen-2.5-Coder (Local NPU)",
+                durationMs = 250L,
+                promptTokens = 20,
+                completionTokens = 10,
+                timestamp = 1000L,
+            )
 
         val appRollups = groupAuditLogs(listOf(log))
         val session = appRollups.first().sessions.first()
@@ -157,37 +167,39 @@ class ConversationalClipboardTest {
 
     @Test
     fun `formatInspectorTranscript formats voice turns properly`() {
-        val sttLog = InferenceAuditLog(
-            id = 101L,
-            requestId = "req-stt",
-            sessionId = "sess-voice",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "STT",
-            promptText = "Voice prompt text",
-            responseText = "Voice prompt text",
-            routeUsed = "Local Whisper",
-            durationMs = 120L,
-            promptTokens = 0,
-            completionTokens = 5,
-            timestamp = 1000L
-        )
+        val sttLog =
+            InferenceAuditLog(
+                id = 101L,
+                requestId = "req-stt",
+                sessionId = "sess-voice",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "STT",
+                promptText = "Voice prompt text",
+                responseText = "Voice prompt text",
+                routeUsed = "Local Whisper",
+                durationMs = 120L,
+                promptTokens = 0,
+                completionTokens = 5,
+                timestamp = 1000L,
+            )
 
-        val ttsLog = InferenceAuditLog(
-            id = 102L,
-            requestId = "req-tts",
-            sessionId = "sess-voice",
-            packageName = "org.bindx.chat",
-            appName = "Spoke Chat",
-            modality = "TTS",
-            promptText = "Spoken synthesis text",
-            responseText = "[WAV Audio file: /cache/audio.wav]",
-            routeUsed = "Local Piper",
-            durationMs = 150L,
-            promptTokens = 5,
-            completionTokens = 10,
-            timestamp = 1500L
-        )
+        val ttsLog =
+            InferenceAuditLog(
+                id = 102L,
+                requestId = "req-tts",
+                sessionId = "sess-voice",
+                packageName = "org.bindx.chat",
+                appName = "Spoke Chat",
+                modality = "TTS",
+                promptText = "Spoken synthesis text",
+                responseText = "[WAV Audio file: /cache/audio.wav]",
+                routeUsed = "Local Piper",
+                durationMs = 150L,
+                promptTokens = 5,
+                completionTokens = 10,
+                timestamp = 1500L,
+            )
 
         val result = formatInspectorTranscript(listOf(sttLog, ttsLog))
         assertTrue(result.contains("User Voice:\nVoice prompt text"))
@@ -204,20 +216,22 @@ class ConversationalClipboardTest {
         val mock = MockClipboardManager()
         val manager = ConversationalClipboardManager(mock)
 
-        val text1 = ConversationalClipboardManager.tagBubbleText(
-            bubbleId = "user_1",
-            speakerLabel = "User",
-            sessionId = "sess_alpha",
-            sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
-            text = "Hello from session 1"
-        )
-        val text2 = ConversationalClipboardManager.tagBubbleText(
-            bubbleId = "ai_1",
-            speakerLabel = "Qwen",
-            sessionId = "sess_alpha",
-            sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
-            text = "Welcome!"
-        )
+        val text1 =
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = "user_1",
+                speakerLabel = "User",
+                sessionId = "sess_alpha",
+                sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
+                text = "Hello from session 1",
+            )
+        val text2 =
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = "ai_1",
+                speakerLabel = "Qwen",
+                sessionId = "sess_alpha",
+                sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
+                text = "Welcome!",
+            )
 
         val builder = AnnotatedString.Builder()
         builder.append(text1)
@@ -235,20 +249,22 @@ class ConversationalClipboardTest {
         val mock = MockClipboardManager()
         val manager = ConversationalClipboardManager(mock)
 
-        val text1 = ConversationalClipboardManager.tagBubbleText(
-            bubbleId = "user_1",
-            speakerLabel = "User",
-            sessionId = "sess_alpha",
-            sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
-            text = "Hello from session 1"
-        )
-        val text2 = ConversationalClipboardManager.tagBubbleText(
-            bubbleId = "user_2",
-            speakerLabel = "User",
-            sessionId = "sess_beta",
-            sessionHeader = "Session: Chat 2 (ID: sess_bet, 10:05:00)",
-            text = "Hello from session 2"
-        )
+        val text1 =
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = "user_1",
+                speakerLabel = "User",
+                sessionId = "sess_alpha",
+                sessionHeader = "Session: Chat 1 (ID: sess_alp, 10:00:00)",
+                text = "Hello from session 1",
+            )
+        val text2 =
+            ConversationalClipboardManager.tagBubbleText(
+                bubbleId = "user_2",
+                speakerLabel = "User",
+                sessionId = "sess_beta",
+                sessionHeader = "Session: Chat 2 (ID: sess_bet, 10:05:00)",
+                text = "Hello from session 2",
+            )
 
         val builder = AnnotatedString.Builder()
         builder.append(text1)

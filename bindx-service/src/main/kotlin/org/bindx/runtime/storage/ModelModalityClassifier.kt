@@ -11,7 +11,10 @@ import org.json.JSONObject
 internal object ModelModalityClassifier {
     const val CLASSIFICATION_SCHEMA = 2
 
-    fun sidecarLookupKeys(id: String, jsonFileName: String): List<String> {
+    fun sidecarLookupKeys(
+        id: String,
+        jsonFileName: String,
+    ): List<String> {
         val keys = linkedSetOf<String>()
         if (id.isNotBlank()) keys.add(id)
         val withoutJson = jsonFileName.removeSuffix(".json")
@@ -64,14 +67,18 @@ internal object ModelModalityClassifier {
         val engine = json.optString("engine")
         when {
             engine.equals("PIPER", ignoreCase = true) -> return Modality.TTS
+
             engine.equals("WHISPER_CPP", ignoreCase = true) || engine.equals("WHISPER", ignoreCase = true) -> return Modality.STT
+
             engine.equals("STABLE_DIFFUSION_CPP", ignoreCase = true) ||
                 engine.equals("STABLE_DIFFUSION", ignoreCase = true) -> return Modality.TEXT_TO_IMAGE
+
             engine.equals("QNN", ignoreCase = true) && (
                 json.optString("use_case").contains("image", ignoreCase = true) ||
-                json.optString("modality").contains("image", ignoreCase = true) ||
-                json.optString("modality").contains("diffusion", ignoreCase = true)
-            ) -> return Modality.TEXT_TO_IMAGE
+                    json.optString("modality").contains("image", ignoreCase = true) ||
+                    json.optString("modality").contains("diffusion", ignoreCase = true)
+                ) -> return Modality.TEXT_TO_IMAGE
+
             engine.equals("LLAMA_CPP", ignoreCase = true) -> return Modality.TEXT_LLM
         }
 
@@ -82,10 +89,11 @@ internal object ModelModalityClassifier {
         }
 
         val architectures = json.optJSONArray("architectures")
-        val arch = when {
-            architectures != null && architectures.length() > 0 -> architectures.optString(0)
-            else -> json.optString("model_type")
-        }
+        val arch =
+            when {
+                architectures != null && architectures.length() > 0 -> architectures.optString(0)
+                else -> json.optString("model_type")
+            }
         modalityFromArchitecture(arch)?.let { return it }
         return null
     }
@@ -95,14 +103,15 @@ internal object ModelModalityClassifier {
      * Returns 2048 only when none are present (weak default - UI must not treat it as a hard max).
      */
     fun parseContextWindow(json: JSONObject): Int {
-        val candidates = listOf(
-            json.optInt("context_window", 0),
-            json.optInt("context_length", 0),
-            json.optInt("n_ctx", 0),
-            json.optJSONObject("dialog")?.optJSONObject("context")?.optInt("size", 0) ?: 0,
-            json.optJSONObject("llama")?.optInt("context_length", 0) ?: 0,
-            json.optJSONObject("llama")?.optInt("n_ctx", 0) ?: 0
-        )
+        val candidates =
+            listOf(
+                json.optInt("context_window", 0),
+                json.optInt("context_length", 0),
+                json.optInt("n_ctx", 0),
+                json.optJSONObject("dialog")?.optJSONObject("context")?.optInt("size", 0) ?: 0,
+                json.optJSONObject("llama")?.optInt("context_length", 0) ?: 0,
+                json.optJSONObject("llama")?.optInt("n_ctx", 0) ?: 0,
+            )
         // 0 = unknown / not applicable (e.g. Whisper). UI must not treat this as a hard max.
         return candidates.firstOrNull { it > 0 } ?: 0
     }
@@ -147,7 +156,12 @@ internal object ModelModalityClassifier {
 
     fun normalizeKnownModality(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
+        val key =
+            raw
+                .trim()
+                .uppercase()
+                .replace('-', '_')
+                .replace(' ', '_')
         Modality.ALL.firstOrNull { it.equals(raw.trim(), ignoreCase = true) || it == key }?.let { return it }
         return when (key) {
             "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> Modality.TEXT_LLM
@@ -175,7 +189,7 @@ internal object ModelModalityClassifier {
         fileModality: String?,
         hasProjector: Boolean,
         isGenieOrQnn: Boolean = false,
-        isLiteRt: Boolean = false
+        isLiteRt: Boolean = false,
     ): String {
         sidecarModality?.takeIf { Modality.isUsable(it) }?.let { return it }
         fileModality?.takeIf { Modality.isUsable(it) }?.let { return it }

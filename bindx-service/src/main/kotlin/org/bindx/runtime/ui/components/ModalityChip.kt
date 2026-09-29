@@ -3,11 +3,11 @@ package org.bindx.runtime.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -44,22 +44,30 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
     return when (key) {
         "MULTIMODAL" ->
             "Multimodal" to Color(0xFF8B5CF6)
+
         "TEXT_LLM", "TEXT_GENERATION", "TEXTGENERATION", "TEXT", "LLM" ->
             (if (compact) "Text Gen" else "Text Generation") to Color(0xFFF59E0B)
+
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" ->
             (if (compact) "Img Gen" else "Text-to-Image") to Color(0xFFEC4899)
+
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" ->
             // Compact Models-tab rows: short "STT"; default chip: "Speech Recognition"
             // (not the wide HF "Automatic Speech Recognition").
             (if (compact) "STT" else "Speech Recognition") to Color(0xFF3B82F6)
+
         "TTS", "TEXT_TO_SPEECH", "TEXT_TO_AUDIO", "SPEECH_SYNTHESIS" ->
             (if (compact) "TTS" else "Text-to-Speech") to Color(0xFF10B981)
+
         "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" ->
             (if (compact) "Vision" else "Image-Text-to-Text") to Color(0xFF8B5CF6)
+
         "EMBEDDINGS", "FEATURE_EXTRACTION" ->
             (if (compact) "Embed" else "Feature Extraction") to Color(0xFF06B6D4)
+
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" ->
             "Any ↔ Any" to Color(0xFFE879F9)
+
         else -> modality.trim().ifBlank { "Unknown" } to Color(0xFF6B7280)
     }
 }
@@ -73,7 +81,7 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
  */
 fun resolveDisplayModalities(
     primaryModality: String,
-    modalitiesCsv: String? = null
+    modalitiesCsv: String? = null,
 ): List<String> {
     val fromCsv = modalitiesCsv
         ?.split(',', ';', '|')
@@ -152,7 +160,7 @@ fun ModalityChip(
     compact: Boolean = false,
     fontSize: TextUnit = if (compact) 10.sp else 12.sp,
     horizontalPadding: Dp = if (compact) 6.dp else 10.dp,
-    verticalPadding: Dp = if (compact) 2.dp else 5.dp
+    verticalPadding: Dp = if (compact) 2.dp else 5.dp,
 ) {
     val (title, color) = mapToHuggingFaceTask(modality, compact = compact)
     val iconRes = mapToModalityIcon(modality)
@@ -160,17 +168,17 @@ fun ModalityChip(
         shape = RoundedCornerShape(6.dp),
         color = color.copy(alpha = 0.18f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
-        modifier = modifier.wrapContentWidth()
+        modifier = modifier.wrapContentWidth(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding)
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
         ) {
             Icon(
                 painter = painterResource(id = iconRes),
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(if (compact) 11.dp else 14.dp)
+                modifier = Modifier.size(if (compact) 11.dp else 14.dp),
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
@@ -179,7 +187,7 @@ fun ModalityChip(
                 fontWeight = FontWeight.Bold,
                 fontSize = fontSize,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
             )
         }
     }
@@ -191,12 +199,12 @@ fun ModalityChipsRow(
     primaryModality: String,
     modalitiesCsv: String? = null,
     modifier: Modifier = Modifier,
-    compact: Boolean = true
+    compact: Boolean = true,
 ) {
     val tags = resolveDisplayModalities(primaryModality, modalitiesCsv)
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tags.forEach { tag ->
             ModalityChip(modality = tag, compact = compact)

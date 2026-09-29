@@ -19,17 +19,17 @@ import org.bindx.manager.ui.model.CatalogModel
 fun ModelCatalogCard(
     model: CatalogModel,
     isFolderSelected: Boolean,
-    onDownload: () -> Unit
+    onDownload: () -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF242424)),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -38,14 +38,14 @@ fun ModelCatalogCard(
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = model.taskColor.copy(alpha = 0.18f),
-                            border = BorderStroke(1.dp, model.taskColor.copy(alpha = 0.45f))
+                            border = BorderStroke(1.dp, model.taskColor.copy(alpha = 0.45f)),
                         ) {
                             Text(
                                 text = model.taskTag,
                                 color = model.taskColor,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -53,25 +53,25 @@ fun ModelCatalogCard(
                     Text(
                         "${model.sizeText} • Tier: ${model.tier}",
                         fontSize = 11.sp,
-                        color = Color(0xFFAAAAAA)
+                        color = Color(0xFFAAAAAA),
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF16291C)
+                        color = Color(0xFF16291C),
                     ) {
                         Text(
                             text = "● ${model.compatibilityBadge}",
                             color = Color(0xFF00E676),
                             fontSize = 10.sp,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                 }
                 Button(
                     onClick = onDownload,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -83,7 +83,7 @@ fun ModelCatalogCard(
                 model.description,
                 fontSize = 12.sp,
                 color = Color(0xFFCCCCCC),
-                lineHeight = 16.sp
+                lineHeight = 16.sp,
             )
         }
     }

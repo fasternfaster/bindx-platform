@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun DashboardTopBar(
     onHelp: () -> Unit,
-    onSettingsToggle: () -> Unit
+    onSettingsToggle: () -> Unit,
 ) {
     TopAppBar(
         title = {
@@ -22,7 +22,7 @@ fun DashboardTopBar(
                 Text(
                     "Discover & Download Models for BindX",
                     fontSize = 11.sp,
-                    color = Color(0xFF00E676)
+                    color = Color(0xFF00E676),
                 )
             }
         },
@@ -34,6 +34,6 @@ fun DashboardTopBar(
                 Icon(Icons.Default.Tune, contentDescription = "Settings", tint = Color.White)
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E))
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
     )
 }

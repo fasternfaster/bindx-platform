@@ -32,14 +32,14 @@ fun AppIconImage(packageName: String, modifier: Modifier = Modifier) {
         Image(
             bitmap = bitmap.asImageBitmap(),
             contentDescription = null,
-            modifier = modifier
+            modifier = modifier,
         )
     } else {
         Icon(
             Icons.Default.Apps,
             contentDescription = null,
             tint = Color(0xFF80D8FF),
-            modifier = modifier
+            modifier = modifier,
         )
     }
 }
@@ -51,7 +51,7 @@ fun drawableToBitmap(drawable: Drawable): Bitmap {
     val bitmap = Bitmap.createBitmap(
         if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96,
         if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96,
-        Bitmap.Config.ARGB_8888
+        Bitmap.Config.ARGB_8888,
     )
     val canvas = Canvas(bitmap)
     drawable.setBounds(0, 0, canvas.width, canvas.height)

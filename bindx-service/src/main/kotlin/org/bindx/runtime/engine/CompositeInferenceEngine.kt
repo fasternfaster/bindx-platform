@@ -7,9 +7,8 @@ class CompositeInferenceEngine(
     private val context: Context,
     val llamaEngine: LlamaEngine = LlamaEngine(context),
     val qnnEngine: QnnEngine = QnnEngine(context),
-    val liteRtLlmEngine: LiteRtLlmEngine = LiteRtLlmEngine(context)
+    val liteRtLlmEngine: LiteRtLlmEngine = LiteRtLlmEngine(context),
 ) : InferenceEngine {
-
     companion object {
         private const val TAG = "CompositeInference"
     }
@@ -19,13 +18,18 @@ class CompositeInferenceEngine(
         private set
 
     val activeEngineName: String
-        get() = when (activeEngine) {
-            liteRtLlmEngine -> "LiteRT-LM (${liteRtLlmEngine.getActiveBackendName()})"
-            qnnEngine -> "QNN HTP NPU"
-            else -> "CPU"
-        }
+        get() =
+            when (activeEngine) {
+                liteRtLlmEngine -> "LiteRT-LM (${liteRtLlmEngine.getActiveBackendName()})"
+                qnnEngine -> "QNN HTP NPU"
+                else -> "CPU"
+            }
 
-    override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+    override fun loadModel(
+        fd: Int,
+        fileSize: Long,
+        params: EngineConfig,
+    ): Boolean {
         // Safe unload-before-load for ALL text backends:
         // - Swap LiteRT + llama so we never stream on a stale activeEngine.
         // - Always unload QNN too (LLM graph AND diffusion). Co-residency KEEP based on
@@ -38,7 +42,8 @@ class CompositeInferenceEngine(
 
         val isSnapdragonFlagship = HardwareAssetMatrix.isSnapdragonFlagship()
 
-        val isLiteRtBundle = params.modelFormat == ModelFormat.LITERT_BUNDLE ||
+        val isLiteRtBundle =
+            params.modelFormat == ModelFormat.LITERT_BUNDLE ||
                 (params.modelUri?.endsWith(".litertlm", ignoreCase = true) == true) ||
                 (params.modelUri?.endsWith(".tflite", ignoreCase = true) == true)
 
@@ -53,7 +58,8 @@ class CompositeInferenceEngine(
             return false
         }
 
-        val isSerializedBin = params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
+        val isSerializedBin =
+            params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
                 (params.modelUri?.endsWith(".bin", ignoreCase = true) == true) ||
                 (params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true)
 
@@ -81,7 +87,10 @@ class CompositeInferenceEngine(
         return loaded
     }
 
-    override fun streamInference(prompt: String, callback: TokenListener) {
+    override fun streamInference(
+        prompt: String,
+        callback: TokenListener,
+    ) {
         activeEngine.streamInference(prompt, callback)
     }
 
@@ -91,7 +100,5 @@ class CompositeInferenceEngine(
         llamaEngine.unload()
     }
 
-    override fun isReady(): Boolean {
-        return activeEngine.isReady()
-    }
+    override fun isReady(): Boolean = activeEngine.isReady()
 }

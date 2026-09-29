@@ -23,12 +23,12 @@ fun MarketplaceSearchSection(
     isSearching: Boolean,
     results: List<MarketplaceModel>,
     onSearch: () -> Unit,
-    onDownloadLiveModel: (MarketplaceModel) -> Unit
+    onDownloadLiveModel: (MarketplaceModel) -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, Color(0xFF333333))
+        border = BorderStroke(1.dp, Color(0xFF333333)),
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Text("Live Hugging Face Search (3M+ models)", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
@@ -39,12 +39,12 @@ fun MarketplaceSearchSection(
                     onValueChange = onQueryChange,
                     placeholder = { Text("Search 3M+ models (e.g. qwen, phi-3, deepseek)...", fontSize = 13.sp) },
                     modifier = Modifier.weight(1f),
-                    singleLine = true
+                    singleLine = true,
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = onSearch,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color.Black)
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color.Black),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search", tint = Color.Black)
                 }
@@ -62,13 +62,13 @@ fun MarketplaceSearchSection(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF222222)),
                     border = BorderStroke(1.dp, Color(0xFF333333)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(liveModel.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
@@ -77,14 +77,14 @@ fun MarketplaceSearchSection(
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFFF59E0B).copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f))
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
                             ) {
                                 Text(
                                     "Text Generation",
                                     color = Color(0xFFF59E0B),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
                         }
@@ -92,17 +92,17 @@ fun MarketplaceSearchSection(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
                                 "⚡ ${liveModel.downloads} downloads • ❤️ ${liveModel.likes} • ${liveModel.estimatedSizeText}",
                                 fontSize = 11.sp,
-                                color = Color(0xFF00E676)
+                                color = Color(0xFF00E676),
                             )
                             Button(
                                 onClick = { onDownloadLiveModel(liveModel) },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             ) {
                                 Text("Download", fontSize = 11.sp)
                             }

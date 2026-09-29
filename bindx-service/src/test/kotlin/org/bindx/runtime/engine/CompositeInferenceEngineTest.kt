@@ -5,20 +5,28 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CompositeInferenceEngineTest {
-
-    private class MockInferenceEngine(val name: String) : InferenceEngine {
+    private class MockInferenceEngine(
+        val name: String,
+    ) : InferenceEngine {
         var loaded = false
         var lastFd: Int = -1
         var unloads = 0
         var tokensEmitted = 0
 
-        override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
+        override fun loadModel(
+            fd: Int,
+            fileSize: Long,
+            params: EngineConfig,
+        ): Boolean {
             loaded = true
             lastFd = fd
             return true
         }
 
-        override fun streamInference(prompt: String, callback: TokenListener) {
+        override fun streamInference(
+            prompt: String,
+            callback: TokenListener,
+        ) {
             callback.onToken("token1")
             callback.onToken("token2")
             tokensEmitted += 2
@@ -35,12 +43,13 @@ class CompositeInferenceEngineTest {
     @Test
     fun testCompositeInferenceDelegation() {
         val mockLlama = MockInferenceEngine("Llama")
-        val config = EngineConfig(
-            contextLength = 2048,
-            threadCount = 4,
-            modelFormat = ModelFormat.GGUF,
-            modelUri = "file:///models/model.gguf"
-        )
+        val config =
+            EngineConfig(
+                contextLength = 2048,
+                threadCount = 4,
+                modelFormat = ModelFormat.GGUF,
+                modelUri = "file:///models/model.gguf",
+            )
 
         mockLlama.loadModel(10, 1000L, config)
         assertTrue(mockLlama.isReady())
