@@ -110,6 +110,8 @@ class BindXService : Service() {
                         m.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.contains(target)
                 }
             }
+            // IPC-01.5: expose Hub-tuned n_ctx (ModelTuningPrefs) so Spoke gauge/default matches Manager.
+            val tuningPrefs = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(this@BindXService)
             for (m in models) {
                 array.put(JSONObject().apply {
                     put("id", m.modelId)
@@ -118,7 +120,8 @@ class BindXService : Service() {
                     put("tier", m.tier)
                     put("sizeBytes", m.sizeBytes)
                     put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
-                    put("contextWindow", m.contextWindow)
+                    val catalogCtx = m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                    put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                     put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
                     put("modalitiesCsv", m.modalitiesCsv)
                     put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
