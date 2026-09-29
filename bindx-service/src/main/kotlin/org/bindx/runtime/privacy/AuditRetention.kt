@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import java.io.File
+import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AppDatabase
 
 /**
@@ -140,7 +141,7 @@ object AuditRetention {
             return "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
         }
         if (pcmBytes.isEmpty()) return "[Audio Stream Input]"
-        val wavBytes = wrapPcmWithWavHeader(pcmBytes, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+        val wavBytes = WavPcm.wrapPcmWithWavHeader(pcmBytes, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
         return try {
             val dir = File(context.filesDir, STT_AUDIO_DIR).also { it.mkdirs() }
             val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
@@ -169,7 +170,7 @@ object AuditRetention {
             if (isRiffWav(decoded)) {
                 decoded
             } else {
-                wrapPcmWithWavHeader(decoded, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+                WavPcm.wrapPcmWithWavHeader(decoded, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
             }
         } catch (e: Exception) {
             Log.w(TAG, "decodeAudioPayloadBytes failed: ${e.message}")
@@ -186,63 +187,6 @@ object AuditRetention {
         bytes[9] == 'A'.code.toByte() &&
         bytes[10] == 'V'.code.toByte() &&
         bytes[11] == 'E'.code.toByte()
-
-    /** Minimal PCM → WAV wrapper (same layout as PiperTtsEngine). */
-    fun wrapPcmWithWavHeader(
-        pcmData: ByteArray,
-        sampleRate: Int,
-        channels: Int,
-        bitsPerSample: Int,
-    ): ByteArray {
-        val totalDataLen = pcmData.size + 36
-        val byteRate = sampleRate * channels * (bitsPerSample / 8)
-        val header = ByteArray(44)
-        header[0] = 'R'.code.toByte()
-        header[1] = 'I'.code.toByte()
-        header[2] = 'F'.code.toByte()
-        header[3] = 'F'.code.toByte()
-        header[4] = (totalDataLen and 0xff).toByte()
-        header[5] = ((totalDataLen shr 8) and 0xff).toByte()
-        header[6] = ((totalDataLen shr 16) and 0xff).toByte()
-        header[7] = ((totalDataLen shr 24) and 0xff).toByte()
-        header[8] = 'W'.code.toByte()
-        header[9] = 'A'.code.toByte()
-        header[10] = 'V'.code.toByte()
-        header[11] = 'E'.code.toByte()
-        header[12] = 'f'.code.toByte()
-        header[13] = 'm'.code.toByte()
-        header[14] = 't'.code.toByte()
-        header[15] = ' '.code.toByte()
-        header[16] = 16
-        header[17] = 0
-        header[18] = 0
-        header[19] = 0
-        header[20] = 1
-        header[21] = 0
-        header[22] = channels.toByte()
-        header[23] = 0
-        header[24] = (sampleRate and 0xff).toByte()
-        header[25] = ((sampleRate shr 8) and 0xff).toByte()
-        header[26] = ((sampleRate shr 16) and 0xff).toByte()
-        header[27] = ((sampleRate shr 24) and 0xff).toByte()
-        header[28] = (byteRate and 0xff).toByte()
-        header[29] = ((byteRate shr 8) and 0xff).toByte()
-        header[30] = ((byteRate shr 16) and 0xff).toByte()
-        header[31] = ((byteRate shr 24) and 0xff).toByte()
-        header[32] = (channels * (bitsPerSample / 8)).toByte()
-        header[33] = 0
-        header[34] = bitsPerSample.toByte()
-        header[35] = 0
-        header[36] = 'd'.code.toByte()
-        header[37] = 'a'.code.toByte()
-        header[38] = 't'.code.toByte()
-        header[39] = 'a'.code.toByte()
-        header[40] = (pcmData.size and 0xff).toByte()
-        header[41] = ((pcmData.size shr 8) and 0xff).toByte()
-        header[42] = ((pcmData.size shr 16) and 0xff).toByte()
-        header[43] = ((pcmData.size shr 24) and 0xff).toByte()
-        return header + pcmData
-    }
 
     suspend fun pruneIfNeeded(
         context: Context,

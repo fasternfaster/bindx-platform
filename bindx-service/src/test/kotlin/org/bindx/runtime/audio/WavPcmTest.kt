@@ -51,6 +51,22 @@ class WavPcmTest {
         assertNull(WavPcm.decodeWav(wav))
     }
 
+    @Test
+    fun `wrapPcmWithWavHeader produces decodable mono wav`() {
+        val pcm = ByteArray(8)
+        // two frames of silence (4 bytes) would be 2 samples; use 8 bytes = 4 samples
+        val wav = WavPcm.wrapPcmWithWavHeader(pcm, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
+        assertEquals(44 + pcm.size, wav.size)
+        assertEquals('R'.code.toByte(), wav[0])
+        assertEquals('I'.code.toByte(), wav[1])
+        assertEquals('F'.code.toByte(), wav[2])
+        assertEquals('F'.code.toByte(), wav[3])
+        val decoded = WavPcm.decodeWav(wav)
+        assertNotNull(decoded)
+        assertEquals(16_000, decoded!!.sampleRate)
+        assertEquals(4, decoded.samples.size)
+    }
+
     private fun pcm16Wav(
         samples: ShortArray,
         sampleRate: Int,
