@@ -59,7 +59,7 @@ class VoiceCoordinator(private val context: Context) {
             },
             onSpeechPartial = { partial ->
                 if (partial.isNotBlank() && aiVoiceTranscript.isNotBlank()) {
-                    // New user speech � clear prior AI line from the live overlay.
+                    // New user speech — clear prior AI line from the live overlay.
                     aiVoiceTranscript = ""
                 }
                 userVoiceTranscript = partial
@@ -264,7 +264,7 @@ class VoiceCoordinator(private val context: Context) {
     }
     fun onAnswerSpeakFinished() {
         if (showVoiceOverlay && audioAssistant?.isContinuousMode == true) {
-            // AudioAssistant already re-arms mic via startListeningAfterDelay � do not
+            // AudioAssistant already re-arms mic via startListeningAfterDelay — do not
             // call startListening again (that double-opened Lane 4 and raced STT).
             // Keep aiVoiceTranscript visible until the user starts speaking again.
             stopTranscribeTick()

@@ -57,9 +57,12 @@ fun ChatScreen(
         ConversationalClipboardManager(currentClipboard)
     }
 
+    val fullscreenHost = remember { FullscreenImageHostState() }
+
+    CompositionLocalProvider(LocalFullscreenImageHost provides fullscreenHost) {
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = !viewModel.showVoiceOverlay,
+        gesturesEnabled = !viewModel.showVoiceOverlay && fullscreenHost.request == null,
         drawerContent = {
             ChatDrawerContent(
                 sessions = viewModel.sessionsList,
@@ -524,6 +527,29 @@ fun ChatScreen(
                 onDismiss = { viewModel.dismissMissingCapabilityDialog() }
             )
         }
+
+        // SPOKE-07.8: Activity-hosted fullscreen image overlay (not Dialog).
+        // Same window as ChatInputDock, so WindowInsets.navigationBars is non-zero.
+        val fullscreenRequest = fullscreenHost.request
+        if (fullscreenRequest != null) {
+            FullscreenImageViewer(
+                bitmap = fullscreenRequest.bitmap,
+                alt = fullscreenRequest.alt,
+                specs = fullscreenRequest.specs,
+                onDismiss = { fullscreenHost.dismiss() },
+                onSave = {
+                    ImageActionHelper.saveBitmapToGallery(
+                        context,
+                        fullscreenRequest.bitmap,
+                        fullscreenRequest.alt
+                    )
+                },
+                onCopy = {
+                    ImageActionHelper.copyBitmapToClipboard(context, fullscreenRequest.bitmap)
+                }
+            )
+        }
         }
     }
+    } // CompositionLocalProvider LocalFullscreenImageHost
 }

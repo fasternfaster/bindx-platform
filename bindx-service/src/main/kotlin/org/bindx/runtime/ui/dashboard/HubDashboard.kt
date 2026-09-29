@@ -28,6 +28,12 @@ import org.bindx.runtime.ui.dashboard.tabs.HubTab
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.ui.dashboard.tabs.InspectorTabContent
+import org.bindx.runtime.ui.inspector.InspectorFullscreenImageHostState
+import org.bindx.runtime.ui.inspector.InspectorFullscreenImageViewer
+import org.bindx.runtime.ui.inspector.LocalInspectorFullscreenImageHost
+import org.bindx.runtime.ui.inspector.copyInspectorBitmapToClipboard
+import org.bindx.runtime.ui.inspector.saveInspectorBitmapToGallery
+import androidx.compose.ui.platform.LocalContext
 import org.bindx.runtime.ui.dashboard.tabs.ModelsTabContent
 import org.bindx.runtime.ui.dashboard.tabs.SettingsTabContent
 import org.bindx.runtime.ui.models.ModelTuningSheet
@@ -271,6 +277,11 @@ fun HubDashboard(
         rescanModels(updated)
     }
 
+    val context = LocalContext.current
+    val inspectorFullscreenHost = remember { InspectorFullscreenImageHostState() }
+
+    CompositionLocalProvider(LocalInspectorFullscreenImageHost provides inspectorFullscreenHost) {
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         topBar = {
             Column {
@@ -433,4 +444,26 @@ fun HubDashboard(
             }
         }
     }
+
+        val inspectorFullscreenRequest = inspectorFullscreenHost.request
+        if (inspectorFullscreenRequest != null) {
+            InspectorFullscreenImageViewer(
+                bitmap = inspectorFullscreenRequest.bitmap,
+                alt = inspectorFullscreenRequest.alt,
+                specs = inspectorFullscreenRequest.specs,
+                onDismiss = { inspectorFullscreenHost.dismiss() },
+                onSave = {
+                    saveInspectorBitmapToGallery(
+                        context,
+                        inspectorFullscreenRequest.bitmap,
+                        inspectorFullscreenRequest.alt
+                    )
+                },
+                onCopy = {
+                    copyInspectorBitmapToClipboard(context, inspectorFullscreenRequest.bitmap)
+                }
+            )
+        }
+    } // Box
+    } // CompositionLocalProvider
 }

@@ -58,7 +58,7 @@ internal class HubStreamingStt(
     @Volatile internal var lastPartial: String? = null
 
     /**
-     * Step 2.6 streaming path: VoIP post-AEC PCM Ã¢â€ â€™ Silero gate Ã¢â€ â€™ BindXClient.streamAudioEvents (Sherpa).
+     * Step 2.6 streaming path: VoIP post-AEC PCM → Silero gate → BindXClient.streamAudioEvents (Sherpa).
      * Whisper batch [startHubSttListening] remains for HubSttMode.BATCH.
      */
 

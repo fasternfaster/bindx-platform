@@ -54,7 +54,7 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 *   **Production Offline Synthesis (`ENG-06.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-1) Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody.
 *   **Warm Session Lifecycle (`ENG-06.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2) Maintains a warm `OrtSession` across sentence chunks of the same voice, eliminating ~1s inter-chunk pauses. Streams mid-generation sentences.
 *   **Audit Audio Hints (`ENG-06.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-3) Saves audit audio under `tts_audio/` with spaces after file path hints (`[WAV Audio: N bytes, file: /data/user/0/.../tts_audio/...wav]`).
-*   **Sidecar Deserialization Gotcha:** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android SAF (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
+*   **Sidecar Deserialization Requirement:** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android SAF (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 
 ---
 

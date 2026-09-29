@@ -101,7 +101,7 @@ internal class PlatformSpeechRecognizer(
         }
     }
 
-    /** Prefer on-device recognizer â€” OEMs more often deliver onBufferReceived / GET_AUDIO. */
+    /** Prefer on-device recognizer — OEMs more often deliver onBufferReceived / GET_AUDIO. */
     private fun createBestSpeechRecognizer(): SpeechRecognizer {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -288,7 +288,7 @@ internal class PlatformSpeechRecognizer(
             speechRecognizer?.startListening(intent)
             // Safety timeout to unmute after 750ms if onReadyForSpeech is delayed
             host.postDelayed({ unmuteSystemBeep() }, 750L)
-            // No sidecar AudioRecord here â€” SpeechRecognizer must own the mic exclusively.
+            // No sidecar AudioRecord here — SpeechRecognizer must own the mic exclusively.
         } catch (e: Exception) {
             unmuteSystemBeep()
             Log.e(TAG, "Failed to start speech recognizer: ${e.message}")
@@ -331,7 +331,7 @@ internal class PlatformSpeechRecognizer(
         if (transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
         val client = hubClientProvider?.invoke()
         if (client == null) {
-            Log.w(TAG, "Platform STT audit skipped â€” BindXClient not bound")
+            Log.w(TAG, "Platform STT audit skipped — BindXClient not bound")
             return
         }
         val session = host.auditSessionId

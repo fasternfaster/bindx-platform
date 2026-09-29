@@ -132,7 +132,7 @@ internal class TtsPlayback(
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text Ã¢â€°Â  display text: strip markdown/symbols before Piper/platform TTS.
+        // Synth text ≠ display text: strip markdown/symbols before Piper/platform TTS.
         val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
 
         if (cleanText.isEmpty()) {
@@ -147,7 +147,7 @@ internal class TtsPlayback(
             // Platform TTS path already started in beginUtterance
             return
         }
-        // Do not replace ttsJob Ã¢â‚¬â€ beginUtterance already launched the consumer.
+        // Do not replace ttsJob — beginUtterance already launched the consumer.
         scope.launch {
             try {
                 for (chunk in chunks) {
@@ -183,7 +183,7 @@ internal class TtsPlayback(
                 Log.i(TAG, "TTS enqueue chunk '${clean.take(40)}'")
                 return
             }
-            // Inbox closed mid-utterance (finishSpeakQueue raced) â€” keep text for platform fallback.
+            // Inbox closed mid-utterance (finishSpeakQueue raced) — keep text for platform fallback.
             Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${clean.take(40)}'")
             synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
             return
@@ -747,7 +747,7 @@ internal class TtsPlayback(
             Log.i(TAG, "playQuickAck skipped (platform TTS not ready): \"$clean\"")
             return
         }
-        // Do not bump ttsGeneration / tear down neural queue â€” answer stream may start soon.
+        // Do not bump ttsGeneration / tear down neural queue — answer stream may start soon.
         val utteranceId = "voice_ack_${System.currentTimeMillis()}"
         try {
             textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -761,7 +761,7 @@ internal class TtsPlayback(
                     Log.w(TAG, "Quick ack error")
                 }
             })
-            // Soft focus; ignore failure â€” ack is best-effort filler, not the answer.
+            // Soft focus; ignore failure — ack is best-effort filler, not the answer.
             host.requestTtsAudioFocus()
             textToSpeech?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
         } catch (e: Exception) {

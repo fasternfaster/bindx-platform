@@ -52,7 +52,7 @@ class AudioAssistant(
     private val TAG = "SpokeAudioAssistant"
     /** Fired after barge-in cancels TTS and schedules STT (tap or VAD). */
     var onBargeInListening: (() -> Unit)? = null
-    /** Final utterance handed to Hub Whisper Ã¢â‚¬â€ overlay should show transcribing. */
+    /** Final utterance handed to Hub Whisper — overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
     /** Live VoIP session. [VoipSessionHolder.ensure] opens it; [VoipSessionHolder.release] closes it. */
@@ -122,7 +122,7 @@ class AudioAssistant(
     private var speechStartTime = 0L
     var isContinuousMode = false
 
-    /** Spoke conversation id â€” must match TEXT_LLM audit sessionId. */
+    /** Spoke conversation id — must match TEXT_LLM audit sessionId. */
     var auditSessionId: String? = null
     /** When false, Chat uses platform SpeechRecognizer even if Hub has Whisper. */
     var preferHubStt: () -> Boolean = { true }
@@ -366,7 +366,7 @@ class AudioAssistant(
         private const val BARGE_IN_REL_MULT = 2.2
         /** Fire sooner so leading words are still being spoken when STT arms. */
         private const val BARGE_IN_HOT_FRAMES = 2
-        /** Natural end-of-TTS â†’ listen handoff (not barge-in). */
+        /** Natural end-of-TTS → listen handoff (not barge-in). */
         private const val POST_TTS_LISTEN_DELAY_MS = 350L
         /** End Hub STT utterance after this much trailing silence (energy VAD; Silero is Sprint 14). */
         internal const val HUB_STT_SILENCE_END_MS = 1500
@@ -431,9 +431,9 @@ class AudioAssistant(
 
 
     /**
-     * speaking â†’ (VAD or tap) â†’ cancel TTS â†’ abandon player focus â†’ arm STT.
+     * speaking → (VAD or tap) → cancel TTS → abandon player focus → arm STT.
      * Keeps continuous voice mode on so the listen window opens immediately.
-     * Does not wait for TTS echo silence â€” cancels playback and opens the mic ASAP.
+     * Does not wait for TTS echo silence — cancels playback and opens the mic ASAP.
      */
     fun bargeInToListen() {
         val prerollMs = barge.lastBargeInPreroll?.let { it.size * 1000L / BARGE_IN_SAMPLE_RATE } ?: 0L
@@ -504,7 +504,7 @@ class AudioAssistant(
             }
             HubSttMode.NONE -> {
                 if (hubSttAvailable()) {
-                    // Legacy preferHubStt without mode Ã¢â€ â€™ batch Whisper path (kept).
+                    // Legacy preferHubStt without mode → batch Whisper path (kept).
                     hubBatch.start()
                 } else {
                     platform.start()

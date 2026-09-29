@@ -114,7 +114,7 @@ The architecture is formally organized into 6 modular specifications and 3 compa
 *   `SPOKE-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
 *   `SPOKE-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
 *   `SPOKE-08` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08): Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import). `SPOKE-08.2` caches request files and pictures for that retention window and adds an Inspector preview link[cite: [10](#cite-10)].
-*   `SPOKE-09` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export; not part of the active voice bug sprint)[cite: [10](#cite-10)].
+*   `SPOKE-09` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export)[cite: [10](#cite-10)].
 
 ### Domain: Agentic Action Harness (`ACT`)
 *   `ACT-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-01): Quarantined Harness Architecture (`org.bindx.harness` isolated APK module, zero accessibility permissions in daemon/manager, signature AIDL bridge)[cite: [2](#cite-2), [10](#cite-10)].

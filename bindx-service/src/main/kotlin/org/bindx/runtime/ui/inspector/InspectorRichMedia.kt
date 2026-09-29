@@ -12,11 +12,13 @@ import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -38,8 +40,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.delay
 import java.io.File
@@ -106,7 +106,7 @@ fun InspectorRichMediaContent(
             // Decode image from Base64 or File
             var bitmap by remember(imageUrl) { mutableStateOf<Bitmap?>(null) }
             var imageSpecs by remember(imageUrl, durationMs) { mutableStateOf("") }
-            var showFullscreen by remember { mutableStateOf(false) }
+            val fullscreenHost = LocalInspectorFullscreenImageHost.current
 
             LaunchedEffect(imageUrl, durationMs) {
                 if (imageUrl.startsWith("data:image/")) {
@@ -133,15 +133,9 @@ fun InspectorRichMediaContent(
                 }
             }
 
-            if (showFullscreen && bitmap != null) {
-                InspectorFullscreenImageViewer(
-                    bitmap = bitmap!!,
-                    alt = altText,
-                    specs = imageSpecs,
-                    onDismiss = { showFullscreen = false },
-                    onSave = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
-                    onCopy = { copyInspectorBitmapToClipboard(context, bitmap!!) }
-                )
+            fun openFullscreen() {
+                val bmp = bitmap ?: return
+                fullscreenHost?.show(bmp, altText, imageSpecs)
             }
 
             DisableSelection {
@@ -157,7 +151,7 @@ fun InspectorRichMediaContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
-                                    .clickable { showFullscreen = true }
+                                    .clickable { openFullscreen() }
                             ) {
                                 Image(
                                     bitmap = bitmap!!.asImageBitmap(),
@@ -203,7 +197,7 @@ fun InspectorRichMediaContent(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     IconButton(
-                                        onClick = { showFullscreen = true },
+                                        onClick = { openFullscreen() },
                                         modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
@@ -417,7 +411,6 @@ fun InspectorAudioPlayerCard(
                     )
                 }
             }
-
 
             // Always-visible scrubber (progress + seek); expand keeps technical details only
             Slider(
@@ -756,6 +749,33 @@ fun InspectorVoiceDetailsPanel(
     }
 }
 
+/**
+ * SPOKE-07.8: Activity-hosted fullscreen image overlay for Inspector.
+ * Dialog windows do not receive real navigationBars insets on targetSdk 35;
+ * host via [LocalInspectorFullscreenImageHost] at HubDashboard root instead.
+ */
+data class InspectorFullscreenImageRequest(
+    val bitmap: Bitmap,
+    val alt: String,
+    val specs: String
+)
+
+class InspectorFullscreenImageHostState {
+    var request by mutableStateOf<InspectorFullscreenImageRequest?>(null)
+        private set
+
+    fun show(bitmap: Bitmap, alt: String, specs: String) {
+        request = InspectorFullscreenImageRequest(bitmap = bitmap, alt = alt, specs = specs)
+    }
+
+    fun dismiss() {
+        request = null
+    }
+}
+
+val LocalInspectorFullscreenImageHost =
+    staticCompositionLocalOf<InspectorFullscreenImageHostState?> { null }
+
 @Composable
 fun InspectorFullscreenImageViewer(
     bitmap: Bitmap,
@@ -765,98 +785,100 @@ fun InspectorFullscreenImageViewer(
     onSave: () -> Unit,
     onCopy: () -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xF00A0E14))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
     ) {
-        Box(
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = alt.ifBlank { "Inspector Image" },
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xF00A0E14))
+                .padding(horizontal = 16.dp, vertical = 72.dp),
+            contentScale = ContentScale.Fit
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(Color(0xCC111827))
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = alt.ifBlank { "Inspector Image" },
+            Text(
+                text = alt.ifBlank { "Generated Diffusion Image" },
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 72.dp),
-                contentScale = ContentScale.Fit
+                    .weight(1f)
+                    .padding(end = 12.dp)
             )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter)
-                    .background(Color(0xCC111827))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(32.dp)
             ) {
-                Text(
-                    text = alt.ifBlank { "Generated Diffusion Image" },
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Close",
+                    tint = Color.White
                 )
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = Color.White
-                    )
-                }
             }
+        }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(Color(0xEE111827))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(Color(0xEE111827))
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            if (specs.isNotBlank()) {
+                Text(
+                    text = specs,
+                    color = Color(0xFF90A4AE),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (specs.isNotBlank()) {
-                    Text(
-                        text = specs,
-                        color = Color(0xFF90A4AE),
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Button(
+                    onClick = onSave,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
+                    shape = RoundedCornerShape(8.dp)
                 ) {
-                    Button(
-                        onClick = onSave,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1)),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save to Gallery", fontSize = 13.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onCopy,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        border = BorderStroke(1.dp, Color(0xFF455A64)),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Copy Image", fontSize = 13.sp)
-                    }
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Save to Gallery", fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = onCopy,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFF455A64)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copy Image", fontSize = 13.sp)
                 }
             }
         }

@@ -240,9 +240,9 @@ fun ImagePreviewCard(
     latencyMs: Long = 0L
 ) {
     val context = LocalContext.current
+    val fullscreenHost = LocalFullscreenImageHost.current
     var rawBitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var sizeKb by remember(url) { mutableStateOf(0) }
-    var showFullscreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(url) {
         try {
@@ -277,15 +277,9 @@ fun ImagePreviewCard(
         } else ""
     }
 
-    if (showFullscreen && rawBitmap != null) {
-        FullscreenImageViewerDialog(
-            bitmap = rawBitmap!!,
-            alt = alt,
-            specs = specsText,
-            onDismiss = { showFullscreen = false },
-            onSave = { ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt) },
-            onCopy = { ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!) }
-        )
+    fun openFullscreen() {
+        val bmp = rawBitmap ?: return
+        fullscreenHost?.show(bmp, alt, specsText)
     }
 
     Card(
@@ -302,7 +296,7 @@ fun ImagePreviewCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { showFullscreen = true }
+                        .clickable { openFullscreen() }
                 ) {
                     androidx.compose.foundation.Image(
                         bitmap = rawBitmap!!.asImageBitmap(),
@@ -372,7 +366,7 @@ fun ImagePreviewCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
-                            onClick = { showFullscreen = true },
+                            onClick = { openFullscreen() },
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(

@@ -153,7 +153,7 @@ internal class HubBatchStt(
                     silenceMs = 0
                     if (!signaledSpeech) {
                         signaledSpeech = true
-                        host.postToMain { host.onSpeechPartial("â€¦") }
+                        host.postToMain { host.onSpeechPartial("…") }
                     }
                 } else if (heardSpeech) {
                     silenceMs += frameMs
