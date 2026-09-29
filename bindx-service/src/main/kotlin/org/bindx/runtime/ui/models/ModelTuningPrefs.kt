@@ -48,6 +48,7 @@ object ModelTuningPrefs {
     fun diffusionCfgImportantKey(modelId: String) = "diff_cfg_important_$modelId"
     fun diffusionSeedImportantKey(modelId: String) = "diff_seed_important_$modelId"
     fun negativePromptImportantKey(modelId: String) = "diff_neg_important_$modelId"
+    fun inspectAllStepsKey(modelId: String) = "diff_inspect_all_steps_$modelId"
 
     fun resolveAccelerationPreference(prefs: SharedPreferences, modelId: String?): org.bindx.runtime.engine.AccelerationPreference {
         if (modelId != null && prefs.contains(accelKey(modelId))) {
@@ -306,4 +307,19 @@ object ModelTuningPrefs {
 
     fun resolveNegativePrompt(prefs: SharedPreferences, modelId: String?, requestNeg: String? = null): String =
         resolveNegativePromptDetailed(prefs, modelId, requestNeg).value
+
+    /**
+     * ENG-05.2.1: opt-in every-step previews for Inspector/debug.
+     * Enabled when Hub Model Tuning toggle is on **or** the request bag sets [requestInspect].
+     * Default off (sparse ~20% milestones only). No Important! — either side may enable.
+     */
+    fun resolveInspectAllSteps(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestInspect: Boolean = false
+    ): Boolean {
+        val hub = modelId != null && prefs.getBoolean(inspectAllStepsKey(modelId), false)
+        return hub || requestInspect
+    }
+
 }

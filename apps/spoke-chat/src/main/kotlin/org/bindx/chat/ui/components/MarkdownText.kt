@@ -64,7 +64,8 @@ fun MarkdownText(
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
     bubbleId: String? = null,
     speakerLabel: String? = null,
-    latencyMs: Long = 0L
+    latencyMs: Long = 0L,
+    showMetrics: Boolean = false
 ) {
     val context = LocalContext.current
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
@@ -145,7 +146,7 @@ fun MarkdownText(
                 }
                 is MarkdownBlock.ImageBlock -> {
                     DisableSelection {
-                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs)
+                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics)
                     }
                 }
             }
@@ -237,7 +238,8 @@ fun CodeBlockCard(
 fun ImagePreviewCard(
     alt: String,
     url: String,
-    latencyMs: Long = 0L
+    latencyMs: Long = 0L,
+    showMetrics: Boolean = false
 ) {
     val context = LocalContext.current
     val fullscreenHost = LocalFullscreenImageHost.current
@@ -264,12 +266,12 @@ fun ImagePreviewCard(
         } catch (_: Exception) {}
     }
 
-    val specsText = remember(rawBitmap, sizeKb, latencyMs) {
+    val specsText = remember(rawBitmap, sizeKb, latencyMs, showMetrics) {
         val bmp = rawBitmap
         if (bmp != null) {
             val resStr = "${bmp.width}×${bmp.height} PNG"
             val kbStr = "${sizeKb} KB"
-            if (latencyMs > 0L) {
+            if (showMetrics && latencyMs > 0L) {
                 "⏱️ %.1fs • %s • %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)
             } else {
                 "%s • %s".format(java.util.Locale.US, resStr, kbStr)

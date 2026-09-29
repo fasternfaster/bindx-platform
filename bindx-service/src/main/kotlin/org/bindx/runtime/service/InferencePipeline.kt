@@ -17,6 +17,7 @@ import org.bindx.core.ImageGenerationParams
 import org.bindx.core.TextGenerationParams
 import org.bindx.core.Modality
 import org.bindx.core.ModelTier
+import org.bindx.runtime.engine.DiffusionProgressListener
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -30,6 +31,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import kotlinx.coroutines.*
 import kotlin.coroutines.coroutineContext
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -750,6 +752,9 @@ class PipedCallback(
         val cfgScale = resolvedCfg.value
         val negativePrompt = resolvedNeg.value
         val seed = resolvedSeed.value
+        val inspectAllSteps = ModelTuningPrefs.resolveInspectAllSteps(
+            tuningPrefs, selectedModel.modelId, askedImage?.inspectAllSteps == true
+        )
         emitInferenceAckIfNeeded(
             callback = callback,
             request = request,
@@ -767,7 +772,8 @@ class PipedCallback(
                 steps = steps,
                 cfgScale = cfgScale,
                 seed = seed,
-                negativePrompt = negativePrompt
+                negativePrompt = negativePrompt,
+                inspectAllSteps = inspectAllSteps
             )
         )
 
@@ -803,12 +809,48 @@ class PipedCallback(
                 return
             }
             try {
+                val progressListener = DiffusionProgressListener { step, totalSteps, previewRgba ->
+                    val done = step + 1
+                    val pct = ((done * 100) / totalSteps.coerceAtLeast(1)).coerceIn(0, 100)
+                    // ENG-05.2.1 wire over existing token pipe (control markers + markdown)
+                    callback.onToken(
+                        "<!--bindx:diff-progress step=$done total=$totalSteps pct=$pct-->\n" +
+                            "*Generating… $pct% (step $done/$totalSteps)*\n"
+                    )
+                    if (previewRgba != null && previewRgba.size == 512 * 512 * 4) {
+                        try {
+                            val bmp = android.graphics.Bitmap.createBitmap(
+                                512, 512, android.graphics.Bitmap.Config.ARGB_8888
+                            )
+                            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(previewRgba))
+                            val baos = ByteArrayOutputStream()
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 55, baos)
+                            bmp.recycle()
+                            val b64 = android.util.Base64.encodeToString(
+                                baos.toByteArray(), android.util.Base64.NO_WRAP
+                            )
+                            callback.onToken(
+                                "<!--bindx:diff-preview step=$done-->\n" +
+                                    "![preview](data:image/jpeg;base64,$b64)\n"
+                            )
+                        } catch (e: Exception) {
+                            Log.w(TAG, "ENG-05.2.1 preview encode failed: ${e.message}")
+                        }
+                    }
+                    true
+                }
+                Log.i(
+                    TAG,
+                    "ENG-05.2.1 progressive previews inspectAllSteps=$inspectAllSteps steps=$steps"
+                )
                 app.qnnEngine.generateImage(
                     prompt = request.prompt,
                     steps = steps,
                     seed = seed,
                     cfgScale = cfgScale,
-                    negativePrompt = negativePrompt
+                    negativePrompt = negativePrompt,
+                    inspectAllSteps = inspectAllSteps,
+                    progressListener = progressListener
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Error generating image via QNN NPU: ${e.message}", e)

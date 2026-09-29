@@ -211,7 +211,9 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         steps: Int = 15,
         seed: Long = 42L,
         cfgScale: Float = 7.5f,
-        negativePrompt: String = ""
+        negativePrompt: String = "",
+        inspectAllSteps: Boolean = false,
+        progressListener: DiffusionProgressListener? = null
     ): Bitmap? {
         if (!isAvailable()) {
             val width = 512
@@ -224,10 +226,27 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
             }
             canvas.drawColor(android.graphics.Color.DKGRAY)
             canvas.drawText("QNN Mock SD: $prompt", 20f, 256f, paint)
+            // Simulate sparse progress for UI development without NPU
+            val total = steps.coerceAtLeast(1)
+            val interval = maxOf(1, total / 5)
+            for (s in 0 until total) {
+                val wantPreview = inspectAllSteps || (s + 1) % interval == 0 || s == 0
+                val preview = if (wantPreview) {
+                    val previewBmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val c = android.graphics.Canvas(previewBmp)
+                    c.drawColor(android.graphics.Color.rgb(40 + s * 10, 40, 80))
+                    c.drawText("preview ${s + 1}/$total", 20f, 256f, paint)
+                    val buf = ByteArray(width * height * 4)
+                    previewBmp.copyPixelsToBuffer(ByteBuffer.wrap(buf))
+                    previewBmp.recycle()
+                    buf
+                } else null
+                if (progressListener?.onProgress(s, total, preview) == false) break
+            }
             return bitmap
         }
         val rgbaBytes = try {
-            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt)
+            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
         } catch (t: Throwable) {
             Log.e(TAG, "Exception in generateImageNative: ${t.message}", t)
             null
@@ -293,7 +312,9 @@ class QnnEngine(private val context: Context? = null) : InferenceEngine {
         steps: Int,
         seed: Long,
         cfgScale: Float,
-        negativePrompt: String
+        negativePrompt: String,
+        inspectAllSteps: Boolean,
+        progressListener: DiffusionProgressListener?
     ): ByteArray?
     private external fun unloadDiffusionModelNative()
     private external fun isDiffusionResidentNative(): Boolean

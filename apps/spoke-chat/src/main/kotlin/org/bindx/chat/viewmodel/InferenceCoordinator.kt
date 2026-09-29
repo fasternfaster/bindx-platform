@@ -206,6 +206,9 @@ class InferenceCoordinator(private val context: Context) {
                     var thinkingNotified = false
                     var gotComplete = false
                     var gotError = false
+                    // ENG-05.2.1 progressive image preview state (TEXT_TO_IMAGE only)
+                    var imageGenProgressLabel: String? = null
+                    var lastImagePreviewMarkdown: String? = null
 
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -223,7 +226,7 @@ class InferenceCoordinator(private val context: Context) {
                     }
 
                     try {
-                        val turnTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 60_000L else 30_000L
+                        val turnTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 120_000L else 30_000L
                         withTimeout(turnTimeoutMs) {
                             client.streamEvents(request).collect { event ->
                             when (event) {
@@ -247,6 +250,59 @@ class InferenceCoordinator(private val context: Context) {
                                 is InferenceEvent.Token -> {
                                     val token = event.text
                                     tokenCount++
+                                    // ENG-05.2.1: progressive denoising — replace preview/progress in place
+                                    if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                        when {
+                                            token.contains("<!--bindx:diff-progress") -> {
+                                                val label = Regex("""\*([^*]+)\*""")
+                                                    .find(token)?.groupValues?.getOrNull(1)
+                                                    ?: "Generating…"
+                                                imageGenProgressLabel = label
+                                                textBuffer.clear()
+                                                textBuffer.append("*$label*\n\n")
+                                                lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
+                                                aiNode.text = textBuffer.toString()
+                                                // Progress stays in the chat bubble only — do not bloat model/route title
+                                                onDisplayRefresh()
+                                            }
+                                            token.contains("<!--bindx:diff-preview") ||
+                                                (token.contains("data:image/") && token.contains("![preview]")) -> {
+                                                val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
+                                                    .find(token)?.value
+                                                    ?: token.lines().firstOrNull { it.contains("data:image/") }
+                                                    ?: token
+                                                lastImagePreviewMarkdown = md
+                                                textBuffer.clear()
+                                                imageGenProgressLabel?.let { textBuffer.append("*$it*\n\n") }
+                                                textBuffer.append(md)
+                                                aiNode.text = textBuffer.toString()
+                                                onDisplayRefresh()
+                                            }
+                                            token.contains("data:image/") -> {
+                                                // Final ENG-05.2 PNG delivery — replace progress/preview
+                                                val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
+                                                    .find(token)?.value ?: token.trim()
+                                                lastImagePreviewMarkdown = md
+                                                imageGenProgressLabel = null
+                                                textBuffer.clear()
+                                                textBuffer.append(md)
+                                                if (!md.endsWith("\n")) textBuffer.append("\n\n")
+                                                aiNode.text = textBuffer.toString()
+                                                // Stamp wall-clock now so ImagePreviewCard can show seconds
+                                                // even if Complete races the 60s timeout after a large PNG pipe drain.
+                                                if (aiNode.latencyMs <= 0L) {
+                                                    aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                                }
+                                                onVoiceTranscriptUpdated(aiNode.text)
+                                                onDisplayRefresh()
+                                            }
+                                            else -> {
+                                                textBuffer.append(token)
+                                                aiNode.text = textBuffer.toString()
+                                                onDisplayRefresh()
+                                            }
+                                        }
+                                    } else {
                                     val openIdx = indexOfThinkOpen(token)
                                     val closeIdx = indexOfThinkClose(token)
                                     var answerDelta: String? = null
@@ -315,6 +371,7 @@ class InferenceCoordinator(private val context: Context) {
                                         onVisibleTextDelta?.invoke(answerDelta, visible)
                                     }
                                     onDisplayRefresh()
+                                    } // end non-image Token path
                                 }
                                 is InferenceEvent.Complete -> {
                                     if (inThinking || textBuffer.isBlank()) {
@@ -335,6 +392,8 @@ class InferenceCoordinator(private val context: Context) {
                                     if (tokenCount > 0) {
                                         aiNode.tokensPerSec = (tokenCount * 1000f) / duration
                                     }
+                                    // Drop any legacy Gen: progress suffix from the model title
+                                    aiNode.route = aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
 
                                     aiNode.isGenerating = false
                                     aiNode.isError = false
@@ -356,12 +415,28 @@ class InferenceCoordinator(private val context: Context) {
                         }
                     }
                     } catch (e: TimeoutCancellationException) {
-                        gotError = true
-                        lastErrorCode = 408
-                        lastErrorMessage = if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                            "Image diffusion timed out after 60s"
+                        // If the final image already landed in the buffer, treat as success: large PNG
+                        // pipe drain can outlive withTimeout after tokens were delivered.
+                        val hasImage = effectiveModality == Modality.TEXT_TO_IMAGE &&
+                            (textBuffer.contains("data:image/") || aiNode.text.contains("data:image/"))
+                        if (hasImage) {
+                            if (aiNode.latencyMs <= 0L) {
+                                aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                            }
+                            aiNode.isGenerating = false
+                            aiNode.isError = false
+                            onGenerationStateChanged(false)
+                            onDisplayRefresh()
+                            onInferenceCompleted(aiNode, textBuffer.toString())
+                            gotComplete = true
                         } else {
-                            "Inference timed out after 30s"
+                            gotError = true
+                            lastErrorCode = 408
+                            lastErrorMessage = if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                "Image diffusion timed out after 120s"
+                            } else {
+                                "Inference timed out after 30s"
+                            }
                         }
                     } catch (e: CancellationException) {
                         throw e

@@ -50,7 +50,9 @@ internal fun ModelDiffusionKnobs(
     negativePrompt: String,
     onNegativePromptChange: (String) -> Unit,
     negativeImportant: Boolean,
-    onNegativeImportantChange: (Boolean) -> Unit
+    onNegativeImportantChange: (Boolean) -> Unit,
+    inspectAllSteps: Boolean = false,
+    onInspectAllStepsChange: (Boolean) -> Unit = {}
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Steps Slider (1..100, default 15)
@@ -196,6 +198,37 @@ internal fun ModelDiffusionKnobs(
                 )
             )
             ImportantLockRow(checked = negativeImportant, onCheckedChange = onNegativeImportantChange)
+        }
+
+        // 5. ENG-05.2.1 Inspect all steps (debug / Inspector)
+        Column {
+            TuningKnobLabel(
+                title = "Inspect all steps",
+                valueText = if (inspectAllSteps) "ON" else "OFF",
+                help = "When on, decode and stream a preview for every denoising step (Inspector/debug). Default off — sparse ~20% milestones only for performance.",
+                technicalAlias = "inspect_all_steps"
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.Checkbox(
+                    checked = inspectAllSteps,
+                    onCheckedChange = onInspectAllStepsChange,
+                    colors = androidx.compose.material3.CheckboxDefaults.colors(
+                        checkedColor = Color(0xFFFFAB40),
+                        uncheckedColor = Color(0xFF666666),
+                        checkmarkColor = Color.Black
+                    )
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    "Emit preview every step (Inspector). Default off for perf.",
+                    fontSize = 12.sp,
+                    color = Color.LightGray
+                )
+            }
         }
     }
 }

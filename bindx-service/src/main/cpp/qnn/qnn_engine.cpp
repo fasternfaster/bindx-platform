@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 
 #include "QnnContext.h"
 #include "QnnBackend.h"
@@ -278,13 +279,87 @@ public:
         return true;
     }
 
+    // ENG-05.2.1: progressCb(step0, total, rgbaOrNull, rgbaBytes) -> continue?
+    // rgba is 512*512*4 ARGB when a preview was decoded this step; nullptr for progress-only.
+    using DiffusionProgressCb = std::function<bool(int /*step*/, int /*total*/, const uint8_t* /*rgba*/, size_t /*n*/)>;
+
+    bool decodeLatentToRgba(
+        const std::vector<float>& sampleFp32,
+        std::vector<uint8_t>& outRgba,
+        bool logStats
+    ) {
+        if (!diffusion_.vaeGraph) return false;
+        float vaeInScale = 0.00034003707696683705f;
+        int32_t vaeInOffset = -34382;
+        float vaeOutScale = 0.000015259021893143654f;
+        int32_t vaeOutOffset = 0;
+        for (const auto& in : diffusion_.vaeInputs) {
+            float s; int32_t o;
+            if (getTensorScaleOffset(in, s, o)) { vaeInScale = s; vaeInOffset = o; break; }
+        }
+        for (const auto& out : diffusion_.vaeOutputs) {
+            float s; int32_t o;
+            if (getTensorScaleOffset(out, s, o)) { vaeOutScale = s; vaeOutOffset = o; break; }
+        }
+        if (logStats) {
+            float mn = sampleFp32[0], mx = sampleFp32[0];
+            double sum = 0.0;
+            for (float v : sampleFp32) {
+                mn = std::min(mn, v);
+                mx = std::max(mx, v);
+                sum += v;
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "ENG-05.2.4 VAE in: scale=%.8g offset=%d out_scale=%.8g out_offset=%d "
+                "latent_fp32 min=%.4f max=%.4f mean=%.4f (no /0.18215; baked into AI Hub VAE)",
+                vaeInScale, vaeInOffset, vaeOutScale, vaeOutOffset,
+                mn, mx, static_cast<float>(sum / sampleFp32.size()));
+        }
+        std::vector<uint16_t> vaeLatentUint16(64 * 64 * 4);
+        for (size_t i = 0; i < sampleFp32.size(); ++i) {
+            vaeLatentUint16[i] = quantizeScalarU16(sampleFp32[i], vaeInScale, vaeInOffset);
+        }
+        std::vector<uint16_t> vaeOutputImage(512 * 512 * 3);
+        for (auto& in : diffusion_.vaeInputs) {
+            setTensorClientBuf(in, vaeLatentUint16.data(), vaeLatentUint16.size() * sizeof(uint16_t));
+        }
+        for (auto& out : diffusion_.vaeOutputs) {
+            setTensorClientBuf(out, vaeOutputImage.data(), vaeOutputImage.size() * sizeof(uint16_t));
+        }
+        Qnn_ErrorHandle_t vaeErr = qnnGraphExecuteFn_(
+            diffusion_.vaeGraph,
+            diffusion_.vaeInputs.data(), diffusion_.vaeInputs.size(),
+            diffusion_.vaeOutputs.data(), diffusion_.vaeOutputs.size(),
+            nullptr, nullptr
+        );
+        if (vaeErr != QNN_SUCCESS) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "QNN VAE execution failed: %llu", (unsigned long long)vaeErr);
+            return false;
+        }
+        outRgba.resize(512 * 512 * 4);
+        for (size_t i = 0; i < 512 * 512; ++i) {
+            auto toU8 = [&](uint16_t q) -> uint8_t {
+                float v = (static_cast<int32_t>(q) + vaeOutOffset) * vaeOutScale;
+                v = std::clamp(v, 0.0f, 1.0f);
+                return static_cast<uint8_t>(std::lround(v * 255.0f));
+            };
+            outRgba[i * 4 + 0] = toU8(vaeOutputImage[i * 3 + 0]);
+            outRgba[i * 4 + 1] = toU8(vaeOutputImage[i * 3 + 1]);
+            outRgba[i * 4 + 2] = toU8(vaeOutputImage[i * 3 + 2]);
+            outRgba[i * 4 + 3] = 255;
+        }
+        return true;
+    }
+
     bool generateImage(
         const std::string& prompt,
         int steps,
         int64_t seed,
         float cfgScale,
         const std::string& negativePrompt,
-        std::vector<uint8_t>& outRgba
+        std::vector<uint8_t>& outRgba,
+        bool inspectAllSteps = false,
+        DiffusionProgressCb progressCb = nullptr
     ) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!diffusion_.isLoaded || !diffusion_.textEncoderGraph || !diffusion_.unetGraph || !diffusion_.vaeGraph) {
@@ -543,6 +618,31 @@ public:
             // 3. DDIM reverse step
             scheduler.step(s, sampleFp32.data(), noisePredCombined.data(), prevSample.data(), sampleFp32.size());
             sampleFp32 = prevSample;
+
+            // ENG-05.2.1: stream progress every step; decode preview sparsely (or every step if inspectAllSteps)
+            if (progressCb) {
+                const int interval = std::max(1, steps / 5);
+                const bool wantPreview = inspectAllSteps
+                    || ((s + 1) % interval == 0)
+                    || (s == 0);
+                // Skip duplicate of final VAE when not inspecting all (final decode still runs below)
+                const bool doPreview = wantPreview && (inspectAllSteps || s < steps - 1);
+                std::vector<uint8_t> previewRgba;
+                const uint8_t* previewPtr = nullptr;
+                size_t previewN = 0;
+                if (doPreview) {
+                    if (decodeLatentToRgba(sampleFp32, previewRgba, /*logStats=*/false)) {
+                        previewPtr = previewRgba.data();
+                        previewN = previewRgba.size();
+                        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "ENG-05.2.1 preview step=%d/%d inspectAll=%d", s + 1, steps, inspectAllSteps ? 1 : 0);
+                    }
+                }
+                if (!progressCb(s, steps, previewPtr, previewN)) {
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.2.1 progress callback aborted at step %d", s);
+                    return false;
+                }
+            }
         }
 
         auto endUnet = std::chrono::steady_clock::now();
@@ -550,79 +650,16 @@ public:
         __android_log_print(ANDROID_LOG_INFO, TAG, "QNN UNet %d steps (CFG=%.1f) completed in %.2f ms", steps, cfgScale, unetMs);
 
         // ---------------------------------------------------------
-        // Stage 3: VAE Decoder Graph Execution
+        // Stage 3: VAE Decoder Graph Execution (final delivery)
+        // AI Hub VaeDecoderQuantizable already bakes latent/0.18215 — do not double-scale.
         // ---------------------------------------------------------
         auto startVae = std::chrono::steady_clock::now();
-        float vaeInScale = 0.00034003707696683705f;
-        int32_t vaeInOffset = -34382;
-        float vaeOutScale = 0.000015259021893143654f;
-        int32_t vaeOutOffset = 0;
-        for (const auto& in : diffusion_.vaeInputs) {
-            float s; int32_t o;
-            if (getTensorScaleOffset(in, s, o)) { vaeInScale = s; vaeInOffset = o; break; }
-        }
-        for (const auto& out : diffusion_.vaeOutputs) {
-            float s; int32_t o;
-            if (getTensorScaleOffset(out, s, o)) { vaeOutScale = s; vaeOutOffset = o; break; }
-        }
-        // AI Hub VaeDecoderQuantizable already bakes in:
-        //   latent = latent / scaling_factor (0.18215), decode, then (x/2+0.5) -> [0,1], NHWC RGB.
-        // Qualcomm sample pipelines pass diffusion latents UN-scaled (see ai-engine-direct-helper
-        // stable_diffusion_v1_5.py). Dividing again here ~5.5x-inflates latents past the VAE
-        // input quant window (~+/-11) -> crushed highs, exaggerated contrast, purple/blue casts.
-        {
-            float mn = sampleFp32[0], mx = sampleFp32[0];
-            double sum = 0.0;
-            for (float v : sampleFp32) {
-                mn = std::min(mn, v);
-                mx = std::max(mx, v);
-                sum += v;
-            }
-            __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 VAE in: scale=%.8g offset=%d out_scale=%.8g out_offset=%d "
-                "latent_fp32 min=%.4f max=%.4f mean=%.4f (no /0.18215; baked into AI Hub VAE)",
-                vaeInScale, vaeInOffset, vaeOutScale, vaeOutOffset,
-                mn, mx, static_cast<float>(sum / sampleFp32.size()));
-        }
-        std::vector<uint16_t> vaeLatentUint16(64 * 64 * 4);
-        for (size_t i = 0; i < sampleFp32.size(); ++i) {
-            vaeLatentUint16[i] = quantizeScalarU16(sampleFp32[i], vaeInScale, vaeInOffset);
-        }
-
-        std::vector<uint16_t> vaeOutputImage(512 * 512 * 3);
-        for (auto& in : diffusion_.vaeInputs) {
-            setTensorClientBuf(in, vaeLatentUint16.data(), vaeLatentUint16.size() * sizeof(uint16_t));
-        }
-        for (auto& out : diffusion_.vaeOutputs) {
-            setTensorClientBuf(out, vaeOutputImage.data(), vaeOutputImage.size() * sizeof(uint16_t));
-        }
-
-        Qnn_ErrorHandle_t vaeErr = qnnGraphExecuteFn_(
-            diffusion_.vaeGraph,
-            diffusion_.vaeInputs.data(), diffusion_.vaeInputs.size(),
-            diffusion_.vaeOutputs.data(), diffusion_.vaeOutputs.size(),
-            nullptr, nullptr
-        );
-        auto endVae = std::chrono::steady_clock::now();
-        double vaeMs = std::chrono::duration<double, std::milli>(endVae - startVae).count();
-        if (vaeErr != QNN_SUCCESS) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "QNN VAE execution failed: %llu", (unsigned long long)vaeErr);
+        if (!decodeLatentToRgba(sampleFp32, outRgba, /*logStats=*/true)) {
             return false;
         }
+        auto endVae = std::chrono::steady_clock::now();
+        double vaeMs = std::chrono::duration<double, std::milli>(endVae - startVae).count();
         __android_log_print(ANDROID_LOG_INFO, TAG, "QNN VAE decoder completed in %.2f ms", vaeMs);
-
-        // Dequantize NHWC image [0,1] -> RGBA8888 (AI Hub VAE already maps to [0,1])
-        for (size_t i = 0; i < 512 * 512; ++i) {
-            auto toU8 = [&](uint16_t q) -> uint8_t {
-                float v = (static_cast<int32_t>(q) + vaeOutOffset) * vaeOutScale;
-                v = std::clamp(v, 0.0f, 1.0f);
-                return static_cast<uint8_t>(std::lround(v * 255.0f));
-            };
-            outRgba[i * 4 + 0] = toU8(vaeOutputImage[i * 3 + 0]);
-            outRgba[i * 4 + 1] = toU8(vaeOutputImage[i * 3 + 1]);
-            outRgba[i * 4 + 2] = toU8(vaeOutputImage[i * 3 + 2]);
-            outRgba[i * 4 + 3] = 255;
-        }
 
         auto endOverall = std::chrono::steady_clock::now();
         double totalMs = std::chrono::duration<double, std::milli>(endOverall - startOverall).count();
@@ -1109,7 +1146,9 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
     jint steps,
     jlong seed,
     jfloat cfg_scale,
-    jstring jnegative_prompt
+    jstring jnegative_prompt,
+    jboolean jinspect_all_steps,
+    jobject jprogress_listener
 ) {
     if (jprompt == nullptr) return nullptr;
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
@@ -1125,8 +1164,55 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
         }
     }
 
+    const bool inspectAllSteps = (jinspect_all_steps == JNI_TRUE);
+    jmethodID onProgressMethod = nullptr;
+    jobject listenerGlobal = nullptr;
+    if (jprogress_listener != nullptr) {
+        jclass listenerClass = env->GetObjectClass(jprogress_listener);
+        onProgressMethod = env->GetMethodID(
+            listenerClass, "onProgress", "(II[B)Z");
+        if (!onProgressMethod) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                "ENG-05.2.1 Could not find DiffusionProgressListener.onProgress(II[B)Z");
+            env->ExceptionClear();
+        } else {
+            listenerGlobal = env->NewGlobalRef(jprogress_listener);
+        }
+    }
+
+    QnnEngineBackend::DiffusionProgressCb progressCb = nullptr;
+    if (listenerGlobal != nullptr && onProgressMethod != nullptr) {
+        progressCb = [env, listenerGlobal, onProgressMethod](
+            int step, int total, const uint8_t* rgba, size_t n) -> bool {
+            jbyteArray arr = nullptr;
+            if (rgba != nullptr && n > 0) {
+                arr = env->NewByteArray(static_cast<jsize>(n));
+                if (arr != nullptr) {
+                    env->SetByteArrayRegion(
+                        arr, 0, static_cast<jsize>(n),
+                        reinterpret_cast<const jbyte*>(rgba));
+                }
+            }
+            jboolean cont = env->CallBooleanMethod(
+                listenerGlobal, onProgressMethod,
+                static_cast<jint>(step), static_cast<jint>(total), arr);
+            if (arr != nullptr) env->DeleteLocalRef(arr);
+            if (env->ExceptionCheck()) {
+                env->ExceptionDescribe();
+                env->ExceptionClear();
+                return false;
+            }
+            return cont == JNI_TRUE;
+        };
+    }
+
     std::vector<uint8_t> rgba;
-    bool ok = g_qnnBackend.generateImage(prompt, steps, seed, cfg_scale, negative_prompt, rgba);
+    bool ok = g_qnnBackend.generateImage(
+        prompt, steps, seed, cfg_scale, negative_prompt, rgba,
+        inspectAllSteps, progressCb);
+    if (listenerGlobal != nullptr) {
+        env->DeleteGlobalRef(listenerGlobal);
+    }
     if (!ok || rgba.size() != 512 * 512 * 4) {
         return nullptr;
     }

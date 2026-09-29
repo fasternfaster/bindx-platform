@@ -188,6 +188,7 @@ fun ChatMessageItem(
                     rawRoute.contains("Gateway", ignoreCase = true) ||
                     rawRoute.contains("Gemini", ignoreCase = true)
             val cleanRoute = rawRoute
+                .substringBefore(" | Gen:") // ENG-05.2.1: progress belongs in bubble, not model title
                 .replace("(Local CPU)", "• CPU")
                 .replace("(Local NPU)", "• NPU")
                 .replace("(Local)", "")
@@ -280,7 +281,8 @@ fun ChatMessageItem(
                                 fontSize = 14.sp,
                                 bubbleId = "ai_${node.id}",
                                 speakerLabel = cleanModelName,
-                                latencyMs = node.latencyMs
+                                latencyMs = node.latencyMs,
+                                showMetrics = showMetrics
                             )
                         }
                     }
@@ -330,8 +332,10 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Action Bar below AI response (Copy, Speak, Retry)
+                // Action Bar below AI response (Copy, Speak/Replay when speakable text, Retry)
                 if (!node.isGenerating && node.text.isNotBlank()) {
+                    val speakableText = remember(node.text) { speakableTranscriptText(node.text) }
+                    val hasSpeakableText = speakableText.isNotBlank()
                     DisableSelection {
                         Row(
                             modifier = Modifier.padding(top = 4.dp),
@@ -350,60 +354,62 @@ fun ChatMessageItem(
                                 Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
                             }
 
-                            val isThisPlayback = ttsPlayingNodeId == node.id
-                            val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
-                            val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
-                            val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
-                            val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
-                                Color(0xFF29B6F6)
-                            } else {
-                                Color(0xFF9E9E9E)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .combinedClickable(
-                                        onClick = { onSpeakToggle(node.id, node.text) },
-                                        onLongClick = { onSpeakRestart(node.id, node.text) }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                when {
-                                    isLoadingThis -> CircularProgressIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        strokeWidth = 2.dp,
-                                        color = speakTint
-                                    )
-                                    isPlayingThis -> Icon(
-                                        Icons.Default.Pause,
-                                        contentDescription = "Pause playback",
-                                        tint = speakTint,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    isPausedThis -> Icon(
-                                        Icons.Default.PlayArrow,
-                                        contentDescription = "Resume playback",
-                                        tint = speakTint,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    else -> Icon(
-                                        Icons.Default.VolumeUp,
-                                        contentDescription = "Read aloud",
+                            if (hasSpeakableText) {
+                                val isThisPlayback = ttsPlayingNodeId == node.id
+                                val isPlayingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PLAYING
+                                val isPausedThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.PAUSED
+                                val isLoadingThis = isThisPlayback && ttsPlaybackState == TtsPlaybackState.LOADING
+                                val speakTint = if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
+                                    Color(0xFF29B6F6)
+                                } else {
+                                    Color(0xFF9E9E9E)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .combinedClickable(
+                                            onClick = { onSpeakToggle(node.id, speakableText) },
+                                            onLongClick = { onSpeakRestart(node.id, speakableText) }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    when {
+                                        isLoadingThis -> CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp,
+                                            color = speakTint
+                                        )
+                                        isPlayingThis -> Icon(
+                                            Icons.Default.Pause,
+                                            contentDescription = "Pause playback",
+                                            tint = speakTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        isPausedThis -> Icon(
+                                            Icons.Default.PlayArrow,
+                                            contentDescription = "Resume playback",
+                                            tint = speakTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        else -> Icon(
+                                            Icons.Default.VolumeUp,
+                                            contentDescription = "Read aloud",
+                                            tint = speakTint,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onSpeakRestart(node.id, speakableText) },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Replay,
+                                        contentDescription = "Restart from beginning",
                                         tint = speakTint,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
-                            }
-                            IconButton(
-                                onClick = { onSpeakRestart(node.id, node.text) },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Replay,
-                                    contentDescription = "Restart from beginning",
-                                    tint = speakTint,
-                                    modifier = Modifier.size(16.dp)
-                                )
                             }
 
                             IconButton(
@@ -419,3 +425,15 @@ fun ChatMessageItem(
         }
     }
 }
+
+
+/** Strip image markdown / data URIs / progress markers; leftover prose is speakable. */
+internal fun speakableTranscriptText(raw: String): String {
+    var s = raw
+    s = s.replace(Regex("""!\[[^\]]*]\([^)]*\)"""), " ")
+    s = s.replace(Regex("""data:image/[A-Za-z0-9+/=;,._\-]+"""), " ")
+    s = s.replace(Regex("""<!--\s*bindx:[^>]*-->"""), " ")
+    s = s.replace(Regex("""\*[^*\n]+\*"""), " ")
+    return s.replace(Regex("""\s+"""), " ").trim()
+}
+

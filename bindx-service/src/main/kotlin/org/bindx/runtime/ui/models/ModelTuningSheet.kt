@@ -154,6 +154,9 @@ fun ModelTuningSheet(
     var negativeImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.negativePromptImportantKey(model.modelId), false))
     }
+    var inspectAllSteps by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.inspectAllStepsKey(model.modelId), false))
+    }
 
     val savedMaxTokens = if (prefs.contains(ModelTuningPrefs.maxTokensKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.maxTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_TOKENS)
@@ -367,7 +370,9 @@ fun ModelTuningSheet(
                                 negativePrompt = negativePrompt,
                                 onNegativePromptChange = { negativePrompt = it },
                                 negativeImportant = negativeImportant,
-                                onNegativeImportantChange = { negativeImportant = it }
+                                onNegativeImportantChange = { negativeImportant = it },
+                                inspectAllSteps = inspectAllSteps,
+                                onInspectAllStepsChange = { inspectAllSteps = it }
                             )
                         }
                         if (isTextLikeSampling) {
@@ -468,6 +473,7 @@ fun ModelTuningSheet(
                                     .putBoolean(ModelTuningPrefs.diffusionCfgImportantKey(model.modelId), cfgImportant)
                                     .putBoolean(ModelTuningPrefs.diffusionSeedImportantKey(model.modelId), seedImportant)
                                     .putBoolean(ModelTuningPrefs.negativePromptImportantKey(model.modelId), negativeImportant)
+                                    .putBoolean(ModelTuningPrefs.inspectAllStepsKey(model.modelId), inspectAllSteps)
                             }
                             editor.apply()
 
