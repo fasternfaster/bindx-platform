@@ -44,8 +44,9 @@ object ModalityIntentRouter {
             return RoutingDecision.DirectText
         }
 
-        // 2. Text-to-Image intent check
-        val isImageGen = IMAGE_GEN_KEYWORDS.any { lower.contains(it) }
+        // 2. Text-to-Image intent check — this turn only (not history, not leftover /image tags)
+        val isImageGen = ImageGenTurn.isSlashCommand(prompt) ||
+            IMAGE_GEN_KEYWORDS.any { it != "/image" && it != "/draw" && (lower == it || lower.startsWith("$it ")) }
         if (isImageGen) {
             val hasImageGen = hubClient?.hasCapability(Modality.TEXT_TO_IMAGE) == true
             return if (hasImageGen) {

@@ -316,7 +316,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Attachments - force lazy init
     fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
     fun handleDocumentUri(uri: android.net.Uri) = attachmentCoordinator.handleDocumentUri(uri)
-    fun handleImageUri(uri: android.net.Uri) = attachmentCoordinator.handleImageUri(uri)
+    fun handleImageUri(uri: android.net.Uri, fromCamera: Boolean = false) = attachmentCoordinator.handleImageUri(uri, fromCamera)
     fun noteLeavingForCapture() = voiceCoordinator.noteLeavingForCapture()
     fun cancelLeavingForCapture() = voiceCoordinator.cancelLeavingForCapture()
 

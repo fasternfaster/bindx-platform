@@ -15,6 +15,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.routing.ImageGenTurn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -133,8 +134,10 @@ class InferenceCoordinator(private val context: Context) {
                     it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
                 }
 
-            val isImageSlash = prompt.trim().startsWith("/image") || prompt.trim().startsWith("/draw")
-            val isImageGen = chosenTextModel?.modality == Modality.TEXT_TO_IMAGE || isImageSlash
+            // Only THIS composer turn. Do not stick in image mode because the previous
+            // turn was /image or because an image-gen model is selected as a sidecar.
+            val isImageSlash = ImageGenTurn.isSlashCommand(prompt)
+            val isImageGen = isImageSlash
 
             // Graceful degradation when no vision model is installed or selected
             if (rgba != null && chosenVisionModel == null) {
@@ -171,9 +174,7 @@ class InferenceCoordinator(private val context: Context) {
             }
 
             val cleanedPrompt = if (isImageSlash) {
-                prompt.trim().removePrefix("/image").removePrefix("/draw").trim()
-            } else if (isImageGen) {
-                prompt.trim()
+                ImageGenTurn.stripSlashPrefix(prompt)
             } else {
                 effectivePrompt
             }
@@ -203,12 +204,16 @@ class InferenceCoordinator(private val context: Context) {
                     val thinkingBuffer = StringBuilder()
                     val textBuffer = StringBuilder()
                     var tokenCount = 0
+                    var hubLoadDurationMs = 0L
+                    var hubGenDurationMs = 0L
+                    var hubTtftMs = -1L
                     var thinkingNotified = false
                     var gotComplete = false
                     var gotError = false
                     // ENG-05.2.1 progressive image preview state (TEXT_TO_IMAGE only)
                     var imageGenProgressLabel: String? = null
                     var lastImagePreviewMarkdown: String? = null
+                    var imageSettingsMarker: String? = null
 
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -249,10 +254,27 @@ class InferenceCoordinator(private val context: Context) {
                                 }
                                 is InferenceEvent.Token -> {
                                     val token = event.text
+                                    if (token.contains("<!--bindx:perf")) {
+                                        Regex("""load_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                            hubLoadDurationMs = it
+                                            aiNode.loadDurationMs = it
+                                        }
+                                        Regex("""gen_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                            hubGenDurationMs = it
+                                        }
+                                        Regex("""ttft_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
+                                            hubTtftMs = it
+                                        }
+                                        // Marker only — not a generation token / not bubble text.
+                                    } else {
                                     tokenCount++
                                     // ENG-05.2.1: progressive denoising — replace preview/progress in place
                                     if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                         when {
+                                            token.contains("<!--bindx:image-settings") -> {
+                                                val marker = Regex("""<!--bindx:image-settings\s+.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(token)
+                                                if (marker != null) imageSettingsMarker = marker.value
+                                            }
                                             token.contains("<!--bindx:diff-progress") -> {
                                                 val label = Regex("""\*([^*]+)\*""")
                                                     .find(token)?.groupValues?.getOrNull(1)
@@ -285,6 +307,7 @@ class InferenceCoordinator(private val context: Context) {
                                                 lastImagePreviewMarkdown = md
                                                 imageGenProgressLabel = null
                                                 textBuffer.clear()
+                                                imageSettingsMarker?.let { textBuffer.append(it).append('\n') }
                                                 textBuffer.append(md)
                                                 if (!md.endsWith("\n")) textBuffer.append("\n\n")
                                                 aiNode.text = textBuffer.toString()
@@ -372,6 +395,7 @@ class InferenceCoordinator(private val context: Context) {
                                     }
                                     onDisplayRefresh()
                                     } // end non-image Token path
+                                    } // end non-perf token
                                 }
                                 is InferenceEvent.Complete -> {
                                     if (inThinking || textBuffer.isBlank()) {
@@ -385,12 +409,23 @@ class InferenceCoordinator(private val context: Context) {
                                         aiNode.text = textBuffer.toString()
                                         onVoiceTranscriptUpdated(aiNode.text)
                                     }
-                                    val duration = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
-                                    aiNode.latencyMs = duration
+                                    val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                    // Prefer Hub generation-only duration (excludes load). Fall back to wall - load.
+                                    val genMs = when {
+                                        hubGenDurationMs > 0L -> hubGenDurationMs
+                                        event.durationMs > 0L -> event.durationMs
+                                        hubLoadDurationMs > 0L && wallMs > hubLoadDurationMs -> wallMs - hubLoadDurationMs
+                                        else -> wallMs
+                                    }.coerceAtLeast(1L)
+                                    val loadMs = hubLoadDurationMs.coerceAtLeast(0L)
+                                    aiNode.loadDurationMs = loadMs
+                                    // Total latency shown to user includes load when present.
+                                    aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
                                     aiNode.completionTokens = tokenCount
                                     aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
                                     if (tokenCount > 0) {
-                                        aiNode.tokensPerSec = (tokenCount * 1000f) / duration
+                                        // tok/s = generation only (never divide by load+gen wall).
+                                        aiNode.tokensPerSec = (tokenCount * 1000f) / genMs
                                     }
                                     // Drop any legacy Gen: progress suffix from the model title
                                     aiNode.route = aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
@@ -510,9 +545,10 @@ class InferenceCoordinator(private val context: Context) {
             closePat.find(token, at)?.value?.length ?: 0
 
         fun sanitizeContextText(text: String): String {
-            if (!text.contains("data:image/") && !text.contains("![")) return text
+            var working = ImageGenTurn.stripSlashPrefix(text)
+            if (!working.contains("data:image/") && !working.contains("![")) return working
             val imageMarkdownRegex = Regex("!\\[(.*?)\\]\\(data:image/[^)]+\\)")
-            var sanitized = imageMarkdownRegex.replace(text) { match ->
+            var sanitized = imageMarkdownRegex.replace(working) { match ->
                 val alt = match.groupValues[1].ifBlank { "Image" }
                 "[Generated Image: \"$alt\"]"
             }

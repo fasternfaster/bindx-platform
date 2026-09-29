@@ -33,4 +33,11 @@ class LlmRetryPolicyTest {
         assertFalse(LlmRetryPolicy.shouldRetry(2, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
         assertFalse(LlmRetryPolicy.shouldRetry(1, 408, org.bindx.core.Modality.TEXT_TO_IMAGE))
     }
+
+    @Test
+    fun pipeTruncatedRemainsRetryableForTextLlm() {
+        // 508 is a real truncate/mismatch; Hub must fix accounting. Do not special-case skip.
+        assertTrue(LlmRetryPolicy.shouldRetry(1, 508))
+        assertTrue(LlmRetryPolicy.shouldRetry(1, org.bindx.core.BindXError.ERROR_PIPE_TRUNCATED))
+    }
 }

@@ -55,7 +55,8 @@ fun InspectorRichMediaContent(
     speakerLabel: String? = null,
     sessionId: String? = null,
     sessionHeader: String? = null,
-    durationMs: Long = 0L
+    durationMs: Long = 0L,
+    detailLines: List<String> = emptyList()
 ) {
     val context = LocalContext.current
 
@@ -138,6 +139,7 @@ fun InspectorRichMediaContent(
                 fullscreenHost?.show(bmp, altText, imageSpecs)
             }
 
+            var detailsExpanded by remember(imageUrl) { mutableStateOf(false) }
             DisableSelection {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -146,24 +148,27 @@ fun InspectorRichMediaContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        if (bitmap != null) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { openFullscreen() }
-                            ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(240.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF151B22))
+                                .clickable(enabled = bitmap != null) { openFullscreen() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (bitmap != null) {
                                 Image(
                                     bitmap = bitmap!!.asImageBitmap(),
                                     contentDescription = altText.ifBlank { "Generated Image" },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 240.dp),
+                                    modifier = Modifier.fillMaxSize(),
                                     contentScale = ContentScale.Fit
                                 )
+                            } else {
+                                Text("preview", fontSize = 12.sp, color = Color(0xFF90A4AE))
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -191,11 +196,24 @@ fun InspectorRichMediaContent(
                                 )
                             }
 
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (detailLines.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { detailsExpanded = !detailsExpanded },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                            contentDescription = "Image details",
+                                            tint = Color(0xFFCE93D8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
                             if (bitmap != null) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
                                     IconButton(
                                         onClick = { openFullscreen() },
                                         modifier = Modifier.size(26.dp)
@@ -231,6 +249,24 @@ fun InspectorRichMediaContent(
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
+                                }
+                            }
+                        }
+                        AnimatedVisibility(visible = detailsExpanded && detailLines.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    "Image settings",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFCE93D8)
+                                )
+                                for (line in detailLines) {
+                                    Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
                                 }
                             }
                         }

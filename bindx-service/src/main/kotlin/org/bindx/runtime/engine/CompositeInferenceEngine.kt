@@ -26,8 +26,15 @@ class CompositeInferenceEngine(
         }
 
     override fun loadModel(fd: Int, fileSize: Long, params: EngineConfig): Boolean {
-        // Unload any currently active engine first
-        activeEngine.unload()
+        // Safe unload-before-load for ALL text backends:
+        // - Swap LiteRT + llama so we never stream on a stale activeEngine.
+        // - Always unload QNN too (LLM graph AND diffusion). Co-residency KEEP based on
+        //   availMem was optimistic and left ~1.2GB diffusion resident while LiteRT/GGUF
+        //   loaded, which LMKD'd Hub+Spoke under swap pressure. Pipeline still accounts
+        //   CHUNK frames / real 508 separately.
+        liteRtLlmEngine.unload()
+        llamaEngine.unload()
+        qnnEngine.unload()
 
         val isSnapdragonFlagship = HardwareAssetMatrix.isSnapdragonFlagship()
 
@@ -51,6 +58,8 @@ class CompositeInferenceEngine(
                 (params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true)
 
         if (isSerializedBin) {
+            // QNN LLM and QNN diffusion cannot share the backend — full unload required.
+            qnnEngine.unload()
             if (isSnapdragonFlagship && qnnEngine.isAvailable()) {
                 Log.i(TAG, "Routing model to QnnEngine (Snapdragon flagship + serialized bin)")
                 val loaded = qnnEngine.loadModel(fd, fileSize, params)

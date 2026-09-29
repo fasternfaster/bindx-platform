@@ -42,7 +42,7 @@ data class AuthorizedApp(
 data class LocalModelEntity(
     @PrimaryKey val modelId: String,
     val displayName: String,
-    val modality: String, // Primary routing capability: TEXT_LLM, STT, TTS, VISION, …
+    val modality: String, // Primary routing capability: TEXT_LLM, STT, TTS, VISION, â€¦
     val tier: String,     // NANO, SMALL, MEDIUM, LARGE
     val contextWindow: Int,
     val fileUriString: String,
@@ -50,7 +50,7 @@ data class LocalModelEntity(
     val isAvailable: Boolean = true,
     val pairedProjectorUriString: String? = null,
     val hasSidecar: Boolean = false,
-    /** Optional comma-separated modalities from sidecar for multi-chip UI (Any ↔ Any / extras). Primary [modality] still routes. */
+    /** Optional comma-separated modalities from sidecar for multi-chip UI (Any â†” Any / extras). Primary [modality] still routes. */
     val modalitiesCsv: String = "",
     /** Sibling MTP speculative decoding draft model (e.g. mtp-gemma-*.gguf). */
     val pairedDraftModelUriString: String? = null
@@ -75,5 +75,11 @@ data class InferenceAuditLog(
     val completionTokens: Int,
     val routeUsed: String,        // LOCAL_NPU, LOCAL_CPU, CLOUD_GATEWAY
     val durationMs: Long,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    /**
+     * JSON bag of applied (resolved) inference settings for Inspector disclosure.
+     * Image turns: [AppliedImageGenSettings] (SPOKE-03.8). Null for legacy / non-image rows.
+     */
+    val appliedParamsJson: String? = null
 )
+

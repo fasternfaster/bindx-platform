@@ -63,18 +63,48 @@ class AttachmentCoordinator(
         }
     }
 
-    fun handleImageUri(uri: Uri) {
+    fun handleImageUri(uri: Uri, fromCamera: Boolean = false) {
         val name = displayName(uri) ?: "Photo_${System.currentTimeMillis()}.jpg"
         val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        val (kind, label) = resolveImageSource(uri, fromCamera)
         pendingAttachments.removeAll { it.mimeType.startsWith("image/") }
         pendingAttachments.add(
             AttachmentItem(
                 name = name,
                 mimeType = mime,
-                uriString = uri.toString()
+                uriString = uri.toString(),
+                sourceKind = kind,
+                sourceLabel = label
             )
         )
         Toast.makeText(context, "Attached $name", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun resolveImageSource(uri: Uri, fromCamera: Boolean): Pair<String, String> {
+        if (fromCamera) return "camera" to "Camera"
+        val relative = queryRelativePath(uri)
+        if (!relative.isNullOrBlank()) {
+            val folder = relative.trim().trimEnd('/')
+            return "gallery" to folder
+        }
+        val scheme = uri.scheme.orEmpty()
+        val host = uri.host.orEmpty()
+        return if (scheme == "content" && host.contains("media", ignoreCase = true)) {
+            "gallery" to "Gallery"
+        } else {
+            "files" to "Files"
+        }
+    }
+
+    private fun queryRelativePath(uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex("relative_path")
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun displayName(uri: Uri): String? {

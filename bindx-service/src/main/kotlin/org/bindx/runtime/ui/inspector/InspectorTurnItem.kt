@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.data.db.InferenceAuditLog
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -379,6 +380,11 @@ fun NormalChatTurnItem(
                 // Main AI Response Content (With Rich Media Support for Images & Audio)
                 Spacer(modifier = Modifier.height(6.dp))
                 val cleanModel = log.routeUsed.replace("Local ", "").trim().ifBlank { "Assistant" }
+                val isImageTurn = log.modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
+                        log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
+                val appliedImage = remember(log.id, log.appliedParamsJson) {
+                    AppliedImageGenSettings.fromJson(log.appliedParamsJson)
+                }
                 InspectorRichMediaContent(
                     text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
                     modality = log.modality,
@@ -387,7 +393,8 @@ fun NormalChatTurnItem(
                     speakerLabel = cleanModel,
                     sessionId = sessionId,
                     sessionHeader = sessionHeader,
-                    durationMs = log.durationMs
+                    durationMs = log.durationMs,
+                    detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList()
                 )
 
                 // Footer metrics: duration, speed, token counts
@@ -395,11 +402,20 @@ fun NormalChatTurnItem(
                 HorizontalDivider(color = Color(0xFF1E3024))
                 Spacer(modifier = Modifier.height(6.dp))
 
-                val isImageTurn = log.modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
-                        log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
+                // durationMs is generation-only (excludes model load). tok/s must use gen time.
+                val loadMs = try {
+                    log.appliedParamsJson
+                        ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
+                        ?: 0L
+                } catch (_: Exception) { 0L }
                 val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
                     String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
                 } else null
+                val timingLabel = buildString {
+                    if (loadMs > 0L) append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
+                    else append("⏱️ ${log.durationMs}ms")
+                    if (tokensPerSec != null) append(" • ⚡ $tokensPerSec")
+                }
 
                 DisableSelection {
                     Row(
@@ -408,7 +424,7 @@ fun NormalChatTurnItem(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "⏱️ ${log.durationMs}ms" + (if (tokensPerSec != null) " • ⚡ $tokensPerSec" else ""),
+                            text = timingLabel,
                             fontSize = 10.sp,
                             color = Color(0xFF81C784)
                         )
@@ -419,6 +435,8 @@ fun NormalChatTurnItem(
                         )
                     }
                 }
+
+                // SPOKE-03.8 / SPOKE-03.9: applied settings live on the image-panel details chevron
 
                 // Speak bar always when TTS/STT attached; Voice filter only toggles details.
                 if (ttsChunks.isNotEmpty() || precedingStt != null) {

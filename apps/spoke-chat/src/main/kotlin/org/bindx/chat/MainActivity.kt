@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     private val takePictureLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
         val uri = cameraUri
         cameraUri = null
-        if (saved && uri != null) viewModel.handleImageUri(uri)
+        if (saved && uri != null) viewModel.handleImageUri(uri, fromCamera = true)
     }
 
     private val requestRecordAudioLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->

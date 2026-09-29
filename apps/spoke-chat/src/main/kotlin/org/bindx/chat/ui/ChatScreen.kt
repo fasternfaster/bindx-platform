@@ -319,7 +319,7 @@ fun ChatScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             for (msg in viewModel.displayMessages) {
-                                key(msg.node.id, msg.node.latencyMs, msg.node.text.length, msg.node.isGenerating, msg.node.route) {
+                                key(msg.node.id) {
                                     ChatMessageItem(
                                         item = msg,
                                         onEditPrompt = { nodeId, text ->

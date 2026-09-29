@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -19,6 +20,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
@@ -68,7 +71,9 @@ fun MarkdownText(
     showMetrics: Boolean = false
 ) {
     val context = LocalContext.current
-    val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
+    val detailLines = remember(markdown) { ImagePanelDetails.toDisplayLines(markdown) }
+    val visibleMarkdown = remember(markdown) { ImagePanelDetails.stripMarkers(markdown) }
+    val blocks = remember(visibleMarkdown) { parseMarkdownBlocks(visibleMarkdown) }
 
     fun tagText(annotated: AnnotatedString): AnnotatedString {
         return if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
@@ -146,7 +151,7 @@ fun MarkdownText(
                 }
                 is MarkdownBlock.ImageBlock -> {
                     DisableSelection {
-                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics)
+                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics, detailLines = detailLines)
                     }
                 }
             }
@@ -239,12 +244,14 @@ fun ImagePreviewCard(
     alt: String,
     url: String,
     latencyMs: Long = 0L,
-    showMetrics: Boolean = false
+    showMetrics: Boolean = false,
+    detailLines: List<String> = emptyList()
 ) {
     val context = LocalContext.current
     val fullscreenHost = LocalFullscreenImageHost.current
     var rawBitmap by remember(url) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var sizeKb by remember(url) { mutableStateOf(0) }
+    var detailsExpanded by remember(url) { mutableStateOf(false) }
 
     LaunchedEffect(url) {
         try {
@@ -255,12 +262,22 @@ fun ImagePreviewCard(
                 rawBitmap = bmp
                 sizeKb = (decodedBytes.size / 1024).coerceAtLeast(1)
             } else {
-                val cleanPath = url.removePrefix("file://")
-                val file = java.io.File(cleanPath)
-                if (file.exists() && file.canRead()) {
-                    val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                    rawBitmap = bmp
-                    sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                val uri = android.net.Uri.parse(url)
+                if (uri.scheme == "content" || uri.scheme == "file") {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val bytes = stream.readBytes()
+                        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        rawBitmap = bmp
+                        sizeKb = (bytes.size / 1024).coerceAtLeast(1)
+                    }
+                } else {
+                    val cleanPath = url.removePrefix("file://")
+                    val file = java.io.File(cleanPath)
+                    if (file.exists() && file.canRead()) {
+                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        rawBitmap = bmp
+                        sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                    }
                 }
             }
         } catch (_: Exception) {}
@@ -269,12 +286,12 @@ fun ImagePreviewCard(
     val specsText = remember(rawBitmap, sizeKb, latencyMs, showMetrics) {
         val bmp = rawBitmap
         if (bmp != null) {
-            val resStr = "${bmp.width}×${bmp.height} PNG"
+            val resStr = "${bmp.width}\u00d7${bmp.height} PNG"
             val kbStr = "${sizeKb} KB"
             if (showMetrics && latencyMs > 0L) {
-                "⏱️ %.1fs • %s • %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)
+                "\u23f1\ufe0f %.1fs \u2022 %s \u2022 %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)
             } else {
-                "%s • %s".format(java.util.Locale.US, resStr, kbStr)
+                "%s \u2022 %s".format(java.util.Locale.US, resStr, kbStr)
             }
         } else ""
     }
@@ -293,31 +310,23 @@ fun ImagePreviewCard(
             .padding(vertical = 4.dp)
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
-            if (rawBitmap != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { openFullscreen() }
-                ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF242424))
+                    .clickable(enabled = rawBitmap != null) { openFullscreen() },
+                contentAlignment = Alignment.Center
+            ) {
+                if (rawBitmap != null) {
                     androidx.compose.foundation.Image(
                         bitmap = rawBitmap!!.asImageBitmap(),
                         contentDescription = alt.ifBlank { "Generated Image" },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp),
+                        modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Fit
                     )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF242424)),
-                    contentAlignment = Alignment.Center
-                ) {
+                } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
                             imageVector = Icons.Default.Image,
@@ -327,7 +336,7 @@ fun ImagePreviewCard(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (alt.isNotBlank()) alt else "Generated Image",
+                            text = if (alt.isNotBlank()) alt else "Loading image\u2026",
                             color = Color(0xFFAAAAAA),
                             fontSize = 12.sp
                         )
@@ -346,27 +355,40 @@ fun ImagePreviewCard(
                 )
             }
 
-            if (rawBitmap != null) {
-                Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = specsText.ifBlank { "preview" },
+                    fontSize = 11.sp,
+                    color = Color(0xFF90A4AE),
+                    fontWeight = FontWeight.Normal,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = specsText,
-                        fontSize = 11.sp,
-                        color = Color(0xFF90A4AE),
-                        fontWeight = FontWeight.Normal,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    if (detailLines.isNotEmpty()) {
+                        IconButton(
+                            onClick = { detailsExpanded = !detailsExpanded },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = "Image details",
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                    if (rawBitmap != null) {
                         IconButton(
                             onClick = { openFullscreen() },
                             modifier = Modifier.size(28.dp)
@@ -378,11 +400,8 @@ fun ImagePreviewCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-
                         IconButton(
-                            onClick = {
-                                ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!)
-                            },
+                            onClick = { ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!) },
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
@@ -392,11 +411,8 @@ fun ImagePreviewCard(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
-
                         IconButton(
-                            onClick = {
-                                ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt)
-                            },
+                            onClick = { ImageActionHelper.saveBitmapToGallery(context, rawBitmap!!, alt) },
                             modifier = Modifier.size(28.dp)
                         ) {
                             Icon(
@@ -406,6 +422,23 @@ fun ImagePreviewCard(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = detailsExpanded && detailLines.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 4.dp, end = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    for (line in detailLines) {
+                        Text(
+                            text = line,
+                            fontSize = 11.sp,
+                            color = Color(0xFFB0BEC5)
+                        )
                     }
                 }
             }
@@ -421,6 +454,11 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
     while (i < lines.size) {
         val line = lines[i]
         val trimmed = line.trim()
+
+        if (trimmed.startsWith("<!--") && trimmed.endsWith("-->")) {
+            i++
+            continue
+        }
 
         // 0. Image block: ![alt](url)
         val imageMatch = Regex("^!\\[(.*?)\\]\\((.*?)\\)$").find(trimmed)

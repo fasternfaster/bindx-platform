@@ -10,7 +10,9 @@ data class AttachmentItem(
     val mimeType: String,
     val uriString: String? = null,
     val extractedText: String? = null,
-    val sizeBytes: Long = 0
+    val sizeBytes: Long = 0,
+    val sourceKind: String = "unknown",
+    val sourceLabel: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -19,6 +21,8 @@ data class AttachmentItem(
         put("uriString", uriString ?: JSONObject.NULL)
         put("extractedText", extractedText ?: JSONObject.NULL)
         put("sizeBytes", sizeBytes)
+        put("sourceKind", sourceKind)
+        put("sourceLabel", sourceLabel ?: JSONObject.NULL)
     }
 
     companion object {
@@ -29,7 +33,9 @@ data class AttachmentItem(
                 mimeType = obj.optString("mimeType", "text/plain"),
                 uriString = if (obj.isNull("uriString")) null else obj.optString("uriString"),
                 extractedText = if (obj.isNull("extractedText")) null else obj.optString("extractedText"),
-                sizeBytes = obj.optLong("sizeBytes", 0L)
+                sizeBytes = obj.optLong("sizeBytes", 0L),
+                sourceKind = obj.optString("sourceKind", "unknown").ifBlank { "unknown" },
+                sourceLabel = if (obj.isNull("sourceLabel")) null else obj.optString("sourceLabel").ifBlank { null }
             )
         }
     }
@@ -50,6 +56,8 @@ data class MessageNode(
     val childrenIds: MutableList<String> = mutableListOf(),
     var activeChildIndex: Int = 0,
     var latencyMs: Long = 0L,
+    /** Model load duration when this turn incurred a load; 0 if resident/warm. */
+    var loadDurationMs: Long = 0L,
     var tokensPerSec: Float = 0f,
     var promptTokens: Int = 0,
     var completionTokens: Int = 0
@@ -67,6 +75,7 @@ data class MessageNode(
         put("timestamp", timestamp)
         put("activeChildIndex", activeChildIndex)
         put("latencyMs", latencyMs)
+        put("loadDurationMs", loadDurationMs)
         put("tokensPerSec", tokensPerSec.toDouble())
         put("promptTokens", promptTokens)
         put("completionTokens", completionTokens)
@@ -113,6 +122,7 @@ data class MessageNode(
                 childrenIds = childrenList,
                 activeChildIndex = obj.optInt("activeChildIndex", 0),
                 latencyMs = obj.optLong("latencyMs", 0L),
+                loadDurationMs = obj.optLong("loadDurationMs", 0L),
                 tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
                 promptTokens = obj.optInt("promptTokens", 0),
                 completionTokens = obj.optInt("completionTokens", 0)

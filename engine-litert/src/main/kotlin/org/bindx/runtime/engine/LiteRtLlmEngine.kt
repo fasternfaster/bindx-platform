@@ -1,5 +1,6 @@
 package org.bindx.runtime.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
@@ -28,6 +29,16 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
 
     companion object {
         private const val TAG = "LiteRtLlmEngine"
+
+        /** Peak GPU/NPU load of a large .litertlm needs weights + workspace beyond file size. */
+        private const val ACCEL_LOAD_MARGIN_BYTES: Long = 900L * 1024 * 1024
+
+        /** Hard caps for LiteRT maxNumTokens — 32k KV on E4B-class models LMKD-kills mid-init. */
+        private const val MAX_TOKENS_TINY_MODEL: Int = 16384
+        private const val MAX_TOKENS_MID_MODEL: Int = 8192
+        private const val MAX_TOKENS_LARGE_MODEL: Int = 4096
+        private const val LARGE_MODEL_BYTES: Long = 2L * 1024 * 1024 * 1024
+        private const val MID_MODEL_BYTES: Long = 1200L * 1024 * 1024
 
         init {
             try {
@@ -72,88 +83,119 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
         val pref = params.accelerationPreference
         Log.i(TAG, "Attempting to load .litertlm model from '$modelPath' (pref=$pref, isFlagshipSnapdragon=$isFlagshipSnapdragon)")
 
-        val maxTokens = if (params.contextLength > 0) params.contextLength else null
+        val requestedMax = if (params.contextLength > 0) params.contextLength else null
+        val maxTokens = capMaxNumTokens(requestedMax, fileSize)
+        if (requestedMax != null && maxTokens != requestedMax) {
+            Log.w(
+                TAG,
+                "Capping LiteRT maxNumTokens $requestedMax -> $maxTokens for modelSize=$fileSize " +
+                    "(prevents LMKD during GPU/CPU init with huge KV)"
+            )
+        }
         val litertCacheDir = java.io.File(context.cacheDir, "litert_cache").apply { mkdirs() }
         val cacheDir = litertCacheDir.absolutePath
+        val canAccel = canAffordAcceleratorLoad(fileSize)
+        if (!canAccel) {
+            Log.w(
+                TAG,
+                "Skipping GPU/NPU for this load: availMem too tight for modelSize=$fileSize " +
+                    "(+${ACCEL_LOAD_MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize."
+            )
+        }
+
+        /**
+         * Attempt one LiteRT backend. On any failure, close the local Engine so
+         * GPU/NPU fallback does not leak a multi-GB resident model (LMKD kill).
+         * Only publish to activeEngine/activeConversation after full success.
+         */
+        fun tryBackend(label: String, backendName: String, buildEngine: () -> Engine): Boolean {
+            var engine: Engine? = null
+            return try {
+                Log.i(TAG, "Attempting LiteRT-LM with $label...")
+                engine = buildEngine()
+                engine!!.initialize()
+                val conversation = createConversationWithConfig(engine!!, params)
+                activeEngine = engine
+                activeConversation = conversation
+                loadedModelPath = modelPath
+                activeBackendName = backendName
+                engine = null // ownership transferred to activeEngine
+                Log.i(TAG, "Successfully loaded model '$modelPath' onto $backendName!")
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "$label failed (${t.message}). Falling back...", t)
+                try {
+                    engine?.close()
+                } catch (closeEx: Exception) {
+                    Log.w(TAG, "Error closing failed LiteRT engine ($label): ${closeEx.message}")
+                }
+                false
+            }
+        }
 
         fun tryGpu(): Boolean {
-            try {
-                Log.i(TAG, "Attempting LiteRT-LM with Backend.GPU() (Adreno OpenCL/MLDrift)...")
-                val gpu = Backend.GPU()
-                val gpuConfig = LiteRtEngineConfig(
+            if (!canAccel) {
+                Log.w(TAG, "Backend.GPU skipped: insufficient availMem for safe accelerator load.")
+                return false
+            }
+            return tryBackend(
+            label = "Backend.GPU() (Adreno OpenCL/MLDrift)",
+            backendName = "Qualcomm Adreno GPU"
+        ) {
+            val gpu = Backend.GPU()
+            Engine(
+                LiteRtEngineConfig(
                     modelPath = modelPath,
                     backend = gpu,
                     visionBackend = gpu,
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
-                val engine = Engine(gpuConfig)
-                engine.initialize()
-                activeEngine = engine
-                activeConversation = createConversationWithConfig(engine, params)
-                loadedModelPath = modelPath
-                activeBackendName = "Qualcomm Adreno GPU"
-                Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Adreno GPU!")
-                return true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Backend.GPU() failed (${t.message}). Falling back...", t)
-                return false
-            }
+            )
+        }
         }
 
         fun tryNpu(): Boolean {
+            if (!canAccel) {
+                Log.w(TAG, "Backend.NPU skipped: insufficient availMem for safe accelerator load.")
+                return false
+            }
             if (!isFlagshipSnapdragon) {
                 Log.w(TAG, "Backend.NPU skipped: device is not a Qualcomm flagship SoC.")
                 return false
             }
-            try {
-                val nativeLibDir = context.applicationInfo.nativeLibraryDir
-                Log.i(TAG, "Attempting LiteRT-LM with Backend.NPU('$nativeLibDir')...")
+            val nativeLibDir = context.applicationInfo.nativeLibraryDir
+            return tryBackend(
+                label = "Backend.NPU('$nativeLibDir')",
+                backendName = "Qualcomm Hexagon NPU"
+            ) {
                 val npu = Backend.NPU(nativeLibDir)
-                val npuConfig = LiteRtEngineConfig(
-                    modelPath = modelPath,
-                    backend = npu,
-                    visionBackend = npu,
-                    maxNumTokens = maxTokens,
-                    cacheDir = cacheDir
+                Engine(
+                    LiteRtEngineConfig(
+                        modelPath = modelPath,
+                        backend = npu,
+                        visionBackend = npu,
+                        maxNumTokens = maxTokens,
+                        cacheDir = cacheDir
+                    )
                 )
-                val engine = Engine(npuConfig)
-                engine.initialize()
-                activeEngine = engine
-                activeConversation = createConversationWithConfig(engine, params)
-                loadedModelPath = modelPath
-                activeBackendName = "Qualcomm Hexagon NPU"
-                Log.i(TAG, "Successfully loaded model '$modelPath' onto Qualcomm Hexagon NPU!")
-                return true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Backend.NPU() failed (${t.message}). Falling back...", t)
-                return false
             }
         }
 
-        fun tryCpu(): Boolean {
-            try {
-                Log.i(TAG, "Initializing LiteRT-LM with Backend.CPU()...")
-                val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
-                val cpuConfig = LiteRtEngineConfig(
+        fun tryCpu(): Boolean = tryBackend(
+            label = "Backend.CPU()",
+            backendName = "CPU"
+        ) {
+            val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
+            Engine(
+                LiteRtEngineConfig(
                     modelPath = modelPath,
                     backend = cpu,
                     visionBackend = cpu,
                     maxNumTokens = maxTokens,
                     cacheDir = cacheDir
                 )
-                val engine = Engine(cpuConfig)
-                engine.initialize()
-                activeEngine = engine
-                activeConversation = createConversationWithConfig(engine, params)
-                loadedModelPath = modelPath
-                activeBackendName = "CPU"
-                Log.i(TAG, "Successfully loaded model '$modelPath' onto CPU.")
-                return true
-            } catch (t: Throwable) {
-                Log.e(TAG, "Backend.CPU() failed (${t.message}).", t)
-                return false
-            }
+            )
         }
 
         val success = when (pref) {
@@ -347,6 +389,51 @@ class LiteRtLlmEngine(private val context: Context) : InferenceEngine {
 
     override fun isReady(): Boolean {
         return activeEngine != null && activeConversation != null
+    }
+
+    private fun capMaxNumTokens(requested: Int?, modelSizeBytes: Long): Int? {
+        if (requested == null || requested <= 0) return requested
+        val hardCap = when {
+            modelSizeBytes >= LARGE_MODEL_BYTES -> MAX_TOKENS_LARGE_MODEL
+            modelSizeBytes >= MID_MODEL_BYTES -> MAX_TOKENS_MID_MODEL
+            else -> MAX_TOKENS_TINY_MODEL
+        }
+        return requested.coerceAtMost(hardCap)
+    }
+
+    /**
+     * GPU/NPU .litertlm initialize() copies multi-GB weights into accelerator memory.
+     * If availMem cannot cover model + margin, LMKD kills Hub mid-init before catch/fallback.
+     */
+    private fun canAffordAcceleratorLoad(modelSizeBytes: Long): Boolean {
+        // E4B-class (>=2GB) LiteRT GPU OpenCL init has repeatedly LMKD-killed Hub at adj 0
+        // even when availMem looked sufficient — CL delegate peak >> file size. Force CPU.
+        if (modelSizeBytes >= LARGE_MODEL_BYTES) {
+            Log.w(
+                TAG,
+                "Accelerator affordance: modelSize=$modelSizeBytes >= ${LARGE_MODEL_BYTES}; " +
+                    "forcing CPU-only (GPU/NPU OpenCL peak LMKD on this class)"
+            )
+            return false
+        }
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return true
+            val info = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            // Mid-size models: GPU still copies weights; require model + margin headroom.
+            val need = modelSizeBytes + ACCEL_LOAD_MARGIN_BYTES
+            val ok = !info.lowMemory && info.availMem >= need
+            Log.i(
+                TAG,
+                "Accelerator affordance: availMem=${info.availMem} lowMemory=${info.lowMemory} " +
+                    "need=$need modelSize=$modelSizeBytes -> $ok"
+            )
+            ok
+        } catch (t: Throwable) {
+            Log.w(TAG, "canAffordAcceleratorLoad failed (${t.message}); allowing accelerator attempt")
+            true
+        }
     }
 
     private fun resolveModelPath(fd: Int, params: EngineConfig): String? {

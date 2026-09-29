@@ -16,7 +16,7 @@ class ContextImageSanitizationTest {
         // Simulate 460KB base64 string
         val dummyBase64 = "iVBORw0KGgoAAAANSUhEUgAA".repeat(15000)
         val imageMarkdown = "![astronaut](data:image/png;base64,$dummyBase64)"
-        val aiNode = tree.appendChild(userNode.id, "AI", imageMarkdown)
+        tree.appendChild(userNode.id, "AI", imageMarkdown)
 
         val totalTokens = tree.calculateActiveTokens()
         // If raw base64 chars were counted (360k / 4), this would be ~90,000 tokens!
@@ -35,5 +35,12 @@ class ContextImageSanitizationTest {
         assertTrue("Sanitized text should contain generated image descriptor", sanitized.contains("[Generated Image: \"A futuristic cyber city\"]"))
         assertTrue("Sanitized text should preserve surround text", sanitized.contains("Here is your render:"))
         assertTrue("Sanitized text should preserve surround text", sanitized.contains("Hope you like it!"))
+    }
+
+    @Test
+    fun `strips leading slash from historical user image turns`() {
+        assertEquals("a cat", InferenceCoordinator.sanitizeContextText("/image a cat"))
+        assertEquals("a tree", InferenceCoordinator.sanitizeContextText("/draw a tree"))
+        assertEquals("what color is the cat?", InferenceCoordinator.sanitizeContextText("what color is the cat?"))
     }
 }

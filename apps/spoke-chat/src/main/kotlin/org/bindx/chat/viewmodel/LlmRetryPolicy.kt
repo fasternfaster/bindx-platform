@@ -5,6 +5,10 @@ import org.bindx.core.Modality
 /**
  * Chat-side TEXT_LLM retry after BindX onError.
  * Initial attempt is silent; each retry shows [retryMessage].
+ *
+ * 508 (ERROR_PIPE_TRUNCATED) remains retryable for TEXT_LLM — it is a real
+ * truncate/mismatch signal. Hub must emit COMPLETE.completionTokens equal to
+ * CHUNK frames written (see PipedCallback.chunksWritten). Do not mask 508.
  */
 object LlmRetryPolicy {
     /** Number of retries after the first failed attempt (not counting the first try). */

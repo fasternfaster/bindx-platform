@@ -78,20 +78,32 @@ fun ChatMessageItem(
                                 modifier = Modifier.padding(bottom = 6.dp)
                             ) {
                                 for (att in node.attachments) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .background(Color(0xFF122238), RoundedCornerShape(8.dp))
-                                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(
-                                            if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
-                                            contentDescription = null,
-                                            tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(14.dp)
+                                    if (att.mimeType.startsWith("image/") && !att.uriString.isNullOrBlank()) {
+                                        ImagePreviewCard(
+                                            alt = att.name,
+                                            url = att.uriString!!,
+                                            detailLines = ImagePanelDetails.linesForUpload(
+                                                att.sourceKind,
+                                                att.sourceLabel,
+                                                att.name
+                                            )
                                         )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .background(Color(0xFF122238), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(
+                                                if (att.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
+                                                contentDescription = null,
+                                                tint = Color(0xFF80D8FF),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(att.name, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                                        }
                                     }
                                 }
                             }
@@ -295,10 +307,16 @@ fun ChatMessageItem(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(top = 4.dp, start = 2.dp)
                             ) {
-                                val seconds = node.latencyMs / 1000.0
+                                val loadMs = node.loadDurationMs
+                                val genMs = if (loadMs > 0L) (node.latencyMs - loadMs).coerceAtLeast(0L) else node.latencyMs
                                 val tpsStr = if (node.tokensPerSec > 0f) " • ⚡ %.1f t/s".format(node.tokensPerSec) else ""
+                                val metricsText = if (loadMs > 0L) {
+                                    "Load: %.2fs • Gen: %.2fs%s".format(loadMs / 1000.0, genMs / 1000.0, tpsStr)
+                                } else {
+                                    "⏱️ %.2fs%s".format(genMs / 1000.0, tpsStr)
+                                }
                                 Text(
-                                    text = "⏱️ %.2fs%s".format(seconds, tpsStr),
+                                    text = metricsText,
                                     fontSize = 11.sp,
                                     color = Color(0xFF78909C),
                                     fontWeight = FontWeight.Normal
