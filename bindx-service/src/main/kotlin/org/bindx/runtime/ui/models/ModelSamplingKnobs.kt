@@ -31,8 +31,12 @@ import kotlin.math.roundToInt
 internal fun ModelSamplingKnobs(
     maxTokens: Float,
     onMaxTokensChange: (Float) -> Unit,
+    maxTokensImportant: Boolean,
+    onMaxTokensImportantChange: (Boolean) -> Unit,
     temperature: Float,
     onTemperatureChange: (Float) -> Unit,
+    temperatureImportant: Boolean,
+    onTemperatureImportantChange: (Boolean) -> Unit,
     topK: Float,
     onTopKChange: (Float) -> Unit,
     topP: Float,
@@ -63,6 +67,7 @@ internal fun ModelSamplingKnobs(
             Text("Default: ${ModelTuningPrefs.DEFAULT_MAX_TOKENS}", fontSize = 10.sp, color = Color(0xFF81C784))
             Text("32K", fontSize = 10.sp, color = Color.Gray)
         }
+        ImportantLockRow(checked = maxTokensImportant, onCheckedChange = onMaxTokensImportantChange)
     }
 
     Column {
@@ -108,6 +113,7 @@ internal fun ModelSamplingKnobs(
                         )
                     )
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TEMPERATURE}", fontSize = 11.sp, color = Color.Gray)
+                    ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
                 }
 
                 Column {

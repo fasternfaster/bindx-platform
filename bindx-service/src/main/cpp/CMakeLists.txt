@@ -164,29 +164,36 @@ add_dependencies(bindx_llama bindx_whisper_so)
 add_dependencies(bindx_qnn bindx_whisper_so)
 
 # Isolated stable-diffusion.cpp JNI (.so)
-set(SD_JNI_SRC ${CMAKE_CURRENT_SOURCE_DIR}/sd_jni)
-set(SD_JNI_BIN ${CMAKE_BINARY_DIR}/sd-jni-${ANDROID_ABI})
-set(SD_JNI_SO ${SD_JNI_BIN}/libbindx_sd.so)
-add_custom_target(bindx_sd_so ALL
-    COMMAND ${CMAKE_COMMAND}
-        -G "${CMAKE_GENERATOR}"
-        -S ${SD_JNI_SRC}
-        -B ${SD_JNI_BIN}
-        -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
-        -DANDROID_ABI=${ANDROID_ABI}
-        -DANDROID_PLATFORM=android-28
-        -DANDROID_NDK=${ANDROID_NDK}
-        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-        -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
-        -DANDROID_STL=c++_static
-    COMMAND ${CMAKE_COMMAND} --build ${SD_JNI_BIN} --parallel 4 --config "${CMAKE_BUILD_TYPE}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        ${SD_JNI_SO}
-        "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libbindx_sd.so"
-    COMMENT "Building isolated libbindx_sd.so"
-    USES_TERMINAL
-    VERBATIM
-)
-add_dependencies(bindx_llama bindx_sd_so)
-add_dependencies(bindx_qnn bindx_sd_so)
+# BINDX_BUILD_SD defaults OFF: pause Vulkan SD + nested KleidiAI (Windows path-length).
+# Re-enable via gradle.properties bindx.buildSd=true (passes -DBINDX_BUILD_SD=ON).
+option(BINDX_BUILD_SD "Build isolated libbindx_sd.so (Vulkan stable-diffusion.cpp)" OFF)
+if(BINDX_BUILD_SD)
+    set(SD_JNI_SRC ${CMAKE_CURRENT_SOURCE_DIR}/sd_jni)
+    set(SD_JNI_BIN ${CMAKE_BINARY_DIR}/sd-jni-${ANDROID_ABI})
+    set(SD_JNI_SO ${SD_JNI_BIN}/libbindx_sd.so)
+    add_custom_target(bindx_sd_so ALL
+        COMMAND ${CMAKE_COMMAND}
+            -G "${CMAKE_GENERATOR}"
+            -S ${SD_JNI_SRC}
+            -B ${SD_JNI_BIN}
+            -DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
+            -DANDROID_ABI=${ANDROID_ABI}
+            -DANDROID_PLATFORM=android-28
+            -DANDROID_NDK=${ANDROID_NDK}
+            -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+            -DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}
+            -DANDROID_STL=c++_static
+        COMMAND ${CMAKE_COMMAND} --build ${SD_JNI_BIN} --parallel 4 --config "${CMAKE_BUILD_TYPE}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${SD_JNI_SO}
+            "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libbindx_sd.so"
+        COMMENT "Building isolated libbindx_sd.so"
+        USES_TERMINAL
+        VERBATIM
+    )
+    add_dependencies(bindx_llama bindx_sd_so)
+    add_dependencies(bindx_qnn bindx_sd_so)
+else()
+    message(STATUS "BINDX_BUILD_SD=OFF: skipping libbindx_sd.so (Vulkan SD / nested KleidiAI)")
+endif()

@@ -15,6 +15,9 @@ import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import kotlinx.coroutines.flow.first
 import org.bindx.core.InferenceRequest
+import org.bindx.core.ImageGenerationParams
+import org.bindx.core.InferenceAck
+import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -174,7 +177,7 @@ class TestControlReceiver : BroadcastReceiver() {
                                 requestId = "ipc-binder-test-${System.currentTimeMillis()}",
                                 prompt = testPrompt,
                                 modality = org.bindx.core.Modality.TEXT_LLM,
-                                maxTokens = 1
+                                textParams = TextGenerationParams(maxTokens = 1)
                             )
 
                             val effectiveRequest = if (TextPipeHelper.shouldUsePipe(testPrompt)) {
@@ -226,6 +229,9 @@ class TestControlReceiver : BroadcastReceiver() {
                                             override fun onConsentRequired(consentIntent: Intent?) {
                                                 Log.i("TC-IPC-002", "Test 3 Binder: consent")
                                                 resultLatch.countDown()
+                                            }
+                                            override fun onParamsAcknowledged(ack: InferenceAck?) {
+                                                Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                                             }
                                         }
                                         val pfd = service.streamInference(effectiveRequest, callback)
@@ -872,13 +878,19 @@ class TestControlReceiver : BroadcastReceiver() {
                 val cfgExtra = intent.getFloatExtra("cfg", 0f)
                 val seedExtra = intent.getLongExtra("seed", 0L)
                 val negPromptExtra = intent.getStringExtra("negativePrompt")
-                if (!modelId.isNullOrBlank()) {
-                    val prefsEditor = org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context).edit()
-                    if (stepsExtra > 0) prefsEditor.putInt(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionStepsKey(modelId), stepsExtra)
-                    if (cfgExtra > 0f) prefsEditor.putFloat(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionCfgKey(modelId), cfgExtra)
-                    if (seedExtra > 0L) prefsEditor.putLong(org.bindx.runtime.ui.models.ModelTuningPrefs.diffusionSeedKey(modelId), seedExtra)
-                    if (!negPromptExtra.isNullOrBlank()) prefsEditor.putString(org.bindx.runtime.ui.models.ModelTuningPrefs.negativePromptKey(modelId), negPromptExtra)
-                    prefsEditor.apply()
+                // ENG-05.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
+                val imageParamsExtra = if (
+                    modality == Modality.TEXT_TO_IMAGE &&
+                    (stepsExtra > 0 || cfgExtra > 0f || seedExtra > 0L || !negPromptExtra.isNullOrBlank())
+                ) {
+                    ImageGenerationParams(
+                        steps = stepsExtra,
+                        cfgScale = cfgExtra,
+                        seed = seedExtra,
+                        negativePrompt = negPromptExtra
+                    )
+                } else {
+                    null
                 }
                 Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra")
                 val pendingResult = goAsync()
@@ -930,7 +942,8 @@ class TestControlReceiver : BroadcastReceiver() {
                             modality = modality,
                             preferredModelId = modelId,
                             allowCloudFallback = false,
-                            maxTokens = maxTokens
+                            textParams = TextGenerationParams(maxTokens = maxTokens),
+                            imageParams = imageParamsExtra
                         )
                         mappedFrame = if (attachFrame && modality == Modality.TEXT_LLM) {
                             val rgba = rgba(8, 8)
@@ -952,6 +965,9 @@ class TestControlReceiver : BroadcastReceiver() {
                             }
                             override fun onConsentRequired(consentIntent: Intent?) {
                                 Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
+                            }
+                            override fun onParamsAcknowledged(ack: InferenceAck?) {
+                                Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                             }
                         }
                         val pipe = TokenPipeHelper.createPipe()
@@ -1038,7 +1054,7 @@ class TestControlReceiver : BroadcastReceiver() {
                     requestId = "ipc-frame-${System.currentTimeMillis()}",
                     prompt = "frame",
                     modality = Modality.TEXT_LLM,
-                    maxTokens = 1
+                    textParams = TextGenerationParams(maxTokens = 1)
                 ),
                 small,
                 8,
@@ -1079,6 +1095,9 @@ class TestControlReceiver : BroadcastReceiver() {
                             }
                             override fun onConsentRequired(consentIntent: Intent?) {
                                 resultLatch.countDown()
+                            }
+                            override fun onParamsAcknowledged(ack: InferenceAck?) {
+                                Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                             }
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)

@@ -173,4 +173,5 @@ Hierarchical system prompt layering (`AST-06.1` [![](https://img.shields.io/badg
 2.  **Per-App Override:** Configured per spoke in BindX Settings.
 3.  **Spoke Request:** Custom prompt passed dynamically in `InferenceRequest`.
 *   **Precedence Hierarchy:** Spoke Request -> Per-App Override -> Per-Model Default -> Engine Default.
+*   **Cross-reference (inference params vs system prompts):** Inference *sampling/diffusion* dials use a different governance model — **User → App → Hub** with per-dial **Important!** Hub final-say (`ENG-05.2.3` / `IPC-01.1.1`). That model does **not** silently rewrite this AST-06 prompt stack. Prompt-stack reconciliation with the inference-param precedence may be considered later; until then treat AST-06 (prompts) and ENG-05.2.3 (params) as parallel policies.
 *   **Voice Mode System Hint (`AST-06.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2) In interactive voice mode, `VOICE_MODE_SYSTEM_HINT` asks the model for answer-first, concise spoken prose (avoiding think-tag coaching).

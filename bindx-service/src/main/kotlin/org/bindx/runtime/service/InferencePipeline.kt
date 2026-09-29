@@ -11,7 +11,12 @@ import org.bindx.core.BindXError
 import org.bindx.core.ExecutionMode
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceAckReason
+import org.bindx.core.ImageGenerationParams
+import org.bindx.core.TextGenerationParams
 import org.bindx.core.Modality
+import org.bindx.core.ModelTier
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -41,7 +46,7 @@ class InferencePipeline(
     private val TAG = "InferencePipeline"
     private val app by lazy { context.applicationContext as BindXApplication }
     private val activeJobs = ConcurrentHashMap<String, Job>()
-    /** Single-flight TTS: duplicate prompts were synthesizing twice → memory thrash / gibberish. */
+    /** Single-flight TTS: duplicate prompts were synthesizing twice -> memory thrash / gibberish. */
     private val ttsJobs = ConcurrentHashMap<String, Job>()
     @Volatile private var activeTtsRequestId: String? = null
     /** Last voice whose OrtSession we are keeping warm (same-voice multi-chunk speak). */
@@ -108,6 +113,12 @@ class PipedCallback(
         TokenPipeHelper.closePipe(tokenPipe)
         try {
             callback.onError(errorCode, errorMessage)
+        } catch (_: Exception) {}
+    }
+
+    fun onParamsAcknowledged(ack: InferenceAck) {
+        try {
+            callback.onParamsAcknowledged(ack)
         } catch (_: Exception) {}
     }
 }
@@ -357,7 +368,11 @@ class PipedCallback(
                     val nThreads = ModelTuningPrefs.resolveThreads(tuningPrefs, selectedModel.modelId)
                     val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, selectedModel.modelId)
                     val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, selectedModel.modelId)
-                    val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, selectedModel.modelId, request.temperature)
+                    val temperature = ModelTuningPrefs.resolveTemperature(
+                        tuningPrefs,
+                        selectedModel.modelId,
+                        request.textParams?.temperature
+                    ).value
                     val format = when {
                         selectedModel.fileUriString.endsWith(".litertlm", ignoreCase = true) ||
                         selectedModel.fileUriString.endsWith(".tflite", ignoreCase = true) ->
@@ -417,13 +432,31 @@ class PipedCallback(
         var completionTokens = 0
         val prompt = request.prompt
 
-        // Hub Model Tuning prefs (per modelId) — temperature / maxTokens / top_k / top_p
+        // Hub Model Tuning prefs (per modelId) — App->Hub + Important! (ENG-05.2.3)
         val modelId = selectedModel?.modelId
-        val maxTokens = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, request.maxTokens)
-        val temperature = ModelTuningPrefs.resolveTemperature(tuningPrefs, modelId, request.temperature)
+        val askedText = request.textParams
+        val resolvedMax = ModelTuningPrefs.resolveMaxTokens(tuningPrefs, modelId, askedText?.maxTokens)
+        val resolvedTemp = ModelTuningPrefs.resolveTemperature(tuningPrefs, modelId, askedText?.temperature)
+        val maxTokens = resolvedMax.value
+        val temperature = resolvedTemp.value
+        val applyChatTemplate = askedText?.applyChatTemplate ?: true
         val topK = ModelTuningPrefs.resolveTopK(tuningPrefs, modelId)
         val topP = ModelTuningPrefs.resolveTopP(tuningPrefs, modelId)
-        Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=${request.applyChatTemplate}")
+        Log.i(TAG, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=$applyChatTemplate")
+        emitInferenceAckIfNeeded(
+            callback = callback,
+            request = request,
+            selectedModelId = modelId,
+            selectedModelTier = selectedModel?.tier,
+            textResolutions = listOf(resolvedMax to "maxTokens", resolvedTemp to "temperature"),
+            imageResolutions = emptyList(),
+            providedText = TextGenerationParams(
+                temperature = temperature,
+                maxTokens = maxTokens,
+                applyChatTemplate = applyChatTemplate
+            ),
+            providedImage = null
+        )
 
         val batcher = AdaptiveTokenMicroBatcher { chunk ->
             try {
@@ -456,7 +489,7 @@ class PipedCallback(
         if (frame != null) {
             Log.i(TAG, "TEST_ENG_12_3_FRAME ${frame.width}x${frame.height}")
         }
-        if (request.applyChatTemplate && activeLlama != null && activeLlama.getChatTemplate() == null) {
+        if (applyChatTemplate && activeLlama != null && activeLlama.getChatTemplate() == null) {
             Log.e(TAG, "Model lacks embedded chat template and standard control tokens in vocabulary")
             callback.onError(
                 BindXError.ERROR_INTERNAL,
@@ -494,7 +527,7 @@ class PipedCallback(
                             frame = frame?.pixels,
                             frameWidth = frame?.width ?: 0,
                             frameHeight = frame?.height ?: 0,
-                            applyChatTemplate = request.applyChatTemplate
+                            applyChatTemplate = applyChatTemplate
                         ) { token ->
                             generatedAny = true
                             responseBuilder.append(token)
@@ -700,10 +733,43 @@ class PipedCallback(
         }
 
         val tuningPrefs = ModelTuningPrefs.prefs(context)
-        val steps = ModelTuningPrefs.resolveDiffusionSteps(tuningPrefs, selectedModel.modelId)
-        val cfgScale = ModelTuningPrefs.resolveDiffusionCfg(tuningPrefs, selectedModel.modelId)
-        val negativePrompt = ModelTuningPrefs.resolveNegativePrompt(tuningPrefs, selectedModel.modelId)
-        val seed = ModelTuningPrefs.resolveDiffusionSeed(tuningPrefs, selectedModel.modelId)
+        val askedImage = request.imageParams
+        val resolvedSteps = ModelTuningPrefs.resolveDiffusionStepsDetailed(
+            tuningPrefs, selectedModel.modelId, askedImage?.steps ?: 0
+        )
+        val resolvedCfg = ModelTuningPrefs.resolveDiffusionCfgDetailed(
+            tuningPrefs, selectedModel.modelId, askedImage?.cfgScale ?: 0f
+        )
+        val resolvedNeg = ModelTuningPrefs.resolveNegativePromptDetailed(
+            tuningPrefs, selectedModel.modelId, askedImage?.negativePrompt
+        )
+        val resolvedSeed = ModelTuningPrefs.resolveDiffusionSeedDetailed(
+            tuningPrefs, selectedModel.modelId, askedImage?.seed ?: 0L
+        )
+        val steps = resolvedSteps.value
+        val cfgScale = resolvedCfg.value
+        val negativePrompt = resolvedNeg.value
+        val seed = resolvedSeed.value
+        emitInferenceAckIfNeeded(
+            callback = callback,
+            request = request,
+            selectedModelId = selectedModel.modelId,
+            selectedModelTier = selectedModel.tier,
+            textResolutions = emptyList(),
+            imageResolutions = listOf(
+                resolvedSteps to "steps",
+                resolvedCfg to "cfgScale",
+                resolvedSeed to "seed",
+                resolvedNeg to "negativePrompt"
+            ),
+            providedText = null,
+            providedImage = ImageGenerationParams(
+                steps = steps,
+                cfgScale = cfgScale,
+                seed = seed,
+                negativePrompt = negativePrompt
+            )
+        )
 
         val isQnn = selectedModel.fileUriString.endsWith(".bin", ignoreCase = true) ||
             selectedModel.fileUriString.contains("qnn", ignoreCase = true) ||
@@ -749,6 +815,16 @@ class PipedCallback(
                 null
             }
         } else {
+            if (!org.bindx.runtime.engine.StableDiffusionEngine.isNativeAvailable) {
+                try { fdToClose?.close() } catch (_: Exception) {}
+                activeJobs.remove(request.requestId)
+                callback.onError(
+                    BindXError.ERROR_INTERNAL,
+                    "Vulkan Stable Diffusion native is paused (bindx.buildSd=false). Use a QNN image model, or set bindx.buildSd=true and rebuild."
+                )
+                return
+            }
+
             val nThreads = ModelTuningPrefs.resolveThreads(
                 tuningPrefs,
                 selectedModel.modelId,
@@ -882,7 +958,7 @@ class PipedCallback(
         // Keep OrtSession warm across sentence chunks of the same voice.
         // Unload only: new LLM loadModel, idle timeout, cancel, voice change, or invalidate-on-failure.
         if (warmTtsModelId != null && warmTtsModelId != modelId) {
-            Log.i(TAG, "TTS voice change $warmTtsModelId → $modelId; unloading previous session")
+            Log.i(TAG, "TTS voice change $warmTtsModelId -> $modelId; unloading previous session")
             try { app.onnxEngine.unload(warmTtsModelId!!) } catch (_: Exception) {}
             warmTtsModelId = null
         }
@@ -1148,6 +1224,77 @@ class PipedCallback(
         }
         return raw
     }
+
+    /**
+     * Emit [IInferenceCallback.onParamsAcknowledged] when asked!=provided for params or model/tier.
+     * Safe no-op when nothing differs. ENG-05.2.3.
+     */
+    private fun emitInferenceAckIfNeeded(
+        callback: PipedCallback,
+        request: InferenceRequest,
+        selectedModelId: String?,
+        selectedModelTier: String?,
+        textResolutions: List<Pair<ModelTuningPrefs.ResolvedScalar<*>, String>>,
+        imageResolutions: List<Pair<ModelTuningPrefs.ResolvedScalar<*>, String>>,
+        providedText: TextGenerationParams?,
+        providedImage: ImageGenerationParams?
+    ) {
+        val reasons = linkedSetOf<String>()
+        val details = mutableListOf<String>()
+
+        val askedModel = request.preferredModelId?.takeIf { it.isNotBlank() }
+        if (askedModel != null && selectedModelId != null && askedModel != selectedModelId) {
+            reasons += InferenceAckReason.MODEL_SUBSTITUTION
+            details += "model $askedModel -> $selectedModelId"
+        }
+        val askedTier = request.minTier.takeIf { it.isNotBlank() && it != ModelTier.NANO }
+        // Soft note when hub could not honor a higher tier request (substitution path already covers model id)
+        if (askedTier != null && selectedModelTier != null &&
+            !ModelTier.satisfies(selectedModelTier, askedTier) &&
+            InferenceAckReason.MODEL_SUBSTITUTION !in reasons
+        ) {
+            reasons += InferenceAckReason.MODEL_SUBSTITUTION
+            details += "tier $askedTier -> $selectedModelTier"
+        }
+
+        fun consider(res: ModelTuningPrefs.ResolvedScalar<*>, label: String) {
+            if (res.importantOverride) {
+                reasons += InferenceAckReason.IMPORTANT_OVERRIDE
+                reasons += InferenceAckReason.HUB_FINAL_SAY
+                details += "$label Important! Hub lock (asked=${res.asked} -> ${res.value})"
+            } else if (res.clamped) {
+                reasons += InferenceAckReason.CLAMPED
+                details += "$label clamped (asked=${res.asked} -> ${res.value})"
+            } else if (res.differsFromAsked) {
+                reasons += InferenceAckReason.HUB_FINAL_SAY
+                details += "$label Hub value used (asked=${res.asked} -> ${res.value})"
+            }
+        }
+        textResolutions.forEach { (r, n) -> consider(r, n) }
+        imageResolutions.forEach { (r, n) -> consider(r, n) }
+
+        if (reasons.isEmpty()) return
+
+        val ack = InferenceAck(
+            requestId = request.requestId,
+            reasons = reasons.joinToString(","),
+            message = details.joinToString("; ").ifBlank { "Hub adjusted inference parameters" },
+            askedModelId = askedModel,
+            providedModelId = selectedModelId,
+            askedMinTier = request.minTier,
+            providedModelTier = selectedModelTier,
+            askedTextParams = request.textParams,
+            providedTextParams = providedText,
+            askedImageParams = request.imageParams,
+            providedImageParams = providedImage
+        )
+        try {
+            callback.onParamsAcknowledged(ack)
+            Log.i(TAG, "PARAMS_ACK requestId=${ack.requestId} reasons=${ack.reasons} msg=${ack.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "onParamsAcknowledged failed: ${e.message}")
+        }
+    }
 }
 
 /**
@@ -1243,4 +1390,6 @@ class AdaptiveTokenMicroBatcher(
             }
         }
     }
+
+
 }

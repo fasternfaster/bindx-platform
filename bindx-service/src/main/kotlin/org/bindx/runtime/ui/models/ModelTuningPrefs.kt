@@ -5,7 +5,12 @@ import android.content.SharedPreferences
 
 /**
  * Per-model tuning SharedPreferences (`ai_hub_model_tuning`).
- * Keys mirror [ModelTuningSheet] — n_ctx / threads plus Edge Gallery–class sampling.
+ * Keys mirror [ModelTuningSheet] — n_ctx / threads plus Edge Gallery–class sampling
+ * and diffusion dials with per-dial **Important!** Hub-lock flags (ENG-05.2.3).
+ *
+ * Inference-param precedence (spec): **User → App → Hub**, with Important! as Hub final-say.
+ * User-layer prefs are not wired in code yet — resolvers implement **App → Hub** plus Important
+ * override; User remains a documented future layer above App.
  */
 object ModelTuningPrefs {
     const val PREFS_NAME = "ai_hub_model_tuning"
@@ -34,6 +39,16 @@ object ModelTuningPrefs {
     fun tempKey(modelId: String) = "temp_$modelId"
     fun accelKey(modelId: String) = "accel_$modelId"
 
+    // Important! Hub-lock flags (per dial)
+    fun maxTokensImportantKey(modelId: String) = "max_tokens_important_$modelId"
+    fun tempImportantKey(modelId: String) = "temp_important_$modelId"
+    fun topKImportantKey(modelId: String) = "top_k_important_$modelId"
+    fun topPImportantKey(modelId: String) = "top_p_important_$modelId"
+    fun diffusionStepsImportantKey(modelId: String) = "diff_steps_important_$modelId"
+    fun diffusionCfgImportantKey(modelId: String) = "diff_cfg_important_$modelId"
+    fun diffusionSeedImportantKey(modelId: String) = "diff_seed_important_$modelId"
+    fun negativePromptImportantKey(modelId: String) = "diff_neg_important_$modelId"
+
     fun resolveAccelerationPreference(prefs: SharedPreferences, modelId: String?): org.bindx.runtime.engine.AccelerationPreference {
         if (modelId != null && prefs.contains(accelKey(modelId))) {
             val name = prefs.getString(accelKey(modelId), org.bindx.runtime.engine.AccelerationPreference.AUTO.name)
@@ -46,22 +61,115 @@ object ModelTuningPrefs {
         return org.bindx.runtime.engine.AccelerationPreference.AUTO
     }
 
-    /** Resolved max tokens: Hub prefs if saved for [modelId], else [requestMax] if >0, else default. */
-    fun resolveMaxTokens(prefs: SharedPreferences, modelId: String?, requestMax: Int): Int {
+    /**
+     * Single dial resolution outcome for ack emission.
+     * [asked] is the app-requested value before clamp (null if unset).
+     */
+    data class ResolvedScalar<T>(
+        val value: T,
+        val asked: T? = null,
+        val important: Boolean = false,
+        val clamped: Boolean = false,
+        val importantOverride: Boolean = false
+    ) {
+        val differsFromAsked: Boolean
+            get() = asked != null && asked != value
+    }
+
+    /**
+     * Pure App→Hub + Important! resolution for comparable dials (JVM-testable).
+     * [asked] null = unset. When [important], Hub [hubValue] always wins.
+     */
+    fun <T : Comparable<T>> resolveComparableDial(
+        hubValue: T,
+        asked: T?,
+        important: Boolean,
+        clamp: ((T) -> T)? = null
+    ): ResolvedScalar<T> {
+        if (important) {
+            val override = asked != null && (clamp?.invoke(asked) ?: asked) != hubValue
+            return ResolvedScalar(hubValue, asked, important = true, importantOverride = override)
+        }
+        if (asked != null) {
+            val provided = clamp?.invoke(asked) ?: asked
+            return ResolvedScalar(provided, asked, clamped = provided != asked)
+        }
+        return ResolvedScalar(hubValue)
+    }
+
+    fun resolveIntDial(
+        hubValue: Int,
+        asked: Int?,
+        important: Boolean,
+        min: Int,
+        max: Int
+    ): ResolvedScalar<Int> = resolveComparableDial(hubValue, asked, important) { it.coerceIn(min, max) }
+
+    fun resolveFloatDial(
+        hubValue: Float,
+        asked: Float?,
+        important: Boolean,
+        min: Float,
+        max: Float
+    ): ResolvedScalar<Float> = resolveComparableDial(hubValue, asked, important) { it.coerceIn(min, max) }
+
+    fun resolveStringDial(
+        hubValue: String,
+        asked: String?,
+        important: Boolean
+    ): ResolvedScalar<String> = resolveComparableDial(hubValue, asked, important, clamp = null)
+
+    fun resolveLongDial(
+        hubValue: Long,
+        asked: Long?,
+        important: Boolean
+    ): ResolvedScalar<Long> = resolveComparableDial(hubValue, asked, important, clamp = null)
+
+    private fun hubMaxTokens(prefs: SharedPreferences, modelId: String?): Int {
         if (modelId != null && prefs.contains(maxTokensKey(modelId))) {
             return prefs.getInt(maxTokensKey(modelId), DEFAULT_MAX_TOKENS)
                 .coerceIn(MAX_TOKENS_MIN, MAX_TOKENS_MAX)
         }
-        return if (requestMax > 0) requestMax.coerceIn(MAX_TOKENS_MIN, MAX_TOKENS_MAX) else DEFAULT_MAX_TOKENS
+        return DEFAULT_MAX_TOKENS
     }
 
-    fun resolveTemperature(prefs: SharedPreferences, modelId: String?, requestTemp: Float): Float {
+    private fun hubTemperature(prefs: SharedPreferences, modelId: String?): Float {
         if (modelId != null && prefs.contains(tempKey(modelId))) {
             return prefs.getFloat(tempKey(modelId), DEFAULT_TEMPERATURE)
                 .coerceIn(TEMP_MIN, TEMP_MAX)
         }
-        return requestTemp.coerceIn(TEMP_MIN, TEMP_MAX)
+        return DEFAULT_TEMPERATURE
     }
+
+    /**
+     * App → Hub unless Important! (Hub final-say).
+     * [requestMax] null or <=0 = unset.
+     */
+    fun resolveMaxTokens(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestMax: Int?
+    ): ResolvedScalar<Int> {
+        val important = modelId != null && prefs.getBoolean(maxTokensImportantKey(modelId), false)
+        val hub = hubMaxTokens(prefs, modelId)
+        val asked = requestMax?.takeIf { it > 0 }
+        return resolveIntDial(hub, asked, important, MAX_TOKENS_MIN, MAX_TOKENS_MAX)
+    }
+
+    /** Convenience: Int requestMax from legacy call sites (0 = unset). */
+    fun resolveMaxTokens(prefs: SharedPreferences, modelId: String?, requestMax: Int): Int =
+        resolveMaxTokens(prefs, modelId, requestMax.takeIf { it > 0 }).value
+
+    fun resolveTemperature(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestTemp: Float?
+    ): ResolvedScalar<Float> {
+        val important = modelId != null && prefs.getBoolean(tempImportantKey(modelId), false)
+        val hub = hubTemperature(prefs, modelId)
+        return resolveFloatDial(hub, requestTemp, important, TEMP_MIN, TEMP_MAX)
+    }
+
 
     fun resolveTopK(prefs: SharedPreferences, modelId: String?): Int {
         if (modelId != null && prefs.contains(topKKey(modelId))) {
@@ -108,8 +216,7 @@ object ModelTuningPrefs {
     fun diffusionSeedKey(modelId: String) = "diff_seed_$modelId"
     fun negativePromptKey(modelId: String) = "diff_neg_$modelId"
 
-    fun resolveDiffusionSteps(prefs: SharedPreferences, modelId: String?, requestSteps: Int = 0): Int {
-        if (requestSteps > 0) return requestSteps.coerceIn(DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
+    private fun hubDiffusionSteps(prefs: SharedPreferences, modelId: String?): Int {
         if (modelId != null && prefs.contains(diffusionStepsKey(modelId))) {
             return prefs.getInt(diffusionStepsKey(modelId), DEFAULT_DIFFUSION_STEPS)
                 .coerceIn(DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
@@ -117,8 +224,7 @@ object ModelTuningPrefs {
         return DEFAULT_DIFFUSION_STEPS
     }
 
-    fun resolveDiffusionCfg(prefs: SharedPreferences, modelId: String?, requestCfg: Float = 0f): Float {
-        if (requestCfg > 0f) return requestCfg.coerceIn(DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
+    private fun hubDiffusionCfg(prefs: SharedPreferences, modelId: String?): Float {
         if (modelId != null && prefs.contains(diffusionCfgKey(modelId))) {
             return prefs.getFloat(diffusionCfgKey(modelId), DEFAULT_DIFFUSION_CFG)
                 .coerceIn(DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
@@ -126,19 +232,78 @@ object ModelTuningPrefs {
         return DEFAULT_DIFFUSION_CFG
     }
 
-    fun resolveDiffusionSeed(prefs: SharedPreferences, modelId: String?, requestSeed: Long = 0L): Long {
-        if (requestSeed > 0L) return requestSeed
+    private fun hubDiffusionSeed(prefs: SharedPreferences, modelId: String?): Long {
         if (modelId != null && prefs.contains(diffusionSeedKey(modelId))) {
             return prefs.getLong(diffusionSeedKey(modelId), DEFAULT_DIFFUSION_SEED)
         }
         return DEFAULT_DIFFUSION_SEED
     }
 
-    fun resolveNegativePrompt(prefs: SharedPreferences, modelId: String?, requestNeg: String? = null): String {
-        if (!requestNeg.isNullOrBlank()) return requestNeg
+    private fun hubNegativePrompt(prefs: SharedPreferences, modelId: String?): String {
         if (modelId != null && prefs.contains(negativePromptKey(modelId))) {
             return prefs.getString(negativePromptKey(modelId), DEFAULT_NEGATIVE_PROMPT) ?: DEFAULT_NEGATIVE_PROMPT
         }
         return DEFAULT_NEGATIVE_PROMPT
     }
+
+    /**
+     * App request → Hub prefs unless Important! checked (Hub always wins).
+     * [requestSteps] 0 / unset = fall through to Hub.
+     * Future: User layer sits above App when system user prefs exist.
+     */
+    fun resolveDiffusionStepsDetailed(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestSteps: Int = 0
+    ): ResolvedScalar<Int> {
+        val important = modelId != null && prefs.getBoolean(diffusionStepsImportantKey(modelId), false)
+        val hub = hubDiffusionSteps(prefs, modelId)
+        val asked = requestSteps.takeIf { it > 0 }
+        return resolveIntDial(hub, asked, important, DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
+    }
+
+    fun resolveDiffusionSteps(prefs: SharedPreferences, modelId: String?, requestSteps: Int = 0): Int =
+        resolveDiffusionStepsDetailed(prefs, modelId, requestSteps).value
+
+    fun resolveDiffusionCfgDetailed(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestCfg: Float = 0f
+    ): ResolvedScalar<Float> {
+        val important = modelId != null && prefs.getBoolean(diffusionCfgImportantKey(modelId), false)
+        val hub = hubDiffusionCfg(prefs, modelId)
+        val asked = requestCfg.takeIf { it > 0f }
+        return resolveFloatDial(hub, asked, important, DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
+    }
+
+    fun resolveDiffusionCfg(prefs: SharedPreferences, modelId: String?, requestCfg: Float = 0f): Float =
+        resolveDiffusionCfgDetailed(prefs, modelId, requestCfg).value
+
+    fun resolveDiffusionSeedDetailed(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestSeed: Long = 0L
+    ): ResolvedScalar<Long> {
+        val important = modelId != null && prefs.getBoolean(diffusionSeedImportantKey(modelId), false)
+        val hub = hubDiffusionSeed(prefs, modelId)
+        val asked = requestSeed.takeIf { it > 0L }
+        return resolveLongDial(hub, asked, important)
+    }
+
+    fun resolveDiffusionSeed(prefs: SharedPreferences, modelId: String?, requestSeed: Long = 0L): Long =
+        resolveDiffusionSeedDetailed(prefs, modelId, requestSeed).value
+
+    fun resolveNegativePromptDetailed(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestNeg: String? = null
+    ): ResolvedScalar<String> {
+        val important = modelId != null && prefs.getBoolean(negativePromptImportantKey(modelId), false)
+        val hub = hubNegativePrompt(prefs, modelId)
+        val asked = requestNeg?.takeIf { it.isNotBlank() }
+        return resolveStringDial(hub, asked, important)
+    }
+
+    fun resolveNegativePrompt(prefs: SharedPreferences, modelId: String?, requestNeg: String? = null): String =
+        resolveNegativePromptDetailed(prefs, modelId, requestNeg).value
 }

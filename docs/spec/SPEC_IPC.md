@@ -6,19 +6,19 @@ The standard Android Binder transaction buffer is shared across all ongoing IPC 
 BindX enforces a strict 4-lane transport architecture, separating control signals from streaming data:
 
 ```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Lane 1: Control Lane                            │
-│           Standard Synchronous AIDL (< 1 KB payloads, < 5ms)           │
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 2: Text Streaming Lane                        │
-│      POSIX Pipes (ParcelFileDescriptor.createPipe()) - Unlimited Tokens│
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 3: Vision Frame Lane                          │
-│        SharedMemory (ashmem) Zero-Copy Bitmaps (PROT_READ)             │
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 4: Audio Chunk Lane                           │
-│      16 kHz 16-bit Mono PCM Sliding Buffers (IAudioStreamCallback)     │
-└────────────────────────────────────────────────────────────────────────┘
+â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
+â”‚                        Lane 1: Control Lane                            â”‚
+â”‚           Standard Synchronous AIDL (< 1 KB payloads, < 5ms)           â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚                     Lane 2: Text Streaming Lane                        â”‚
+â”‚      POSIX Pipes (ParcelFileDescriptor.createPipe()) - Unlimited Tokensâ”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚                     Lane 3: Vision Frame Lane                          â”‚
+â”‚        SharedMemory (ashmem) Zero-Copy Bitmaps (PROT_READ)             â”‚
+â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
+â”‚                     Lane 4: Audio Chunk Lane                           â”‚
+â”‚      16 kHz 16-bit Mono PCM Sliding Buffers (IAudioStreamCallback)     â”‚
+â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
 ```
 
 > **Diagram Alt-Text:**  
@@ -28,6 +28,12 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
 
 ## 2. Lane 1: Control Lane (`IPC-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01)
 *   **Synchronous AIDL Primitives (`IPC-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1) Client connection lifecycle, capability queries (`getSystemCapabilityManifest`), model metadata queries, cancellation signals, and error status handshakes. Defined in `:core-aidl` and consumed via `:hub-client-sdk`. Payload constraint < 1 KB; execution latency < 5ms.
+*   **Inference Parameter Bags & Asked≠Provided Ack (`IPC-01.1.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1) / `ENG-05.2.3`):** Control-lane `InferenceRequest` is a thin envelope. Modality knobs ride in nested parcelables `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_ENG.md`](SPEC_ENG.md) §6 / `ENG-05.2.3` for bag fields and dial semantics).
+    *   **Precedence:** Resolved dials follow **User â†’ App â†’ Hub**. Per-dial **Important!** in Hub Manager Model Tuning is Hub final-say for that dial. The User layer is specified but not wired yet; shipping resolvers implement App â†’ Hub + Important!.
+    *   **Asked â‰  provided:** When the value the app asked for is not what Hub provides, Hub emits `IInferenceCallback.onParamsAcknowledged(in InferenceAck ack)` (SDK: `InferenceEvent.ParamsAcknowledged`). Reason codes and examples live in SPEC_ENG `ENG-05.2.3`: `CLAMPED`, `IMPORTANT_OVERRIDE`, `MODEL_SUBSTITUTION`, `HUB_FINAL_SAY`.
+    *   **Who the ack protects:** The callback is primarily a **shield for app developers** so they can explain performance or quality when Hub/engine overrode a request their app cannot control. Surfacing a notice to the *end user* is **case-by-case**â€”not required on every ack.
+    *   `allowCloudFallback` stays a placeholder.
+
 *   **Lifecycle State Notifications (`IPC-01.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-2) Extends `IInferenceCallback.aidl` to broadcast fine-grained state updates:
     ```aidl
     void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);

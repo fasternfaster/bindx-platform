@@ -37,12 +37,20 @@ import kotlin.random.Random
 internal fun ModelDiffusionKnobs(
     steps: Float,
     onStepsChange: (Float) -> Unit,
+    stepsImportant: Boolean,
+    onStepsImportantChange: (Boolean) -> Unit,
     cfgScale: Float,
     onCfgScaleChange: (Float) -> Unit,
+    cfgImportant: Boolean,
+    onCfgImportantChange: (Boolean) -> Unit,
     seed: Long,
     onSeedChange: (Long) -> Unit,
+    seedImportant: Boolean,
+    onSeedImportantChange: (Boolean) -> Unit,
     negativePrompt: String,
-    onNegativePromptChange: (String) -> Unit
+    onNegativePromptChange: (String) -> Unit,
+    negativeImportant: Boolean,
+    onNegativeImportantChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Steps Slider (1..50, default 15)
@@ -72,6 +80,7 @@ internal fun ModelDiffusionKnobs(
                 Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS}", fontSize = 10.sp, color = Color(0xFF81C784))
                 Text("${ModelTuningPrefs.DIFFUSION_STEPS_MAX}", fontSize = 10.sp, color = Color.Gray)
             }
+            ImportantLockRow(checked = stepsImportant, onCheckedChange = onStepsImportantChange)
         }
 
         // 2. CFG / Guidance Scale Slider (1.0..15.0, default 7.5)
@@ -101,6 +110,7 @@ internal fun ModelDiffusionKnobs(
                 Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_CFG}", fontSize = 10.sp, color = Color(0xFF81C784))
                 Text("15.0 (Strict)", fontSize = 10.sp, color = Color.Gray)
             }
+            ImportantLockRow(checked = cfgImportant, onCheckedChange = onCfgImportantChange)
         }
 
         // 3. Seed Input & Randomizer
@@ -185,6 +195,7 @@ internal fun ModelDiffusionKnobs(
                     unfocusedContainerColor = Color(0xFF1A1A1A)
                 )
             )
+            ImportantLockRow(checked = negativeImportant, onCheckedChange = onNegativeImportantChange)
         }
     }
 }

@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Reversible: gradle.properties bindx.buildSd=true rebuilds Vulkan SD / KleidiAI native.
+val bindxBuildSd = (findProperty("bindx.buildSd") as String?)?.toBoolean() ?: false
+
 android {
     namespace = "org.bindx.runtime"
     compileSdk = 35
@@ -23,10 +26,13 @@ android {
             abiFilters += listOf("arm64-v8a", "x86_64")
         }
 
+        buildConfigField("boolean", "BINDX_BUILD_SD", bindxBuildSd.toString())
+
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++20"
                 arguments += "-DGGML_OPENMP=OFF"
+                arguments += "-DBINDX_BUILD_SD=${if (bindxBuildSd) "ON" else "OFF"}"
             }
         }
     }
@@ -34,6 +40,7 @@ android {
     buildFeatures {
         compose = true
         aidl = true
+        buildConfig = true
     }
 
     externalNativeBuild {
@@ -65,7 +72,12 @@ android {
         jniLibs {
             keepDebugSymbols.add("**/libbindx_whisper.so")
             keepDebugSymbols.add("**/libbindx_stt.so")
-            keepDebugSymbols.add("**/libbindx_sd.so")
+            if (bindxBuildSd) {
+                keepDebugSymbols.add("**/libbindx_sd.so")
+            } else {
+                // Stale cmake copies under jniLibs must not ship while SD native is paused.
+                excludes += "**/libbindx_sd.so"
+            }
             keepDebugSymbols.add("**/libQnnHtp*Skel.so")
             useLegacyPackaging = true
             excludes += "**/libomp.so"

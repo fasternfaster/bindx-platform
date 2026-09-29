@@ -142,6 +142,18 @@ fun ModelTuningSheet(
     var diffusionCfg by remember { mutableFloatStateOf(savedCfg) }
     var diffusionSeed by remember { mutableLongStateOf(savedSeed) }
     var negativePrompt by remember { mutableStateOf(savedNeg) }
+    var stepsImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.diffusionStepsImportantKey(model.modelId), false))
+    }
+    var cfgImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.diffusionCfgImportantKey(model.modelId), false))
+    }
+    var seedImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.diffusionSeedImportantKey(model.modelId), false))
+    }
+    var negativeImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.negativePromptImportantKey(model.modelId), false))
+    }
 
     val savedMaxTokens = if (prefs.contains(ModelTuningPrefs.maxTokensKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.maxTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_TOKENS)
@@ -172,6 +184,12 @@ fun ModelTuningSheet(
     var topK by remember { mutableFloatStateOf(savedTopK.toFloat()) }
     var topP by remember { mutableFloatStateOf(savedTopP) }
     var temperature by remember { mutableFloatStateOf(savedTemp) }
+    var maxTokensImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), false))
+    }
+    var temperatureImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), false))
+    }
     val savedAccel = remember(model.modelId) {
         ModelTuningPrefs.resolveAccelerationPreference(prefs, model.modelId)
     }
@@ -336,20 +354,32 @@ fun ModelTuningSheet(
                             ModelDiffusionKnobs(
                                 steps = diffusionSteps,
                                 onStepsChange = { diffusionSteps = it },
+                                stepsImportant = stepsImportant,
+                                onStepsImportantChange = { stepsImportant = it },
                                 cfgScale = diffusionCfg,
                                 onCfgScaleChange = { diffusionCfg = it },
+                                cfgImportant = cfgImportant,
+                                onCfgImportantChange = { cfgImportant = it },
                                 seed = diffusionSeed,
                                 onSeedChange = { diffusionSeed = it },
+                                seedImportant = seedImportant,
+                                onSeedImportantChange = { seedImportant = it },
                                 negativePrompt = negativePrompt,
-                                onNegativePromptChange = { negativePrompt = it }
+                                onNegativePromptChange = { negativePrompt = it },
+                                negativeImportant = negativeImportant,
+                                onNegativeImportantChange = { negativeImportant = it }
                             )
                         }
                         if (isTextLikeSampling) {
                             ModelSamplingKnobs(
                                 maxTokens = maxTokens,
                                 onMaxTokensChange = { maxTokens = it },
+                                maxTokensImportant = maxTokensImportant,
+                                onMaxTokensImportantChange = { maxTokensImportant = it },
                                 temperature = temperature,
                                 onTemperatureChange = { temperature = it },
+                                temperatureImportant = temperatureImportant,
+                                onTemperatureImportantChange = { temperatureImportant = it },
                                 topK = topK,
                                 onTopKChange = { topK = it },
                                 topP = topP,
@@ -425,6 +455,8 @@ fun ModelTuningSheet(
                                     .putInt(ModelTuningPrefs.topKKey(model.modelId), topK.toInt())
                                     .putFloat(ModelTuningPrefs.topPKey(model.modelId), topP)
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
+                                    .putBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), maxTokensImportant)
+                                    .putBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), temperatureImportant)
                             }
                             if (isTextToImage) {
                                 editor
@@ -432,6 +464,10 @@ fun ModelTuningSheet(
                                     .putFloat(ModelTuningPrefs.diffusionCfgKey(model.modelId), diffusionCfg)
                                     .putLong(ModelTuningPrefs.diffusionSeedKey(model.modelId), diffusionSeed)
                                     .putString(ModelTuningPrefs.negativePromptKey(model.modelId), negativePrompt)
+                                    .putBoolean(ModelTuningPrefs.diffusionStepsImportantKey(model.modelId), stepsImportant)
+                                    .putBoolean(ModelTuningPrefs.diffusionCfgImportantKey(model.modelId), cfgImportant)
+                                    .putBoolean(ModelTuningPrefs.diffusionSeedImportantKey(model.modelId), seedImportant)
+                                    .putBoolean(ModelTuningPrefs.negativePromptImportantKey(model.modelId), negativeImportant)
                             }
                             editor.apply()
 

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
+import org.bindx.core.TextGenerationParams
 import org.bindx.core.Modality
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
@@ -214,7 +215,7 @@ class InferenceCoordinator(private val context: Context) {
                         modality = effectiveModality,
                         preferredModelId = chosenModel?.id,
                         allowCloudFallback = false,
-                        maxTokens = 1024
+                        textParams = TextGenerationParams(maxTokens = 1024)
                     )
                     if (rgba != null) {
                         // streamEvents closes the region when the call returns, so each attempt attaches again.
@@ -229,6 +230,19 @@ class InferenceCoordinator(private val context: Context) {
                                 is InferenceEvent.Routing -> {
                                     aiNode.route = event.route
                                     onDisplayRefresh()
+                                }
+                                is InferenceEvent.ParamsAcknowledged -> {
+                                    // ENG-05.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
+                                    android.util.Log.i(
+                                        "InferenceCoordinator",
+                                        "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}"
+                                    )
+                                    val note = event.ack.message.takeIf { it.isNotBlank() }
+                                    if (note != null && aiNode.text.isBlank()) {
+                                        // Soft status line until tokens arrive; does not replace the answer.
+                                        aiNode.route = (aiNode.route?.let { "$it | " } ?: "") + "Hub adjusted: $note"
+                                        onDisplayRefresh()
+                                    }
                                 }
                                 is InferenceEvent.Token -> {
                                     val token = event.text
