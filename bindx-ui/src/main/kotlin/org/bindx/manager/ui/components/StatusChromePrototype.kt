@@ -213,6 +213,8 @@ fun StatusChromePrototypeScreen(
     // --- WARMING_UP ---
     /** laserColorMode default WHITE */
     var laserColorMode by remember { mutableStateOf(LaserColorMode.WHITE) }
+    /** laserCustomColor when CUSTOM */
+    var laserCustomColor by remember { mutableStateOf(Color(0xFF22D3EE)) }
 
     // --- COMPILING_SHADERS ---
     /** previewScale default DEFAULT */
@@ -236,6 +238,7 @@ fun StatusChromePrototypeScreen(
             spinnerStrokeWidth = spinnerStrokeWidth,
             spinnerDir = spinnerDir,
             laserColorMode = laserColorMode,
+            laserCustomColor = laserCustomColor,
             previewScale = previewScale,
             forceLowRes20 = forceLowRes20,
         )
@@ -591,23 +594,41 @@ fun StatusChromePrototypeScreen(
             if (status == ModelChromeStatus.WARMING_UP) {
                 item {
                     PrototypeControlCard(title = "WARMING_UP - laser color") {
-                        ChipRow {
-                            LaserColorMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = laserColorMode == mode,
-                                    onClick = { laserColorMode = mode },
-                                    label = {
-                                        Text(
-                                            when (mode) {
-                                                LaserColorMode.MATCH_MODALITY -> "Match modality"
-                                                LaserColorMode.WHITE -> "White"
-                                                LaserColorMode.RED -> "Red"
-                                                LaserColorMode.CUSTOM -> "Custom"
-                                            },
-                                            fontSize = 11.sp,
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChipRow {
+                                LaserColorMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = laserColorMode == mode,
+                                        onClick = { laserColorMode = mode },
+                                        label = {
+                                            Text(
+                                                when (mode) {
+                                                    LaserColorMode.MATCH_MODALITY -> "Match modality"
+                                                    LaserColorMode.WHITE -> "White"
+                                                    LaserColorMode.RED -> "Red"
+                                                    LaserColorMode.CUSTOM -> "Custom"
+                                                },
+                                                fontSize = 11.sp,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                            if (laserColorMode == LaserColorMode.CUSTOM) {
+                                ChipRow {
+                                    listOf(
+                                        Color(0xFF22D3EE) to "Cyan",
+                                        Color(0xFFFFEB3B) to "Yellow",
+                                        Color(0xFFFF9800) to "Orange",
+                                        Color(0xFFE040FB) to "Magenta",
+                                    ).forEach { (c, label) ->
+                                        FilterChip(
+                                            selected = laserCustomColor == c,
+                                            onClick = { laserCustomColor = c },
+                                            label = { Text(label, fontSize = 11.sp) },
                                         )
-                                    },
-                                )
+                                    }
+                                }
                             }
                         }
                     }
