@@ -1,7 +1,7 @@
 package org.bindx.manager.ui.components
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -28,7 +28,7 @@ fun DashboardTopBar(
         },
         actions = {
             IconButton(onClick = onHelp) {
-                Icon(Icons.Default.HelpOutline, contentDescription = "Help Guide", tint = Color(0xFF00B0FF))
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Help Guide", tint = Color(0xFF00B0FF))
             }
             IconButton(onClick = onSettingsToggle) {
                 Icon(Icons.Default.Tune, contentDescription = "Settings", tint = Color.White)
