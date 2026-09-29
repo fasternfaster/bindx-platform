@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.sonarqube)
+    alias(libs.plugins.spotless)
 }
 
 // Scanner reads SONAR_TOKEN from the environment. Do not put the token in this file.
@@ -47,5 +48,58 @@ subprojects {
                 dependsOn(module.tasks.named("lintDebug"))
             }
         }
+    }
+}
+
+// INFRA-06: Spotless + ktlint for first-party Kotlin / Gradle Kotlin DSL only.
+// Explicitly excludes git submodules and vendored/native trees (see git submodule status / .gitmodules).
+// First pass focuses on formatting; Compose/Android style lints that are not auto-format-safe are disabled
+// (PascalCase @Composable, TAG constants, wildcard imports, filename, long lines, kdoc placement).
+spotless {
+    val ktlintTuning = mapOf(
+        "ktlint_code_style" to "android_studio",
+        "ktlint_standard_no-wildcard-imports" to "disabled",
+        "ktlint_standard_property-naming" to "disabled",
+        "ktlint_standard_function-naming" to "disabled",
+        "ktlint_standard_filename" to "disabled",
+        "ktlint_standard_max-line-length" to "disabled",
+        "ktlint_standard_kdoc" to "disabled",
+        "ktlint_standard_backing-property-naming" to "disabled",
+        "ij_kotlin_allow_trailing_comma" to "true",
+        "ij_kotlin_allow_trailing_comma_on_call_site" to "true",
+    )
+    kotlin {
+        target("**/*.kt")
+        targetExclude(
+            "**/build/**",
+            "**/.cxx/**",
+            "**/generated/**",
+            "**/external/**",
+            "**/third_party/**",
+            "archive/**",
+            // Git submodules (.gitmodules)
+            "bindx-service/src/main/cpp/llama.cpp/**",
+            "bindx-service/src/main/cpp/stable-diffusion.cpp/**",
+            // Vendored / native / third-party C++ trees (no first-party Kotlin, but keep out of target walks)
+            "bindx-service/src/main/cpp/qnn/**",
+            "bindx-service/src/main/cpp/sherpa-onnx/**",
+            "bindx-service/src/main/cpp/whisper.cpp/**",
+            "bindx-service/src/main/cpp/vulkan_include/**",
+        )
+        ktlint().editorConfigOverride(ktlintTuning)
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+    kotlinGradle {
+        target("**/*.gradle.kts")
+        targetExclude(
+            "**/build/**",
+            "**/.gradle/**",
+            "bindx-service/src/main/cpp/llama.cpp/**",
+            "bindx-service/src/main/cpp/stable-diffusion.cpp/**",
+        )
+        ktlint().editorConfigOverride(ktlintTuning)
+        trimTrailingWhitespace()
+        endWithNewline()
     }
 }
