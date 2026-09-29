@@ -40,6 +40,7 @@ android {
 dependencies {
 
     implementation(libs.bindx.client)
+    implementation(project(":bindx-common"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
