@@ -3,6 +3,10 @@ package org.bindx.manager.ui.components
 /**
  * Interactive prototype for model-dropdown status chrome (IPC-01 / ENG-02 preview).
  *
+ * Voxel morph is the primary design (ported from bindx-open
+ * `docs/prototypes/status-chrome/pixel_morph_transition.html`). Prior chevron-pulse,
+ * bacon-heat, and orbiting-dots experiments are superseded.
+ *
  * TEMPORARY: entry lives under Manager Tune settings only so Lev can iterate visuals.
  * Not product Model Manager surface - remove once chrome lands in the real selector.
  *
@@ -13,16 +17,10 @@ package org.bindx.manager.ui.components
  *
  * Compose Preview: [StatusChromePrototypePreview]
  */
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -43,16 +42,18 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.DeveloperMode
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -62,42 +63,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
+import kotlin.random.Random
 import org.bindx.manager.R
-
-/** Match loading / generating spinner stroke for chevrons and related chrome. */
-private val ChromeStroke = 2.2.dp
-private val IdleIconTint = Color(0xFF7A828C)
-private val IdleHalo = Color(0xFF2A2F36)
-private val SwapGreen = Color(0xFF35E58A)
-private val MatrixGreen = Color(0xFF39FF88)
 
 enum class ModelChromeStatus(val displayName: String) {
     IDLE("IDLE"),
@@ -121,12 +108,6 @@ enum class PrototypeModality(
     VISION("Vision", R.drawable.ic_task_vision, Color(0xFFB39DDB)),
 }
 
-private enum class OrbTone {
-    ACTIVE,
-    IDLE,
-    UNLOADING,
-}
-
 private val modelNames =
     listOf(
         "Qwen2.5 1.5B Instruct",
@@ -135,13 +116,6 @@ private val modelNames =
         "Whisper Small English",
         "Piper Lessac Medium",
     )
-
-data class SwapChevronTuning(
-    val count: Int = 3,
-    val stepMs: Int = 260,
-    val spacingDp: Float = 6f,
-    val holdFraction: Float = 0.42f,
-)
 
 @Composable
 fun StatusChromePrototypeEntry(
@@ -171,7 +145,7 @@ fun StatusChromePrototypeEntry(
             Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text("Model status chrome prototype", color = Color.White, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Temporary preview - not product Model Manager",
+                    "Temporary preview - voxel morph lab",
                     color = Color(0xFF9CA7B5),
                     fontSize = 11.sp,
                 )
@@ -191,26 +165,146 @@ fun StatusChromePrototypeScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var status by remember { mutableStateOf(ModelChromeStatus.IDLE) }
-    var dualResident by remember { mutableStateOf(false) }
-    var fromModality by remember { mutableStateOf(PrototypeModality.TEXT) }
-    var toModality by remember { mutableStateOf(PrototypeModality.IMAGE) }
-    var fromModel by remember { mutableStateOf(modelNames[0]) }
-    var toModel by remember { mutableStateOf(modelNames[2]) }
+    val context = LocalContext.current
 
-    var chevronCount by remember { mutableFloatStateOf(3f) }
-    var chevronStepMs by remember { mutableFloatStateOf(260f) }
-    var chevronSpacing by remember { mutableFloatStateOf(6f) }
-    var chevronHold by remember { mutableFloatStateOf(0.42f) }
-    var pixelStyle by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf(ModelChromeStatus.SWAPPING) }
+    var fromModality by remember { mutableStateOf(PrototypeModality.IMAGE) }
+    var toModality by remember { mutableStateOf(PrototypeModality.VISION) }
+    var fromModel by remember { mutableStateOf(modelNames[2]) }
+    var toModel by remember { mutableStateOf(modelNames[0]) }
 
-    val tuning =
-        SwapChevronTuning(
-            count = chevronCount.roundToInt().coerceIn(3, 4),
-            stepMs = chevronStepMs.roundToInt().coerceIn(120, 700),
-            spacingDp = chevronSpacing.coerceIn(3f, 12f),
-            holdFraction = chevronHold.coerceIn(0.2f, 0.7f),
+    // --- Global knobs (see VoxelMorphKnobs KDoc for HTML names) ---
+    /** cycleDurationSec default 2.5 */
+    var cycleDurationSec by remember { mutableFloatStateOf(2.5f) }
+    /** chaos default 1.2 */
+    var chaos by remember { mutableFloatStateOf(1.2f) }
+    /** gridSize default 32 (phone); HTML uses 48 */
+    var gridSize by remember { mutableFloatStateOf(32f) }
+    /** trails / photon bloom default true */
+    var trails by remember { mutableStateOf(true) }
+    /** disintegrationMode default COLUMN */
+    var disintegrationMode by remember { mutableStateOf(DisintegrationMode.COLUMN) }
+    /** swapLayout default SIDE_BY_SIDE */
+    var swapLayout by remember { mutableStateOf(SwapLayout.SIDE_BY_SIDE) }
+    /** flightColorMode default MORPH */
+    var flightColorMode by remember { mutableStateOf(FlightColorMode.MORPH) }
+    /** static tint when flight is STATIC */
+    var flightStaticColor by remember { mutableStateOf(Color(0xFF22D3EE)) }
+    /** showBoundingBox debug default false */
+    var showBoundingBox by remember { mutableStateOf(false) }
+
+    // --- Playback ---
+    var isPlaying by remember { mutableStateOf(true) }
+    var direction by remember { mutableIntStateOf(1) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    var nowMs by remember { mutableLongStateOf(0L) }
+    var seed by remember { mutableIntStateOf(1) }
+
+    // --- GENERATING ---
+    /** spinnerRadiusPct default 115 */
+    var spinnerRadiusPct by remember { mutableFloatStateOf(115f) }
+    /** spinnerTailDeg default 220 */
+    var spinnerTailDeg by remember { mutableFloatStateOf(220f) }
+    /** spinnerStrokeWidth default 14 */
+    var spinnerStrokeWidth by remember { mutableFloatStateOf(14f) }
+    /** spinnerDir default +1 */
+    var spinnerDir by remember { mutableIntStateOf(1) }
+
+    // --- WARMING_UP ---
+    /** laserColorMode default WHITE */
+    var laserColorMode by remember { mutableStateOf(LaserColorMode.WHITE) }
+
+    // --- COMPILING_SHADERS ---
+    /** previewScale default DEFAULT */
+    var previewScale by remember { mutableStateOf(PreviewScalePreset.DEFAULT) }
+    /** forceLowRes20 default false */
+    var forceLowRes20 by remember { mutableStateOf(false) }
+
+    val knobs =
+        VoxelMorphKnobs(
+            cycleDurationSec = cycleDurationSec,
+            chaos = chaos,
+            gridSize = gridSize.roundToInt().coerceIn(16, 64).let { (it / 4) * 4 }.coerceAtLeast(16),
+            trails = trails,
+            disintegrationMode = disintegrationMode,
+            swapLayout = swapLayout,
+            flightColorMode = flightColorMode,
+            flightStaticColor = flightStaticColor,
+            showBoundingBox = showBoundingBox,
+            spinnerRadiusPct = spinnerRadiusPct,
+            spinnerTailDeg = spinnerTailDeg,
+            spinnerStrokeWidth = spinnerStrokeWidth,
+            spinnerDir = spinnerDir,
+            laserColorMode = laserColorMode,
+            previewScale = previewScale,
+            forceLowRes20 = forceLowRes20,
         )
+
+    val effectiveGrid = knobs.effectiveGridSize
+
+    val sourcePixels =
+        remember(fromModality, effectiveGrid, seed) {
+            val drawn = rasterizeDrawable(context, fromModality.iconRes, effectiveGrid)
+            if (drawn.isNotEmpty()) {
+                drawn
+            } else {
+                rasterizePathFallback(fallbackPathFor(fromModality), effectiveGrid)
+            }
+        }
+    val targetPixels =
+        remember(toModality, effectiveGrid, seed) {
+            val drawn = rasterizeDrawable(context, toModality.iconRes, effectiveGrid)
+            if (drawn.isNotEmpty()) {
+                drawn
+            } else {
+                rasterizePathFallback(fallbackPathFor(toModality), effectiveGrid)
+            }
+        }
+    val particles =
+        remember(sourcePixels, targetPixels, disintegrationMode, chaos, seed) {
+            buildParticleSystem(
+                sourcePixels = sourcePixels,
+                targetPixels = targetPixels,
+                mode = disintegrationMode,
+                chaos = chaos,
+                rng = Random(seed),
+            )
+        }
+
+    LaunchedEffect(isPlaying, cycleDurationSec, status, direction) {
+        var last = 0L
+        while (true) {
+            withFrameMillis { frame ->
+                nowMs = frame
+                if (!isPlaying) {
+                    last = frame
+                    return@withFrameMillis
+                }
+                if (last == 0L) {
+                    last = frame
+                    return@withFrameMillis
+                }
+                val delta = ((frame - last) / 1000f).coerceIn(0f, 0.05f)
+                last = frame
+                val dur = cycleDurationSec.coerceIn(0.8f, 8f)
+                when (status) {
+                    ModelChromeStatus.IDLE -> progress = 0f
+                    ModelChromeStatus.SWAPPING -> {
+                        var next = progress + (delta / dur) * direction
+                        if (next >= 1f) {
+                            next = 1f
+                            direction = -1
+                        } else if (next <= 0f) {
+                            next = 0f
+                            direction = 1
+                        }
+                        progress = next
+                    }
+                    else -> progress = (progress + delta / dur) % 1f
+                }
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -220,7 +314,7 @@ fun StatusChromePrototypeScreen(
                 title = {
                     Column {
                         Text("Model status chrome", fontWeight = FontWeight.SemiBold)
-                        Text("Temporary interactive prototype", color = Color(0xFF9EA4AD), fontSize = 11.sp)
+                        Text("Voxel morph lab (temporary)", color = Color(0xFF9EA4AD), fontSize = 11.sp)
                     }
                 },
                 navigationIcon = {
@@ -235,34 +329,75 @@ fun StatusChromePrototypeScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "LIVE MODEL SELECTOR",
-                        color = Color(0xFF8D96A3),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                    )
-                    ModelSelectorChromeDemo(
-                        status = status,
-                        dualResident = dualResident,
-                        fromModality = fromModality,
-                        toModality = toModality,
-                        fromModel = fromModel,
-                        toModel = toModel,
-                        tuning = tuning,
-                        pixelStyle = pixelStyle,
-                        onModelSelected = { fromModel = it },
-                    )
-                    Text(
-                        "Fixed 80dp selector; icon-only chrome (no phase words); outer slot never resizes.",
-                        color = Color(0xFF868D96),
-                        fontSize = 11.sp,
-                    )
+                Text(
+                    "LARGE STAGE",
+                    color = Color(0xFF8D96A3),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth().height(280.dp),
+                    color = Color(0xFF020408),
+                    shape = RoundedCornerShape(16.dp),
+                    tonalElevation = 2.dp,
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                        drawVoxelMorphStage(
+                            status = status,
+                            knobs = knobs,
+                            progress = progress,
+                            nowMs = nowMs,
+                            sourcePixels = sourcePixels,
+                            targetPixels = targetPixels,
+                            particles = particles,
+                            sourceTint = fromModality.tint,
+                            targetTint = toModality.tint,
+                            activeIsSource = true,
+                        )
+                    }
                 }
+                Text(
+                    "${status.displayName}  |  voxels=${particles.size}  |  grid=${effectiveGrid}x$effectiveGrid  |  ${(progress * 100).roundToInt()}%",
+                    color = Color(0xFF7A8490),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            item {
+                Text(
+                    "PRODUCT CHROME SLOT (112 x 48)",
+                    color = Color(0xFF8D96A3),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                ModelSelectorChromeDemo(
+                    status = status,
+                    fromModality = fromModality,
+                    toModality = toModality,
+                    fromModel = fromModel,
+                    toModel = toModel,
+                    knobs = knobs,
+                    progress = progress,
+                    nowMs = nowMs,
+                    sourcePixels = sourcePixels,
+                    targetPixels = targetPixels,
+                    particles = particles,
+                    onModelSelected = { fromModel = it },
+                )
+                Text(
+                    "Same voxel renderer scaled into the fixed chrome slot. No phase words on chrome.",
+                    color = Color(0xFF868D96),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
             }
 
             item {
@@ -272,81 +407,228 @@ fun StatusChromePrototypeScreen(
             }
 
             item {
-                PrototypeControlCard(title = "Swap chevron tuning") {
+                PrototypeControlCard(title = "Playback") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Green >>> pulse for SWAPPING - match spinner stroke (${ChromeStroke.value}dp).",
-                            color = Color(0xFF969DA7),
-                            fontSize = 11.sp,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            // play
+                            OutlinedButton(onClick = { isPlaying = !isPlaying }) {
+                                Icon(
+                                    if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isPlaying) "Pause" else "Play")
+                            }
+                            // reverse
+                            OutlinedButton(
+                                onClick = {
+                                    direction = -direction
+                                    if (!isPlaying) isPlaying = true
+                                },
+                            ) {
+                                Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reverse")
+                            }
+                            // reset
+                            OutlinedButton(
+                                onClick = {
+                                    progress = 0f
+                                    direction = 1
+                                },
+                            ) {
+                                Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reset")
+                            }
+                        }
+                        OutlinedButton(onClick = { seed += 1 }) {
+                            Text("Reseed particles")
+                        }
+                        // scrubber progress 0-1
                         TuningSlider(
-                            label = "Count",
-                            valueLabel = "${tuning.count}",
-                            value = chevronCount,
-                            valueRange = 3f..4f,
+                            label = "Scrubber",
+                            valueLabel = "${(progress * 100).roundToInt()}%",
+                            value = progress,
+                            valueRange = 0f..1f,
                             steps = 0,
-                            onValueChange = { chevronCount = it },
+                            onValueChange = {
+                                progress = it
+                                isPlaying = false
+                            },
                         )
+                    }
+                }
+            }
+
+            item {
+                PrototypeControlCard(title = "Global knobs") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // cycleDurationSec
                         TuningSlider(
-                            label = "Step timing",
-                            valueLabel = "${tuning.stepMs} ms",
-                            value = chevronStepMs,
-                            valueRange = 120f..700f,
+                            label = "Cycle duration",
+                            valueLabel = "${"%.1f".format(cycleDurationSec)} s",
+                            value = cycleDurationSec,
+                            valueRange = 0.8f..8f,
+                            steps = 71,
+                            onValueChange = { cycleDurationSec = it },
+                        )
+                        // chaos
+                        TuningSlider(
+                            label = "Chaos",
+                            valueLabel = "${"%.1f".format(chaos)}x",
+                            value = chaos,
+                            valueRange = 0.1f..3f,
                             steps = 28,
-                            onValueChange = { chevronStepMs = it },
+                            onValueChange = { chaos = it },
                         )
+                        // gridSize / voxelResolution
                         TuningSlider(
-                            label = "Spacing",
-                            valueLabel = "${"%.1f".format(tuning.spacingDp)} dp",
-                            value = chevronSpacing,
-                            valueRange = 3f..12f,
-                            steps = 17,
-                            onValueChange = { chevronSpacing = it },
+                            label = "Grid size (HTML default 48)",
+                            valueLabel = "${knobs.gridSize}x${knobs.gridSize}",
+                            value = gridSize,
+                            valueRange = 16f..64f,
+                            steps = 11,
+                            onValueChange = { gridSize = (it / 4f).roundToInt() * 4f },
                         )
-                        TuningSlider(
-                            label = "Pulse hold",
-                            valueLabel = "${(tuning.holdFraction * 100).roundToInt()}%",
-                            value = chevronHold,
-                            valueRange = 0.2f..0.7f,
-                            steps = 9,
-                            onValueChange = { chevronHold = it },
-                        )
+                        // trails
+                        RowSwitch("Trails / photon bloom", trails) { trails = it }
+                        // showBoundingBox
+                        RowSwitch("Show bounding box (debug)", showBoundingBox) { showBoundingBox = it }
+
+                        Text("Disintegration mode", color = Color(0xFFC4CAD2), fontSize = 12.sp)
+                        ChipRow {
+                            DisintegrationMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = disintegrationMode == mode,
+                                    onClick = { disintegrationMode = mode },
+                                    label = { Text(mode.name, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+
+                        Text("Swap layout", color = Color(0xFFC4CAD2), fontSize = 12.sp)
+                        ChipRow {
+                            SwapLayout.entries.forEach { layout ->
+                                FilterChip(
+                                    selected = swapLayout == layout,
+                                    onClick = { swapLayout = layout },
+                                    label = { Text(layout.name, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+
+                        Text("Flight color", color = Color(0xFFC4CAD2), fontSize = 12.sp)
+                        ChipRow {
+                            FlightColorMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = flightColorMode == mode,
+                                    onClick = { flightColorMode = mode },
+                                    label = { Text(mode.name, fontSize = 11.sp) },
+                                )
+                            }
+                        }
+                        if (flightColorMode == FlightColorMode.STATIC) {
+                            ChipRow {
+                                listOf(
+                                    Color(0xFF22D3EE) to "Cyan",
+                                    Color.White to "White",
+                                    Color(0xFFFF6B6B) to "Red",
+                                    Color(0xFF10B981) to "Green",
+                                ).forEach { (c, label) ->
+                                    FilterChip(
+                                        selected = flightStaticColor == c,
+                                        onClick = { flightStaticColor = c },
+                                        label = { Text(label, fontSize = 11.sp) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            item {
-                PrototypeControlCard(title = "Experiment") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Pixel disintegrate", color = Color.White, fontWeight = FontWeight.Medium)
-                            Text(
-                                "Alternate SWAPPING / UNLOADING: matrix-green pixels rise or fall apart",
-                                color = Color(0xFF969DA7),
-                                fontSize = 11.sp,
+            if (status == ModelChromeStatus.GENERATING) {
+                item {
+                    PrototypeControlCard(title = "GENERATING - orbital spinner") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TuningSlider(
+                                label = "Spinner radius %",
+                                valueLabel = "${spinnerRadiusPct.roundToInt()}%",
+                                value = spinnerRadiusPct,
+                                valueRange = 80f..180f,
+                                steps = 19,
+                                onValueChange = { spinnerRadiusPct = it },
                             )
+                            TuningSlider(
+                                label = "Spinner tail deg",
+                                valueLabel = "${spinnerTailDeg.roundToInt()}\u00B0",
+                                value = spinnerTailDeg,
+                                valueRange = 45f..340f,
+                                steps = 58,
+                                onValueChange = { spinnerTailDeg = it },
+                            )
+                            TuningSlider(
+                                label = "Spinner stroke width",
+                                valueLabel = "${spinnerStrokeWidth.roundToInt()}px",
+                                value = spinnerStrokeWidth,
+                                valueRange = 4f..36f,
+                                steps = 15,
+                                onValueChange = { spinnerStrokeWidth = it },
+                            )
+                            OutlinedButton(onClick = { spinnerDir = -spinnerDir }) {
+                                Text("Direction: ${if (spinnerDir > 0) "+1" else "-1"}")
+                            }
                         }
-                        Switch(checked = pixelStyle, onCheckedChange = { pixelStyle = it })
                     }
                 }
             }
 
-            item {
-                PrototypeControlCard(title = "Residency") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Dual-resident", color = Color.White, fontWeight = FontWeight.Medium)
-                            Text("Keep both modality icons visible", color = Color(0xFF969DA7), fontSize = 11.sp)
+            if (status == ModelChromeStatus.WARMING_UP) {
+                item {
+                    PrototypeControlCard(title = "WARMING_UP - laser color") {
+                        ChipRow {
+                            LaserColorMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = laserColorMode == mode,
+                                    onClick = { laserColorMode = mode },
+                                    label = {
+                                        Text(
+                                            when (mode) {
+                                                LaserColorMode.MATCH_MODALITY -> "Match modality"
+                                                LaserColorMode.WHITE -> "White"
+                                                LaserColorMode.RED -> "Red"
+                                                LaserColorMode.CUSTOM -> "Custom"
+                                            },
+                                            fontSize = 11.sp,
+                                        )
+                                    },
+                                )
+                            }
                         }
-                        Switch(checked = dualResident, onCheckedChange = { dualResident = it })
+                    }
+                }
+            }
+
+            if (status == ModelChromeStatus.COMPILING_SHADERS) {
+                item {
+                    PrototypeControlCard(title = "COMPILING_SHADERS - preview scale") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChipRow {
+                                PreviewScalePreset.entries.forEach { preset ->
+                                    FilterChip(
+                                        selected = previewScale == preset,
+                                        onClick = { previewScale = preset },
+                                        label = { Text(preset.label, fontSize = 11.sp) },
+                                    )
+                                }
+                            }
+                            RowSwitch("Force 20x20 low-res", forceLowRes20) { forceLowRes20 = it }
+                        }
                     }
                 }
             }
@@ -355,7 +637,7 @@ fun StatusChromePrototypeScreen(
                 PrototypeControlCard(title = "Modalities") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ModalityPicker("From / active", fromModality) { fromModality = it }
-                        ModalityPicker("To / second", toModality) { toModality = it }
+                        ModalityPicker("To / swap target", toModality) { toModality = it }
                     }
                 }
             }
@@ -371,7 +653,7 @@ fun StatusChromePrototypeScreen(
 
             item {
                 Text(
-                    "Prototype only - local Compose state. Temporary settings entry; do not expand into Model Manager product.",
+                    "Prototype only - local Compose state. Voxel morph supersedes prior chevron/bacon experiments. Temporary Tune entry; do not expand into Model Manager product.",
                     color = Color(0xFF737A84),
                     fontSize = 11.sp,
                 )
@@ -380,51 +662,40 @@ fun StatusChromePrototypeScreen(
     }
 }
 
-@Composable
-private fun TuningSlider(
-    label: String,
-    valueLabel: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChange: (Float) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(label, color = Color(0xFFC4CAD2), fontSize = 12.sp)
-            Text(valueLabel, color = Color(0xFF8BBEFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-        )
+/** IBM Carbon / Material pathData fallbacks if drawable raster fails. */
+private fun fallbackPathFor(modality: PrototypeModality): String =
+    when (modality) {
+        PrototypeModality.IMAGE ->
+            "M21,19V5c0,-1.1,-0.9,-2,-2,-2H5c-1.1,0,-2,0.9,-2,2v14c0,1.1,0.9,2,2,2h14c1.1,0,2,-0.9,2,-2z M8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z"
+        PrototypeModality.VISION ->
+            "M12,4.5C7,4.5,2.73,7.61,1,12c1.73,4.39,6,7.5,11,7.5s9.27,-3.11,11,-7.5C21.27,7.61,17,4.5,12,4.5z M12,17c-2.76,0,-5,-2.24,-5,-5s2.24,-5,5,-5s5,2.24,5,5S14.76,17,12,17z M12,9c-1.66,0,-3,1.34,-3,3s1.34,3,3,3s3,-1.34,3,-3S13.66,9,12,9z"
+        else ->
+            // Simple filled square as last-resort glyph.
+            "M4,4h16v16h-16z"
     }
-}
 
 @Composable
 private fun ModelSelectorChromeDemo(
     status: ModelChromeStatus,
-    dualResident: Boolean,
     fromModality: PrototypeModality,
     toModality: PrototypeModality,
     fromModel: String,
     toModel: String,
-    tuning: SwapChevronTuning,
-    pixelStyle: Boolean,
+    knobs: VoxelMorphKnobs,
+    progress: Float,
+    nowMs: Long,
+    sourcePixels: List<VoxelPixel>,
+    targetPixels: List<VoxelPixel>,
+    particles: List<MorphParticle>,
     onModelSelected: (String) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = if (status == ModelChromeStatus.SWAPPING) toModel else fromModel
     val supportingName =
-        when {
-            status == ModelChromeStatus.SWAPPING -> "${fromModality.displayName} - ${toModality.displayName}"
-            dualResident -> toModel
-            else -> fromModality.displayName
+        if (status == ModelChromeStatus.SWAPPING) {
+            "${fromModality.displayName} - ${toModality.displayName}"
+        } else {
+            fromModality.displayName
         }
 
     Box {
@@ -444,14 +715,30 @@ private fun ModelSelectorChromeDemo(
                 modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ModelStatusChrome(
-                    status = status,
-                    dualResident = dualResident,
-                    fromModality = fromModality,
-                    toModality = toModality,
-                    tuning = tuning,
-                    pixelStyle = pixelStyle,
-                )
+                // Fixed 112x48 chrome slot - voxel renderer only, no phase words.
+                Box(
+                    modifier =
+                        Modifier
+                            .width(112.dp)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF020408)),
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawVoxelMorphStage(
+                            status = status,
+                            knobs = knobs.copy(showBoundingBox = false, previewScale = PreviewScalePreset.DEFAULT),
+                            progress = progress,
+                            nowMs = nowMs,
+                            sourcePixels = sourcePixels,
+                            targetPixels = targetPixels,
+                            particles = particles,
+                            sourceTint = fromModality.tint,
+                            targetTint = toModality.tint,
+                            activeIsSource = true,
+                        )
+                    }
+                }
                 Column(
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
                     verticalArrangement = Arrangement.Center,
@@ -501,533 +788,50 @@ private fun ModelSelectorChromeDemo(
 }
 
 @Composable
-private fun ModelStatusChrome(
-    status: ModelChromeStatus,
-    dualResident: Boolean,
-    fromModality: PrototypeModality,
-    toModality: PrototypeModality,
-    tuning: SwapChevronTuning,
-    pixelStyle: Boolean,
-) {
-    val transition = rememberInfiniteTransition(label = "status chrome")
-    val rotation by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing)),
-            label = "ring rotation",
-        )
-    val pulse by
-        transition.animateFloat(
-            initialValue = 0.62f,
-            targetValue = 1f,
-            animationSpec =
-                infiniteRepeatable(
-                    tween(820, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-            label = "soft pulse",
-        )
-    val cycleMs = (tuning.stepMs * tuning.count).coerceAtLeast(360)
-    val swapTransition = rememberInfiniteTransition(label = "swap-" + cycleMs + "-" + tuning.count)
-    val swapProgress by
-        swapTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(cycleMs, easing = LinearEasing)),
-            label = "swap sequence",
-        )
-    val pixelProgress by
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1600, easing = LinearEasing)),
-            label = "pixel dissolve",
-        )
-
-    Box(
-        modifier = Modifier.width(112.dp).height(48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (status == ModelChromeStatus.SWAPPING) {
-            if (pixelStyle) {
-                PixelSwapChrome(
-                    fromModality = fromModality,
-                    toModality = toModality,
-                    progress = pixelProgress,
-                )
-            } else {
-                key(tuning.count, tuning.stepMs, tuning.spacingDp, tuning.holdFraction) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        ModalityOrb(fromModality, tone = OrbTone.ACTIVE, modifier = Modifier.size(34.dp))
-                        Box(
-                            modifier = Modifier.width(44.dp).height(38.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            SwapChevrons(
-                                tuning = tuning,
-                                progress = swapProgress,
-                            )
-                        }
-                        ModalityOrb(toModality, tone = OrbTone.ACTIVE, modifier = Modifier.size(34.dp))
-                    }
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                StatusModalitySlot(
-                    modality = fromModality,
-                    status = status,
-                    rotation = rotation,
-                    pulse = pulse,
-                    pixelProgress = pixelProgress,
-                    pixelStyle = pixelStyle,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                    if (dualResident) {
-                        StatusModalitySlot(
-                            modality = toModality,
-                            status = ModelChromeStatus.IDLE,
-                            rotation = rotation,
-                            pulse = pulse,
-                            pixelProgress = pixelProgress,
-                            pixelStyle = false,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusModalitySlot(
-    modality: PrototypeModality,
-    status: ModelChromeStatus,
-    rotation: Float,
-    pulse: Float,
-    pixelProgress: Float,
-    pixelStyle: Boolean,
-) {
-    val tone =
-        when (status) {
-            ModelChromeStatus.IDLE -> OrbTone.IDLE
-            ModelChromeStatus.UNLOADING -> OrbTone.UNLOADING
-            else -> OrbTone.ACTIVE
-        }
-
-    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        // Rings sit behind the orb (around the perimeter).
-        when (status) {
-            ModelChromeStatus.LOADING_WEIGHTS ->
-                ActivityRing(color = Color(0xFF70B7FF), rotation = rotation, sweep = 105f)
-
-            ModelChromeStatus.GENERATING ->
-                ActivityRing(
-                    color = SwapGreen,
-                    rotation = rotation,
-                    sweep = 245f,
-                    glow = true,
-                )
-
-            else -> Unit
-        }
-
-        if (!(status == ModelChromeStatus.UNLOADING && pixelStyle)) {
-            ModalityOrb(
-                modality = modality,
-                tone = tone,
-                modifier =
-                    Modifier
-                        .size(34.dp)
-                        .graphicsLayer {
-                            val animatedScale =
-                                when (status) {
-                                    ModelChromeStatus.LOADING_WEIGHTS -> 0.96f + pulse * 0.04f
-                                    ModelChromeStatus.UNLOADING -> 0.94f + (1f - pulse) * 0.04f
-                                    else -> 1f
-                                }
-                            val animatedAlpha =
-                                when (status) {
-                                    ModelChromeStatus.UNLOADING -> 0.55f + pulse * 0.25f
-                                    else -> 1f
-                                }
-                            scaleX = animatedScale
-                            scaleY = animatedScale
-                            alpha = animatedAlpha
-                        },
-            )
-        }
-
-        // Front / around effects - drawn after the orb so they read on top.
-        when (status) {
-            ModelChromeStatus.COMPILING_SHADERS -> CompilerSparkles(rotation = rotation)
-
-            ModelChromeStatus.WARMING_UP -> WarmingWaves(pulse = pulse)
-
-            ModelChromeStatus.UNLOADING -> {
-                if (pixelStyle) {
-                    PixelDisintegrate(
-                        modality = modality,
-                        progress = pixelProgress,
-                        rising = false,
-                    )
-                } else {
-                    UnloadingCascade(pulse = pulse)
-                }
-            }
-
-            else -> Unit
-        }
-    }
-}
-
-@Composable
-private fun ModalityOrb(
-    modality: PrototypeModality,
-    tone: OrbTone = OrbTone.ACTIVE,
-    modifier: Modifier = Modifier,
-) {
-    val iconTint =
-        when (tone) {
-            OrbTone.ACTIVE -> modality.tint
-            OrbTone.IDLE -> IdleIconTint
-            OrbTone.UNLOADING -> IdleIconTint.copy(alpha = 0.85f)
-        }
-    val halo =
-        when (tone) {
-            OrbTone.ACTIVE -> modality.tint.copy(alpha = 0.14f)
-            OrbTone.IDLE -> IdleHalo
-            OrbTone.UNLOADING -> Color(0xFF3A414A).copy(alpha = 0.9f)
-        }
-
-    Box(
-        modifier =
-            modifier
-                .clip(CircleShape)
-                .background(Color(0xFF15181C))
-                .drawBehind { drawCircle(halo) },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(modality.iconRes),
-            contentDescription = modality.displayName,
-            tint = iconTint,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun ActivityRing(
-    color: Color,
-    rotation: Float,
-    sweep: Float,
-    glow: Boolean = false,
-) {
-    Canvas(modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation }) {
-        if (glow) {
-            drawArc(
-                color = color.copy(alpha = 0.16f),
-                startAngle = -90f,
-                sweepAngle = sweep,
-                useCenter = false,
-                style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-        drawArc(
-            color = color,
-            startAngle = -90f,
-            sweepAngle = sweep,
-            useCenter = false,
-            style = Stroke(width = ChromeStroke.toPx(), cap = StrokeCap.Round),
-        )
-    }
-}
-
-/** Soft orbiting compile dots in front of / around the icon - no hard edge blink. */
-@Composable
-private fun CompilerSparkles(rotation: Float) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val radius = 17.5.dp.toPx()
-        val count = 5
-        repeat(count) { index ->
-            val angleDeg = rotation + index * (360f / count)
-            val angle = Math.toRadians(angleDeg.toDouble())
-            val x = center.x + (cos(angle) * radius).toFloat()
-            val y = center.y + (sin(angle) * radius).toFloat()
-            // Continuous sine envelope - Apple-smooth, no discrete phase snap.
-            val wave = ((sin(angle + index * 0.7) + 1.0) * 0.5).toFloat()
-            val alpha = 0.28f + wave * 0.55f
-            val r = (1.1f + wave * 1.1f).dp.toPx()
-            drawCircle(
-                color = Color(0xFFC4B0FF).copy(alpha = alpha),
-                radius = r,
-                center = Offset(x, y),
-            )
-        }
-    }
-}
-
-/** Seat-warmer / bacon heat slices drawn in front around the icon - no fire. */
-@Composable
-private fun WarmingWaves(pulse: Float) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val stroke = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round)
-        val alphaBase = 0.35f + pulse * 0.45f
-        // Left and right flanking slices so they read around/over the orb edges.
-        val lanes = listOf(-11.5f, -6.5f, 6.5f, 11.5f)
-        lanes.forEachIndexed { index, dx ->
-            val phase = pulse + index * 0.12f
-            val lift = (sin(phase.toDouble() * PI).toFloat() * 1.5f).dp.toPx()
-            val x = center.x + dx.dp.toPx()
-            val path =
-                Path().apply {
-                    moveTo(x, center.y + 14.dp.toPx() - lift)
-                    cubicTo(
-                        x - 3.2.dp.toPx(),
-                        center.y + 8.dp.toPx(),
-                        x + 3.2.dp.toPx(),
-                        center.y + 2.dp.toPx(),
-                        x,
-                        center.y - 4.dp.toPx() + lift * 0.4f,
-                    )
-                    cubicTo(
-                        x - 3.2.dp.toPx(),
-                        center.y - 10.dp.toPx(),
-                        x + 3.2.dp.toPx(),
-                        center.y - 14.dp.toPx(),
-                        x,
-                        center.y - 16.dp.toPx() - lift * 0.2f,
-                    )
-                }
-            drawPath(
-                path,
-                Color(0xFFFFA64D).copy(alpha = alphaBase * (0.75f + (index % 2) * 0.15f)),
-                style = stroke,
-            )
-        }
-    }
-}
-
-/** Descending cascade in front of a grayed icon - clearly not idle. */
-@Composable
-private fun UnloadingCascade(pulse: Float) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val stroke = Stroke(width = ChromeStroke.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val drop = (1f - pulse) * 5.dp.toPx()
-        // Soft descending chevrons stacked under the icon.
-        repeat(3) { index ->
-            val y = center.y + 2.dp.toPx() + index * 5.5.dp.toPx() + drop * (0.4f + index * 0.2f)
-            val alpha = (0.75f - index * 0.18f) * (0.55f + pulse * 0.45f)
-            val half = 5.dp.toPx() - index * 0.6.dp.toPx()
-            drawLine(
-                color = Color(0xFFAAB2BE).copy(alpha = alpha),
-                start = Offset(center.x - half, y - 3.dp.toPx()),
-                end = Offset(center.x, y),
-                strokeWidth = stroke.width,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = Color(0xFFAAB2BE).copy(alpha = alpha),
-                start = Offset(center.x + half, y - 3.dp.toPx()),
-                end = Offset(center.x, y),
-                strokeWidth = stroke.width,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
-}
-
-/** Sequential green >>> chevrons - timing/spacing/count tuned via sliders. */
-@Composable
-private fun SwapChevrons(
-    tuning: SwapChevronTuning,
-    progress: Float,
-) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val count = tuning.count
-        val spacing = tuning.spacingDp.dp.toPx()
-        val stroke = ChromeStroke.toPx()
-        val chevronW = 5.5.dp.toPx()
-        val chevronH = 9.dp.toPx()
-        val totalWidth = (count - 1) * spacing
-        val startX = center.x - totalWidth / 2f
-
-        repeat(count) { index ->
-            // Sequential pulse: each chevron peaks one step after the previous.
-            val local = (progress * count - index).mod(count.toFloat())
-            val unit = local.coerceIn(0f, 1f)
-            val hold = tuning.holdFraction.coerceIn(0.15f, 0.75f)
-            val alpha =
-                when {
-                    unit < hold / 2f -> 0.22f + (unit / (hold / 2f)) * 0.78f
-                    unit < hold -> 1f
-                    unit < hold + 0.35f -> 1f - ((unit - hold) / 0.35f) * 0.78f
-                    else -> 0.22f
-                }
-            val x = startX + index * spacing
-            val color = SwapGreen.copy(alpha = alpha)
-            // Draw `>` as two strokes meeting at the tip.
-            drawLine(
-                color = color,
-                start = Offset(x - chevronW / 2f, center.y - chevronH / 2f),
-                end = Offset(x + chevronW / 2f, center.y),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-            drawLine(
-                color = color,
-                start = Offset(x - chevronW / 2f, center.y + chevronH / 2f),
-                end = Offset(x + chevronW / 2f, center.y),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-        }
-    }
-}
-
-/** Alternate swap: old icon pixelates up (matrix green), new constructs. */
-@Composable
-private fun PixelSwapChrome(
-    fromModality: PrototypeModality,
-    toModality: PrototypeModality,
-    progress: Float,
-) {
+private fun RowSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxSize(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            // First half: dissolve old upward; second half: hold empty-ish.
-            if (progress < 0.55f) {
-                PixelDisintegrate(
-                    modality = fromModality,
-                    progress = (progress / 0.55f).coerceIn(0f, 1f),
-                    rising = true,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            // Second half: construct new from bottom.
-            if (progress >= 0.4f) {
-                PixelDisintegrate(
-                    modality = toModality,
-                    progress = ((progress - 0.4f) / 0.6f).coerceIn(0f, 1f),
-                    rising = true,
-                    constructing = true,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Matrix-green pixel dissolve / construct over a modality glyph.
- * [rising] true = bottom→top dissolve (swap old); false = fall-apart unload.
- * [constructing] inverts the mask so pixels assemble into the icon.
- */
-@Composable
-private fun PixelDisintegrate(
-    modality: PrototypeModality,
-    progress: Float,
-    rising: Boolean,
-    constructing: Boolean = false,
-) {
-    val cols = 7
-    val rows = 7
-    Box(modifier = Modifier.size(34.dp), contentAlignment = Alignment.Center) {
-        // Dim base glyph under the pixels.
-        Icon(
-            painter = painterResource(modality.iconRes),
-            contentDescription = null,
-            tint = IdleIconTint.copy(alpha = if (constructing) progress * 0.85f else (1f - progress) * 0.7f),
-            modifier = Modifier.size(20.dp),
-        )
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val cell = size.minDimension / cols
-            val inset = (size.minDimension - cell * cols) / 2f
-            repeat(rows) { row ->
-                repeat(cols) { col ->
-                    val rowFactor =
-                        if (rising) {
-                            1f - (row + 1).toFloat() / rows
-                        } else {
-                            row.toFloat() / (rows - 1).coerceAtLeast(1)
-                        }
-                    val threshold = rowFactor
-                    val appear =
-                        if (constructing) {
-                            progress >= threshold - 0.08f
-                        } else {
-                            progress < threshold + 0.12f
-                        }
-                    if (!appear) return@repeat
-
-                    val drift =
-                        if (constructing) {
-                            (1f - progress) * 10.dp.toPx() * (1f - rowFactor)
-                        } else if (rising) {
-                            progress * 12.dp.toPx() * (0.4f + rowFactor)
-                        } else {
-                            progress * 14.dp.toPx() * (0.3f + (1f - rowFactor))
-                        }
-                    val yDir = if (rising && !constructing) -1f else 1f
-                    val alpha =
-                        if (constructing) {
-                            ((progress - threshold + 0.08f) / 0.25f).coerceIn(0.15f, 0.95f)
-                        } else {
-                            (1f - (progress - threshold + 0.05f).coerceAtLeast(0f) * 2.2f).coerceIn(0.12f, 0.9f)
-                        }
-                    val jitter = ((col * 13 + row * 7) % 5) * 0.35.dp.toPx()
-                    drawRect(
-                        color = MatrixGreen.copy(alpha = alpha),
-                        topLeft =
-                            Offset(
-                                inset + col * cell + 0.6.dp.toPx(),
-                                inset + row * cell + 0.6.dp.toPx() + yDir * drift + jitter * (if (constructing) -1 else 1),
-                            ),
-                        size =
-                            Size(
-                                cell - 1.2.dp.toPx(),
-                                cell - 1.2.dp.toPx(),
-                            ),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrototypeControlCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D2025)),
-        shape = RoundedCornerShape(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        Text(label, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun TuningSlider(
+    label: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            HorizontalDivider(color = Color(0xFF30343A))
-            content()
+            Text(label, color = Color(0xFFC4CAD2), fontSize = 12.sp)
+            Text(valueLabel, color = Color(0xFF8BBEFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
         }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+        )
     }
 }
 
@@ -1037,27 +841,19 @@ private fun StatusControls(
     onSelected: (ModelChromeStatus) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ModelChromeStatus.entries.chunked(2).forEach { rowStatuses ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                rowStatuses.forEach { status ->
+        ModelChromeStatus.entries.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { status ->
                     FilterChip(
-                        selected = status == selected,
+                        selected = selected == status,
                         onClick = { onSelected(status) },
                         label = {
-                            Text(
-                                status.displayName,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Text(status.displayName, fontSize = 11.sp, maxLines = 1)
                         },
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (rowStatuses.size == 1) Spacer(modifier = Modifier.weight(1f))
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -1069,42 +865,15 @@ private fun ModalityPicker(
     selected: PrototypeModality,
     onSelected: (PrototypeModality) -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, color = Color(0xFF969DA7), fontSize = 11.sp)
-        Box {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(
-                    painter = painterResource(selected.iconRes),
-                    contentDescription = null,
-                    tint = selected.tint,
-                    modifier = Modifier.size(18.dp),
+        ChipRow {
+            PrototypeModality.entries.forEach { modality ->
+                FilterChip(
+                    selected = selected == modality,
+                    onClick = { onSelected(modality) },
+                    label = { Text(modality.displayName, fontSize = 11.sp) },
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(selected.displayName, modifier = Modifier.weight(1f), color = Color.White)
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
-            }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier.background(Color(0xFF282C32)),
-            ) {
-                PrototypeModality.entries.forEach { modality ->
-                    DropdownMenuItem(
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(modality.iconRes),
-                                contentDescription = null,
-                                tint = modality.tint,
-                            )
-                        },
-                        text = { Text(modality.displayName) },
-                        onClick = {
-                            onSelected(modality)
-                            expanded = false
-                        },
-                    )
-                }
             }
         }
     }
@@ -1121,20 +890,10 @@ private fun ModelNamePicker(
         Text(label, color = Color(0xFF969DA7), fontSize = 11.sp)
         Box {
             OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    selected,
-                    modifier = Modifier.weight(1f),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                Text(selected, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Icon(Icons.Rounded.KeyboardArrowDown, null)
             }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier.background(Color(0xFF282C32)),
-            ) {
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 modelNames.forEach { name ->
                     DropdownMenuItem(
                         text = { Text(name) },
@@ -1149,10 +908,25 @@ private fun ModelNamePicker(
     }
 }
 
+@Composable
+private fun PrototypeControlCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1F26)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            content()
+        }
+    }
+}
+
 @Preview(showBackground = true, backgroundColor = 0xFF121212)
 @Composable
 private fun StatusChromePrototypePreview() {
-    MaterialTheme {
-        StatusChromePrototypeScreen(onBack = {})
-    }
+    StatusChromePrototypeScreen(onBack = {})
 }
