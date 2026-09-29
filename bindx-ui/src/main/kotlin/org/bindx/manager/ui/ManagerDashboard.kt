@@ -50,6 +50,7 @@ fun ManagerDashboard(
     var pendingDownload by remember { mutableStateOf<((Uri) -> Unit)?>(null) }
     var showLegend by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showStatusChromePrototype by remember { mutableStateOf(false) }
 
     var liveSearchQuery by remember { mutableStateOf("") }
     var liveMarketplaceResults by remember { mutableStateOf<List<MarketplaceModel>>(emptyList()) }
@@ -57,6 +58,11 @@ fun ManagerDashboard(
 
     var installedFiles by remember { mutableStateOf<List<InstalledFileInfo>>(emptyList()) }
     var fileToDelete by remember { mutableStateOf<InstalledFileInfo?>(null) }
+
+    if (showStatusChromePrototype) {
+        StatusChromePrototypeScreen(onBack = { showStatusChromePrototype = false })
+        return
+    }
 
     LaunchedEffect(Unit) {
         isSearchingLive = true
@@ -184,6 +190,9 @@ fun ManagerDashboard(
                 item { TaxonomyLegendCard() }
             }
             if (showSettings) {
+                item {
+                    StatusChromePrototypeEntry(onClick = { showStatusChromePrototype = true })
+                }
                 item {
                     StorageFolderCard(
                         selectedTreeUri = selectedTreeUri,
