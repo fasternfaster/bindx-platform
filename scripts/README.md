@@ -6,6 +6,12 @@ These scripts are operational helpers for BindX development, testing, and docume
 - `bundle_docs.py` - Bundles repository Markdown documentation and generates stable document identifiers/links.
 - `deploy_16kb_apk.ps1` - Builds, verifies, and optionally installs APKs with Android 16 KB page/alignment checks.
 - `find_large_files.ps1` - Reports oversized first-party Kotlin, Java, and native source files for refactor hygiene; use `-Threshold` and optional `-OutFile`.
+- **Spotless + ktlint (INFRA-06):** not a `scripts/` helper — from repo root: `./gradlew spotlessCheck` / `./gradlew spotlessApply` (Windows: `gradlew.bat …`). First-party `*.kt` / `*.gradle.kts` only; same submodule/vendored excludes as CPD (see AGENTS.md Code hygiene).
+- **CPD (Copy-Paste Detector, INFRA-11):** not a `scripts/` helper — run from repo root via Gradle:
+  - `./gradlew cpdCheck` (Windows: `gradlew.bat cpdCheck`) — PMD CPD on first-party Kotlin plus `cpdJavaCheck` for Java; Spotless-aligned excludes (submodules, qnn, sherpa, whisper, llama.cpp, stable-diffusion.cpp, build, .cxx, generated, third_party).
+  - Reports: `build/reports/cpd/` (text + XML). `ignoreFailures` is on for the baseline; tighten when wiring CI.
+  - Baseline sample (2026-09-29): 28 Kotlin hits; largest were WAV-header clone (`PiperTtsEngine`/`AuditRetention`) and image-fullscreen UI clone (`ImageActionHelper`/`InspectorRichMediaFullscreen`).
+  - SonarQube duplication is separate (needs SonarScanner + quality profile with duplication enabled and Kotlin coverage); CPD is the local/CI clone detector — see `docs/TESTING.md`.
 - `pull_voice_capture.ps1` - Pulls Spoke Chat `voice_capture` dumps from an Android device for offline tuning.
 - `sync_trace_badges.py` - Synchronizes status and verification badges across traceability/specification documentation.
 - `test_audio_stream.ps1` - Runs the on-device streaming STT audio-chunk, partial-token, transcript, and audit-retention integration test.

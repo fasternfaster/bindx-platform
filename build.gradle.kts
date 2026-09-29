@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.sonarqube)
     alias(libs.plugins.spotless)
+    alias(libs.plugins.cpd)
 }
 
 // Scanner reads SONAR_TOKEN from the environment. Do not put the token in this file.
@@ -102,4 +103,76 @@ spotless {
         trimTrailingWhitespace()
         endWithNewline()
     }
+}
+
+
+// INFRA-11: PMD CPD (Copy-Paste Detector) for first-party Kotlin / Java.
+// Same exclude set as Spotless (submodules, qnn, sherpa, whisper, llama.cpp,
+// stable-diffusion.cpp, build, .cxx, generated, third_party, etc.).
+// CPD is the local/CI clone detector; SonarQube duplication is separate (see docs/TESTING.md).
+cpd {
+    language = "kotlin"
+    // PMD 7.7+ ships Kotlin CPD support used by gradle-cpd-plugin 3.5
+    toolVersion = "7.7.0"
+    minimumTokenCount = 100
+}
+
+val cpdExcludePatterns = listOf(
+    "**/build/**",
+    "**/.cxx/**",
+    "**/generated/**",
+    "**/external/**",
+    "**/third_party/**",
+    "archive/**",
+    // Git submodules (.gitmodules)
+    "bindx-service/src/main/cpp/llama.cpp/**",
+    "bindx-service/src/main/cpp/stable-diffusion.cpp/**",
+    // Vendored / native / third-party C++ trees
+    "bindx-service/src/main/cpp/qnn/**",
+    "bindx-service/src/main/cpp/sherpa-onnx/**",
+    "bindx-service/src/main/cpp/whisper.cpp/**",
+    "bindx-service/src/main/cpp/vulkan_include/**",
+)
+
+tasks.named<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdCheck") {
+    encoding = "UTF-8"
+    // Baseline: report duplicates without failing the build; tighten later in CI.
+    ignoreFailures = true
+    minimumTokenCount = 100
+    reports {
+        text.required.set(true)
+        xml.required.set(true)
+    }
+    setSource(
+        fileTree(rootDir) {
+            include("**/*.kt")
+            exclude(cpdExcludePatterns)
+        },
+    )
+}
+
+// Tiny first-party Java surface (none today); keep a parallel task for future .java.
+// toolVersion lives on the cpd {} extension (not on Cpd tasks).
+tasks.register<de.aaschmid.gradle.plugins.cpd.Cpd>("cpdJavaCheck") {
+    description = "Run PMD CPD on first-party Java (Spotless-aligned excludes)."
+    group = "verification"
+    language = "java"
+    minimumTokenCount = 100
+    encoding = "UTF-8"
+    ignoreFailures = true
+    reports {
+        text.required.set(true)
+        xml.required.set(true)
+    }
+    setSource(
+        fileTree(rootDir) {
+            include("**/*.java")
+            exclude(cpdExcludePatterns)
+            exclude("**/.gradle/**")
+        },
+    )
+}
+
+tasks.named("cpdCheck").configure {
+    dependsOn("cpdJavaCheck")
 }

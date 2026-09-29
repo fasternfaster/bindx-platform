@@ -21,6 +21,7 @@ onnxruntime = "1.28.0"
 litertlm = "0.12.0"
 sonarqube = "7.5.0.8588"
 spotless = "8.10.3"
+cpd = "3.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -84,3 +85,4 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 ksp = { id = "com.google.devtools.ksp", version = "2.0.21-1.0.28" }
 sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+cpd = { id = "de.aaschmid.cpd", version.ref = "cpd" }
