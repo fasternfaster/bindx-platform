@@ -12,6 +12,20 @@
 // Include embedded CLIP merges from stable-diffusion.cpp
 #include "../stable-diffusion.cpp/src/tokenizers/vocab/clip_merges.hpp"
 
+/**
+ * Lightweight CLIP BPE for the QNN SD path.
+ *
+ * ENG-05.2.4: Vocab construction MUST match OpenAI CLIP / sd.cpp CLIPTokenizer:
+ *   1) bytes_to_unicode base chars in CLIP order (not std::unordered_map iteration)
+ *   2) the same chars with "</w>" in that same order (ids 256..511)
+ *   3) BPE merges in file order (ids 512..)
+ *   4) <|startoftext|> = 49406, <|endoftext|> = 49407
+ *
+ * Prior bug: "</w>" ids were assigned by iterating unordered_map, so "a</w>"
+ * (CLIP id 320) and ",</w>" (267) etc. were scrambled. Nearly every English
+ * prompt was mis-conditioned -> crayon / feature-jumping outputs; more steps
+ * did not refine quality.
+ */
 class ClipFastTokenizer {
 public:
     static ClipFastTokenizer& getInstance() {
@@ -35,10 +49,10 @@ public:
             return result;
         }
 
-        // 1. Lowercase and split into words
+        // 1. Lowercase and split into words (CLIP whitespace_clean + simple split)
         std::string text = prompt;
         std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) {
-            return std::tolower(c);
+            return static_cast<char>(std::tolower(c));
         });
 
         std::vector<std::string> words;
@@ -82,34 +96,30 @@ private:
     std::map<std::pair<std::string, std::string>, int> bpeRanks_;
 
     void init() {
-        int id = 0;
-        // Printable ASCII
-        for (int b = 33; b <= 126; ++b) {
-            std::string s(1, static_cast<char>(b));
-            encoder_[s] = id++;
-        }
-        // Extended latin
-        for (int b = 161; b <= 172; ++b) {
-            std::string s(1, static_cast<char>(b));
-            encoder_[s] = id++;
-        }
-        for (int b = 174; b <= 255; ++b) {
-            std::string s(1, static_cast<char>(b));
-            encoder_[s] = id++;
-        }
-        // Others
+        // CLIP bytes_to_unicode base list (string keys = raw bytes for ASCII path).
+        // Order matches openai/CLIP and sd.cpp CLIPTokenizer::load_from_merges.
+        std::vector<std::string> baseVocab;
+        baseVocab.reserve(256);
+        auto pushByte = [&](int b) {
+            baseVocab.push_back(std::string(1, static_cast<char>(static_cast<unsigned char>(b))));
+        };
+        for (int b = 33; b <= 126; ++b) pushByte(b);
+        for (int b = 161; b <= 172; ++b) pushByte(b);
+        for (int b = 174; b <= 255; ++b) pushByte(b);
         for (int b = 0; b < 256; ++b) {
-            std::string s(1, static_cast<char>(b));
-            if (encoder_.find(s) == encoder_.end()) {
-                encoder_[s] = id++;
-            }
+            const bool present =
+                (b >= 33 && b <= 126) ||
+                (b >= 161 && b <= 172) ||
+                (b >= 174 && b <= 255);
+            if (!present) pushByte(b);
         }
-        // With </w>
-        std::vector<std::string> baseTokens;
-        for (const auto& pair : encoder_) {
-            baseTokens.push_back(pair.first);
+
+        int id = 0;
+        for (const auto& s : baseVocab) {
+            encoder_[s] = id++;
         }
-        for (const auto& s : baseTokens) {
+        // </w> variants MUST follow the same order (ids 256..511). "a</w>" == 320.
+        for (const auto& s : baseVocab) {
             encoder_[s + "</w>"] = id++;
         }
 
@@ -117,7 +127,7 @@ private:
         const char* p = reinterpret_cast<const char*>(clip_merges_utf8_c_str);
         size_t len = sizeof(clip_merges_utf8_c_str);
         size_t pos = 0;
-        // Skip header
+        // Skip header line
         while (pos < len && p[pos] != '\n') pos++;
         if (pos < len) pos++;
 

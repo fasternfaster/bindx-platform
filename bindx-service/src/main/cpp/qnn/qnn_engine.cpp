@@ -13,6 +13,7 @@
 #include <random>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 
 #include "QnnContext.h"
@@ -305,6 +306,18 @@ public:
         auto startTe = std::chrono::steady_clock::now();
         std::vector<int32_t> condTokens = ClipFastTokenizer::getInstance().encodePrompt(prompt);
         std::vector<int32_t> uncondTokens = ClipFastTokenizer::getInstance().encodePrompt(negativePrompt);
+        {
+            // ENG-05.2.4: log CLIP ids so phone A/B can confirm "a</w>"==320 etc.
+            std::string tokDump;
+            const size_t nShow = std::min(condTokens.size(), static_cast<size_t>(12));
+            for (size_t i = 0; i < nShow; ++i) {
+                if (i) tokDump += ',';
+                tokDump += std::to_string(condTokens[i]);
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "ENG-05.2.4 CLIP tokens (first %zu): [%s] (expect a</w>=320)",
+                nShow, tokDump.c_str());
+        }
 
         std::vector<uint16_t> condRawTextEmb(77 * 768);
         for (auto& in : diffusion_.textEncoderInputs) {
@@ -351,20 +364,33 @@ public:
         double teMs = std::chrono::duration<double, std::milli>(endTe - startTe).count();
         __android_log_print(ANDROID_LOG_INFO, TAG, "QNN text_encoder completed in %.2f ms", teMs);
 
-        // Convert text embeddings to UNet input quantization
-        // Text encoder output: scale: 0.0009303585393354297, zero_point: 30063
-        // UNet text_emb input: scale: 0.0009331560577265918, zero_point: 30103
+        // Convert text embeddings to UNet input quantization.
+        // Metadata defaults = SD1.5 AI Hub w8a16; prefer live QNN tensor scale/offset.
+        // QNN: float = (q + offset) * scale  with offset typically = -zero_point.
+        float teOutScale = 0.0009303585393354297f;
+        int32_t teOutOffset = -30063;
+        float unetTextScale = 0.0009331560577265918f;
+        int32_t unetTextOffset = -30103;
+        for (const auto& out : diffusion_.textEncoderOutputs) {
+            float s; int32_t o;
+            if (getTensorScaleOffset(out, s, o)) { teOutScale = s; teOutOffset = o; break; }
+        }
+        for (const auto& in : diffusion_.unetInputs) {
+            if (strstr(getTensorName(in), "text_emb")) {
+                float s; int32_t o;
+                if (getTensorScaleOffset(in, s, o)) { unetTextScale = s; unetTextOffset = o; }
+                break;
+            }
+        }
         std::vector<uint16_t> unetCondTextEmb(77 * 768);
         std::vector<uint16_t> unetUncondTextEmb(77 * 768);
         for (size_t i = 0; i < 77 * 768; ++i) {
-            float fc = (static_cast<int32_t>(condRawTextEmb[i]) - 30063) * 0.0009303585393354297f;
-            int32_t qc = static_cast<int32_t>(std::round(fc / 0.0009331560577265918f)) + 30103;
-            unetCondTextEmb[i] = static_cast<uint16_t>(std::clamp(qc, 0, 65535));
+            float fc = (static_cast<int32_t>(condRawTextEmb[i]) + teOutOffset) * teOutScale;
+            unetCondTextEmb[i] = quantizeScalarU16(fc, unetTextScale, unetTextOffset);
 
             if (cfgScale > 1.0f) {
-                float fu = (static_cast<int32_t>(uncondRawTextEmb[i]) - 30063) * 0.0009303585393354297f;
-                int32_t qu = static_cast<int32_t>(std::round(fu / 0.0009331560577265918f)) + 30103;
-                unetUncondTextEmb[i] = static_cast<uint16_t>(std::clamp(qu, 0, 65535));
+                float fu = (static_cast<int32_t>(uncondRawTextEmb[i]) + teOutOffset) * teOutScale;
+                unetUncondTextEmb[i] = quantizeScalarU16(fu, unetTextScale, unetTextOffset);
             }
         }
 
@@ -374,19 +400,35 @@ public:
         auto startUnet = std::chrono::steady_clock::now();
         DdimScheduler scheduler(steps);
 
-        // ENG-05.2.4: resolve UNet timestep quant from tensor metadata (fallback = prior hardcoded scale, offset 0)
+        // ENG-05.2.4: resolve UNet quant params from tensor metadata (SD1.5 AI Hub fallbacks).
+        // QNN offset = -zero_point. Legacy hardcoded path used zp with (q - zp)*scale.
         float timestepScale = 0.014770733192563057f;
         int32_t timestepOffset = 0;
         bool timestepQuantFromMeta = false;
+        float latentInScale = 0.00024176308943424374f;
+        int32_t latentInOffset = -33983;
+        float unetOutScale = 0.0001881735515780747f;
+        int32_t unetOutOffset = -32340;
         for (const auto& in : diffusion_.unetInputs) {
-            if (strstr(getTensorName(in), "timestep")) {
-                float s = 0.0f;
-                int32_t o = 0;
-                if (getTensorScaleOffset(in, s, o)) {
-                    timestepScale = s;
-                    timestepOffset = o;
-                    timestepQuantFromMeta = true;
-                }
+            const char* name = getTensorName(in);
+            float s = 0.0f;
+            int32_t o = 0;
+            if (!getTensorScaleOffset(in, s, o)) continue;
+            if (strstr(name, "timestep")) {
+                timestepScale = s;
+                timestepOffset = o;
+                timestepQuantFromMeta = true;
+            } else if (strstr(name, "latent")) {
+                latentInScale = s;
+                latentInOffset = o;
+            }
+        }
+        for (const auto& out : diffusion_.unetOutputs) {
+            float s = 0.0f;
+            int32_t o = 0;
+            if (getTensorScaleOffset(out, s, o)) {
+                unetOutScale = s;
+                unetOutOffset = o;
                 break;
             }
         }
@@ -398,8 +440,10 @@ public:
                 tsDump += std::to_string(scheduler.timesteps[static_cast<size_t>(i)]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 DDIM schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d timesteps=[%s]",
-                steps, cfgScale, timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0, tsDump.c_str());
+                "ENG-05.2.4 DDIM schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d "
+                "latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
+                steps, cfgScale, timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
+                latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
         }
 
         // Initialize Gaussian noise latents
@@ -421,11 +465,19 @@ public:
         for (int s = 0; s < steps; ++s) {
             int t = scheduler.timesteps[static_cast<size_t>(s)];
             uint16_t timestepVal = quantizeScalarU16(static_cast<float>(t), timestepScale, timestepOffset);
+            {
+                // uint16 scale~0.01477 caps dequant at ~968; t=999/979 both saturate to 65535
+                const float maxRep = (65535.0f + static_cast<float>(timestepOffset)) * timestepScale;
+                if (static_cast<float>(t) > maxRep + 0.5f && s == 0) {
+                    __android_log_print(ANDROID_LOG_WARN, TAG,
+                        "ENG-05.2.4 timestep quant saturates: t=%d > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
+                        t, maxRep, timestepScale);
+                }
+            }
 
-            // Quantize current sample to UNet input latent
+            // Quantize current sample to UNet input latent (NHWC [1,64,64,4], elementwise-safe)
             for (size_t i = 0; i < sampleFp32.size(); ++i) {
-                int32_t q = static_cast<int32_t>(std::round(sampleFp32[i] / 0.00024176308943424374f)) + 33983;
-                latentUint16[i] = static_cast<uint16_t>(std::clamp(q, 0, 65535));
+                latentUint16[i] = quantizeScalarU16(sampleFp32[i], latentInScale, latentInOffset);
             }
 
             // 1. Conditional UNet evaluation
@@ -454,7 +506,7 @@ public:
             }
 
             for (size_t i = 0; i < sampleFp32.size(); ++i) {
-                noisePredCond[i] = (static_cast<int32_t>(unetOutCond[i]) - 32340) * 0.0001881735515780747f;
+                noisePredCond[i] = (static_cast<int32_t>(unetOutCond[i]) + unetOutOffset) * unetOutScale;
             }
 
             // 2. Unconditional UNet evaluation for CFG
@@ -480,7 +532,8 @@ public:
                 }
 
                 for (size_t i = 0; i < sampleFp32.size(); ++i) {
-                    float noisePredUncond = (static_cast<int32_t>(unetOutUncond[i]) - 32340) * 0.0001881735515780747f;
+                    float noisePredUncond = (static_cast<int32_t>(unetOutUncond[i]) + unetOutOffset) * unetOutScale;
+                    // standard CFG: eps = eps_u + scale * (eps_c - eps_u)
                     noisePredCombined[i] = noisePredUncond + cfgScale * (noisePredCond[i] - noisePredUncond);
                 }
             } else {
@@ -500,11 +553,40 @@ public:
         // Stage 3: VAE Decoder Graph Execution
         // ---------------------------------------------------------
         auto startVae = std::chrono::steady_clock::now();
+        float vaeInScale = 0.00034003707696683705f;
+        int32_t vaeInOffset = -34382;
+        float vaeOutScale = 0.000015259021893143654f;
+        int32_t vaeOutOffset = 0;
+        for (const auto& in : diffusion_.vaeInputs) {
+            float s; int32_t o;
+            if (getTensorScaleOffset(in, s, o)) { vaeInScale = s; vaeInOffset = o; break; }
+        }
+        for (const auto& out : diffusion_.vaeOutputs) {
+            float s; int32_t o;
+            if (getTensorScaleOffset(out, s, o)) { vaeOutScale = s; vaeOutOffset = o; break; }
+        }
+        // AI Hub VaeDecoderQuantizable already bakes in:
+        //   latent = latent / scaling_factor (0.18215), decode, then (x/2+0.5) -> [0,1], NHWC RGB.
+        // Qualcomm sample pipelines pass diffusion latents UN-scaled (see ai-engine-direct-helper
+        // stable_diffusion_v1_5.py). Dividing again here ~5.5x-inflates latents past the VAE
+        // input quant window (~+/-11) -> crushed highs, exaggerated contrast, purple/blue casts.
+        {
+            float mn = sampleFp32[0], mx = sampleFp32[0];
+            double sum = 0.0;
+            for (float v : sampleFp32) {
+                mn = std::min(mn, v);
+                mx = std::max(mx, v);
+                sum += v;
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "ENG-05.2.4 VAE in: scale=%.8g offset=%d out_scale=%.8g out_offset=%d "
+                "latent_fp32 min=%.4f max=%.4f mean=%.4f (no /0.18215; baked into AI Hub VAE)",
+                vaeInScale, vaeInOffset, vaeOutScale, vaeOutOffset,
+                mn, mx, static_cast<float>(sum / sampleFp32.size()));
+        }
         std::vector<uint16_t> vaeLatentUint16(64 * 64 * 4);
         for (size_t i = 0; i < sampleFp32.size(); ++i) {
-            float z = sampleFp32[i] / 0.18215f;
-            int32_t q = static_cast<int32_t>(std::round(z / 0.00034003707696683705f)) + 34382;
-            vaeLatentUint16[i] = static_cast<uint16_t>(std::clamp(q, 0, 65535));
+            vaeLatentUint16[i] = quantizeScalarU16(sampleFp32[i], vaeInScale, vaeInOffset);
         }
 
         std::vector<uint16_t> vaeOutputImage(512 * 512 * 3);
@@ -529,14 +611,16 @@ public:
         }
         __android_log_print(ANDROID_LOG_INFO, TAG, "QNN VAE decoder completed in %.2f ms", vaeMs);
 
-        // Dequantize output tensor to RGBA8888
+        // Dequantize NHWC image [0,1] -> RGBA8888 (AI Hub VAE already maps to [0,1])
         for (size_t i = 0; i < 512 * 512; ++i) {
-            uint16_t r16 = vaeOutputImage[i * 3 + 0];
-            uint16_t g16 = vaeOutputImage[i * 3 + 1];
-            uint16_t b16 = vaeOutputImage[i * 3 + 2];
-            outRgba[i * 4 + 0] = static_cast<uint8_t>(r16 >> 8);
-            outRgba[i * 4 + 1] = static_cast<uint8_t>(g16 >> 8);
-            outRgba[i * 4 + 2] = static_cast<uint8_t>(b16 >> 8);
+            auto toU8 = [&](uint16_t q) -> uint8_t {
+                float v = (static_cast<int32_t>(q) + vaeOutOffset) * vaeOutScale;
+                v = std::clamp(v, 0.0f, 1.0f);
+                return static_cast<uint8_t>(std::lround(v * 255.0f));
+            };
+            outRgba[i * 4 + 0] = toU8(vaeOutputImage[i * 3 + 0]);
+            outRgba[i * 4 + 1] = toU8(vaeOutputImage[i * 3 + 1]);
+            outRgba[i * 4 + 2] = toU8(vaeOutputImage[i * 3 + 2]);
             outRgba[i * 4 + 3] = 255;
         }
 

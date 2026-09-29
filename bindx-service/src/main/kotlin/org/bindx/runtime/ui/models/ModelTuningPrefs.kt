@@ -207,7 +207,7 @@ object ModelTuningPrefs {
     const val DEFAULT_NEGATIVE_PROMPT = "blurry, low quality, distorted, bad anatomy"
 
     const val DIFFUSION_STEPS_MIN = 1
-    const val DIFFUSION_STEPS_MAX = 50
+    const val DIFFUSION_STEPS_MAX = 100
     const val DIFFUSION_CFG_MIN = 1.0f
     const val DIFFUSION_CFG_MAX = 15.0f
 

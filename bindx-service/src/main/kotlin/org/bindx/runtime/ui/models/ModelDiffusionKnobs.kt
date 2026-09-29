@@ -31,7 +31,7 @@ import kotlin.random.Random
 
 /**
  * Diffusion tuning controls for TEXT_TO_IMAGE models in BindX Manager (ENG-05.2.2).
- * Exposes Steps (1-50), CFG Scale (1.0-15.0), Seed, and Negative Prompt.
+ * Exposes Steps (1-100), CFG Scale (1.0-15.0), Seed, and Negative Prompt.
  */
 @Composable
 internal fun ModelDiffusionKnobs(
@@ -53,7 +53,7 @@ internal fun ModelDiffusionKnobs(
     onNegativeImportantChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 1. Steps Slider (1..50, default 15)
+        // 1. Steps Slider (1..100, default 15)
         Column {
             TuningKnobLabel(
                 title = "Inference Steps",

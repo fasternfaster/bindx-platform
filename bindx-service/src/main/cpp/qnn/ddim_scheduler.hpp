@@ -11,11 +11,14 @@
  * - num_train_timesteps = 1000
  * - timestep_spacing = "trailing"  (arange(1000, 0, -step_ratio) then -1)
  * - set_alpha_to_one = true        (final alpha_cumprod_t_prev = 1.0)
+ * - clip_sample = false            (SD1.5 scheduler_config.json; true crushed high-CFG trajectories)
  * - eta = 0                       (deterministic DDIM)
+ * - prediction_type = "epsilon"
  *
- * ENG-05.2.4: prior spacing used 999/n which drifted from HF trailing and made
- * step-count A/B harder to interpret; last step used alphasCumprod[0] (~0.999)
- * instead of 1.0.
+ * ENG-05.2.4: HF trailing spacing + set_alpha_to_one=true (final alpha=1.0).
+ * clip_sample must stay false - SD1.5 scheduler_config and Qualcomm demos; clamping
+ * pred_x0 to [-1,1] at CFG~7.5 over many steps collapses subject (15-step squirrel ok,
+ * 50-step becomes unrelated scene). Color/contrast is a separate VAE-scale bug.
  */
 class DdimScheduler {
 public:
@@ -70,8 +73,9 @@ public:
         float sqrtOneMinusAlphaTPrev = std::sqrt(std::max(0.0f, 1.0f - alphaProdTPrev));
 
         for (size_t i = 0; i < size; ++i) {
-            // Predict original sample x_0
+            // Predict original sample x_0 (epsilon prediction type)
             float predX0 = (sample[i] - sqrtOneMinusAlphaT * noisePred[i]) / sqrtAlphaT;
+            // SD1.5: clip_sample=false - do not clamp pred_x0 (high-CFG + many steps needs full range)
             // Direction pointing to x_t (eta = 0.0)
             float dirXt = sqrtOneMinusAlphaTPrev * noisePred[i];
             // x_{t-1}
