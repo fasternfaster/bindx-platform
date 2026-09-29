@@ -1,0 +1,193 @@
+package org.bindx.runtime.service
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.ImageGenerationParams
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import org.bindx.core.TokenFrame
+import org.bindx.core.TokenPipeHelper
+import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.data.db.AuthorizedApp
+
+/**
+ * ACTION_TEST_INFERENCE probe extracted from [TestControlReceiver].
+ * Behavior unchanged.
+ */
+internal object TestControlInferenceProbe {
+    private const val TAG = "TestControlReceiver"
+
+    fun run(
+        context: Context,
+        app: BindXApplication,
+        intent: Intent,
+        scope: CoroutineScope,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
+        val modelId = intent.getStringExtra("modelId")
+        val prompt = intent.getStringExtra("prompt") ?: "hi"
+        val systemPrompt = intent.getStringExtra("systemPrompt")
+        val maxTokens = intent.getIntExtra("maxTokens", 128)
+        val modality = intent.getStringExtra("modality") ?: Modality.TEXT_LLM
+        val accelExtra = intent.getStringExtra("accel")
+        if (!accelExtra.isNullOrBlank() && !modelId.isNullOrBlank()) {
+            org.bindx.runtime.ui.models.ModelTuningPrefs.prefs(context)
+                .edit()
+                .putString(org.bindx.runtime.ui.models.ModelTuningPrefs.accelKey(modelId), accelExtra.trim().uppercase())
+                .apply()
+        }
+        val stepsExtra = intent.getIntExtra("steps", 0)
+        val cfgExtra = intent.getFloatExtra("cfg", 0f)
+        val seedExtra = intent.getLongExtra("seed", 0L)
+        val negPromptExtra = intent.getStringExtra("negativePrompt")
+        // ENG-05.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
+        val imageParamsExtra = if (
+            modality == Modality.TEXT_TO_IMAGE &&
+            (stepsExtra > 0 || cfgExtra > 0f || seedExtra > 0L || !negPromptExtra.isNullOrBlank())
+        ) {
+            ImageGenerationParams(
+                steps = stepsExtra,
+                cfgScale = cfgExtra,
+                seed = seedExtra,
+                negativePrompt = negPromptExtra,
+            )
+        } else {
+            null
+        }
+        Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra")
+
+        scope.launch {
+            try {
+                context.startForegroundService(
+                    Intent(context, BindXService::class.java).apply {
+                        action = BindXService.ACTION_ELEVATE_FOREGROUND
+                        putExtra(BindXService.EXTRA_APP_NAME, "Automated Test")
+                    },
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed elevating to foreground: ${e.message}")
+            }
+            var mappedFrame: FrameMemoryHelper.MappedFrame? = null
+            val connLatch = java.util.concurrent.CountDownLatch(1)
+            val conn = object : android.content.ServiceConnection {
+                override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
+                    connLatch.countDown()
+                }
+                override fun onServiceDisconnected(name: android.content.ComponentName?) {}
+            }
+            val serviceIntent = Intent("org.bindx.runtime.service.BIND").apply {
+                setPackage(app.packageName)
+            }
+            val bound = try {
+                app.bindService(serviceIntent, conn, Context.BIND_AUTO_CREATE)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed binding service: ${e.message}")
+                false
+            }
+            if (bound) {
+                connLatch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            try {
+                val appInfo = AuthorizedApp(
+                    packageName = "org.bindx.chat",
+                    certHash = "TEST_HARNESS",
+                    appName = "Automated Test Harness",
+                    allowedModalities = "TEXT_LLM,TTS,STT,TEXT_TO_IMAGE",
+                    expiresAt = 0L,
+                )
+                val attachFrame = intent.getBooleanExtra("frame", false)
+                var request = org.bindx.core.InferenceRequest(
+                    requestId = "test-infer-${System.currentTimeMillis()}",
+                    sessionId = "automated-test-session",
+                    prompt = prompt,
+                    systemPrompt = systemPrompt,
+                    modality = modality,
+                    preferredModelId = modelId,
+                    allowCloudFallback = false,
+                    textParams = TextGenerationParams(maxTokens = maxTokens),
+                    imageParams = imageParamsExtra,
+                )
+                mappedFrame = if (attachFrame && modality == Modality.TEXT_LLM) {
+                    val rgba = TestControlIpcHarness.rgba(8, 8)
+                    request = FrameMemoryHelper.attach(request, rgba, 8, 8)
+                    Log.i(TAG, "TEST_ENG_12_3_REQUEST 8x8")
+                    FrameMemoryHelper.map(request.frameMemory!!)
+                } else {
+                    null
+                }
+                val callback = object : org.bindx.core.IInferenceCallback.Stub() {
+                    override fun onRoutingDecided(route: String?) {
+                        Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
+                    }
+                    override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
+                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='$reason' promptTokens=$promptTokens completionTokens=$completionTokens")
+                    }
+                    override fun onError(errorCode: Int, errorMessage: String?) {
+                        Log.e(TAG, "TEST_INFERENCE_ERROR: code=$errorCode message='$errorMessage'")
+                    }
+                    override fun onConsentRequired(consentIntent: Intent?) {
+                        Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
+                    }
+                    override fun onParamsAcknowledged(ack: InferenceAck?) {
+                        Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
+                    }
+                }
+                val pipe = TokenPipeHelper.createPipe()
+                Thread {
+                    try {
+                        val inputStream = TokenPipeHelper.openInputStream(pipe[0])
+                        while (true) {
+                            val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
+                            if (frame is TokenFrame.Chunk) {
+                                Log.i(TAG, "TEST_INFERENCE_TOKEN: '${frame.text}'")
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Pipe reader error: ${e.message}")
+                    } finally {
+                        TokenPipeHelper.closePipe(pipe[0])
+                    }
+                }.start()
+                val pipeline = InferencePipeline(context, ConsentNotificationManager(context))
+                pipeline.executeApprovedInference(
+                    appInfo = appInfo,
+                    request = request,
+                    callback = callback,
+                    scope = scope,
+                    onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
+                    onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") },
+                    frame = mappedFrame,
+                    tokenPipe = pipe[1],
+                )
+            } catch (e: Exception) {
+                try {
+                    mappedFrame?.close()
+                } catch (_: Exception) {}
+                Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
+            } finally {
+                try {
+                    context.startService(
+                        Intent(context, BindXService::class.java).apply {
+                            action = BindXService.ACTION_DROP_FOREGROUND
+                        },
+                    )
+                } catch (_: Exception) {}
+                if (bound) {
+                    try {
+                        app.unbindService(conn)
+                    } catch (_: Exception) {}
+                }
+                try {
+                    pendingResult.finish()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+}
