@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.update
  * Best-effort Hub-side status chrome bus (ENG-02.8 / IPC-01.2 preview).
  *
  * Full AIDL [onStatusUpdate] (IPC-01.2 / ENG-02.5) is still Future — this bus
- * emits from engine residency + inference lifecycle hooks so the Hub top-bar
- * parking strip is never stuck forever-IDLE. Gaps (shader/warm sub-phases,
+ * emits from engine residency + inference lifecycle hooks as a precursor for
+ * Spoke AIDL onStatusUpdate (IPC-01.2). Hub Runtime UI no longer shows this chrome. Gaps (shader/warm sub-phases,
  * precise swap pairs across processes) are tracked in TODO.
  */
 object HubModelChromeBus {
@@ -20,7 +20,7 @@ object HubModelChromeBus {
     private val _primaryModelName = MutableStateFlow<String?>(null)
     val primaryModelName: StateFlow<String?> = _primaryModelName.asStateFlow()
 
-    /** Snapshot replace (used by HubDashboard poll of engine residency). */
+    /** Snapshot replace (engine residency poll / future Spoke AIDL bridge). */
     fun publishResidents(
         residents: List<ResidentModalitySlot>,
         primaryName: String? = null,

@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.Color
 import org.bindx.runtime.R
 
 /**
- * Lifecycle states for Hub model-status chrome (IPC-01.2 / ENG-02.5 preview codes).
- * Shared by the Tune lab and [ModelStatusParkingStrip].
+ * Lifecycle states for model-status chrome (IPC-01.2 / ENG-02.5 preview codes).
+ * Used by HubModelChromeBus; Spoke product chrome lives in apps/spoke-chat.
  */
 enum class ModelChromeStatus(val displayName: String) {
     IDLE("IDLE"),
@@ -18,7 +18,7 @@ enum class ModelChromeStatus(val displayName: String) {
 }
 
 /**
- * Up to five resident modalities shown in the Hub parking strip.
+ * Up to five resident modalities tracked for status chrome / future AIDL.
  * Ordered stably by [ordinal] so layout does not reshuffle on every emit.
  */
 enum class ParkingModality(

@@ -1,4 +1,4 @@
-package org.bindx.runtime.ui.statuschrome
+package org.bindx.chat.ui.statuschrome
 
 /**
  * Voxel morph engine ported from bindx-open

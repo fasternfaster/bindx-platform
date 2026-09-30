@@ -7,11 +7,9 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
@@ -46,10 +44,6 @@ import org.bindx.runtime.ui.inspector.saveInspectorBitmapToGallery
 import org.bindx.runtime.ui.models.ModelTuningSheet
 import org.bindx.runtime.ui.models.RenameModelDialog
 import org.bindx.runtime.ui.models.StarterModelsDialog
-import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
-import org.bindx.runtime.ui.statuschrome.ModelStatusParkingStrip
-import org.bindx.runtime.ui.statuschrome.snapshotResidentSlots
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,17 +57,6 @@ fun HubDashboard(
     val coroutineScope = rememberCoroutineScope()
     val apps by app.database.authorizedAppDao().getAllAppsFlow().collectAsState(initial = emptyList())
     val models by app.database.localModelDao().getAllModelsFlow().collectAsState(initial = emptyList())
-    val chromeSlots by HubModelChromeBus.slots.collectAsState(initial = emptyList())
-    val chromeModelName by HubModelChromeBus.primaryModelName.collectAsState(initial = null)
-
-    // Best-effort poll: refresh parking strip from engine residency (IPC-01.2 AIDL still Future).
-    LaunchedEffect(app) {
-        while (true) {
-            val (snap, primary) = snapshotResidentSlots(app)
-            HubModelChromeBus.publishResidents(snap, primary)
-            delay(750)
-        }
-    }
     val auditLogs by app.database.inferenceAuditDao().getRecentLogsFlow().collectAsState(initial = emptyList())
 
     val prefs = remember { app.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE) }
@@ -309,46 +292,6 @@ fun HubDashboard(
                                         fontSize = 12.sp,
                                         color = Color(0xFF00E676),
                                     )
-                                }
-                            },
-                            actions = {
-                                // Product chrome: parking strip OUTSIDE model chip (ENG-02.8).
-                                if (chromeSlots.isNotEmpty()) {
-                                    ModelStatusParkingStrip(
-                                        slots = chromeSlots,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        // Future: legend / animated explainer on tap.
-                                        onSlotClick = null,
-                                    )
-                                }
-                                // Compact model-name chip (not stretched to host morph chrome).
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xFF2A2A2A),
-                                    modifier =
-                                        Modifier
-                                            .padding(end = 10.dp)
-                                            .height(36.dp)
-                                            .widthIn(max = 140.dp)
-                                            .clickable {
-                                                coroutineScope.launch {
-                                                    pagerState.animateScrollToPage(HubTab.MODELS.ordinal)
-                                                }
-                                            },
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = chromeModelName?.substringBefore(" (")?.take(18)
-                                                ?: if (models.isEmpty()) "No models" else "Models",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
-                                        )
-                                    }
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),

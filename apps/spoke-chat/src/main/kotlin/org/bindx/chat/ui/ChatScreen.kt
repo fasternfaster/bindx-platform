@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.chat.ui.components.*
+import org.bindx.chat.ui.statuschrome.deriveSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.core.Modality
@@ -104,6 +105,23 @@ fun ChatScreen(
                             usedTokens = viewModel.conversationTree.calculateActiveTokens(),
                             maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
                             isLoadingModels = viewModel.isLoadingModels,
+                            parkingSlots = deriveSpokeParkingSlots(
+                                hubConnected = viewModel.hubClient != null,
+                                currentModelName = viewModel.currentModelName,
+                                selectedTextModel = viewModel.selectedTextModel,
+                                selectedVisionModel = viewModel.selectedVisionModel,
+                                selectedSttModel = viewModel.selectedSttModel,
+                                selectedImageGenModel = viewModel.selectedImageGenModel,
+                                hasLocalTts = viewModel.hasLocalTts,
+                                hasLocalStt = viewModel.hasLocalStt,
+                                isGenerating = viewModel.isGenerating,
+                                isLoadingModels = viewModel.isLoadingModels,
+                                isListening = viewModel.isListening,
+                                ttsPlaybackState = viewModel.ttsPlaybackState,
+                                pendingHasImage = viewModel.pendingAttachments.any {
+                                    it.mimeType.startsWith("image/")
+                                },
+                            ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
                                 if (!viewModel.isHubInstalled) {

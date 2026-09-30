@@ -5,7 +5,7 @@ import org.bindx.runtime.engine.CompositeInferenceEngine
 
 /**
  * Best-effort snapshot of currently resident modalities for the parking strip.
- * Used by HubDashboard to refresh chrome when engines change outside explicit emits.
+ * Engine-side residency snapshot for HubModelChromeBus (Spoke consumes client-side signals until IPC-01.2).
  *
  * Gap (TODO IPC-01.2.x): TTS warm OrtSession is owned by InferencePipeline TtsWarmState
  * and is not yet exposed on BindXApplication — STT / LLM / diffusion covered here.

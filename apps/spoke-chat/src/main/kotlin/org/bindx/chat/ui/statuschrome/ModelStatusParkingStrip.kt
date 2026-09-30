@@ -1,14 +1,14 @@
-package org.bindx.runtime.ui.statuschrome
+package org.bindx.chat.ui.statuschrome
 
 /**
- * Hub top-bar parking strip for resident modality icons (ENG-02.8).
+ * Spoke chat top-bar parking strip for resident modality icons (ENG-02.8).
  *
  * Lives **outside** the model-name dropdown so 2+ modalities can animate in
  * parallel. Icons slide apart ([animateDpAsState] corridors) for swap/load/
  * unload, then slide together when idle. Voxel morph runs inside the active
  * slot or corridor; no phase-word labels on the chrome itself.
  *
- * Legend / tap-to-explain is Future only — [onSlotClick] is an optional hook.
+ * Legend / tap-to-explain is Future only - [onSlotClick] is an optional hook.
  */
 import android.content.Context
 import androidx.compose.animation.core.animateDpAsState

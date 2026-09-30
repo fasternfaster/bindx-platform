@@ -7,8 +7,8 @@ package org.bindx.manager.ui.components
  * `docs/prototypes/status-chrome/pixel_morph_transition.html`). Prior chevron-pulse,
  * bacon-heat, and orbiting-dots experiments are superseded.
  *
- * TEMPORARY Tune lab for knobs. Product chrome is ModelStatusParkingStrip on the Hub top bar
- * (outside the model-name dropdown). Legend/tap explainer = Future only.
+ * TEMPORARY Tune lab for knobs. Product chrome is ModelStatusParkingStrip on the Spoke chat
+ * top bar (outside the model-name dropdown). Legend/tap explainer = Future only.
  *
  * How to open:
  * 1. Launch BindX Manager (`org.bindx.manager`)
