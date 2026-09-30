@@ -15,6 +15,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
 import org.bindx.runtime.service.BindXService
+import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
+import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.ui.statuschrome.ParkingModality
 
 /**
  * Resident-model governor: keep last-used LLM + ONNX warm while jobs are active
@@ -90,6 +93,14 @@ class LifecycleManager(
         idleJob = null
         val n = activeInferences.incrementAndGet()
         Log.d(TAG, "inference start active=$n (idle cancelled)")
+        ParkingModality.fromHubCode(loadedModelModality)?.let { parking ->
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.GENERATING,
+                progress = 0.5f,
+                modelId = loadedModelId,
+            )
+        }
 
         // 1. Acquire PARTIAL_WAKE_LOCK to prevent CPU throttling & cgroup freezing (do_freezer_trap)
         try {
@@ -125,6 +136,14 @@ class LifecycleManager(
     fun onInferenceFinished() {
         val left = activeInferences.updateAndGet { cur -> maxOf(0, cur - 1) }
         if (left == 0) {
+            ParkingModality.fromHubCode(loadedModelModality)?.let { parking ->
+                HubModelChromeBus.emitStatus(
+                    modality = parking,
+                    status = ModelChromeStatus.IDLE,
+                    progress = 1f,
+                    modelId = loadedModelId,
+                )
+            }
             scheduleIdleUnload()
         } else {
             Log.d(TAG, "inference finish active=$left (idle deferred)")
@@ -139,6 +158,15 @@ class LifecycleManager(
                 delay(idleTimeoutMs)
                 if (activeInferences.get() == 0) {
                     Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
+                    val parking = ParkingModality.fromHubCode(loadedModelModality)
+                    if (parking != null) {
+                        HubModelChromeBus.emitStatus(
+                            modality = parking,
+                            status = ModelChromeStatus.UNLOADING,
+                            progress = 0.4f,
+                            modelId = loadedModelId,
+                        )
+                    }
                     nativeEngine.unload()
                     onnxEngine?.unloadAll()
                     whisperEngine?.unload()
@@ -148,7 +176,9 @@ class LifecycleManager(
                     loadedModelTier = null
                     loadedModelModality = null
                     loadedAccelerationPreference = null
-
+                    if (parking != null) {
+                        HubModelChromeBus.removeModality(parking)
+                    }
                     onIdleTimeout()
                 }
             }
@@ -183,17 +213,57 @@ class LifecycleManager(
         tier: String,
         accel: AccelerationPreference = AccelerationPreference.AUTO,
     ) {
+        val previousModality = loadedModelModality
+        val previousId = loadedModelId
         isModelLoaded.set(true)
         loadedModelId = modelId
         loadedModelModality = modality
         loadedModelTier = tier
         loadedAccelerationPreference = accel
         idleJob?.cancel()
+
+        // Best-effort status chrome (AIDL onStatusUpdate / IPC-01.2 is still Future).
+        val parking = ParkingModality.fromHubCode(modality) ?: ParkingModality.TEXT
+        val prevParking = ParkingModality.fromHubCode(previousModality)
+        if (prevParking != null && previousId != null && previousId != modelId && prevParking != parking) {
+            HubModelChromeBus.emitStatus(
+                modality = prevParking,
+                status = ModelChromeStatus.SWAPPING,
+                progress = 0.5f,
+                modelId = previousId,
+                swapPartner = parking,
+            )
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.SWAPPING,
+                progress = 0.5f,
+                modelId = modelId,
+                swapPartner = prevParking,
+            )
+        } else {
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.IDLE,
+                progress = 1f,
+                modelId = modelId,
+                modelName = modelId,
+            )
+        }
+        HubModelChromeBus.setPrimaryModelName(modelId)
     }
 
     fun unloadNow() {
         idleJob?.cancel()
         idleJob = null
+        val parking = ParkingModality.fromHubCode(loadedModelModality)
+        if (parking != null) {
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.UNLOADING,
+                progress = 0.2f,
+                modelId = loadedModelId,
+            )
+        }
         nativeEngine.unload()
         onnxEngine?.unloadAll()
         whisperEngine?.unload()
@@ -203,6 +273,9 @@ class LifecycleManager(
         loadedModelTier = null
         loadedModelModality = null
         loadedAccelerationPreference = null
+        if (parking != null) {
+            HubModelChromeBus.removeModality(parking)
+        }
         onIdleTimeout()
     }
 }

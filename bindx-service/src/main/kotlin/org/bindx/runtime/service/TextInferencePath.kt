@@ -17,6 +17,9 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.ui.models.ModelTuningPrefs
+import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
+import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
+import org.bindx.runtime.ui.statuschrome.ParkingModality
 
 /**
  * TEXT_LLM path: model load/residency, generate, audit, perf markers.
@@ -83,6 +86,15 @@ internal class TextInferencePath(
             if (!isModelCurrent) {
                 try {
                     Log.i(TAG, "Loading model: ${selectedModel.displayName} (${selectedModel.modelId}, accel=$accelPref)")
+                    val parkingMod = ParkingModality.fromHubCode(selectedModel.modality) ?: ParkingModality.TEXT
+                    HubModelChromeBus.emitStatus(
+                        modality = parkingMod,
+                        status = ModelChromeStatus.LOADING_WEIGHTS,
+                        progress = 0.15f,
+                        modelId = selectedModel.modelId,
+                        modelName = selectedModel.displayName,
+                    )
+                    HubModelChromeBus.setPrimaryModelName(selectedModel.displayName)
                     val loadStartedAt = System.currentTimeMillis()
                     val uri = Uri.parse(selectedModel.fileUriString)
                     val fd = app.safModelLoader.openNativeFd(uri)

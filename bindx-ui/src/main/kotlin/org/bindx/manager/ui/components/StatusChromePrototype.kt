@@ -7,8 +7,8 @@ package org.bindx.manager.ui.components
  * `docs/prototypes/status-chrome/pixel_morph_transition.html`). Prior chevron-pulse,
  * bacon-heat, and orbiting-dots experiments are superseded.
  *
- * TEMPORARY: entry lives under Manager Tune settings only so Lev can iterate visuals.
- * Not product Model Manager surface - remove once chrome lands in the real selector.
+ * TEMPORARY Tune lab for knobs. Product chrome is ModelStatusParkingStrip on the Hub top bar
+ * (outside the model-name dropdown). Legend/tap explainer = Future only.
  *
  * How to open:
  * 1. Launch BindX Manager (`org.bindx.manager`)
@@ -86,15 +86,6 @@ import kotlin.math.roundToInt
 import kotlin.random.Random
 import org.bindx.manager.R
 
-enum class ModelChromeStatus(val displayName: String) {
-    IDLE("IDLE"),
-    LOADING_WEIGHTS("LOADING_WEIGHTS"),
-    COMPILING_SHADERS("COMPILING_SHADERS"),
-    WARMING_UP("WARMING_UP"),
-    GENERATING("GENERATING"),
-    UNLOADING("UNLOADING"),
-    SWAPPING("SWAPPING"),
-}
 
 enum class PrototypeModality(
     val displayName: String,
@@ -172,6 +163,28 @@ fun StatusChromePrototypeScreen(
     var toModality by remember { mutableStateOf(PrototypeModality.VISION) }
     var fromModel by remember { mutableStateOf(modelNames[2]) }
     var toModel by remember { mutableStateOf(modelNames[0]) }
+
+    // Multi-resident parking strip (product chrome). Lab can seed 1-5 slots.
+    var parkingSlots by remember {
+        mutableStateOf(
+            listOf(
+                ResidentModalitySlot(
+                    modality = ParkingModality.IMAGE,
+                    modelName = modelNames[2],
+                    status = ModelChromeStatus.SWAPPING,
+                    swapPartner = ParkingModality.VISION,
+                    progress = 0f,
+                ),
+                ResidentModalitySlot(
+                    modality = ParkingModality.VISION,
+                    modelName = modelNames[0],
+                    status = ModelChromeStatus.SWAPPING,
+                    swapPartner = ParkingModality.IMAGE,
+                    progress = 0f,
+                ),
+            ),
+        )
+    }
 
     // --- Global knobs (see VoxelMorphKnobs KDoc for HTML names) ---
     /** cycleDurationSec default 2.5 */
@@ -374,7 +387,7 @@ fun StatusChromePrototypeScreen(
 
             item {
                 Text(
-                    "PRODUCT CHROME SLOT (112 x 48)",
+                    "PRODUCT CHROME (parking outside dropdown)",
                     color = Color(0xFF8D96A3),
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -394,9 +407,21 @@ fun StatusChromePrototypeScreen(
                     targetPixels = targetPixels,
                     particles = particles,
                     onModelSelected = { fromModel = it },
+                    parkingSlots =
+                        remember(status, fromModality, toModality, fromModel, toModel, progress, parkingSlots) {
+                            mergeLabParking(
+                                parkingSlots = parkingSlots,
+                                status = status,
+                                from = fromModality,
+                                to = toModality,
+                                fromModel = fromModel,
+                                toModel = toModel,
+                                progress = progress,
+                            )
+                        },
                 )
                 Text(
-                    "Same voxel renderer scaled into the fixed chrome slot. No phase words on chrome.",
+                    "Parking strip outside dropdown (1-5 slots, slide-apart corridors). No phase words.",
                     color = Color(0xFF868D96),
                     fontSize = 11.sp,
                     modifier = Modifier.padding(top = 6.dp),
@@ -406,6 +431,65 @@ fun StatusChromePrototypeScreen(
             item {
                 PrototypeControlCard(title = "Runtime state") {
                     StatusControls(selected = status, onSelected = { status = it })
+                }
+            }
+
+            item {
+                PrototypeControlCard(title = "Parking strip (multi-resident)") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Seed up to 5 resident modality icons. Active status still drives from/to pair morph.",
+                            color = Color(0xFF9CA7B5),
+                            fontSize = 11.sp,
+                        )
+                        ChipRow {
+                            listOf(1, 2, 3, 4, 5).forEach { count ->
+                                FilterChip(
+                                    selected = parkingSlots.size == count,
+                                    onClick = {
+                                        parkingSlots =
+                                            ParkingModality.entries.take(count).mapIndexed { i, mod ->
+                                                ResidentModalitySlot(
+                                                    modality = mod,
+                                                    modelName = modelNames.getOrElse(i) { mod.displayName },
+                                                    status = ModelChromeStatus.IDLE,
+                                                )
+                                            }
+                                    },
+                                    label = { Text("$count") },
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val mods = ParkingModality.entries.take(3)
+                                parkingSlots =
+                                    mods.mapIndexed { i, mod ->
+                                        ResidentModalitySlot(
+                                            modality = mod,
+                                            modelName = modelNames.getOrElse(i) { mod.displayName },
+                                            status =
+                                                if (i == 0 || i == 1) {
+                                                    ModelChromeStatus.SWAPPING
+                                                } else {
+                                                    ModelChromeStatus.IDLE
+                                                },
+                                            swapPartner =
+                                                when (i) {
+                                                    0 -> mods[1]
+                                                    1 -> mods[0]
+                                                    else -> null
+                                                },
+                                        )
+                                    }
+                                status = ModelChromeStatus.SWAPPING
+                                fromModality = PrototypeModality.TEXT
+                                toModality = PrototypeModality.IMAGE
+                            },
+                        ) {
+                            Text("Simulate 3-slot swap corridor")
+                        }
+                    }
                 }
             }
 
@@ -709,6 +793,7 @@ private fun ModelSelectorChromeDemo(
     targetPixels: List<VoxelPixel>,
     particles: List<MorphParticle>,
     onModelSelected: (String) -> Unit,
+    parkingSlots: List<ResidentModalitySlot>,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val selectedName = if (status == ModelChromeStatus.SWAPPING) toModel else fromModel
@@ -719,95 +804,108 @@ private fun ModelSelectorChromeDemo(
             fromModality.displayName
         }
 
-    Box {
-        Surface(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { expanded = true },
-            color = Color(0xFF20242A),
-            tonalElevation = 4.dp,
-            shadowElevation = 6.dp,
-            shape = RoundedCornerShape(18.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(start = 12.dp, end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    // Product layout: parking strip OUTSIDE the model-name dropdown (ENG-02.8).
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ModelStatusParkingStrip(
+            slots = parkingSlots,
+            knobs = knobs.copy(showBoundingBox = false),
+            // Future: legend / animated explainer on tap — hook only, no UI yet.
+            onSlotClick = null,
+        )
+        Box {
+            Surface(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable { expanded = true },
+                color = Color(0xFF20242A),
+                tonalElevation = 4.dp,
+                shadowElevation = 6.dp,
+                shape = RoundedCornerShape(18.dp),
             ) {
-                // Fixed 112x48 chrome slot - voxel renderer only, no phase words.
-                Box(
-                    modifier =
-                        Modifier
-                            .width(112.dp)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF020408)),
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(start = 14.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawVoxelMorphStage(
-                            status = status,
-                            knobs = knobs.copy(showBoundingBox = false, previewScale = PreviewScalePreset.DEFAULT),
-                            progress = progress,
-                            nowMs = nowMs,
-                            sourcePixels = sourcePixels,
-                            targetPixels = targetPixels,
-                            particles = particles,
-                            sourceTint = fromModality.tint,
-                            targetTint = toModality.tint,
-                            activeIsSource = true,
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            selectedName,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            supportingName,
+                            color = Color(0xFF9299A3),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Choose model",
+                            tint = Color(0xFFB7BDC6),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
-                Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        selectedName,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        supportingName,
-                        color = Color(0xFF9299A3),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box(modifier = Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Choose model",
-                        tint = Color(0xFFB7BDC6),
-                        modifier = Modifier.size(22.dp),
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.background(Color(0xFF282C32)),
+            ) {
+                modelNames.forEach { name ->
+                    DropdownMenuItem(
+                        text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        onClick = {
+                            onModelSelected(name)
+                            expanded = false
+                        },
                     )
                 }
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.background(Color(0xFF282C32)),
+        // Keep a tiny single-slot morph stage for scrubbing the active pair when
+        // the parking strip is idle-only (lab convenience; product Hub uses strip).
+        if (parkingSlots.none { it.status != ModelChromeStatus.IDLE && it.status != ModelChromeStatus.SWAPPING } &&
+            status != ModelChromeStatus.IDLE
         ) {
-            modelNames.forEach { name ->
-                DropdownMenuItem(
-                    text = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    onClick = {
-                        onModelSelected(name)
-                        expanded = false
-                    },
-                )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF020408)),
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawVoxelMorphStage(
+                        status = status,
+                        knobs = knobs.copy(showBoundingBox = false, previewScale = PreviewScalePreset.DEFAULT),
+                        progress = progress,
+                        nowMs = nowMs,
+                        sourcePixels = sourcePixels,
+                        targetPixels = targetPixels,
+                        particles = particles,
+                        sourceTint = fromModality.tint,
+                        targetTint = toModality.tint,
+                        activeIsSource = true,
+                    )
+                }
             }
         }
     }
 }
-
 @Composable
 private fun RowSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(
@@ -947,6 +1045,91 @@ private fun PrototypeControlCard(
 }
 
 @Preview(showBackground = true, backgroundColor = 0xFF121212)
+
+private fun PrototypeModality.toParking(): ParkingModality =
+    when (this) {
+        PrototypeModality.TEXT -> ParkingModality.TEXT
+        PrototypeModality.IMAGE -> ParkingModality.IMAGE
+        PrototypeModality.STT -> ParkingModality.STT
+        PrototypeModality.TTS -> ParkingModality.TTS
+        PrototypeModality.VISION -> ParkingModality.VISION
+    }
+
+/**
+ * Merge lab multi-slot parking with the active status/from/to pair so the
+ * product chrome preview tracks Runtime state controls.
+ */
+private fun mergeLabParking(
+    parkingSlots: List<ResidentModalitySlot>,
+    status: ModelChromeStatus,
+    from: PrototypeModality,
+    to: PrototypeModality,
+    fromModel: String,
+    toModel: String,
+    progress: Float,
+): List<ResidentModalitySlot> {
+    val fromP = from.toParking()
+    val toP = to.toParking()
+    val base =
+        if (parkingSlots.isNotEmpty()) {
+            parkingSlots.sortedBy { it.modality.ordinal }.take(ParkingModality.MAX_RESIDENT)
+        } else {
+            buildList {
+                add(
+                    ResidentModalitySlot(
+                        modality = fromP,
+                        modelName = fromModel,
+                        status = status,
+                        swapPartner = if (status == ModelChromeStatus.SWAPPING) toP else null,
+                        progress = progress,
+                    ),
+                )
+                if (status == ModelChromeStatus.SWAPPING && toP != fromP) {
+                    add(
+                        ResidentModalitySlot(
+                            modality = toP,
+                            modelName = toModel,
+                            status = ModelChromeStatus.SWAPPING,
+                            swapPartner = fromP,
+                            progress = progress,
+                        ),
+                    )
+                }
+            }
+        }
+    return base
+        .map { slot ->
+            val isFrom = slot.modality == fromP
+            val isTo = slot.modality == toP
+            val active =
+                when (status) {
+                    ModelChromeStatus.SWAPPING -> isFrom || isTo
+                    else -> isFrom || (base.size == 1 && isFrom)
+                }
+            slot.copy(
+                progress = if (active) progress else slot.progress,
+                status =
+                    when {
+                        status == ModelChromeStatus.SWAPPING && (isFrom || isTo) ->
+                            ModelChromeStatus.SWAPPING
+                        active -> status
+                        else -> ModelChromeStatus.IDLE
+                    },
+                swapPartner =
+                    when {
+                        status == ModelChromeStatus.SWAPPING && isFrom -> toP
+                        status == ModelChromeStatus.SWAPPING && isTo -> fromP
+                        else -> null
+                    },
+                modelName =
+                    when {
+                        isFrom -> fromModel
+                        isTo -> toModel
+                        else -> slot.modelName
+                    },
+            )
+        }.sortedBy { it.modality.ordinal }
+}
 @Composable
 private fun StatusChromePrototypePreview() {
     StatusChromePrototypeScreen(onBack = {})
