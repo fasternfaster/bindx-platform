@@ -37,6 +37,7 @@ class InferenceOrchestrator(
     private val onDisplayRefresh: () -> Unit,
     private val onSessionSave: () -> Unit,
     private val onGenerationStateChanged: (Boolean) -> Unit,
+    private val onActiveInferenceModality: ((String?) -> Unit)? = null,
     private val selectedVisionModelIdProvider: () -> String? = { null },
     private val selectedImageGenModelIdProvider: () -> String? = { null },
 ) {
@@ -89,10 +90,17 @@ class InferenceOrchestrator(
             return
         }
 
-        val decision = ModalityIntentRouter.analyze(rawPrompt, pendingAttachments.any { it.mimeType.startsWith("image/") }, hubClient)
+        val hasImageAttachment = pendingAttachments.any { it.mimeType.startsWith("image/") }
+        val decision = ModalityIntentRouter.analyze(rawPrompt, hasImageAttachment, hubClient)
         if (decision is RoutingDecision.MissingCapability) {
             onMissingCapability(decision.requiredModality, decision.reason)
             return
+        }
+        val requestedModality: String? = when {
+            hasImageAttachment -> org.bindx.core.Modality.VISION
+            decision is RoutingDecision.Delegate -> decision.targetModality
+            ModalityIntentRouter.isImageGenIntent(rawPrompt) -> org.bindx.core.Modality.TEXT_TO_IMAGE
+            else -> org.bindx.core.Modality.TEXT_LLM
         }
 
         val promptBuilder: StringBuilder = StringBuilder()
@@ -141,6 +149,9 @@ class InferenceOrchestrator(
         if (voiceMode && voiceCoordinator.voiceState != LiveVoiceState.THINKING) {
             voiceCoordinator.enterThinkingWithAck()
         }
+
+        // Drive parking chrome immediately from routing (avoid TEXT flash on image turns).
+        onActiveInferenceModality?.invoke(requestedModality)
 
         inferenceCoordinator.streamInference(
             scope = scope,
@@ -212,6 +223,8 @@ class InferenceOrchestrator(
             onGenerationStateChanged = onGenerationStateChanged,
             selectedVisionModelId = selectedVisionModelIdProvider(),
             selectedImageGenModelId = selectedImageGenModelIdProvider(),
+            requestedModality = requestedModality,
+            onActiveInferenceModality = onActiveInferenceModality,
         )
     }
 

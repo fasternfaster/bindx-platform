@@ -3,29 +3,24 @@ package org.bindx.chat.ui.statuschrome
 /**
  * Spoke chat top-bar parking strip for resident modality icons (ENG-02.8).
  *
- * Lives **outside** the model-name dropdown so 2+ modalities can animate in
- * parallel. Icons slide apart ([animateDpAsState] corridors) for swap/load/
- * unload, then slide together when idle. Voxel morph runs inside the active
- * slot or corridor; no phase-word labels on the chrome itself.
+ * Single combined pill holding 1-N icons. Container width is fixed for the
+ * current slot count (does not grow/shrink when voxel morph runs). Morph
+ * animates inside fixed icon cells so the model-name dropdown keeps room.
  *
  * Legend / tap-to-explain is Future only - [onSlotClick] is an optional hook.
  */
 import android.content.Context
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -42,16 +37,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 
 private val StripBg = Color(0xFF020408)
-private val StripHeight = 48.dp
-private val SlotIdleSize = 36.dp
-private val SlotActiveWidth = 56.dp
-private val CorridorOpenWidth = 72.dp
-private val SlotGap = 4.dp
+private val StripHeight = 32.dp
+private val IconCellSize = 24.dp
+private val IconGap = 4.dp
+private val StripPadH = 6.dp
+private val StripPadV = 4.dp
 
 /** Product defaults: compact grid, no debug brackets. */
 private val ProductKnobs =
@@ -79,7 +73,6 @@ fun ModelStatusParkingStrip(
                 .sortedBy { it.modality.ordinal }
                 .take(ParkingModality.MAX_RESIDENT)
         }
-    val gaps = remember(ordered) { corridorGapAfterIndices(ordered) }
 
     var nowMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ordered) {
@@ -100,61 +93,36 @@ fun ModelStatusParkingStrip(
 
     if (ordered.isEmpty()) return
 
+    // Fixed width for current resident count — morph must not resize chrome.
+    val gapCount = (ordered.size - 1).coerceAtLeast(0)
+    val stripWidth =
+        StripPadH * 2 + IconCellSize * ordered.size + IconGap * gapCount
+
     Surface(
         modifier =
             modifier
                 .height(StripHeight)
-                .widthIn(min = SlotIdleSize),
-        color = Color(0xFF161A20),
-        shape = RoundedCornerShape(12.dp),
+                .width(stripWidth),
+        color = StripBg,
+        shape = RoundedCornerShape(10.dp),
         tonalElevation = 2.dp,
     ) {
         Row(
             modifier =
                 Modifier
-                    .fillMaxHeight()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .fillMaxSize()
+                    .padding(horizontal = StripPadH, vertical = StripPadV),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            horizontalArrangement = Arrangement.spacedBy(IconGap),
         ) {
-            ordered.forEachIndexed { index, slot ->
-                val isActive =
-                    slot.status != ModelChromeStatus.IDLE &&
-                        slot.status != ModelChromeStatus.SWAPPING
-                val targetWidth = if (isActive) SlotActiveWidth else SlotIdleSize
-                val animatedWidth by animateDpAsState(
-                    targetValue = targetWidth,
-                    animationSpec = tween(durationMillis = 320),
-                    label = "slotWidth-${slot.modality}",
-                )
-
+            ordered.forEach { slot ->
                 ParkingSlot(
                     slot = slot,
-                    width = animatedWidth,
                     knobs = knobs,
                     nowMs = nowMs,
                     context = context,
                     onClick = onSlotClick?.let { handler -> { handler(slot) } },
                 )
-
-                if (index < ordered.lastIndex) {
-                    val open = index in gaps
-                    val corridorTarget = if (open) CorridorOpenWidth else SlotGap
-                    val corridorWidth by animateDpAsState(
-                        targetValue = corridorTarget,
-                        animationSpec = tween(durationMillis = 360),
-                        label = "corridor-$index",
-                    )
-                    CorridorCell(
-                        width = corridorWidth,
-                        left = slot,
-                        right = ordered[index + 1],
-                        open = open,
-                        knobs = knobs,
-                        nowMs = nowMs,
-                        context = context,
-                    )
-                }
             }
         }
     }
@@ -163,7 +131,6 @@ fun ModelStatusParkingStrip(
 @Composable
 private fun ParkingSlot(
     slot: ResidentModalitySlot,
-    width: Dp,
     knobs: VoxelMorphKnobs,
     nowMs: Long,
     context: Context,
@@ -178,10 +145,8 @@ private fun ParkingSlot(
     Box(
         modifier =
             Modifier
-                .width(width)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(8.dp))
-                .background(StripBg)
+                .size(IconCellSize)
+                .clip(RoundedCornerShape(6.dp))
                 .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
@@ -191,16 +156,15 @@ private fun ParkingSlot(
                     painter = painterResource(id = slot.modality.iconRes),
                     contentDescription = slot.modality.displayName,
                     tint = slot.modality.tint,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             ModelChromeStatus.SWAPPING -> {
-                // Partner morph lives in the corridor; show quiescent icon here.
                 Icon(
                     painter = painterResource(id = slot.modality.iconRes),
                     contentDescription = slot.modality.displayName,
                     tint = slot.modality.tint.copy(alpha = 0.55f),
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(16.dp),
                 )
             }
             else -> {
@@ -211,44 +175,6 @@ private fun ParkingSlot(
                     context = context,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun CorridorCell(
-    width: Dp,
-    left: ResidentModalitySlot,
-    right: ResidentModalitySlot,
-    open: Boolean,
-    knobs: VoxelMorphKnobs,
-    nowMs: Long,
-    context: Context,
-) {
-    Box(
-        modifier =
-            Modifier
-                .width(width)
-                .fillMaxHeight(),
-        contentAlignment = Alignment.Center,
-    ) {
-        val swapLeft =
-            left.status == ModelChromeStatus.SWAPPING &&
-                left.swapPartner == right.modality
-        val swapRight =
-            right.status == ModelChromeStatus.SWAPPING &&
-                right.swapPartner == left.modality
-        if (open && (swapLeft || swapRight)) {
-            val src = if (swapLeft) left else right
-            val tgt = if (swapLeft) right else left
-            SwapCorridorMorph(
-                source = src,
-                target = tgt,
-                progress = maxOf(src.progress, tgt.progress),
-                knobs = knobs,
-                nowMs = nowMs,
-                context = context,
-            )
         }
     }
 }
@@ -285,54 +211,6 @@ private fun SingleSlotMorph(
             particles = particles,
             sourceTint = slot.modality.tint,
             targetTint = slot.modality.tint,
-            activeIsSource = true,
-        )
-    }
-}
-
-@Composable
-private fun SwapCorridorMorph(
-    source: ResidentModalitySlot,
-    target: ResidentModalitySlot,
-    progress: Float,
-    knobs: VoxelMorphKnobs,
-    nowMs: Long,
-    context: Context,
-) {
-    val grid = knobs.effectiveGridSize
-    val srcPixels =
-        remember(source.modality, grid) {
-            rasterizeDrawable(context, source.modality.iconRes, grid)
-        }
-    val tgtPixels =
-        remember(target.modality, grid) {
-            rasterizeDrawable(context, target.modality.iconRes, grid)
-        }
-    val particles =
-        remember(srcPixels, tgtPixels, knobs.disintegrationMode, knobs.chaos) {
-            if (srcPixels.isEmpty() || tgtPixels.isEmpty()) {
-                emptyList()
-            } else {
-                buildParticleSystem(srcPixels, tgtPixels, knobs.disintegrationMode, knobs.chaos, Random(42))
-            }
-        }
-    Canvas(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(8.dp))
-                .background(StripBg),
-    ) {
-        drawVoxelMorphStage(
-            status = ModelChromeStatus.SWAPPING,
-            knobs = knobs.copy(swapLayout = SwapLayout.SIDE_BY_SIDE),
-            progress = progress,
-            nowMs = nowMs,
-            sourcePixels = srcPixels,
-            targetPixels = tgtPixels,
-            particles = particles,
-            sourceTint = source.modality.tint,
-            targetTint = target.modality.tint,
             activeIsSource = true,
         )
     }

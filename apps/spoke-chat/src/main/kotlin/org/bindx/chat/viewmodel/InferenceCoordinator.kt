@@ -18,6 +18,7 @@ import org.bindx.chat.data.MessageNode
 import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
+import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
@@ -97,12 +98,21 @@ class InferenceCoordinator(private val context: Context) {
         onGenerationStateChanged: (Boolean) -> Unit,
         selectedVisionModelId: String? = null,
         selectedImageGenModelId: String? = null,
+        /** Optional pre-resolved Hub modality from Spoke routing (TEXT_LLM / TEXT_TO_IMAGE / VISION). */
+        requestedModality: String? = null,
+        /** Notifies UI which modality is actually running this turn (for parking chrome). */
+        onActiveInferenceModality: ((String?) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
 
+        fun setGenerating(active: Boolean) {
+            onGenerationStateChanged(active)
+            if (!active) onActiveInferenceModality?.invoke(null)
+        }
+
         cancelActiveJob()
-        onGenerationStateChanged(true)
+        setGenerating(true)
 
         activeJob = scope.launch {
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
@@ -115,7 +125,7 @@ class InferenceCoordinator(private val context: Context) {
                 aiNode.text = "Could not read the attached image."
                 onDisplayRefresh()
                 onInferenceFailed?.invoke(500, aiNode.text)
-                onGenerationStateChanged(false)
+                setGenerating(false)
                 return@launch
             }
             if (rgba != null) {
@@ -134,10 +144,14 @@ class InferenceCoordinator(private val context: Context) {
                         it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
                 }
 
-            // Only THIS composer turn. Do not stick in image mode because the previous
-            // turn was /image or because an image-gen model is selected as a sidecar.
+            // Only THIS composer turn. Prefer Spoke router / requestedModality; fall back
+            // to slash + NL intent. Do not stick in image mode from a prior turn.
             val isImageSlash = ImageGenTurn.isSlashCommand(prompt)
-            val isImageGen = isImageSlash
+            val isImageGen = when (requestedModality) {
+                Modality.TEXT_TO_IMAGE -> true
+                Modality.TEXT_LLM, Modality.VISION -> false
+                else -> isImageSlash || ModalityIntentRouter.isImageGenIntent(prompt)
+            }
 
             // Graceful degradation when no vision model is installed or selected
             if (rgba != null && chosenVisionModel == null) {
@@ -146,7 +160,7 @@ class InferenceCoordinator(private val context: Context) {
                 aiNode.text = "No multimodal or vision model is installed or selected to process images. Please install or select a vision-capable model in BindX."
                 onDisplayRefresh()
                 onInferenceFailed?.invoke(404, aiNode.text)
-                onGenerationStateChanged(false)
+                setGenerating(false)
                 return@launch
             }
 
@@ -157,7 +171,7 @@ class InferenceCoordinator(private val context: Context) {
                 aiNode.text = "No text-to-image model is installed to generate images. Please install a Text-to-Image model in BindX."
                 onDisplayRefresh()
                 onInferenceFailed?.invoke(404, aiNode.text)
-                onGenerationStateChanged(false)
+                setGenerating(false)
                 return@launch
             }
 
@@ -166,6 +180,7 @@ class InferenceCoordinator(private val context: Context) {
                 isImageGen -> Modality.TEXT_TO_IMAGE
                 else -> Modality.TEXT_LLM
             }
+            onActiveInferenceModality?.invoke(effectiveModality)
 
             val chosenModel = when (effectiveModality) {
                 Modality.VISION -> chosenVisionModel
@@ -173,8 +188,8 @@ class InferenceCoordinator(private val context: Context) {
                 else -> chosenTextModel
             }
 
-            val cleanedPrompt = if (isImageSlash) {
-                ImageGenTurn.stripSlashPrefix(prompt)
+            val cleanedPrompt = if (isImageGen) {
+                if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
             } else {
                 effectivePrompt
             }
@@ -196,7 +211,7 @@ class InferenceCoordinator(private val context: Context) {
                         aiNode.thinkingText = null
                         onVoiceTranscriptUpdated(msg)
                         onDisplayRefresh()
-                        onGenerationStateChanged(true)
+                        setGenerating(true)
                         delay(LlmRetryPolicy.delayMsBeforeRetry(retryIndex))
                     }
 
@@ -442,7 +457,7 @@ class InferenceCoordinator(private val context: Context) {
 
                                         aiNode.isGenerating = false
                                         aiNode.isError = false
-                                        onGenerationStateChanged(false)
+                                        setGenerating(false)
                                         onDisplayRefresh()
                                         onInferenceCompleted(aiNode, textBuffer.toString())
                                         gotComplete = true
@@ -472,7 +487,7 @@ class InferenceCoordinator(private val context: Context) {
                             }
                             aiNode.isGenerating = false
                             aiNode.isError = false
-                            onGenerationStateChanged(false)
+                            setGenerating(false)
                             onDisplayRefresh()
                             onInferenceCompleted(aiNode, textBuffer.toString())
                             gotComplete = true
@@ -522,7 +537,7 @@ class InferenceCoordinator(private val context: Context) {
                     if (aiNode.text.isBlank() || aiNode.text.startsWith("Retrying")) {
                         aiNode.text = "Inference Error: $lastErrorMessage"
                     }
-                    onGenerationStateChanged(false)
+                    setGenerating(false)
                     onDisplayRefresh()
                     if (lastErrorMessage.isNotBlank()) {
                         onInferenceFailed?.invoke(lastErrorCode, lastErrorMessage)
@@ -533,12 +548,12 @@ class InferenceCoordinator(private val context: Context) {
                 if (aiNode.text.isBlank()) {
                     aiNode.text = "(Generation stopped)"
                 }
-                onGenerationStateChanged(false)
+                setGenerating(false)
                 onDisplayRefresh()
             } finally {
                 if (!succeeded) {
                     aiNode.isGenerating = false
-                    onGenerationStateChanged(false)
+                    setGenerating(false)
                     onDisplayRefresh()
                 }
             }

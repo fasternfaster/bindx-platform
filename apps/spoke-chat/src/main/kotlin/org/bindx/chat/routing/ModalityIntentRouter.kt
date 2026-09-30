@@ -26,13 +26,20 @@ object ModalityIntentRouter {
         "picture of",
     )
 
+    /** True when THIS composer turn is text-to-image (/image, /draw, or NL image intent). */
+    fun isImageGenIntent(prompt: String): Boolean {
+        val lower = prompt.trim().lowercase()
+        return ImageGenTurn.isSlashCommand(prompt) ||
+            IMAGE_GEN_KEYWORDS.any {
+                it != "/image" && it != "/draw" && (lower == it || lower.startsWith("$it "))
+            }
+    }
+
     fun analyze(
         prompt: String,
         hasImageAttachment: Boolean,
         hubClient: BindXClient?,
     ): RoutingDecision {
-        val lower = prompt.trim().lowercase()
-
         if (hasImageAttachment) {
             val hasVision = hubClient?.hasCapability(Modality.VISION) == true
             if (!hasVision) {
@@ -45,8 +52,7 @@ object ModalityIntentRouter {
         }
 
         // 2. Text-to-Image intent check — this turn only (not history, not leftover /image tags)
-        val isImageGen = ImageGenTurn.isSlashCommand(prompt) ||
-            IMAGE_GEN_KEYWORDS.any { it != "/image" && it != "/draw" && (lower == it || lower.startsWith("$it ")) }
+        val isImageGen = isImageGenIntent(prompt)
         if (isImageGen) {
             val hasImageGen = hubClient?.hasCapability(Modality.TEXT_TO_IMAGE) == true
             return if (hasImageGen) {

@@ -6,83 +6,81 @@ import org.bindx.chat.ui.components.ModelOption
 /**
  * Best-effort Spoke-side parking slots until IPC-01.2 AIDL onStatusUpdate lands.
  *
- * Driven from client-visible signals (selected models, isGenerating, listening,
- * TTS playback). Hub residency sub-phases (LOADING_WEIGHTS / COMPILING_SHADERS /
- * WARMING_UP / SWAPPING partners) are incomplete without the AIDL bus - see TODO.
+ * Only modalities that are resident / in-flight for this turn. Typically one icon
+ * (selected chat model, or the modality of the active generate). Do not seed every
+ * preferred sidecar modality just because it is selected in settings.
  */
 fun deriveSpokeParkingSlots(
     hubConnected: Boolean,
     currentModelName: String,
     selectedTextModel: ModelOption?,
-    selectedVisionModel: ModelOption?,
-    selectedSttModel: ModelOption?,
-    selectedImageGenModel: ModelOption?,
-    hasLocalTts: Boolean,
-    hasLocalStt: Boolean,
     isGenerating: Boolean,
     isLoadingModels: Boolean,
     isListening: Boolean,
     ttsPlaybackState: TtsPlaybackState,
-    pendingHasImage: Boolean = false,
+    /** Hub modality code for the in-flight request (TEXT_LLM / TEXT_TO_IMAGE / VISION). */
+    activeInferenceModality: String? = null,
 ): List<ResidentModalitySlot> {
     if (!hubConnected) return emptyList()
 
     val slots = linkedMapOf<ParkingModality, ResidentModalitySlot>()
 
-    val textName = selectedTextModel?.name
-        ?: currentModelName.takeIf { it.isNotBlank() && it != "No AI Engine" }
-    if (textName != null || selectedTextModel != null) {
-        val status = when {
-            isGenerating && !pendingHasImage -> ModelChromeStatus.GENERATING
-            isLoadingModels -> ModelChromeStatus.LOADING_WEIGHTS
-            else -> ModelChromeStatus.IDLE
-        }
-        slots[ParkingModality.TEXT] = ResidentModalitySlot(
-            modality = ParkingModality.TEXT,
-            modelId = selectedTextModel?.id,
-            modelName = textName ?: selectedTextModel?.id,
+    fun put(
+        modality: ParkingModality,
+        status: ModelChromeStatus,
+        modelId: String? = null,
+        modelName: String? = null,
+    ) {
+        slots[modality] = ResidentModalitySlot(
+            modality = modality,
+            modelId = modelId,
+            modelName = modelName,
             status = status,
         )
     }
 
-    if (selectedVisionModel != null) {
-        val visionBusy = isGenerating && pendingHasImage
-        slots[ParkingModality.VISION] = ResidentModalitySlot(
-            modality = ParkingModality.VISION,
-            modelId = selectedVisionModel.id,
-            modelName = selectedVisionModel.name,
-            status = if (visionBusy) ModelChromeStatus.GENERATING else ModelChromeStatus.IDLE,
-        )
-    }
+    val textName =
+        selectedTextModel?.name
+            ?: currentModelName.takeIf { it.isNotBlank() && it != "No AI Engine" }
 
-    if (selectedImageGenModel != null) {
-        slots[ParkingModality.IMAGE] = ResidentModalitySlot(
-            modality = ParkingModality.IMAGE,
-            modelId = selectedImageGenModel.id,
-            modelName = selectedImageGenModel.name,
-            status = ModelChromeStatus.IDLE,
-        )
-    }
-
-    if (hasLocalStt || selectedSttModel != null) {
-        slots[ParkingModality.STT] = ResidentModalitySlot(
-            modality = ParkingModality.STT,
-            modelId = selectedSttModel?.id,
-            modelName = selectedSttModel?.name,
-            status = if (isListening) ModelChromeStatus.GENERATING else ModelChromeStatus.IDLE,
-        )
-    }
-
-    if (hasLocalTts) {
-        val ttsStatus = when (ttsPlaybackState) {
-            TtsPlaybackState.LOADING -> ModelChromeStatus.LOADING_WEIGHTS
-            TtsPlaybackState.PLAYING, TtsPlaybackState.PAUSED -> ModelChromeStatus.GENERATING
-            TtsPlaybackState.IDLE -> ModelChromeStatus.IDLE
+    when {
+        isGenerating -> {
+            val mod = ParkingModality.fromHubCode(activeInferenceModality) ?: ParkingModality.TEXT
+            put(
+                modality = mod,
+                status = ModelChromeStatus.GENERATING,
+                modelId = selectedTextModel?.id.takeIf { mod == ParkingModality.TEXT },
+                modelName = textName.takeIf { mod == ParkingModality.TEXT },
+            )
         }
-        slots[ParkingModality.TTS] = ResidentModalitySlot(
-            modality = ParkingModality.TTS,
-            status = ttsStatus,
-        )
+        isListening -> {
+            put(ParkingModality.STT, ModelChromeStatus.GENERATING)
+        }
+        ttsPlaybackState == TtsPlaybackState.LOADING -> {
+            put(ParkingModality.TTS, ModelChromeStatus.LOADING_WEIGHTS)
+        }
+        ttsPlaybackState == TtsPlaybackState.PLAYING ||
+            ttsPlaybackState == TtsPlaybackState.PAUSED -> {
+            put(ParkingModality.TTS, ModelChromeStatus.GENERATING)
+        }
+        isLoadingModels -> {
+            put(
+                ParkingModality.TEXT,
+                ModelChromeStatus.LOADING_WEIGHTS,
+                selectedTextModel?.id,
+                textName,
+            )
+        }
+        else -> {
+            if (textName != null || selectedTextModel != null) {
+                put(
+                    ParkingModality.TEXT,
+                    ModelChromeStatus.IDLE,
+                    selectedTextModel?.id,
+                    textName ?: selectedTextModel?.id,
+                )
+            }
+        }
     }
 
     return slots.values

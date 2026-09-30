@@ -90,7 +90,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             prefs = prefs,
             onDisplayRefresh = { sessionCoordinator.refreshDisplayMessages() },
             onSessionSave = { sessionCoordinator.saveCurrentSession() },
-            onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
+            onGenerationStateChanged = { generating: Boolean ->
+                isGenerating = generating
+                if (!generating) activeInferenceModality = null
+            },
+            onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
         )
@@ -164,6 +168,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = sessionCoordinator.pendingAttachments
 
     var isGenerating: Boolean by mutableStateOf(false)
+        private set
+
+    /** Hub modality code for the in-flight turn (TEXT_LLM / TEXT_TO_IMAGE / VISION); drives parking chrome. */
+    var activeInferenceModality: String? by mutableStateOf(null)
         private set
 
     // Settings - explicit types
@@ -426,6 +434,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun stopGeneration() {
         inferenceOrchestrator.cancel()
         isGenerating = false
+        activeInferenceModality = null
         // Fix: finalize any nodes still marked as generating
         // This prevents spinner/thinking stuck when reloading from history
         val tree = sessionCoordinator.conversationTree
@@ -516,7 +525,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessionCoordinator.saveCurrentSession()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
-            onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
+            onGenerationStateChanged = { generating: Boolean ->
+                isGenerating = generating
+                if (!generating) activeInferenceModality = null
+            },
+            onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )
@@ -552,7 +565,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 sessionCoordinator.saveCurrentSession()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
-            onGenerationStateChanged = { generating: Boolean -> isGenerating = generating },
+            onGenerationStateChanged = { generating: Boolean ->
+                isGenerating = generating
+                if (!generating) activeInferenceModality = null
+            },
+            onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )

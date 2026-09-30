@@ -23,13 +23,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
+import org.bindx.chat.data.MessageNode
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
+import org.bindx.chat.ui.statuschrome.ParkingModality
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -195,10 +198,6 @@ fun ChatMessageItem(
         } else {
             // ASSISTANT MESSAGE
             val rawRoute = node.route ?: "Assistant"
-            val isCloud = rawRoute.contains("Cloud", ignoreCase = true) ||
-                rawRoute.contains("Internet", ignoreCase = true) ||
-                rawRoute.contains("Gateway", ignoreCase = true) ||
-                rawRoute.contains("Gemini", ignoreCase = true)
             val cleanRoute = rawRoute
                 .substringBefore(" | Gen:") // ENG-05.2.1: progress belongs in bubble, not model title
                 .replace("(Local CPU)", "• CPU")
@@ -212,7 +211,8 @@ fun ChatMessageItem(
                     .fillMaxWidth()
                     .padding(end = 24.dp),
             ) {
-                // Header with subtle privacy badge & route
+                // Header: modality icon + route (no privacy badge)
+                val bubbleModality = resolveAssistantBubbleModality(node)
                 DisableSelection {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -220,14 +220,14 @@ fun ChatMessageItem(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
+                            color = Color(0xFF1A1F26),
                             modifier = Modifier.size(20.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    Icons.Default.Hub,
-                                    contentDescription = null,
-                                    tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF00E676),
+                                    painter = painterResource(id = bubbleModality.iconRes),
+                                    contentDescription = bubbleModality.displayName,
+                                    tint = bubbleModality.tint,
                                     modifier = Modifier.size(12.dp),
                                 )
                             }
@@ -242,21 +242,6 @@ fun ChatMessageItem(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = if (isCloud) Color(0xFF3E2723) else Color(0xFF1B3828),
-                            modifier = Modifier.size(18.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    if (isCloud) Icons.Default.Cloud else Icons.Default.Shield,
-                                    contentDescription = if (isCloud) "Cloud" else "On-Device",
-                                    tint = if (isCloud) Color(0xFFFFB74D) else Color(0xFF81C784),
-                                    modifier = Modifier.size(11.dp),
-                                )
-                            }
-                        }
                     }
                 }
 
@@ -455,4 +440,30 @@ internal fun speakableTranscriptText(raw: String): String {
     s = s.replace(Regex("""<!--\s*bindx:[^>]*-->"""), " ")
     s = s.replace(Regex("""\*[^*\n]+\*"""), " ")
     return s.replace(Regex("""\s+"""), " ").trim()
+}
+
+
+/** Modality icon for an assistant bubble heading (ENG-02.8 chrome alignment). */
+internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality {
+    if (node.generatedImageUri != null) return ParkingModality.IMAGE
+    val body = node.text
+    if (body.contains("data:image/") ||
+        (body.contains("![") && (body.contains("](content:") || body.contains("](file:") || body.contains("](http")))
+    ) {
+        return ParkingModality.IMAGE
+    }
+    val route = node.route.orEmpty()
+    ParkingModality.fromHubCode(route)?.let { return it }
+    val lower = route.lowercase()
+    return when {
+        "image" in lower || "diffusion" in lower || "sdm" in lower || "stable diffusion" in lower ->
+            ParkingModality.IMAGE
+        "vision" in lower || "multimodal" in lower || "mmproj" in lower ->
+            ParkingModality.VISION
+        "whisper" in lower || lower.contains("(stt") ->
+            ParkingModality.STT
+        "tts" in lower || "piper" in lower || "vits" in lower ->
+            ParkingModality.TTS
+        else -> ParkingModality.TEXT
+    }
 }

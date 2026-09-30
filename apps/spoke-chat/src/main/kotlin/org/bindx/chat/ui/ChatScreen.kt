@@ -109,18 +109,11 @@ fun ChatScreen(
                                 hubConnected = viewModel.hubClient != null,
                                 currentModelName = viewModel.currentModelName,
                                 selectedTextModel = viewModel.selectedTextModel,
-                                selectedVisionModel = viewModel.selectedVisionModel,
-                                selectedSttModel = viewModel.selectedSttModel,
-                                selectedImageGenModel = viewModel.selectedImageGenModel,
-                                hasLocalTts = viewModel.hasLocalTts,
-                                hasLocalStt = viewModel.hasLocalStt,
                                 isGenerating = viewModel.isGenerating,
                                 isLoadingModels = viewModel.isLoadingModels,
                                 isListening = viewModel.isListening,
                                 ttsPlaybackState = viewModel.ttsPlaybackState,
-                                pendingHasImage = viewModel.pendingAttachments.any {
-                                    it.mimeType.startsWith("image/")
-                                },
+                                activeInferenceModality = viewModel.activeInferenceModality,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
