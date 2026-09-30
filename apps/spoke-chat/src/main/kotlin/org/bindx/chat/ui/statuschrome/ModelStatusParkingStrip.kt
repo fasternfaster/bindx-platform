@@ -7,11 +7,14 @@ package org.bindx.chat.ui.statuschrome
  * current slot count (does not grow/shrink when voxel morph runs). Morph
  * animates inside fixed icon cells so the model-name dropdown keeps room.
  *
+ * SWAPPING (client-side modality flip): both from+to slots are present; the
+ * VoxelMorphEngine SIDE_BY_SIDE corridor runs in one fixed-width canvas that
+ * replaces the two icon cells (no Compose corridor grow / layout blow).
+ *
  * Legend / tap-to-explain is Future only - [onSlotClick] is an optional hook.
  */
 import android.content.Context
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,10 +96,13 @@ fun ModelStatusParkingStrip(
 
     if (ordered.isEmpty()) return
 
+    val swapPair = remember(ordered) { findSwapPair(ordered) }
+
     // Fixed width for current resident count — morph must not resize chrome.
-    val gapCount = (ordered.size - 1).coerceAtLeast(0)
+    val displayCount = if (swapPair != null) 2 else ordered.size
+    val gapCount = (displayCount - 1).coerceAtLeast(0)
     val stripWidth =
-        StripPadH * 2 + IconCellSize * ordered.size + IconGap * gapCount
+        StripPadH * 2 + IconCellSize * displayCount + IconGap * gapCount
 
     Surface(
         modifier =
@@ -115,17 +121,54 @@ fun ModelStatusParkingStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(IconGap),
         ) {
-            ordered.forEach { slot ->
-                ParkingSlot(
-                    slot = slot,
+            if (swapPair != null) {
+                val (src, tgt) = swapPair
+                // Fixed two-cell span: slide-apart lives inside VoxelMorphEngine canvas.
+                SwapCorridorMorph(
+                    source = src,
+                    target = tgt,
+                    progress = maxOf(src.progress, tgt.progress),
                     knobs = knobs,
                     nowMs = nowMs,
                     context = context,
-                    onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                    modifier =
+                        Modifier
+                            .width(IconCellSize * 2 + IconGap)
+                            .height(IconCellSize),
                 )
+            } else {
+                ordered.forEach { slot ->
+                    ParkingSlot(
+                        slot = slot,
+                        knobs = knobs,
+                        nowMs = nowMs,
+                        context = context,
+                        onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                    )
+                }
             }
         }
     }
+}
+
+/** SWAPPING partners for corridor morph; source = from (unload), target = to (load). */
+private fun findSwapPair(
+    ordered: List<ResidentModalitySlot>,
+): Pair<ResidentModalitySlot, ResidentModalitySlot>? {
+    val swapping = ordered.filter { it.status == ModelChromeStatus.SWAPPING }
+    if (swapping.size < 2) return null
+    val src = swapping.find { it.isSwapSource }
+    if (src != null) {
+        val partner = src.swapPartner
+        val tgt = swapping.find { it.modality == partner } ?: swapping.first { it !== src }
+        return src to tgt
+    }
+    for (a in swapping) {
+        val partner = a.swapPartner ?: continue
+        val b = swapping.find { it.modality == partner } ?: continue
+        return a to b
+    }
+    return swapping[0] to swapping[1]
 }
 
 @Composable
@@ -215,3 +258,57 @@ private fun SingleSlotMorph(
         )
     }
 }
+
+@Composable
+private fun SwapCorridorMorph(
+    source: ResidentModalitySlot,
+    target: ResidentModalitySlot,
+    progress: Float,
+    knobs: VoxelMorphKnobs,
+    nowMs: Long,
+    context: Context,
+    modifier: Modifier = Modifier,
+) {
+    val grid = knobs.effectiveGridSize
+    val srcPixels =
+        remember(source.modality, grid) {
+            rasterizeDrawable(context, source.modality.iconRes, grid)
+        }
+    val tgtPixels =
+        remember(target.modality, grid) {
+            rasterizeDrawable(context, target.modality.iconRes, grid)
+        }
+    val particles =
+        remember(srcPixels, tgtPixels, knobs.disintegrationMode, knobs.chaos, source.modality, target.modality) {
+            if (srcPixels.isEmpty() || tgtPixels.isEmpty()) {
+                emptyList()
+            } else {
+                buildParticleSystem(
+                    srcPixels,
+                    tgtPixels,
+                    knobs.disintegrationMode,
+                    knobs.chaos,
+                    Random(source.modality.ordinal * 31 + target.modality.ordinal),
+                )
+            }
+        }
+    Canvas(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(6.dp)),
+    ) {
+        drawVoxelMorphStage(
+            status = ModelChromeStatus.SWAPPING,
+            knobs = knobs.copy(swapLayout = SwapLayout.SIDE_BY_SIDE),
+            progress = progress,
+            nowMs = nowMs,
+            sourcePixels = srcPixels,
+            targetPixels = tgtPixels,
+            particles = particles,
+            sourceTint = source.modality.tint,
+            targetTint = target.modality.tint,
+            activeIsSource = true,
+        )
+    }
+}
+

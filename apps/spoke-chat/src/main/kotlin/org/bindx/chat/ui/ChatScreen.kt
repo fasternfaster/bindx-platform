@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.chat.ui.components.*
-import org.bindx.chat.ui.statuschrome.deriveSpokeParkingSlots
+import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.core.Modality
@@ -105,7 +105,7 @@ fun ChatScreen(
                             usedTokens = viewModel.conversationTree.calculateActiveTokens(),
                             maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
                             isLoadingModels = viewModel.isLoadingModels,
-                            parkingSlots = deriveSpokeParkingSlots(
+                            parkingSlots = rememberSpokeParkingSlots(
                                 hubConnected = viewModel.hubClient != null,
                                 currentModelName = viewModel.currentModelName,
                                 selectedTextModel = viewModel.selectedTextModel,
@@ -200,7 +200,7 @@ fun ChatScreen(
                                 .fillMaxSize()
                                 .padding(innerPadding),
                         ) {
-                            // Nano / low-tier banner removed — Sample Chat works on Nano.
+                            // Nano / low-tier banner removed â€” Sample Chat works on Nano.
                             // Missing BindX banner or No Models banner or empty greeting state
                             if (!viewModel.isHubInstalled) {
                                 Box(
@@ -564,3 +564,4 @@ fun ChatScreen(
         }
     } // CompositionLocalProvider LocalFullscreenImageHost
 }
+

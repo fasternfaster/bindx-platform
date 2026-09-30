@@ -64,6 +64,8 @@ data class ResidentModalitySlot(
     val swapPartner: ParkingModality? = null,
     /** Lifecycle animation progress 0-1 (load/unload/swap/warm). */
     val progress: Float = 0f,
+    /** When SWAPPING, true if this slot is the morph source (from / unload side). */
+    val isSwapSource: Boolean = false,
 )
 
 /**
