@@ -3,15 +3,13 @@ package org.bindx.chat.ui.statuschrome
 /**
  * Spoke chat top-bar parking strip for resident modality icons (ENG-02.8).
  *
- * Single combined pill holding 1-N icons. Container width is fixed for the
- * current slot count (does not grow/shrink when voxel morph runs). Morph
- * animates inside fixed icon cells so the model-name dropdown keeps room.
+ * No black bounding pill - icons sit bare between the model picker and the
+ * context speedometer. Slot outer size matches the speedometer graphic (30.dp).
+ * Glyph size is constant across IDLE / GENERATING / SWAPPING; only the orbital
+ * ring (GENERATING) or in-place voxel morph (lifecycle) animates around it.
  *
- * SWAPPING (client-side modality flip): both from+to slots are present; the
- * VoxelMorphEngine SIDE_BY_SIDE corridor runs in one fixed-width canvas that
- * replaces the two icon cells (no Compose corridor grow / layout blow).
- *
- * Legend / tap-to-explain is Future only - [onSlotClick] is an optional hook.
+ * SWAPPING uses IN_PLACE morph in a single fixed cell so strip width does not
+ * jump. Legend / tap-to-explain is Future only - [onSlotClick] is optional.
  */
 import android.content.Context
 import androidx.compose.foundation.Canvas
@@ -19,14 +17,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,20 +31,19 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import kotlin.random.Random
 
-private val StripBg = Color(0xFF020408)
-private val StripHeight = 32.dp
-private val IconCellSize = 24.dp
+/** Match [ContextSpeedometerGauge] Canvas (30.dp). */
+private val SlotOuterSize = 30.dp
+/** Constant glyph - never shrinks on GENERATING / SWAPPING. */
+private val GlyphSize = 20.dp
 private val IconGap = 4.dp
-private val StripPadH = 6.dp
-private val StripPadV = 4.dp
+private val StripHeight = 32.dp
 
-/** Product defaults: compact grid, no debug brackets. */
+/** Product defaults: compact grid, no debug brackets, in-place swap (no width jump). */
 private val ProductKnobs =
     VoxelMorphKnobs(
         gridSize = 24,
@@ -58,7 +51,9 @@ private val ProductKnobs =
         chaos = 1.0f,
         trails = true,
         showBoundingBox = false,
-        swapLayout = SwapLayout.SIDE_BY_SIDE,
+        swapLayout = SwapLayout.IN_PLACE,
+        // Orbit fits inside 30.dp slot like the speedometer arc.
+        spinnerRadiusPct = 88f,
     )
 
 @Composable
@@ -98,54 +93,34 @@ fun ModelStatusParkingStrip(
 
     val swapPair = remember(ordered) { findSwapPair(ordered) }
 
-    // Fixed width for current resident count — morph must not resize chrome.
-    val displayCount = if (swapPair != null) 2 else ordered.size
-    val gapCount = (displayCount - 1).coerceAtLeast(0)
-    val stripWidth =
-        StripPadH * 2 + IconCellSize * displayCount + IconGap * gapCount
-
-    Surface(
+    // SWAPPING morphs in-place inside one cell (no width jump / no black pill).
+    Row(
         modifier =
             modifier
-                .height(StripHeight)
-                .width(stripWidth),
-        color = StripBg,
-        shape = RoundedCornerShape(10.dp),
-        tonalElevation = 2.dp,
+                .height(StripHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = StripPadH, vertical = StripPadV),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(IconGap),
-        ) {
-            if (swapPair != null) {
-                val (src, tgt) = swapPair
-                // Fixed two-cell span: slide-apart lives inside VoxelMorphEngine canvas.
-                SwapCorridorMorph(
-                    source = src,
-                    target = tgt,
-                    progress = maxOf(src.progress, tgt.progress),
+        if (swapPair != null) {
+            val (src, tgt) = swapPair
+            SwapCorridorMorph(
+                source = src,
+                target = tgt,
+                progress = maxOf(src.progress, tgt.progress),
+                knobs = knobs,
+                nowMs = nowMs,
+                context = context,
+                modifier = Modifier.size(SlotOuterSize),
+            )
+        } else {
+            ordered.forEach { slot ->
+                ParkingSlot(
+                    slot = slot,
                     knobs = knobs,
                     nowMs = nowMs,
                     context = context,
-                    modifier =
-                        Modifier
-                            .width(IconCellSize * 2 + IconGap)
-                            .height(IconCellSize),
+                    onClick = onSlotClick?.let { handler -> { handler(slot) } },
                 )
-            } else {
-                ordered.forEach { slot ->
-                    ParkingSlot(
-                        slot = slot,
-                        knobs = knobs,
-                        nowMs = nowMs,
-                        context = context,
-                        onClick = onSlotClick?.let { handler -> { handler(slot) } },
-                    )
-                }
             }
         }
     }
@@ -188,29 +163,30 @@ private fun ParkingSlot(
     Box(
         modifier =
             Modifier
-                .size(IconCellSize)
+                .size(SlotOuterSize)
                 .clip(RoundedCornerShape(6.dp))
                 .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
         when (slot.status) {
             ModelChromeStatus.IDLE -> {
-                Icon(
-                    painter = painterResource(id = slot.modality.iconRes),
-                    contentDescription = slot.modality.displayName,
-                    tint = slot.modality.tint,
-                    modifier = Modifier.size(18.dp),
-                )
+                ModalityGlyph(slot = slot, alpha = 1f)
+            }
+            ModelChromeStatus.GENERATING -> {
+                // Ring fills the 30.dp slot; glyph stays GlyphSize (never shrinks).
+                Canvas(modifier = Modifier.size(SlotOuterSize)) {
+                    drawParkingGeneratingRing(knobs = knobs, nowMs = nowMs)
+                }
+                ModalityGlyph(slot = slot, alpha = 1f)
             }
             ModelChromeStatus.SWAPPING -> {
-                Icon(
-                    painter = painterResource(id = slot.modality.iconRes),
-                    contentDescription = slot.modality.displayName,
-                    tint = slot.modality.tint.copy(alpha = 0.55f),
-                    modifier = Modifier.size(16.dp),
-                )
+                // Fallback if a lone SWAPPING slot appears without its pair.
+                ModalityGlyph(slot = slot, alpha = 0.55f)
             }
             else -> {
+                // LOADING / UNLOADING / COMPILING / WARMING - morph without black StageBg.
+                // Glyph underlay keeps perceived icon size constant while voxels animate.
+                ModalityGlyph(slot = slot, alpha = 0.35f)
                 SingleSlotMorph(
                     slot = slot,
                     knobs = knobs,
@@ -220,6 +196,19 @@ private fun ParkingSlot(
             }
         }
     }
+}
+
+@Composable
+private fun ModalityGlyph(
+    slot: ResidentModalitySlot,
+    alpha: Float,
+) {
+    Icon(
+        painter = painterResource(id = slot.modality.iconRes),
+        contentDescription = slot.modality.displayName,
+        tint = slot.modality.tint.copy(alpha = alpha),
+        modifier = Modifier.size(GlyphSize),
+    )
 }
 
 @Composable
@@ -243,7 +232,7 @@ private fun SingleSlotMorph(
                 buildParticleSystem(pixels, pixels, knobs.disintegrationMode, knobs.chaos, Random(slot.modality.ordinal))
             }
         }
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.size(SlotOuterSize)) {
         drawVoxelMorphStage(
             status = slot.status,
             knobs = knobs,
@@ -255,6 +244,8 @@ private fun SingleSlotMorph(
             sourceTint = slot.modality.tint,
             targetTint = slot.modality.tint,
             activeIsSource = true,
+            clearBackground = false,
+            iconFillFraction = 0.67f,
         )
     }
 }
@@ -292,23 +283,25 @@ private fun SwapCorridorMorph(
                 )
             }
         }
-    Canvas(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(6.dp)),
+    Box(
+        modifier = modifier.clip(RoundedCornerShape(6.dp)),
+        contentAlignment = Alignment.Center,
     ) {
-        drawVoxelMorphStage(
-            status = ModelChromeStatus.SWAPPING,
-            knobs = knobs.copy(swapLayout = SwapLayout.SIDE_BY_SIDE),
-            progress = progress,
-            nowMs = nowMs,
-            sourcePixels = srcPixels,
-            targetPixels = tgtPixels,
-            particles = particles,
-            sourceTint = source.modality.tint,
-            targetTint = target.modality.tint,
-            activeIsSource = true,
-        )
+        Canvas(modifier = Modifier.size(SlotOuterSize)) {
+            drawVoxelMorphStage(
+                status = ModelChromeStatus.SWAPPING,
+                knobs = knobs.copy(swapLayout = SwapLayout.IN_PLACE),
+                progress = progress,
+                nowMs = nowMs,
+                sourcePixels = srcPixels,
+                targetPixels = tgtPixels,
+                particles = particles,
+                sourceTint = source.modality.tint,
+                targetTint = target.modality.tint,
+                activeIsSource = true,
+                clearBackground = false,
+                iconFillFraction = 0.67f,
+            )
+        }
     }
 }
-

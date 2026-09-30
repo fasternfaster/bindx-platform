@@ -463,15 +463,21 @@ fun DrawScope.drawVoxelMorphStage(
     sourceTint: Color,
     targetTint: Color,
     activeIsSource: Boolean = true,
+    /** When false, skip StageBg fill (Spoke parking strip has no black pill). */
+    clearBackground: Boolean = true,
+    /** Icon box as fraction of min(canvas w,h). Parking uses ~0.67 so glyph matches idle Icon. */
+    iconFillFraction: Float = 0.65f,
 ) {
     val w = size.width
     val h = size.height
     // Full clear each frame (trails approximated via bloom on voxels).
-    drawRect(StageBg)
+    if (clearBackground) {
+        drawRect(StageBg)
+    }
 
     val grid = knobs.effectiveGridSize
     val minDim = min(w, h)
-    var iconSize = min(minDim * 0.65f, 250f)
+    var iconSize = min(minDim * iconFillFraction, 250f)
     knobs.previewScale.pixelSize?.let { custom ->
         iconSize = min(custom.toFloat(), minDim * 0.9f)
     }
@@ -707,6 +713,53 @@ private fun DrawScope.drawWarming(
             passed -> drawVoxelRect(x, y, pixelSize, baseColor, bloom = false)
             else -> drawVoxelRect(x, y, pixelSize, baseColor.copy(alpha = 0.28f), bloom = false)
         }
+    }
+}
+
+
+/**
+ * Orbital GENERATING ring only — no StageBg, no icon redraw.
+ * Used by Spoke parking so the Material glyph stays fixed-size while the ring
+ * can fill the slot (matched to context speedometer ~30.dp).
+ */
+fun DrawScope.drawParkingGeneratingRing(
+    knobs: VoxelMorphKnobs,
+    nowMs: Long,
+) {
+    val minDim = min(size.width, size.height)
+    val centerX = size.width / 2f
+    val centerY = size.height / 2f
+    // Cap so the orbit fits inside the slot (speedometer-sized graphic).
+    val radiusPct = knobs.spinnerRadiusPct.coerceIn(70f, 95f)
+    val baseRadius = (minDim / 2f) * (radiusPct / 100f)
+    val tailRad = (knobs.spinnerTailDeg * PI / 180.0).toFloat()
+    val angularSpeed = ((nowMs.toFloat() * 0.0035f * knobs.spinnerDir) % (PI * 2).toFloat())
+    val pixelSize = max(minDim / 24f, 1.2f)
+    val num = max(30, floor(baseRadius * 0.7f).toInt())
+    val now = nowMs.toFloat()
+    for (j in 0 until num) {
+        val frac = j / (num - 1).toFloat()
+        val angle = angularSpeed - frac * tailRad * knobs.spinnerDir
+        val chaosRadial =
+            (sin((now * 0.01f + j * 1.5f).toDouble()) * knobs.spinnerStrokeWidth * 0.5 * knobs.chaos * 0.8).toFloat()
+        val chaosAng =
+            (cos((now * 0.015f + j * 2.1f).toDouble()) * 0.05 * knobs.chaos).toFloat()
+        val r = baseRadius + chaosRadial * 0.35f
+        val finalAngle = angle + chaosAng
+        val px = centerX + cos(finalAngle.toDouble()).toFloat() * r
+        val py = centerY + sin(finalAngle.toDouble()).toFloat() * r
+        val intensity = 1f - frac
+        val voxelScale = pixelSize * (0.8f + intensity * 0.5f)
+        val color =
+            if (intensity > 0.85f) {
+                Color.White
+            } else {
+                GeneratingEmerald.copy(alpha = max(0.08f, intensity * 0.9f))
+            }
+        if (knobs.trails && intensity > 0.85f) {
+            drawVoxelRect(px, py, voxelScale * 2.2f, GeneratingEmerald.copy(alpha = 0.2f), bloom = false)
+        }
+        drawVoxelRect(px, py, voxelScale, color, bloom = false)
     }
 }
 

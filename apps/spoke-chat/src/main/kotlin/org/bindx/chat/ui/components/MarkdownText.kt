@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -391,17 +390,7 @@ fun ImagePreviewCard(
                         }
                     }
                     if (rawBitmap != null) {
-                        IconButton(
-                            onClick = { openFullscreen() },
-                            modifier = Modifier.size(28.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.Visibility,
-                                contentDescription = "View Fullscreen",
-                                tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
+                        // No eye/fullscreen icon - tapping the picture already opens fullscreen.
                         IconButton(
                             onClick = { ImageActionHelper.copyBitmapToClipboard(context, rawBitmap!!) },
                             modifier = Modifier.size(28.dp),

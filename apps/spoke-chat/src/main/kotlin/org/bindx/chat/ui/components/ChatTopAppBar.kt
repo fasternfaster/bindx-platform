@@ -49,15 +49,8 @@ fun ChatTopAppBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                // ENG-02.8: parking strip OUTSIDE the model-name dropdown.
-                if (parkingSlots.isNotEmpty()) {
-                    ModelStatusParkingStrip(
-                        slots = parkingSlots,
-                        modifier = Modifier.padding(end = 6.dp),
-                        onSlotClick = null, // Future: legend / animated explainer
-                    )
-                }
                 // Model pill = name + dropdown only (shield slot reserved for future cloud escalate).
+                // ENG-02.8 parking strip sits in actions, between this picker and the speedometer.
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color(0xFF212121),
@@ -155,6 +148,14 @@ fun ChatTopAppBar(
             }
         },
         actions = {
+            // ENG-02.8: parking strip RIGHT of model picker, LEFT of context speedometer.
+            if (parkingSlots.isNotEmpty()) {
+                ModelStatusParkingStrip(
+                    slots = parkingSlots,
+                    modifier = Modifier.padding(end = 4.dp),
+                    onSlotClick = null, // Future: legend / animated explainer
+                )
+            }
             ContextSpeedometerGauge(
                 usedTokens = usedTokens,
                 maxContextTokens = maxContextTokens,
