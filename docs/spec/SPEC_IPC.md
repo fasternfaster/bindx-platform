@@ -34,16 +34,17 @@ BindX enforces a strict 4-lane transport architecture, separating control signal
     *   **Who the ack protects:** The callback is primarily a **shield for app developers** so they can explain performance or quality when Hub/engine overrode a request their app cannot control. Surfacing a notice to the *end user* is **case-by-case**—not required on every ack.
     *   `allowCloudFallback` stays a placeholder.
 
-*   **Lifecycle State Notifications (`IPC-01.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-2) Extends `IInferenceCallback.aidl` to broadcast fine-grained state updates:
+*   **Lifecycle State Notifications (`IPC-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2) Extends the oneway `IInferenceCallback` with a request-scoped phase callback (not a standing listener; `IPC-01.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6) stays Future):
     ```aidl
     void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     ```
-    *Status codes include:*
-    *   `STATUS_IDLE` (0): Engine is idle or request finalized.
-    *   `STATUS_LOADING_WEIGHTS` (1): Loading model weights from storage or swapping backends.
-    *   `STATUS_COMPILING_SHADERS` (2): Compiling OpenCL or NPU shader kernels.
-    *   `STATUS_WARMING_UP` (3): Prompt ingestion, context formatting, and KV cache prefill.
-    *   `STATUS_GENERATING` (4): Actively generating and streaming output tokens.
+    *Status codes:*
+    *   `STATUS_IDLE` (0): Request finished. Sent before the Lane 2 terminal trailer (`0x03` / `0x04`).
+    *   `STATUS_LOADING_WEIGHTS` (1): Loading weights. A cross-modality swap uses this same code.
+    *   `STATUS_COMPILING_SHADERS` (2): Cold `.litertlm` / `.tflite` load, acceleration is not `CPU_ONLY`, and the GPU program cache is absent (`LiteRtModelCache.hasProgramCache`; file name contains `mldrift_program_cache`, not aggregate cache bytes).
+    *   `STATUS_WARMING_UP` (3): Prompt ingestion and prefill.
+    *   `STATUS_GENERATING` (4): First output. A later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
+    *   `detailMessage` is `v=1;modality=;modelId=;swapFrom=;swapTo=` with UTF-8 percent-encoded values. Those keys are always present, in that order. The same modality, or only one swap side, leaves both swap fields empty. `elapsedMillis` is milliseconds since the request started. Each code is emitted at most once per request. Chrome `SWAPPING` and `UNLOADING` are not AIDL codes. Idle unload and a tuning reload with no request stay on the in-process bus.
 *   **Lifecycle-Gated Lazy Reconnection & Clean Death (`IPC-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-3) Active model memory mappings contribute heavily to daemon Proportional Set Size (PSS). When the user switches to memory-intensive foreground apps (e.g. 4K camera capture) or OEM battery killers freeze background processes (Samsung One UI, Xiaomi HyperOS), `lmkd` terminates the daemon process. The client SDK (`BindXClient`) enforces strict lifecycle discipline:
     *   *Clean Death in Background:* If the Spoke app is stopped or in the background (`onStop`), the SDK must NOT attempt automatic reconnection, exponential backoff, or service re-binding. The daemon remains terminated, preventing battery-draining "fork-kill-fork-kill" thrashing loops and allowing the foreground camera/app full access to system RAM.
     *   *Fail-Fast on Active Streams:* If `DeadObjectException` or abrupt pipe `EOF` occurs during active generation, the SDK fails the in-flight Flow immediately with a typed `BindXException(ERROR_SERVICE_TERMINATED)`, closes pipe file descriptors, and transitions connection state to `DISCONNECTED`. The Spoke UI surfaces an interrupted turn card with a manual "Retry" action rather than hanging or retrying in a loop.

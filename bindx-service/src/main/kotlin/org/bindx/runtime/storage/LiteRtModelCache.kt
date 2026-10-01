@@ -23,17 +23,7 @@ internal object LiteRtModelCache {
                 context.filesDir?.takeIf { it.exists() && it.isDirectory },
             ).distinct()
 
-        val rawFileName = ModelFolderUris.decodeUri(model.fileUriString).substringAfterLast('/')
-        val baseName = rawFileName.substringBeforeLast('.')
-        val searchTokens =
-            listOf(
-                model.modelId,
-                baseName,
-                model.displayName,
-                model.displayName.replace(" ", "_"),
-                model.displayName.replace(" ", "-"),
-                model.displayName.filter { it.isLetterOrDigit() },
-            ).filter { it.isNotBlank() && it.length >= 3 }.map { it.lowercase() }.distinct()
+        val searchTokens = modelSearchTokens(model)
 
         var totalBytes = 0L
         val countedFiles = mutableSetOf<String>()
@@ -53,4 +43,51 @@ internal object LiteRtModelCache {
         }
         return totalBytes
     }
+
+    /**
+     * True only when this model's GPU program cache is on disk (`*mldrift_program_cache*`),
+     * or a sibling MLDrift artifact in the same name list names the model.
+     * A CPU `.xnnpack_cache` alone is not a program cache.
+     */
+    fun hasProgramCache(
+        context: Context,
+        model: LocalModelEntity,
+    ): Boolean {
+        val clean = model.fileUriString.lowercase()
+        val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
+        if (!isLiteRt) return false
+        val names = listOfNotNull(
+            context.cacheDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.isDirectory },
+            context.filesDir?.let { java.io.File(it, "litert_cache") }?.takeIf { it.isDirectory },
+        ).flatMap { dir ->
+            dir.listFiles()?.filter { it.isFile }?.map { it.name }.orEmpty()
+        }
+        return programCachePresent(names, modelSearchTokens(model))
+    }
+
+    internal fun programCachePresent(fileNames: List<String>, modelTokens: List<String>): Boolean {
+        val tokens = modelTokens.map { it.lowercase() }.filter { it.length >= 3 }
+        if (tokens.isEmpty()) return false
+        val names = fileNames.map { it.replace('\\', '/').substringAfterLast('/').lowercase() }
+        val programs = names.filter { PROGRAM_CACHE_MARKER in it }
+        if (programs.isEmpty()) return false
+        if (programs.any { prog -> tokens.any { prog.contains(it) } }) return true
+        val gpuSiblings = names.filter { PROGRAM_CACHE_MARKER !in it && "mldrift" in it }
+        return gpuSiblings.any { sibling -> tokens.any { sibling.contains(it) } }
+    }
+
+    private fun modelSearchTokens(model: LocalModelEntity): List<String> {
+        val rawFileName = ModelFolderUris.decodeUri(model.fileUriString).substringAfterLast('/')
+        val baseName = rawFileName.substringBeforeLast('.')
+        return listOf(
+            model.modelId,
+            baseName,
+            model.displayName,
+            model.displayName.replace(" ", "_"),
+            model.displayName.replace(" ", "-"),
+            model.displayName.filter { it.isLetterOrDigit() },
+        ).filter { it.isNotBlank() && it.length >= 3 }.map { it.lowercase() }.distinct()
+    }
+
+    private const val PROGRAM_CACHE_MARKER = "mldrift_program_cache"
 }

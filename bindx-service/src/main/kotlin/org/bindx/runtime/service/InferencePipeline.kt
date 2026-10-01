@@ -133,6 +133,9 @@ class InferencePipeline(
         }
 
         val startTime = System.currentTimeMillis()
+        piped.status = InferenceStatusNotifier(startTime) { code, detail, elapsed ->
+            piped.onStatusUpdate(code, detail, elapsed)
+        }
         // Pipe should already be resolved in BindXService.handleInference
         // If still present (direct pipeline call), resolve with hard failure
         val effectiveRequest = if (request.promptPipe != null) {

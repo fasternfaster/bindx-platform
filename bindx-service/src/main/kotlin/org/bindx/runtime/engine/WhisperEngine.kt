@@ -25,6 +25,8 @@ class WhisperEngine {
 
     fun isResident(): Boolean = ctx != 0L
 
+    fun isResident(key: String): Boolean = ctx != 0L && loadedKey == key
+
     @Synchronized
     fun load(
         path: String?,

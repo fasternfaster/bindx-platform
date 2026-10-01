@@ -16,6 +16,7 @@ import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.ModelPerfLog
+import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
 import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
@@ -46,6 +47,8 @@ internal class TextInferencePath(
         var loadDurationMs = 0L
         var ttftMs = -1L
         val accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, selectedModel?.modelId)
+        val swapFromModality = app.lifecycleManager.loadedModelModality
+        val swapFromModelId = app.lifecycleManager.loadedModelId
 
         // Residency: keep last-used LLM + Piper warm when possible.
         // Evict ONNX only when we must load a *new* GGUF or different acceleration target (headroom / LMKD). If the LLM is
@@ -95,6 +98,17 @@ internal class TextInferencePath(
                         modelName = selectedModel.displayName,
                     )
                     HubModelChromeBus.setPrimaryModelName(selectedModel.displayName)
+                    callback.status?.onColdLoad(
+                        modality = selectedModel.modality,
+                        modelId = selectedModel.modelId,
+                        previousModality = swapFromModality,
+                        previousModelId = swapFromModelId,
+                        expectShaderCompile = InferenceStatusNotifier.shouldCompileShaders(
+                            fileUri = selectedModel.fileUriString,
+                            acceleration = accelPref,
+                            hasProgramCache = LiteRtModelCache.hasProgramCache(context, selectedModel),
+                        ),
+                    )
                     val loadStartedAt = System.currentTimeMillis()
                     val uri = Uri.parse(selectedModel.fileUriString)
                     val fd = app.safModelLoader.openNativeFd(uri)
@@ -265,6 +279,7 @@ internal class TextInferencePath(
 
         // Real on-device neural generation via active engine (QNN or Llama)
         // Log aborted turns so Inspector shows prompt/response even when user stops
+        callback.status?.onWarmup(request.modality, selectedModel?.modelId)
         var abortedByUser = false
         val success = try {
             withContext(Dispatchers.IO) {
@@ -282,6 +297,7 @@ internal class TextInferencePath(
                             completionTokens++
                             if (ttftMs < 0L) {
                                 ttftMs = System.currentTimeMillis() - genStartedAt
+                                callback.status?.onFirstOutput(request.modality, selectedModel?.modelId)
                                 ModelPerfLog.logTtft(
                                     modelId = selectedModel?.modelId ?: "unknown",
                                     modality = request.modality,
@@ -310,6 +326,7 @@ internal class TextInferencePath(
                             completionTokens++
                             if (ttftMs < 0L) {
                                 ttftMs = System.currentTimeMillis() - genStartedAt
+                                callback.status?.onFirstOutput(request.modality, selectedModel?.modelId)
                                 ModelPerfLog.logTtft(
                                     modelId = selectedModel?.modelId ?: "unknown",
                                     modality = request.modality,
@@ -328,6 +345,7 @@ internal class TextInferencePath(
                             completionTokens++
                             if (ttftMs < 0L) {
                                 ttftMs = System.currentTimeMillis() - genStartedAt
+                                callback.status?.onFirstOutput(request.modality, selectedModel?.modelId)
                                 ModelPerfLog.logTtft(
                                     modelId = selectedModel?.modelId ?: "unknown",
                                     modality = request.modality,

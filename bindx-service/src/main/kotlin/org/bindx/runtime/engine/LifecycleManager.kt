@@ -222,7 +222,7 @@ class LifecycleManager(
         loadedAccelerationPreference = accel
         idleJob?.cancel()
 
-        // Best-effort status chrome (AIDL onStatusUpdate / IPC-01.2 is still Future).
+        // In-process chrome only. The request path emits AIDL onStatusUpdate (IPC-01.2).
         val parking = ParkingModality.fromHubCode(modality) ?: ParkingModality.TEXT
         val prevParking = ParkingModality.fromHubCode(previousModality)
         if (prevParking != null && previousId != null && previousId != modelId && prevParking != parking) {

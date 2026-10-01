@@ -15,6 +15,7 @@ import kotlinx.coroutines.Job
 import org.bindx.core.BindXError
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -64,6 +65,9 @@ internal class ImageInferencePath(
         } catch (_: Exception) {
             true
         }
+        // Snapshot before releaseLlmMemoryIfNeeded evicts the resident LLM and clears modality.
+        val swapFromModality = app.lifecycleManager.loadedModelModality
+        val swapFromModelId = app.lifecycleManager.loadedModelId
 
         // ENG-07.2: unload LLM only when free RAM cannot fit diffusion (~1.2GB) + safety.
         memory.releaseLlmMemoryIfNeeded(
@@ -178,6 +182,15 @@ internal class ImageInferencePath(
             } catch (_: Exception) {
                 false
             }
+            if (!alreadyWarm) {
+                callback.status?.onColdLoad(
+                    modality = request.modality.ifBlank { Modality.TEXT_TO_IMAGE },
+                    modelId = selectedModel.modelId,
+                    previousModality = swapFromModality,
+                    previousModelId = swapFromModelId,
+                    expectShaderCompile = false,
+                )
+            }
             val loaded = try {
                 app.qnnEngine.loadDiffusionModel(modelDir)
             } catch (e: Exception) {
@@ -213,6 +226,7 @@ internal class ImageInferencePath(
                     val pct = ((done * 100) / totalSteps.coerceAtLeast(1)).coerceIn(0, 100)
                     if (imageTtftMs < 0L) {
                         imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
+                        callback.status?.onFirstOutput(request.modality, selectedModel.modelId)
                         ModelPerfLog.logTtft(
                             modelId = selectedModel.modelId,
                             modality = request.modality,
@@ -256,6 +270,7 @@ internal class ImageInferencePath(
                     TAG,
                     "ENG-05.2.1 progressive previews inspectAllSteps=$inspectAllSteps steps=$steps",
                 )
+                callback.status?.onWarmup(request.modality, selectedModel.modelId)
                 app.qnnEngine.generateImage(
                     prompt = request.prompt,
                     steps = steps,
@@ -288,6 +303,15 @@ internal class ImageInferencePath(
                 fallback = Runtime.getRuntime().availableProcessors().coerceIn(1, 8),
             )
 
+            if (!app.sdEngine.isResident()) {
+                callback.status?.onColdLoad(
+                    modality = request.modality.ifBlank { Modality.TEXT_TO_IMAGE },
+                    modelId = selectedModel.modelId,
+                    previousModality = swapFromModality,
+                    previousModelId = swapFromModelId,
+                    expectShaderCompile = false,
+                )
+            }
             val loaded = try {
                 app.sdEngine.load(resolvedPath, nThreads)
             } catch (e: Exception) {
@@ -310,6 +334,7 @@ internal class ImageInferencePath(
 
             try {
                 // Native 512x512 resolution for proper UNet spatial self-attention
+                callback.status?.onWarmup(request.modality, selectedModel.modelId)
                 app.sdEngine.txt2img(
                     prompt = request.prompt,
                     negativePrompt = negativePrompt,
@@ -368,6 +393,7 @@ internal class ImageInferencePath(
             height = 512,
         )
         // SPOKE-03.9: emit settings marker so Spoke Chat image panel can show the same details
+        callback.status?.onFirstOutput(request.modality, selectedModel.modelId)
         callback.onToken("<!--bindx:image-settings ${appliedImageSettings.toJson()} -->\n")
         callback.onToken(imageMarkdown)
         // Audit estimate only — pipe COMPLETE uses PipedCallback.chunksWritten (CHUNK frames).

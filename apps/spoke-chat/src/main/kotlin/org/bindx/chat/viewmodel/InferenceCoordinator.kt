@@ -20,11 +20,15 @@ import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
+import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 
@@ -102,6 +106,8 @@ class InferenceCoordinator(private val context: Context) {
         requestedModality: String? = null,
         /** Notifies UI which modality is actually running this turn (for parking chrome). */
         onActiveInferenceModality: ((String?) -> Unit)? = null,
+        /** IPC-01.2 phase for the parking strip. Null falls back to the client derivation. */
+        onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
@@ -109,6 +115,7 @@ class InferenceCoordinator(private val context: Context) {
         fun setGenerating(active: Boolean) {
             onGenerationStateChanged(active)
             if (!active) onActiveInferenceModality?.invoke(null)
+            onHubParkingStatus?.invoke(null)
         }
 
         cancelActiveJob()
@@ -229,6 +236,7 @@ class InferenceCoordinator(private val context: Context) {
                     var imageGenProgressLabel: String? = null
                     var lastImagePreviewMarkdown: String? = null
                     var imageSettingsMarker: String? = null
+                    var hubParking: HubParkingStatus? = null
 
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -269,6 +277,15 @@ class InferenceCoordinator(private val context: Context) {
                                         }
                                     }
 
+                                    is InferenceEvent.StatusUpdate -> {
+                                        val detail = InferenceStatusDetail.decode(event.detailMessage)
+                                        val next = reduceHubParkingStatus(hubParking, event.statusCode, detail)
+                                        if (next != hubParking) {
+                                            hubParking = next
+                                            onHubParkingStatus?.invoke(next)
+                                        }
+                                    }
+
                                     is InferenceEvent.Token -> {
                                         val token = event.text
                                         if (token.contains("<!--bindx:perf")) {
@@ -284,6 +301,11 @@ class InferenceCoordinator(private val context: Context) {
                                             }
                                             // Marker only — not a generation token / not bubble text.
                                         } else {
+                                            val generated = reduceHubParkingOnToken(hubParking)
+                                            if (generated != hubParking) {
+                                                hubParking = generated
+                                                onHubParkingStatus?.invoke(generated)
+                                            }
                                             tokenCount++
                                             // ENG-05.2.1: progressive denoising — replace preview/progress in place
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {

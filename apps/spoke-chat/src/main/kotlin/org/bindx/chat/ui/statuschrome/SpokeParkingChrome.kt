@@ -11,17 +11,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.core.InferenceStatus
 
 /**
- * Best-effort Spoke-side parking slots until IPC-01.2 AIDL onStatusUpdate lands.
+ * Parking slots. An in-flight [HubParkingStatus] from IPC-01.2 wins for the turn.
+ * With no Hub status, Spoke still derives the resident pill and the client-side
+ * modality-flip morph (ENG-02.8).
  *
  * Only modalities that are resident / in-flight for this turn. Typically one icon
  * (selected chat model, or the modality of the active generate). Do not seed every
  * preferred sidecar modality just because it is selected in settings.
  *
- * When the active/requested modality changes (e.g. TEXT_LLM → TEXT_TO_IMAGE),
- * Spoke itself emits SWAPPING with both from+to slots for [swapDurationMs], then
- * settles to the single resident — no Hub onStatusUpdate required.
+ * When the active/requested modality changes and no in-flight Hub status is set
+ * (e.g. TEXT_LLM → TEXT_TO_IMAGE), Spoke itself emits SWAPPING with both from+to
+ * slots for [swapDurationMs], then settles to the single resident.
+ * A same-modality Hub load unloads that one icon, then loads it, over two durations.
  */
 const val SPOKE_SWAP_DURATION_MS: Int = 2500
 
@@ -136,6 +140,7 @@ fun rememberSpokeParkingSlots(
     isListening: Boolean,
     ttsPlaybackState: TtsPlaybackState,
     activeInferenceModality: String? = null,
+    hubStatus: HubParkingStatus? = null,
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
 ): List<ResidentModalitySlot> {
     val target =
@@ -154,6 +159,7 @@ fun rememberSpokeParkingSlots(
     var swapFrom by remember { mutableStateOf<ParkingModality?>(null) }
     var swapTo by remember { mutableStateOf<ParkingModality?>(null) }
     val swapProgress = remember { Animatable(1f) }
+    val hubSwapProgress = remember { Animatable(1f) }
 
     LaunchedEffect(hubConnected) {
         if (!hubConnected) {
@@ -164,7 +170,8 @@ fun rememberSpokeParkingSlots(
         }
     }
 
-    LaunchedEffect(target?.modality, hubConnected) {
+    LaunchedEffect(target?.modality, hubConnected, hubStatus) {
+        if (hubStatus != null) return@LaunchedEffect
         if (!hubConnected || target == null) return@LaunchedEffect
         val desired = target.modality
         val current = settledModality
@@ -195,6 +202,42 @@ fun rememberSpokeParkingSlots(
                 swapProgress.snapTo(1f)
             }
         }
+    }
+
+    LaunchedEffect(hubStatus) {
+        val hub = hubStatus
+        if (hub == null) {
+            hubSwapProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val destCode = if (hub.isCrossModalitySwap) hub.swapTo else hub.modality
+        val dest = ParkingModality.fromHubCode(destCode) ?: target?.modality
+        if (dest != null) settledModality = dest
+        if (hub.code == InferenceStatus.LOADING_WEIGHTS && hub.isCrossModalitySwap) {
+            hubSwapProgress.snapTo(0f)
+            hubSwapProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = swapDurationMs, easing = LinearEasing),
+            )
+        } else if (hub.code == InferenceStatus.LOADING_WEIGHTS) {
+            // Same icon: unload for one duration, then load for another, then hold.
+            hubSwapProgress.snapTo(0f)
+            hubSwapProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = swapDurationMs * 2, easing = LinearEasing),
+            )
+        } else {
+            hubSwapProgress.snapTo(1f)
+        }
+    }
+
+    if (hubStatus != null) {
+        return overlayHubParking(
+            clientSlots = emptyList(),
+            hub = hubStatus,
+            swapProgress = hubSwapProgress.value,
+            fallbackModality = target?.modality,
+        )
     }
 
     // If target status/model metadata changes while settled on same modality, refresh settled.

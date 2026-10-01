@@ -138,6 +138,10 @@ internal object TestControlInferenceProbe {
                     override fun onParamsAcknowledged(ack: InferenceAck?) {
                         Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                     }
+                    override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                        val modality = org.bindx.core.InferenceStatusDetail.decode(detailMessage.orEmpty())?.modality.orEmpty()
+                        Log.i(TAG, "TEST_IPC_01_2_STATUS code=$statusCode modality=$modality elapsed=$elapsedMillis")
+                    }
                 }
                 val pipe = TokenPipeHelper.createPipe()
                 Thread {

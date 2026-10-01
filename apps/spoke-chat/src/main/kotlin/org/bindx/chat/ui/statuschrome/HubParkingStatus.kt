@@ -1,0 +1,147 @@
+package org.bindx.chat.ui.statuschrome
+
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
+
+/**
+ * In-flight Hub phase for the Spoke parking strip (IPC-01.2).
+ * Null means the strip uses the client-side ENG-02.8 derivation.
+ */
+data class HubParkingStatus(
+    val code: Int,
+    val modality: String,
+    val modelId: String,
+    val swapFrom: String,
+    val swapTo: String,
+) {
+    val isCrossModalitySwap: Boolean
+        get() = code == InferenceStatus.LOADING_WEIGHTS &&
+            swapFrom.isNotBlank() &&
+            swapTo.isNotBlank() &&
+            !swapFrom.equals(swapTo, ignoreCase = true)
+}
+
+/**
+ * Later phases replace earlier ones. Code 0 clears the override.
+ * Once generating, a late warming/loading/shader event is ignored, and another
+ * code 4 is a no-op. The first token uses [reduceHubParkingOnToken] for the same rank.
+ */
+fun reduceHubParkingStatus(
+    current: HubParkingStatus?,
+    statusCode: Int,
+    detail: InferenceStatusDetail?,
+): HubParkingStatus? {
+    if (!InferenceStatus.isKnown(statusCode) || detail == null) return current
+    if (statusCode == InferenceStatus.IDLE) return null
+    val incoming = HubParkingStatus(
+        code = statusCode,
+        modality = detail.modality,
+        modelId = detail.modelId,
+        swapFrom = detail.swapFrom,
+        swapTo = detail.swapTo,
+    )
+    if (current == null) return incoming
+    if (current.code == InferenceStatus.GENERATING) return current
+    if (statusCode <= current.code) return current
+    return incoming
+}
+
+/** Lane 2 can deliver the first token before Lane 1 delivers code 4. */
+fun reduceHubParkingOnToken(current: HubParkingStatus?): HubParkingStatus {
+    if (current?.code == InferenceStatus.GENERATING) return current
+    return HubParkingStatus(
+        code = InferenceStatus.GENERATING,
+        modality = current?.modality.orEmpty(),
+        modelId = current?.modelId.orEmpty(),
+        swapFrom = "",
+        swapTo = "",
+    )
+}
+
+/**
+ * Hub phase wins while [hub] is set. A cross-modality code 1 plays the corridor
+ * until [swapProgress] reaches 1, then holds the destination in LOADING_WEIGHTS
+ * until a later phase replaces it. A same-modality code 1 keeps one icon:
+ * [swapProgress] 0–0.5 unloads it, 0.5–1 loads it, then holds the assembled icon.
+ * Null [hub] returns [clientSlots] unchanged.
+ */
+fun overlayHubParking(
+    clientSlots: List<ResidentModalitySlot>,
+    hub: HubParkingStatus?,
+    swapProgress: Float,
+    fallbackModality: ParkingModality? = clientSlots.firstOrNull()?.modality,
+): List<ResidentModalitySlot> {
+    if (hub == null) return clientSlots
+    val progress = swapProgress.coerceIn(0f, 1f)
+    val own = ParkingModality.fromHubCode(hub.modality) ?: fallbackModality ?: ParkingModality.TEXT
+    val modelId = hub.modelId.ifBlank { null }
+    return when (hub.code) {
+        InferenceStatus.GENERATING ->
+            listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.GENERATING))
+        InferenceStatus.WARMING_UP ->
+            listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.WARMING_UP))
+        InferenceStatus.COMPILING_SHADERS ->
+            listOf(
+                ResidentModalitySlot(
+                    modality = ParkingModality.fromHubCode(hub.swapTo) ?: own,
+                    modelId = modelId,
+                    status = ModelChromeStatus.COMPILING_SHADERS,
+                ),
+            )
+        InferenceStatus.LOADING_WEIGHTS -> {
+            if (!hub.isCrossModalitySwap) {
+                val phase = progress
+                if (phase < 0.5f) {
+                    listOf(
+                        ResidentModalitySlot(
+                            own,
+                            modelId = modelId,
+                            status = ModelChromeStatus.UNLOADING,
+                            progress = phase / 0.5f,
+                        ),
+                    )
+                } else {
+                    listOf(
+                        ResidentModalitySlot(
+                            own,
+                            modelId = modelId,
+                            status = ModelChromeStatus.LOADING_WEIGHTS,
+                            progress = ((phase - 0.5f) / 0.5f).coerceAtMost(1f),
+                        ),
+                    )
+                }
+            } else {
+                val from = ParkingModality.fromHubCode(hub.swapFrom) ?: own
+                val to = ParkingModality.fromHubCode(hub.swapTo) ?: own
+                if (progress < 1f) {
+                    listOf(
+                        ResidentModalitySlot(
+                            modality = from,
+                            status = ModelChromeStatus.SWAPPING,
+                            swapPartner = to,
+                            progress = progress,
+                            isSwapSource = true,
+                        ),
+                        ResidentModalitySlot(
+                            modality = to,
+                            status = ModelChromeStatus.SWAPPING,
+                            swapPartner = from,
+                            progress = progress,
+                            isSwapSource = false,
+                        ),
+                    ).sortedBy { it.modality.ordinal }
+                } else {
+                    listOf(
+                        ResidentModalitySlot(
+                            modality = to,
+                            modelId = modelId,
+                            status = ModelChromeStatus.LOADING_WEIGHTS,
+                            progress = 1f,
+                        ),
+                    )
+                }
+            }
+        }
+        else -> clientSlots
+    }
+}

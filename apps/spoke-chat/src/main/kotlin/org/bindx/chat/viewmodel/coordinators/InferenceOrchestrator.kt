@@ -19,6 +19,7 @@ import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.routing.RoutingDecision
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.InferenceCoordinator
 import org.bindx.chat.viewmodel.VoiceCoordinator
 import org.bindx.client.BindXClient
@@ -38,6 +39,7 @@ class InferenceOrchestrator(
     private val onSessionSave: () -> Unit,
     private val onGenerationStateChanged: (Boolean) -> Unit,
     private val onActiveInferenceModality: ((String?) -> Unit)? = null,
+    private val onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
     private val selectedVisionModelIdProvider: () -> String? = { null },
     private val selectedImageGenModelIdProvider: () -> String? = { null },
 ) {
@@ -225,6 +227,7 @@ class InferenceOrchestrator(
             selectedImageGenModelId = selectedImageGenModelIdProvider(),
             requestedModality = requestedModality,
             onActiveInferenceModality = onActiveInferenceModality,
+            onHubParkingStatus = onHubParkingStatus,
         )
     }
 

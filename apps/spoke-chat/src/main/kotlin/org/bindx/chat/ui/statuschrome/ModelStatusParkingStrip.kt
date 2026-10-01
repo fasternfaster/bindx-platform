@@ -232,11 +232,25 @@ private fun SingleSlotMorph(
                 buildParticleSystem(pixels, pixels, knobs.disintegrationMode, knobs.chaos, Random(slot.modality.ordinal))
             }
         }
+    val warmStartMs = remember(slot.status) { longArrayOf(0L) }
+    val morphProgress =
+        if (slot.status == ModelChromeStatus.WARMING_UP) {
+            if (warmStartMs[0] == 0L && nowMs > 0L) warmStartMs[0] = nowMs
+            val origin = warmStartMs[0]
+            if (origin == 0L) {
+                0f
+            } else {
+                ((nowMs - origin).coerceAtLeast(0L) % SPOKE_SWAP_DURATION_MS).toFloat() /
+                    SPOKE_SWAP_DURATION_MS
+            }
+        } else {
+            slot.progress
+        }
     Canvas(modifier = Modifier.size(SlotOuterSize)) {
         drawVoxelMorphStage(
             status = slot.status,
             knobs = knobs,
-            progress = slot.progress,
+            progress = morphProgress,
             nowMs = nowMs,
             sourcePixels = pixels,
             targetPixels = pixels,

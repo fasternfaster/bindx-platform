@@ -114,6 +114,7 @@ fun ChatScreen(
                                 isListening = viewModel.isListening,
                                 ttsPlaybackState = viewModel.ttsPlaybackState,
                                 activeInferenceModality = viewModel.activeInferenceModality,
+                                hubStatus = viewModel.hubParkingStatus,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {

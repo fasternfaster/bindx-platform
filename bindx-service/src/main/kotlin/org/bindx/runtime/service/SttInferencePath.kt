@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Job
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AuthorizedApp
@@ -52,6 +53,18 @@ internal class SttInferencePath(
             return
         }
 
+        val coldStt = !app.whisperEngine.isResident(selectedModel.modelId)
+        if (coldStt) {
+            callback.status?.onColdLoad(
+                modality = Modality.STT,
+                modelId = selectedModel.modelId,
+                previousModality = app.lifecycleManager.loadedModelModality,
+                previousModelId = app.lifecycleManager.loadedModelId,
+                expectShaderCompile = false,
+            )
+        }
+        callback.status?.onWarmup(Modality.STT, selectedModel.modelId)
+
         val uri = Uri.parse(selectedModel.fileUriString)
         val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
         val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
@@ -85,6 +98,7 @@ internal class SttInferencePath(
             return
         }
 
+        callback.status?.onFirstOutput(Modality.STT, selectedModel.modelId)
         callback.onToken(transcript)
 
         val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)

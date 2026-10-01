@@ -20,6 +20,7 @@ import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
@@ -92,9 +93,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onSessionSave = { sessionCoordinator.saveCurrentSession() },
             onGenerationStateChanged = { generating: Boolean ->
                 isGenerating = generating
-                if (!generating) activeInferenceModality = null
+                if (!generating) {
+                    activeInferenceModality = null
+                    hubParkingStatus = null
+                }
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
+            onHubParkingStatus = { status -> hubParkingStatus = status },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
         )
@@ -172,6 +177,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Hub modality code for the in-flight turn (TEXT_LLM / TEXT_TO_IMAGE / VISION); drives parking chrome. */
     var activeInferenceModality: String? by mutableStateOf(null)
+        private set
+
+    /** IPC-01.2 phase while a turn is in flight. Null uses the client parking derivation. */
+    var hubParkingStatus: HubParkingStatus? by mutableStateOf(null)
         private set
 
     // Settings - explicit types
@@ -527,9 +536,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onGenerationStateChanged = { generating: Boolean ->
                 isGenerating = generating
-                if (!generating) activeInferenceModality = null
+                if (!generating) {
+                    activeInferenceModality = null
+                    hubParkingStatus = null
+                }
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
+            onHubParkingStatus = { status -> hubParkingStatus = status },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )
@@ -567,9 +580,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onGenerationStateChanged = { generating: Boolean ->
                 isGenerating = generating
-                if (!generating) activeInferenceModality = null
+                if (!generating) {
+                    activeInferenceModality = null
+                    hubParkingStatus = null
+                }
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
+            onHubParkingStatus = { status -> hubParkingStatus = status },
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
         )

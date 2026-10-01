@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
@@ -85,6 +86,18 @@ internal class TtsInferencePath(
             ttsWarm.modelId = null
         }
 
+        val coldVoice = ttsWarm.modelId != modelId
+        if (coldVoice) {
+            callback.status?.onColdLoad(
+                modality = Modality.TTS,
+                modelId = modelId,
+                previousModality = app.lifecycleManager.loadedModelModality,
+                previousModelId = app.lifecycleManager.loadedModelId,
+                expectShaderCompile = false,
+            )
+        }
+        callback.status?.onWarmup(Modality.TTS, modelId)
+
         val audioFile = try {
             // Defense in depth: sanitize again on hub (spoke also sanitizes display≠synth).
             val file = app.piperTtsEngine.synthesizeToFile(request.prompt, modelUri, modelId)
@@ -153,6 +166,7 @@ internal class TtsInferencePath(
         // Stream synthesized audio in 32KB chunks to safely avoid Android Binder TransactionTooLargeException
         val header = "data:audio/wav;base64,"
         val chunkSize = 32768
+        callback.status?.onFirstOutput(Modality.TTS, modelId)
         callback.onToken(header)
         var offset = 0
         while (offset < base64Audio.length) {

@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 
@@ -14,6 +15,9 @@ class PipedCallback(
     val writer: TokenPipeWriter? = tokenPipe?.let {
         TokenPipeWriter(TokenPipeHelper.openOutputStream(it))
     }
+
+    /** IPC-01.2 emitter for this request. Terminal phases fire before the pipe trailer. */
+    var status: InferenceStatusNotifier? = null
 
     /** CHUNK frames actually written on the token pipe (drain assertion uses this, not LLM token count). */
     private var chunksWritten = 0
@@ -34,7 +38,17 @@ class PipedCallback(
         }
     }
 
+    fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+        val modality = InferenceStatusDetail.decode(detailMessage)?.modality.orEmpty()
+        Log.i("InferencePipeline", "TEST_IPC_01_2_STATUS code=$statusCode modality=$modality")
+        try {
+            callback.onStatusUpdate(statusCode, detailMessage, elapsedMillis)
+        } catch (_: Exception) {}
+    }
+
     fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
+        // Queue IDLE on Binder before the pipe trailer closes the client channel.
+        status?.onTerminal()
         try {
             // IPC-02.3: COMPLETE.completionTokens MUST equal CHUNK frames on the wire.
             // AdaptiveTokenMicroBatcher merges LLM tokens into fewer CHUNKs; image gen used a
@@ -51,6 +65,7 @@ class PipedCallback(
     }
 
     fun onError(errorCode: Int, errorMessage: String) {
+        status?.onTerminal()
         try {
             writer?.writeError(errorCode, errorMessage)
         } catch (_: Exception) {}

@@ -8,10 +8,9 @@ import kotlinx.coroutines.flow.update
 /**
  * Best-effort Hub-side status chrome bus (ENG-02.8 / IPC-01.2 preview).
  *
- * Full AIDL [onStatusUpdate] (IPC-01.2 / ENG-02.5) is still Future — this bus
- * emits from engine residency + inference lifecycle hooks as a precursor for
- * Spoke AIDL onStatusUpdate (IPC-01.2). Hub Runtime UI no longer shows this chrome. Gaps (shader/warm sub-phases,
- * precise swap pairs across processes) are tracked in TODO.
+ * In-process residency bus. Spoke's in-flight phases come from AIDL
+ * [onStatusUpdate] (IPC-01.2). This bus does not cross Binder: idle unload
+ * and a tuning reload with no request stay here. Hub Runtime UI does not show this chrome.
  */
 object HubModelChromeBus {
     private val _slots = MutableStateFlow<List<ResidentModalitySlot>>(emptyList())

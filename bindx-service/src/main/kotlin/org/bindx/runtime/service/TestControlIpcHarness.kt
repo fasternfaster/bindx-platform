@@ -166,6 +166,7 @@ internal object TestControlIpcHarness {
                                 override fun onParamsAcknowledged(ack: InferenceAck?) {
                                     Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                                 }
+                                override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
                             }
                             val pfd = service.streamInference(effectiveRequest, callback)
                             val readerThread = Thread {
@@ -315,6 +316,7 @@ internal object TestControlIpcHarness {
                             override fun onParamsAcknowledged(ack: InferenceAck?) {
                                 Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                             }
+                            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {
