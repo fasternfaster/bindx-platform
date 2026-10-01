@@ -89,6 +89,11 @@
                 android:value="On-device AI neural inference" />
         </service>
 
+        <service
+            android:name=".engine.worker.InferenceWorkerService"
+            android:process=":inference_worker"
+            android:exported="false" />
+
         <!-- Test & Automation Control Receiver (Restricted to ADB Shell / Root) -->
         <receiver
             android:name=".service.TestControlReceiver"

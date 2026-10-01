@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -108,11 +109,14 @@ class BindXApplication : Application() {
         return dao.getAllModels()
     }
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (getProcessNameCompat(this).endsWith(":inference_worker")) {
+            return
+        }
         createNotificationChannels()
         appScope.launch {
             AuditRetention.pruneIfNeeded(this@BindXApplication, database)
@@ -147,4 +151,13 @@ class BindXApplication : Application() {
             manager.createNotificationChannel(authChannel)
         }
     }
+}
+
+fun getProcessNameCompat(context: Context): String {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        return Application.getProcessName()
+    }
+    return runCatching {
+        File("/proc/self/cmdline").readText().trim { it <= ' ' || it == '\u0000' }
+    }.getOrNull() ?: context.packageName
 }
