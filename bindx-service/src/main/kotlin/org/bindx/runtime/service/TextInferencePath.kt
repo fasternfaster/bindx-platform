@@ -19,6 +19,7 @@ import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
+import org.bindx.runtime.engine.WorkerTurnListener
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.storage.LiteRtModelCache
@@ -74,11 +75,15 @@ internal class TextInferencePath(
         memory.releaseDiffusionMemoryIfNeeded("before TEXT_LLM", bytesToLoad = bytesNeeded)
         if (!isModelCurrent) {
             try {
-                Log.i(tag, "Evicting ONNX before new LLM load (pressure / headroom)")
-                app.onnxEngine.unloadAll()
+                Log.i(tag, "Evicting TTS before new LLM load (pressure / headroom)")
+                val worker = openWorker?.invoke() ?: app.workerProcessManager.getWorker()
+                worker?.unloadResident("TTS")
                 ttsWarm.modelId = null
+                app.workerResidency.clearKind("TTS")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Log.w(tag, "ONNX unload before LLM skipped: ${e.message}")
+                Log.w(tag, "TTS unload before LLM skipped: ${e.message}")
             }
         }
 
@@ -227,6 +232,12 @@ internal class TextInferencePath(
                 )
             }
         }
+        val crash = crashListener(done)
+        try {
+            app.workerProcessManager.addTurnListener(crash)
+        } catch (_: Exception) {
+        }
+        try {
         try {
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
             callback.workerOwnsPipe = true
@@ -349,6 +360,12 @@ internal class TextInferencePath(
                 callback.onComplete("STOP", end.promptTokens, completionTokens, end.durationMs)
             }
         }
+        } finally {
+            try {
+                app.workerProcessManager.removeTurnListener(crash)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private suspend fun writeAudit(
@@ -436,7 +453,16 @@ internal class TextInferencePath(
 /** Route heading is the model that ran. Modality stays on the parking icon. */
 internal fun routeLabel(modelName: String, badge: String): String = "$modelName ($badge)"
 
-private sealed class WorkerTurnEnd {
+internal fun crashListener(done: CompletableDeferred<WorkerTurnEnd>): WorkerTurnListener =
+    object : WorkerTurnListener {
+        override fun onWorkerCrashed(errorCode: Int, message: String) {
+            done.complete(WorkerTurnEnd.Failed(errorCode, message))
+        }
+
+        override fun onStatusIdle() = Unit
+    }
+
+internal sealed class WorkerTurnEnd {
     data class Finished(
         val chunksWritten: Int,
         val promptTokens: Int,

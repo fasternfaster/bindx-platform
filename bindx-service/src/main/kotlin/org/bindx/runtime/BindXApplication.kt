@@ -12,9 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.LocalModelEntity
-import org.bindx.runtime.engine.EngineProvider
-import org.bindx.runtime.engine.InferenceEngine
 import org.bindx.runtime.engine.LifecycleManager
+import org.bindx.runtime.engine.WorkerProcessManager
+import org.bindx.runtime.engine.WorkerResidencyMirror
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.storage.ModelModalityClassifier
@@ -30,36 +30,12 @@ class BindXApplication : Application() {
     }
 
     val database by lazy { AppDatabase.getInstance(this) }
-    val nativeEngine: InferenceEngine by lazy {
-        EngineProvider.getEngine(this)
+    val workerResidency by lazy { WorkerResidencyMirror() }
+    val workerProcessManager by lazy {
+        WorkerProcessManager(
+            onUnexpectedDeath = { workerResidency.clear() },
+        )
     }
-    val onnxEngine by lazy {
-        org.bindx.runtime.engine
-            .OnnxEngine(this)
-    }
-    val piperTtsEngine by lazy {
-        org.bindx.runtime.engine
-            .PiperTtsEngine(this, onnxEngine)
-    }
-    val whisperEngine by lazy {
-        org.bindx.runtime.engine
-            .WhisperEngine()
-    }
-    val sherpaSttEngine by lazy {
-        org.bindx.runtime.engine
-            .SherpaSttEngine()
-    }
-    val sdEngine by lazy {
-        org.bindx.runtime.engine
-            .StableDiffusionEngine()
-    }
-    val workerProcessManager by lazy { org.bindx.runtime.engine.WorkerProcessManager() }
-
-    /** Diffusion QNN stays in the daemon until image execution moves. Text QNN lives in the worker. */
-    val qnnEngine by lazy { org.bindx.runtime.engine.QnnEngine(this) }
-
-    @Volatile
-    var qnnDiffusionPrepared: Boolean = false
 
     val lifecycleManager by lazy {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
@@ -73,15 +49,13 @@ class BindXApplication : Application() {
                 val worker = workerProcessManager.getWorker()
                 if (worker != null) {
                     try {
-                        worker.unloadActiveModel()
+                        worker.unloadResident("ALL")
                     } catch (e: Exception) {
                         android.util.Log.w("BindXApp", "worker unload failed: ${e.message}")
                     }
                 }
+                workerResidency.clear()
             },
-            onnxEngine,
-            whisperEngine,
-            sdEngine,
             idleTimeoutMs = timeout,
         )
     }
@@ -140,6 +114,24 @@ class BindXApplication : Application() {
         appScope.launch {
             AuditRetention.pruneIfNeeded(this@BindXApplication, database)
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (getProcessNameCompat(this).endsWith(":inference_worker")) return
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
+        val worker = try {
+            workerProcessManager.getWorker()
+        } catch (_: Exception) {
+            null
+        } ?: return
+        try {
+            worker.unloadResident("ALL")
+            worker.trimMemory(level)
+        } catch (e: Exception) {
+            android.util.Log.w("BindXApp", "trim forwarded: ${e.message}")
+        }
+        workerResidency.clear()
     }
 
     private fun createNotificationChannels() {

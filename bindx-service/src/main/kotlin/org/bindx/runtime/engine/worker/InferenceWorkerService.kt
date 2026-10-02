@@ -2,6 +2,7 @@ package org.bindx.runtime.engine.worker
 
 import android.app.Service
 import android.content.Intent
+import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -15,14 +16,19 @@ import kotlinx.coroutines.launch
 import org.bindx.core.AudioChunk
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
+import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
+import org.bindx.runtime.engine.OnnxEngine
+import org.bindx.runtime.engine.PiperTtsEngine
+import org.bindx.runtime.engine.SherpaSttEngine
+import org.bindx.runtime.engine.StableDiffusionEngine
+import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 
 /**
- * Text and vision execution for `:inference_worker`.
- * Native llama.cpp, LiteRT-LM, and QNN are constructed here, not in the daemon.
- * Audio and image sessions stay empty until a later slice.
+ * Native execution for `:inference_worker`.
+ * Text, vision, Sherpa, Whisper, Piper, and image diffusion are constructed here.
  */
 class InferenceWorkerService : Service() {
     private val tag = "InferenceWorker"
@@ -30,6 +36,23 @@ class InferenceWorkerService : Service() {
     private val jobs = ConcurrentHashMap<String, Job>()
     private var engines: CompositeInferenceEngine? = null
     private var textTurn: WorkerTextTurn? = null
+    private var sherpaEngine: SherpaSttEngine? = null
+    private var whisperEngine: WhisperEngine? = null
+    private var onnxEngine: OnnxEngine? = null
+    private var piperEngine: PiperTtsEngine? = null
+    private var sdEngine: StableDiffusionEngine? = null
+    private var ttsTurn: WorkerTtsTurn? = null
+    private var batchStt: WorkerBatchSttTurn? = null
+    private var imageTurn: WorkerImageTurn? = null
+    private var audioHub: WorkerAudioHub? = null
+    private var diagnostics: WorkerDiagnostics? = null
+
+    @Synchronized
+    private fun sharedEngines(): CompositeInferenceEngine {
+        val existing = engines
+        if (existing != null) return existing
+        return CompositeInferenceEngine(applicationContext).also { engines = it }
+    }
 
     @Synchronized
     private fun turn(): WorkerTextTurn {
@@ -41,10 +64,117 @@ class InferenceWorkerService : Service() {
     }
 
     @Synchronized
-    private fun sharedEngines(): CompositeInferenceEngine {
-        val existing = engines
-        if (existing != null) return existing
-        return CompositeInferenceEngine(applicationContext).also { engines = it }
+    private fun sherpa(): SherpaSttEngine = sherpaEngine ?: SherpaSttEngine().also { sherpaEngine = it }
+
+    @Synchronized
+    private fun whisper(): WhisperEngine = whisperEngine ?: WhisperEngine().also { whisperEngine = it }
+
+    @Synchronized
+    private fun onnx(): OnnxEngine = onnxEngine ?: OnnxEngine(applicationContext).also { onnxEngine = it }
+
+    @Synchronized
+    private fun piper(): PiperTtsEngine = piperEngine ?: PiperTtsEngine(applicationContext, onnx()).also { piperEngine = it }
+
+    @Synchronized
+    private fun sd(): StableDiffusionEngine = sdEngine ?: StableDiffusionEngine().also { sdEngine = it }
+
+    @Synchronized
+    private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, onnx = { onnx() }).also { ttsTurn = it }
+
+    @Synchronized
+    private fun batch(): WorkerBatchSttTurn =
+        batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }).also { batchStt = it }
+
+    @Synchronized
+    private fun image(): WorkerImageTurn =
+        imageTurn ?: WorkerImageTurn(
+            applicationContext,
+            qnn = { sharedEngines().qnnEngine },
+            sd = { sd() },
+        ).also { imageTurn = it }
+
+    @Synchronized
+    private fun audio(): WorkerAudioHub =
+        audioHub ?: WorkerAudioHub(applicationContext, scope, sherpa = { sherpa() }).also { audioHub = it }
+
+    @Synchronized
+    private fun probes(): WorkerDiagnostics =
+        diagnostics ?: WorkerDiagnostics(
+            applicationContext,
+            piper = { piper() },
+            whisper = { whisper() },
+            sherpa = { sherpa() },
+        ).also { diagnostics = it }
+
+    private fun eventsFor(callback: IInferenceWorkerCallback) = object : WorkerTurnEvents {
+        override fun onStatus(code: Int, detail: String, elapsedMs: Long) {
+            try {
+                callback.onStatusUpdate(code, detail, elapsedMs)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun onError(code: Int, message: String) {
+            try {
+                callback.onError(code, message)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String) {
+            try {
+                callback.onExecutionFinished(chunksWritten, promptTokens, durationMs, auditJson)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun releaseText() {
+        textTurn?.unload()
+        try {
+            engines?.unload()
+        } catch (e: Exception) {
+            Log.w(tag, "text unload skipped: ${e.message}")
+        }
+    }
+
+    private fun releaseTts() {
+        ttsTurn?.unload()
+    }
+
+    private fun releaseStt() {
+        audioHub?.cancelAll()
+        batchStt?.unload()
+        try {
+            sherpaEngine?.unload()
+        } catch (e: Exception) {
+            Log.w(tag, "sherpa unload skipped: ${e.message}")
+        }
+        try {
+            whisperEngine?.unload()
+        } catch (e: Exception) {
+            Log.w(tag, "whisper unload skipped: ${e.message}")
+        }
+    }
+
+    private fun releaseImage() {
+        try {
+            engines?.qnnEngine?.unloadDiffusionModel()
+        } catch (e: Exception) {
+            Log.w(tag, "diffusion unload skipped: ${e.message}")
+        }
+        try {
+            sdEngine?.unload()
+        } catch (e: Exception) {
+            Log.w(tag, "sd unload skipped: ${e.message}")
+        }
+    }
+
+    private fun releaseAll() {
+        releaseText()
+        releaseTts()
+        releaseStt()
+        releaseImage()
     }
 
     private val binder = object : IInferenceWorker.Stub() {
@@ -66,36 +196,19 @@ class InferenceWorkerService : Service() {
                 callback.onError(BindXError.ERROR_INTERNAL, "Worker load spec was rejected: ${e.message}")
                 return
             }
-            val events = object : WorkerTurnEvents {
-                override fun onStatus(code: Int, detail: String, elapsedMs: Long) {
-                    try {
-                        callback.onStatusUpdate(code, detail, elapsedMs)
-                    } catch (_: Exception) {
-                    }
-                }
-
-                override fun onError(code: Int, message: String) {
-                    try {
-                        callback.onError(code, message)
-                    } catch (_: Exception) {
-                    }
-                }
-
-                override fun onFinished(
-                    chunksWritten: Int,
-                    promptTokens: Int,
-                    durationMs: Long,
-                    auditJson: String,
-                ) {
-                    try {
-                        callback.onExecutionFinished(chunksWritten, promptTokens, durationMs, auditJson)
-                    } catch (_: Exception) {
-                    }
-                }
-            }
+            val events = eventsFor(callback)
+            val modality = request.modality
             val job = scope.launch {
                 try {
-                    turn().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+                    when {
+                        modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) ->
+                            image().run(request, outboundTokenPipe, spec, events)
+                        modality.equals(Modality.TTS, ignoreCase = true) ->
+                            tts().run(request, outboundTokenPipe, spec, events)
+                        modality.equals(Modality.STT, ignoreCase = true) ->
+                            batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+                        else -> turn().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+                    }
                 } finally {
                     jobs.remove(request.requestId)
                 }
@@ -107,26 +220,46 @@ class InferenceWorkerService : Service() {
             request: InferenceRequest?,
             callback: IInferenceWorkerCallback?,
         ) {
+            if (request == null || callback == null) {
+                Log.e(tag, "startAudioSession missing request or callback")
+                return
+            }
+            audio().start(request, callback)
         }
 
-        override fun pushAudioChunk(
-            requestId: String?,
-            chunk: AudioChunk?,
-        ) {
+        override fun pushAudioChunk(requestId: String?, chunk: AudioChunk?) {
+            audio().push(requestId, chunk)
         }
 
-        override fun endAudioSession(requestId: String?) {}
+        override fun endAudioSession(requestId: String?) {
+            audio().end(requestId)
+        }
 
         override fun cancel(requestId: String?) {
-            if (requestId != null) jobs.remove(requestId)?.cancel()
+            if (requestId == null) return
+            jobs.remove(requestId)?.cancel()
+            audioHub?.cancel(requestId)
+        }
+
+        override fun runDiagnostic(probeType: String?, args: Bundle?): String = probes().run(probeType, args)
+
+        override fun unloadResident(kind: String?) {
+            when (kind?.uppercase()) {
+                "TEXT" -> releaseText()
+                "TTS" -> releaseTts()
+                "STT" -> releaseStt()
+                "IMAGE" -> releaseImage()
+                "ALL" -> releaseAll()
+                else -> Log.w(tag, "unloadResident ignored kind=$kind")
+            }
         }
 
         override fun unloadActiveModel() {
-            textTurn?.unload()
+            releaseText()
         }
 
         override fun trimMemory(level: Int) {
-            if (level >= TRIM_MEMORY_RUNNING_LOW) textTurn?.unload()
+            if (level >= TRIM_MEMORY_RUNNING_LOW) releaseAll()
         }
 
         override fun getWorkerPid(): Int = Process.myPid()
@@ -137,7 +270,7 @@ class InferenceWorkerService : Service() {
     override fun onDestroy() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
-        textTurn?.unload()
+        releaseAll()
         super.onDestroy()
     }
 

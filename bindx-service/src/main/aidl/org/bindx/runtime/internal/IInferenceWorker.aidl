@@ -1,5 +1,6 @@
 package org.bindx.runtime.internal;
 
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import org.bindx.core.AudioChunk;
 import org.bindx.core.InferenceRequest;
@@ -24,6 +25,10 @@ interface IInferenceWorker {
     oneway void endAudioSession(String requestId);
 
     oneway void cancel(String requestId);
+
+    String runDiagnostic(String probeType, in Bundle args);
+
+    void unloadResident(String kind);
 
     void unloadActiveModel();
 

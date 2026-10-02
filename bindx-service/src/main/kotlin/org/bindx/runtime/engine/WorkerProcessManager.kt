@@ -39,12 +39,13 @@ internal interface WorkerSession {
 class WorkerProcessManager(
     private val killer: (Int) -> Unit = { pid -> Process.killProcess(pid) },
     private val unbind: () -> Unit = {},
+    private val onUnexpectedDeath: () -> Unit = {},
 ) : IBinder.DeathRecipient {
     private val gate = Any()
     private val state = AtomicReference(WorkerConnectionState.DISCONNECTED)
     private val session = AtomicReference<WorkerSession?>(null)
     private val worker = AtomicReference<IInferenceWorker?>(null)
-    private val turnListener = AtomicReference<WorkerTurnListener?>(null)
+    private val turnListeners = ArrayList<WorkerTurnListener>()
     private val recycleBarrier = AtomicReference<CompletableDeferred<Unit>?>(null)
     private var appContext: Context? = null
     private var bound = false
@@ -77,8 +78,24 @@ class WorkerProcessManager(
 
     fun state(): WorkerConnectionState = state.get()
 
+    /** Replaces the listener list with one listener. Existing tests use this. */
     fun setTurnListener(listener: WorkerTurnListener?) {
-        turnListener.set(listener)
+        synchronized(gate) {
+            turnListeners.clear()
+            if (listener != null) turnListeners.add(listener)
+        }
+    }
+
+    fun addTurnListener(listener: WorkerTurnListener) {
+        synchronized(gate) {
+            if (listener !in turnListeners) turnListeners.add(listener)
+        }
+    }
+
+    fun removeTurnListener(listener: WorkerTurnListener) {
+        synchronized(gate) {
+            turnListeners.remove(listener)
+        }
     }
 
     fun bind(context: Context) {
@@ -141,8 +158,9 @@ class WorkerProcessManager(
     }
 
     override fun binderDied() {
-        val listener: WorkerTurnListener?
+        val listeners: List<WorkerTurnListener>
         val barrier: CompletableDeferred<Unit>?
+        val unexpected: Boolean
         synchronized(gate) {
             val observed = state.get()
             session.set(null)
@@ -150,23 +168,34 @@ class WorkerProcessManager(
             when (observed) {
                 WorkerConnectionState.RECYCLING -> {
                     state.set(WorkerConnectionState.DISCONNECTED)
-                    turnListener.set(null)
-                    listener = null
+                    turnListeners.clear()
+                    listeners = emptyList()
                     barrier = recycleBarrier.getAndSet(null)
+                    unexpected = false
                 }
                 WorkerConnectionState.DISCONNECTED -> return
                 else -> {
                     state.set(WorkerConnectionState.DISCONNECTED)
-                    listener = turnListener.getAndSet(null)
+                    listeners = turnListeners.toList()
+                    turnListeners.clear()
                     barrier = null
+                    unexpected = true
                 }
             }
         }
-        listener?.onWorkerCrashed(
-            BindXError.ERROR_WORKER_CRASHED,
-            "Inference worker process died",
-        )
-        listener?.onStatusIdle()
+        if (unexpected) {
+            try {
+                onUnexpectedDeath()
+            } catch (_: Exception) {
+            }
+        }
+        listeners.forEach { listener ->
+            listener.onWorkerCrashed(
+                BindXError.ERROR_WORKER_CRASHED,
+                "Inference worker process died",
+            )
+            listener.onStatusIdle()
+        }
         barrier?.complete(Unit)
     }
 

@@ -1,32 +1,41 @@
 package org.bindx.runtime.service
 
 import android.content.Context
-import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
+import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.worker.WorkerLoadSpec
+import org.bindx.runtime.internal.IInferenceWorker
+import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.ui.models.ModelTuningPrefs
+import org.json.JSONObject
 
 /**
- * STT path: Whisper load + transcribe, audit retention for audio payloads.
- * Extracted from [InferencePipeline]. Behavior unchanged.
+ * Batch Whisper broker. Lane 4 streaming stays on the audio handler.
+ * The worker opens the model and writes the transcript on Lane 2.
  */
 internal class SttInferencePath(
     private val context: Context,
     private val app: BindXApplication,
     private val activeJobs: ConcurrentHashMap<String, Job>,
+    private val openWorker: (suspend () -> IInferenceWorker)? = null,
+    private val insertAudit: (suspend (InferenceAuditLog) -> Unit)? = null,
+    private val recordAppTokens: (suspend (String, String, Long) -> Unit)? = null,
 ) {
-    private val TAG = "InferencePipeline"
+    private val tag = "InferencePipeline"
 
     suspend fun execute(
         request: InferenceRequest,
@@ -34,102 +43,216 @@ internal class SttInferencePath(
         appInfo: AuthorizedApp,
         callback: PipedCallback,
         startTime: Long,
+        tokenWriteEnd: ParcelFileDescriptor?,
     ) {
         val modelName = selectedModel?.displayName ?: "Whisper Tiny"
         val route = "$modelName (whisper.cpp)"
         callback.onRoutingDecided(route)
-
         if (selectedModel == null) {
+            closeQuietly(tokenWriteEnd)
             callback.onError(BindXError.ERROR_NOT_FOUND, "No Whisper STT model is installed.")
             return
         }
-
+        if (tokenWriteEnd == null) {
+            callback.onError(BindXError.ERROR_INTERNAL, "Token pipe was not created for this turn.")
+            return
+        }
         val pcm = WavPcm.decodePrompt(request.prompt)
         if (pcm == null || pcm.samples.isEmpty()) {
-            callback.onError(
-                BindXError.ERROR_INTERNAL,
-                "STT prompt must be a data:audio/wav;base64, payload.",
-            )
+            closeQuietly(tokenWriteEnd)
+            callback.onError(BindXError.ERROR_INTERNAL, "STT prompt must be a data:audio/wav;base64, payload.")
             return
         }
-
-        val coldStt = !app.whisperEngine.isResident(selectedModel.modelId)
-        if (coldStt) {
-            callback.status?.onColdLoad(
-                modality = Modality.STT,
-                modelId = selectedModel.modelId,
-                previousModality = app.lifecycleManager.loadedModelModality,
-                previousModelId = app.lifecycleManager.loadedModelId,
-                expectShaderCompile = false,
-            )
-        }
-        callback.status?.onWarmup(Modality.STT, selectedModel.modelId)
-
-        val uri = Uri.parse(selectedModel.fileUriString)
-        val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
-        val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
-        var fd = -1
-        if (filePath == null) {
-            fd = try {
-                app.safModelLoader.openNativeFd(uri)
-            } catch (e: Exception) {
-                Log.e(TAG, "STT openNativeFd failed: ${e.message}")
-                -1
+        val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        var writeClosed = false
+        var largeClosed = false
+        var largeRead: ParcelFileDescriptor? = null
+        fun closeEnds() {
+            if (!writeClosed) {
+                writeClosed = true
+                closeQuietly(tokenWriteEnd)
+            }
+            if (!largeClosed) {
+                largeClosed = true
+                closeQuietly(largeRead)
             }
         }
-        val loaded = app.whisperEngine.load(filePath, fd, selectedModel.modelId)
-        if (fd >= 0) {
+        val promptLarge = TextPipeHelper.shouldUsePipe(request.prompt)
+        if (promptLarge && request.prompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
+            closeEnds()
+            callback.onError(BindXError.ERROR_INTERNAL, "Prompt is too large for the worker pipe.")
+            return
+        }
+        val swapFromModality = app.lifecycleManager.loadedModelModality
+        val swapFromModelId = app.lifecycleManager.loadedModelId
+        val (swapFrom, swapTo) = InferenceStatusNotifier.swapFields(
+            previousModality = swapFromModality,
+            previousModelId = swapFromModelId,
+            nextModality = Modality.STT,
+            nextModelId = selectedModel.modelId,
+        )
+        val prefs = ModelTuningPrefs.prefs(context)
+        val spec = WorkerLoadSpec(
+            modelUri = selectedModel.fileUriString,
+            sizeBytes = selectedModel.sizeBytes,
+            format = "WHISPER",
+            nCtx = 0,
+            nThreads = ModelTuningPrefs.resolveThreads(prefs, selectedModel.modelId),
+            temperature = 0f,
+            topP = 0f,
+            topK = 0,
+            maxTokens = 0,
+            projectorUri = null,
+            acceleration = "",
+            applyChatTemplate = false,
+            expectShaderCompile = false,
+            modelId = selectedModel.modelId,
+            modality = Modality.STT,
+            displayName = modelName,
+            swapFrom = swapFrom,
+            swapTo = swapTo,
+        )
+        largeRead = if (promptLarge) {
+            LargePromptFrame.openReadEnd(request.prompt.toByteArray(Charsets.UTF_8), null)
+        } else {
+            null
+        }
+        val workerRequest = request.copy(
+            prompt = if (promptLarge) "" else request.prompt,
+            promptPipe = null,
+        )
+        val done = CompletableDeferred<WorkerTurnEnd>()
+        val workerCallback = object : IInferenceWorkerCallback.Stub() {
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                val detail = detailMessage.orEmpty()
+                callback.status?.forward(statusCode, detail, elapsedMillis)
+                    ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
+                if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
+                    app.workerResidency.mark("STT")
+                }
+            }
+
+            override fun onPartialTranscript(requestId: String?, text: String?) {}
+
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Whisper worker failed"))
+            }
+
+            override fun onExecutionFinished(
+                chunksWritten: Int,
+                promptTokens: Int,
+                durationMs: Long,
+                auditJson: String?,
+            ) {
+                done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
+            }
+        }
+        val crash = crashListener(done)
+        try {
             try {
-                android.os.ParcelFileDescriptor.adoptFd(fd).close()
-            } catch (_: Exception) {}
+                app.workerProcessManager.addTurnListener(crash)
+            } catch (_: Exception) {
+            }
+            var handedOff = false
+            try {
+                val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
+                callback.workerOwnsPipe = true
+                worker.executeInference(workerRequest, tokenWriteEnd, largeRead, workerCallback, spec.toJson())
+                handedOff = true
+            } catch (e: CancellationException) {
+                callback.workerOwnsPipe = false
+                throw e
+            } catch (e: Exception) {
+                callback.workerOwnsPipe = false
+                val message = e.message ?: "Inference worker dispatch failed"
+                Log.e(tag, "stt dispatch failed: $message", e)
+                callback.onError(BindXError.ERROR_INTERNAL, message)
+            } finally {
+                closeEnds()
+            }
+            if (!handedOff) return
+            val end = done.await()
+            when (end) {
+                is WorkerTurnEnd.Failed -> {
+                    app.workerResidency.clearKind("STT")
+                    writeAudit(
+                        request, appInfo, auditPrompt, "[ERROR] ${end.message}",
+                        (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1), 0, route,
+                        (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
+                    )
+                    callback.onError(end.code, end.message)
+                }
+                is WorkerTurnEnd.Finished -> {
+                    val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val response = audit?.optString("responseText").orEmpty()
+                    val promptTokens = if (end.promptTokens > 0) {
+                        end.promptTokens
+                    } else {
+                        (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
+                    }
+                    val completionTokens = audit?.optInt("completionTokens", (response.length / 4).coerceAtLeast(1))
+                        ?: (response.length / 4).coerceAtLeast(1)
+                    writeAudit(
+                        request, appInfo, auditPrompt, response, promptTokens, completionTokens, route, end.durationMs,
+                    )
+                    try {
+                        val tokens = (promptTokens + completionTokens).toLong()
+                        if (recordAppTokens != null) {
+                            recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
+                        } else {
+                            app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(tag, "token counter update failed: ${e.message}")
+                    }
+                    activeJobs.remove(request.requestId)
+                    callback.onComplete("STOP", promptTokens, completionTokens, end.durationMs)
+                }
+            }
+        } finally {
+            try {
+                app.workerProcessManager.removeTurnListener(crash)
+            } catch (_: Exception) {
+            }
+            closeEnds()
         }
-        if (!loaded) {
-            callback.onError(BindXError.ERROR_INTERNAL, "Failed to load Whisper model ${selectedModel.modelId}.")
-            return
+    }
+
+    private suspend fun writeAudit(
+        request: InferenceRequest,
+        appInfo: AuthorizedApp,
+        prompt: String,
+        response: String,
+        promptTokens: Int,
+        completionTokens: Int,
+        route: String,
+        durationMs: Long,
+    ) {
+        val row = InferenceAuditLog(
+            requestId = request.requestId,
+            sessionId = request.sessionId ?: "",
+            packageName = appInfo.packageName,
+            appName = appInfo.appName,
+            modality = request.modality,
+            promptText = prompt,
+            responseText = response,
+            systemPrompt = request.systemPrompt,
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
+            routeUsed = route,
+            durationMs = durationMs,
+        )
+        if (insertAudit != null) {
+            insertAudit.invoke(row)
+        } else {
+            app.database.inferenceAuditDao().insertLog(row)
         }
+    }
 
-        val nThreads = ModelTuningPrefs.resolveThreads(
-            ModelTuningPrefs.prefs(context),
-            selectedModel.modelId,
-        )
-        val transcript = app.whisperEngine.transcribe(pcm.samples, nThreads)
-        if (transcript.isNullOrBlank()) {
-            callback.onError(BindXError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
-            return
+    private fun closeQuietly(closeable: java.io.Closeable?) {
+        try {
+            closeable?.close()
+        } catch (_: Exception) {
         }
-
-        callback.status?.onFirstOutput(Modality.STT, selectedModel.modelId)
-        callback.onToken(transcript)
-
-        val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
-        val completionTokens = (transcript.length / 4).coerceAtLeast(1)
-        val duration = System.currentTimeMillis() - startTime
-        val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
-        app.database.inferenceAuditDao().insertLog(
-            InferenceAuditLog(
-                requestId = request.requestId,
-                sessionId = request.sessionId ?: "",
-                packageName = appInfo.packageName,
-                appName = appInfo.appName,
-                modality = request.modality,
-                promptText = auditPrompt,
-                responseText = transcript,
-                systemPrompt = request.systemPrompt,
-                promptTokens = promptTokens,
-                completionTokens = completionTokens,
-                routeUsed = route,
-                durationMs = duration,
-            ),
-        )
-
-        app.database.authorizedAppDao().recordTokens(
-            appInfo.packageName,
-            appInfo.certHash,
-            (promptTokens + completionTokens).toLong(),
-        )
-
-        activeJobs.remove(request.requestId)
-
-        callback.onComplete("STOP", promptTokens, completionTokens, duration)
     }
 }

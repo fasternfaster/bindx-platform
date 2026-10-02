@@ -4,10 +4,8 @@ import org.bindx.runtime.BindXApplication
 
 /**
  * Best-effort snapshot of currently resident modalities for the parking strip.
- * Engine-side residency snapshot for HubModelChromeBus (Spoke consumes client-side signals until IPC-01.2).
- *
- * Gap (TODO IPC-01.2.x): TTS warm OrtSession is owned by InferencePipeline TtsWarmState
- * and is not yet exposed on BindXApplication — STT / LLM / diffusion covered here.
+ * Text comes from [org.bindx.runtime.engine.LifecycleManager].
+ * STT, TTS, and image come from the daemon residency mirror.
  */
 fun snapshotResidentSlots(app: BindXApplication): Pair<List<ResidentModalitySlot>, String?> {
     val slots = linkedMapOf<ParkingModality, ResidentModalitySlot>()
@@ -39,42 +37,25 @@ fun snapshotResidentSlots(app: BindXApplication): Pair<List<ResidentModalitySlot
         }
     }
 
-    try {
-        if (app.sherpaSttEngine.isResident()) {
-            val existing = live[ParkingModality.STT]
-            slots.putIfAbsent(
-                ParkingModality.STT,
-                existing ?: ResidentModalitySlot(modality = ParkingModality.STT, status = ModelChromeStatus.IDLE),
-            )
-        }
-    } catch (_: Exception) {
-    }
-
-    try {
-        if (app.sdEngine.isResident()) {
-            val existing = live[ParkingModality.IMAGE]
-            slots.putIfAbsent(
-                ParkingModality.IMAGE,
-                existing ?: ResidentModalitySlot(modality = ParkingModality.IMAGE, status = ModelChromeStatus.IDLE),
-            )
-        }
-    } catch (_: Exception) {
-    }
-
-    try {
-        if (app.qnnDiffusionPrepared) {
-            val qnn = app.qnnEngine
-            if (qnn.isReady() && lm.loadedModelModality?.contains("IMAGE", ignoreCase = true) == true) {
-                val existing = live[ParkingModality.IMAGE]
-                slots.putIfAbsent(
-                    ParkingModality.IMAGE,
-                    existing ?: ResidentModalitySlot(modality = ParkingModality.IMAGE, status = ModelChromeStatus.IDLE),
-                )
-            }
-        }
-    } catch (_: Exception) {
-    }
+    val residency = app.workerResidency
+    putResident(residency.stt.get(), ParkingModality.STT, live, slots)
+    putResident(residency.tts.get(), ParkingModality.TTS, live, slots)
+    putResident(residency.image.get(), ParkingModality.IMAGE, live, slots)
 
     val list = slots.values.sortedBy { it.modality.ordinal }.take(ParkingModality.MAX_RESIDENT)
     return list to primaryName
+}
+
+private fun putResident(
+    resident: Boolean,
+    modality: ParkingModality,
+    live: Map<ParkingModality, ResidentModalitySlot>,
+    slots: LinkedHashMap<ParkingModality, ResidentModalitySlot>,
+) {
+    if (!resident) return
+    val existing = live[modality]
+    slots.putIfAbsent(
+        modality,
+        existing ?: ResidentModalitySlot(modality = modality, status = ModelChromeStatus.IDLE),
+    )
 }

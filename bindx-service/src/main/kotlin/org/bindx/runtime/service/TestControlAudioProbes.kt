@@ -2,6 +2,7 @@ package org.bindx.runtime.service
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -10,6 +11,7 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.privacy.AuditRetention
+import org.json.JSONObject
 
 /**
  * TTS / STT / Sherpa / audio-stream ADB probes extracted from [TestControlReceiver].
@@ -32,10 +34,14 @@ internal object TestControlAudioProbes {
                         ?: ttsModels.find { it.modelId.contains("medium", ignoreCase = true) }
                         ?: ttsModels.firstOrNull()
                 }
-                val uri = model?.fileUriString?.let { android.net.Uri.parse(it) }
                 val id = model?.modelId ?: "piper_tts"
-                val file = app.piperTtsEngine.synthesizeToFile(text, uri, id)
-                Log.i(TAG, "TEST_TTS_SUCCESS: Synthesized ${file.length()} bytes to ${file.absolutePath} for model ${model?.displayName}")
+                val args = Bundle().apply {
+                    putString("text", text)
+                    putString("modelId", id)
+                    putString("displayName", model?.displayName)
+                    putString("modelUri", model?.fileUriString)
+                }
+                app.workerProcessManager.awaitWorker(app).runDiagnostic("PIPER_SYNTH_CHECK", args)
             } catch (e: Exception) {
                 Log.e(TAG, "TEST_TTS_FAILED: ${e.message}", e)
             }
@@ -53,8 +59,14 @@ internal object TestControlAudioProbes {
                     Log.e(TAG, "TEST_STT_FAILED: No STT model indexed")
                     return@launch
                 }
-                val wavFile = if (!wavPath.isNullOrBlank()) {
-                    java.io.File(wavPath)
+                val args = Bundle().apply {
+                    putString("text", text)
+                    putString("sttUri", sttModel.fileUriString)
+                    putString("sttModelId", sttModel.modelId)
+                    putString("sttDisplayName", sttModel.displayName)
+                }
+                if (!wavPath.isNullOrBlank()) {
+                    args.putString("wavPath", wavPath)
                 } else {
                     val ttsModels = app.database.localModelDao().getModelsByModality(Modality.TTS)
                     val ttsModel = ttsModels.find { it.modelId.contains("ryan", ignoreCase = true) }
@@ -65,64 +77,26 @@ internal object TestControlAudioProbes {
                         Log.e(TAG, "TEST_STT_FAILED: No TTS model to generate fixture WAV")
                         return@launch
                     }
-                    val uri = ttsModel.fileUriString?.let { android.net.Uri.parse(it) }
-                    app.piperTtsEngine.synthesizeToFile(text, uri, ttsModel.modelId)
+                    args.putString("ttsUri", ttsModel.fileUriString)
+                    args.putString("ttsModelId", ttsModel.modelId)
                 }
-                if (!wavFile.isFile || wavFile.length() < 44L) {
-                    Log.e(TAG, "TEST_STT_FAILED: WAV missing or too small: ${wavFile.absolutePath}")
-                    return@launch
-                }
-                val wavBytes = wavFile.readBytes()
-                val uri = "data:audio/wav;base64," +
-                    android.util.Base64.encodeToString(wavBytes, android.util.Base64.NO_WRAP)
-                val pcm = org.bindx.runtime.audio.WavPcm.decodePrompt(uri)
-                if (pcm == null || pcm.samples.isEmpty()) {
-                    Log.e(TAG, "TEST_STT_FAILED: Could not decode mono WAV (${wavBytes.size} bytes)")
-                    return@launch
-                }
-                val modelUri = android.net.Uri.parse(sttModel.fileUriString)
-                val rawFile = if (modelUri.scheme == "file") java.io.File(modelUri.path ?: "") else null
-                val filePath = if (rawFile != null && rawFile.exists()) rawFile.absolutePath else null
-                var fd = -1
-                if (filePath == null) {
-                    fd = try {
-                        app.safModelLoader.openNativeFd(modelUri)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "TEST_STT_FAILED: openNativeFd ${e.message}")
-                        -1
-                    }
-                }
-                val t0 = System.currentTimeMillis()
-                val loaded = app.whisperEngine.load(filePath, fd, sttModel.modelId)
-                if (fd >= 0) {
-                    try {
-                        android.os.ParcelFileDescriptor.adoptFd(fd).close()
-                    } catch (_: Exception) {}
-                }
-                if (!loaded) {
-                    Log.e(TAG, "TEST_STT_FAILED: whisper_init failed for ${sttModel.modelId}")
-                    return@launch
-                }
-                val transcript = app.whisperEngine.transcribe(pcm.samples)
-                val dur = System.currentTimeMillis() - t0
-                if (transcript.isNullOrBlank()) {
-                    Log.e(TAG, "TEST_STT_FAILED: empty transcript after ${dur}ms")
-                    return@launch
-                }
-                val expected = text.lowercase()
-                val got = transcript.lowercase()
-                val tokens = expected.split(Regex("[^a-z0-9]+")).filter { it.length >= 3 }
-                val hits = tokens.count { got.contains(it) }
+                val raw = app.workerProcessManager.awaitWorker(app).runDiagnostic("WHISPER_BATCH_CHECK", args)
+                val json = JSONObject(raw)
+                if (!json.optBoolean("ok")) return@launch
+                val transcript = json.optString("transcript")
+                if (transcript.isBlank()) return@launch
+                val dur = json.optLong("durationMs")
+                val samples = json.optInt("samples")
                 val requestId = "stt-test-${System.currentTimeMillis()}"
                 val sessionId = "whisper-test"
-                val promptUri = uri
+                val promptUri = json.optString("promptUri")
                 val auditPrompt = AuditRetention.retainSttAudioForAudit(
                     app,
                     promptUri,
                     requestId,
                     forceRetain = true,
                 )
-                val promptTokens = (pcm.samples.size / org.bindx.runtime.audio.WavPcm.WHISPER_RATE).coerceAtLeast(1)
+                val promptTokens = (samples / org.bindx.runtime.audio.WavPcm.WHISPER_RATE).coerceAtLeast(1)
                 val completionTokens = (transcript.length / 4).coerceAtLeast(1)
                 app.database.inferenceAuditDao().insertLog(
                     InferenceAuditLog(
@@ -139,12 +113,6 @@ internal object TestControlAudioProbes {
                         durationMs = dur,
                     ),
                 )
-                Log.i(
-                    TAG,
-                    "TEST_STT_SUCCESS: model=${sttModel.displayName} wav=${wavFile.name} " +
-                        "samples=${pcm.samples.size} dur=${dur}ms hits=$hits/${tokens.size} " +
-                        "transcript='$transcript' session=$sessionId",
-                )
             } catch (e: Exception) {
                 Log.e(TAG, "TEST_STT_FAILED: ${e.message}", e)
             }
@@ -156,93 +124,11 @@ internal object TestControlAudioProbes {
         val modelDirOverride = intent.getStringExtra("model_dir")
         scope.launch {
             try {
-                val modelDir = if (!modelDirOverride.isNullOrBlank()) {
-                    java.io.File(modelDirOverride)
-                } else {
-                    val candidates = listOf(
-                        java.io.File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                        java.io.File("/sdcard/Android/data/org.bindx.runtime/files/models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                        java.io.File(app.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                        java.io.File(app.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                    )
-                    candidates.find { it.isDirectory && java.io.File(it, "tokens.txt").exists() }
-                        ?: candidates.first()
+                val args = Bundle().apply {
+                    putString("fixture", fixturePath)
+                    putString("modelDir", modelDirOverride)
                 }
-
-                if (!modelDir.isDirectory) {
-                    Log.e(TAG, "TEST_SHERPA_STT_FAILED: Model directory not found: ${modelDir.absolutePath}")
-                    return@launch
-                }
-
-                val loaded = app.sherpaSttEngine.loadFromDir(modelDir.absolutePath)
-                if (!loaded) {
-                    Log.e(TAG, "TEST_SHERPA_STT_FAILED: Failed to initialize SherpaSttEngine from ${modelDir.absolutePath}")
-                    return@launch
-                }
-
-                val wavFile = if (!fixturePath.isNullOrBlank()) {
-                    java.io.File(fixturePath)
-                } else {
-                    java.io.File(modelDir, "test_wavs/0.wav")
-                }
-
-                if (!wavFile.isFile || wavFile.length() < 44L) {
-                    Log.e(TAG, "TEST_SHERPA_STT_FAILED: Test audio fixture not found: ${wavFile.absolutePath}")
-                    return@launch
-                }
-
-                val wavBytes = wavFile.readBytes()
-                val pcm = org.bindx.runtime.audio.WavPcm.decodeWav(wavBytes)
-                if (pcm == null || pcm.samples.isEmpty()) {
-                    Log.e(TAG, "TEST_SHERPA_STT_FAILED: Failed to decode mono WAV: ${wavFile.absolutePath}")
-                    return@launch
-                }
-
-                val samples = if (pcm.sampleRate != 16000) {
-                    org.bindx.runtime.audio.WavPcm.resampleTo(pcm.samples, pcm.sampleRate, 16000)
-                } else {
-                    pcm.samples
-                }
-
-                app.sherpaSttEngine.reset()
-                val chunkSize = 1600
-                var offset = 0
-                val latencies = mutableListOf<Long>()
-                val partialsEmitted = mutableListOf<String>()
-
-                while (offset < samples.size) {
-                    val end = (offset + chunkSize).coerceAtMost(samples.size)
-                    val chunk = samples.copyOfRange(offset, end)
-                    val durMs = app.sherpaSttEngine.feedPcm(chunk)
-                    if (durMs >= 0) {
-                        latencies.add(durMs)
-                    }
-                    val partial = app.sherpaSttEngine.getPartial()
-                    if (partial.isNotBlank() && (partialsEmitted.isEmpty() || partialsEmitted.last() != partial)) {
-                        partialsEmitted.add(partial)
-                        Log.i(TAG, "TEST_SHERPA_STT_PARTIAL: '$partial' (chunk=${offset / chunkSize})")
-                    }
-                    offset = end
-                }
-
-                app.sherpaSttEngine.inputFinished()
-                val finalTranscript = app.sherpaSttEngine.getPartial()
-                val avgLatency = if (latencies.isNotEmpty()) latencies.average() else 0.0
-                val maxLatency = if (latencies.isNotEmpty()) latencies.maxOrNull() ?: 0L else 0L
-
-                Log.i(TAG, "TEST_SHERPA_STT_LATENCY: chunkAvgMs=${String.format("%.2f", avgLatency)} chunkMaxMs=$maxLatency chunks=${latencies.size}")
-
-                if (finalTranscript.isBlank()) {
-                    Log.e(TAG, "TEST_SHERPA_STT_FAILED: Final transcript is empty")
-                    return@launch
-                }
-
-                Log.i(
-                    TAG,
-                    "TEST_SHERPA_STT_SUCCESS: samples=${samples.size} chunks=${latencies.size} " +
-                        "avgLatencyMs=${String.format("%.2f", avgLatency)} partialsCount=${partialsEmitted.size} " +
-                        "transcript='$finalTranscript'",
-                )
+                app.workerProcessManager.awaitWorker(app).runDiagnostic("SHERPA_INIT_CHECK", args)
             } catch (e: Exception) {
                 Log.e(TAG, "TEST_SHERPA_STT_FAILED: ${e.message}", e)
             }

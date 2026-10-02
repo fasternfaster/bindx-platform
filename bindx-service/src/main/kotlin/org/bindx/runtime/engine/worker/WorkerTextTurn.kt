@@ -48,10 +48,12 @@ internal class WorkerTextTurn(
     private val tag = "InferenceWorker"
     private var residentUri: String? = null
     private var residentAccel: String? = null
+    private var opened = false
 
     fun unload() {
         residentUri = null
         residentAccel = null
+        if (!opened) return
         try {
             engines().unload()
         } catch (e: Exception) {
@@ -87,6 +89,7 @@ internal class WorkerTextTurn(
                 Log.i(tag, "FRAME_MAPPED width=${mapped.width} height=${mapped.height}")
                 mapped
             }
+            opened = true
             val engine = engines()
             val cold = residentUri != spec.modelUri ||
                 residentAccel != spec.acceleration ||

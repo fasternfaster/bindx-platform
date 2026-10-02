@@ -187,19 +187,19 @@ class InferencePipeline(
                 }
 
                 if (request.modality == Modality.TEXT_TO_IMAGE) {
-                    imagePath.execute(request, selectedModel, appInfo, piped, startTime)
+                    imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                     completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.TTS) {
-                    ttsPath.execute(request, selectedModel, appInfo, piped, startTime)
+                    ttsPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                     completedNormally = true
                     return@launch
                 }
 
                 if (request.modality == Modality.STT) {
-                    sttPath.execute(request, selectedModel, appInfo, piped, startTime)
+                    sttPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                     completedNormally = true
                     return@launch
                 }

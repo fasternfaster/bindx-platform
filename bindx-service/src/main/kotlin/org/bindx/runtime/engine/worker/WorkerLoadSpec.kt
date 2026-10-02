@@ -22,6 +22,11 @@ internal data class WorkerLoadSpec(
     val displayName: String,
     val swapFrom: String,
     val swapTo: String,
+    val steps: Int = 0,
+    val cfgScale: Float = 0f,
+    val seed: Long = 0L,
+    val negativePrompt: String? = null,
+    val inspectAllSteps: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -42,12 +47,22 @@ internal data class WorkerLoadSpec(
         .put("displayName", displayName)
         .put("swapFrom", swapFrom)
         .put("swapTo", swapTo)
+        .put("steps", steps)
+        .put("cfgScale", cfgScale.toDouble())
+        .put("seed", seed)
+        .put("negativePrompt", negativePrompt ?: JSONObject.NULL)
+        .put("inspectAllSteps", inspectAllSteps)
         .toString()
 
     companion object {
         fun fromJson(raw: String): WorkerLoadSpec {
             val o = JSONObject(raw)
             val projector = if (o.isNull("projectorUri")) null else o.optString("projectorUri").ifBlank { null }
+            val negative = if (!o.has("negativePrompt") || o.isNull("negativePrompt")) {
+                null
+            } else {
+                o.optString("negativePrompt").ifBlank { null }
+            }
             return WorkerLoadSpec(
                 modelUri = o.getString("modelUri"),
                 sizeBytes = o.getLong("sizeBytes"),
@@ -67,6 +82,11 @@ internal data class WorkerLoadSpec(
                 displayName = o.optString("displayName"),
                 swapFrom = o.optString("swapFrom"),
                 swapTo = o.optString("swapTo"),
+                steps = o.optInt("steps", 0),
+                cfgScale = o.optDouble("cfgScale", 0.0).toFloat(),
+                seed = o.optLong("seed", 0L),
+                negativePrompt = negative,
+                inspectAllSteps = o.optBoolean("inspectAllSteps", false),
             )
         }
     }

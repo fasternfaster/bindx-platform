@@ -1,9 +1,9 @@
 package org.bindx.runtime.privacy
 
 import android.content.Context
-import android.util.Base64
 import android.util.Log
 import java.io.File
+import java.util.Base64
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AppDatabase
 
@@ -165,7 +165,7 @@ object AuditRetention {
         return try {
             val b64 = prompt.substringAfter("base64,", prompt).trim()
             if (b64.isEmpty() || b64.length < 16) return null
-            val decoded = Base64.decode(b64, Base64.DEFAULT)
+            val decoded = Base64.getMimeDecoder().decode(b64)
             if (decoded.isEmpty()) return null
             if (isRiffWav(decoded)) {
                 decoded

@@ -129,7 +129,6 @@ class TextInferencePathHandoffTest {
         every { lifecycle.loadedAccelerationPreference } returns null
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
-        every { app.qnnDiffusionPrepared } returns false
         val prefs = mockk<SharedPreferences>(relaxed = true)
         return TextInferencePath(
             context = mockk(relaxed = true),

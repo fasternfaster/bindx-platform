@@ -1,0 +1,342 @@
+package org.bindx.runtime.engine.worker
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.util.Base64
+import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import org.bindx.core.BindXError
+import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.TokenPipeHelper
+import org.bindx.core.TokenPipeWriter
+import org.bindx.runtime.data.db.AppliedImageGenSettings
+import org.bindx.runtime.engine.DiffusionProgressListener
+import org.bindx.runtime.engine.ModelPerfLog
+import org.bindx.runtime.engine.QnnEngine
+import org.bindx.runtime.engine.StableDiffusionEngine
+import org.json.JSONObject
+
+/**
+ * TEXT_TO_IMAGE inside `:inference_worker`.
+ * Writes diffusion markers on Lane 2. The PNG file path goes back in auditJson.
+ */
+internal class WorkerImageTurn(
+    private val context: Context,
+    private val qnn: () -> QnnEngine,
+    private val sd: () -> StableDiffusionEngine,
+) {
+    private val tag = "InferenceWorker"
+
+    fun run(
+        request: InferenceRequest,
+        outboundTokenPipe: ParcelFileDescriptor?,
+        spec: WorkerLoadSpec,
+        events: WorkerTurnEvents,
+    ) {
+        val started = System.currentTimeMillis()
+        var writer: TokenPipeWriter? = null
+        var heldFd: ParcelFileDescriptor? = null
+        var lastCode = Int.MIN_VALUE
+        try {
+            if (outboundTokenPipe == null) {
+                events.onError(BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
+                return
+            }
+            writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(outboundTokenPipe))
+            val opened = openModel(spec.modelUri)
+            heldFd = opened.second
+            val resolvedPath = opened.first
+            if (resolvedPath == null ||
+                (!resolvedPath.startsWith("/proc/self/fd/") && !File(resolvedPath).canRead())
+            ) {
+                fail(writer, events, BindXError.ERROR_NOT_FOUND, "Could not open image model '${spec.displayName}'.")
+                writer = null
+                return
+            }
+            val steps = spec.steps.coerceAtLeast(1)
+            val cfgScale = spec.cfgScale
+            val seed = spec.seed
+            val negativePrompt = spec.negativePrompt.orEmpty()
+            val inspectAllSteps = spec.inspectAllSteps
+            val isQnn = spec.modelUri.endsWith(".bin", ignoreCase = true) ||
+                spec.modelUri.contains("qnn", ignoreCase = true) ||
+                spec.modelId.contains("qnn", ignoreCase = true) ||
+                spec.displayName.contains("qnn", ignoreCase = true) ||
+                File(resolvedPath).isDirectory ||
+                File(resolvedPath).name == "text_encoder.bin"
+            val imageGenStartedAt = System.currentTimeMillis()
+            var imageLoadDurationMs = 0L
+            var imageTtftMs = -1L
+            var sawOutput = false
+            val bitmap = if (isQnn) {
+                val modelDir = if (File(resolvedPath).isDirectory) {
+                    resolvedPath
+                } else {
+                    File(resolvedPath).parent ?: resolvedPath
+                }
+                val engine = qnn()
+                val alreadyWarm = try {
+                    engine.isDiffusionResident()
+                } catch (_: Exception) {
+                    false
+                }
+                if (!alreadyWarm) {
+                    lastCode = emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started, lastCode)
+                }
+                val loadStartedAt = System.currentTimeMillis()
+                val loaded = try {
+                    engine.loadDiffusionModel(modelDir)
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed loading QNN diffusion model: ${e.message}", e)
+                    false
+                }
+                if (loaded) imageLoadDurationMs = System.currentTimeMillis() - loadStartedAt
+                if (!loaded) {
+                    fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing QNN Stable Diffusion context for $modelDir")
+                    writer = null
+                    return
+                }
+                lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
+                val pipe = writer
+                var chunks = 0
+                val progress = DiffusionProgressListener { step, totalSteps, previewRgba ->
+                    val done = step + 1
+                    val pct = ((done * 100) / totalSteps.coerceAtLeast(1)).coerceIn(0, 100)
+                    if (!sawOutput) {
+                        sawOutput = true
+                        imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
+                        lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
+                    }
+                    pipe.writeChunk(
+                        "<!--bindx:diff-progress step=$done total=$totalSteps pct=$pct-->\n" +
+                            "*Generating… $pct% (step $done/$totalSteps)*\n",
+                    )
+                    chunks++
+                    if (previewRgba != null && previewRgba.size == 512 * 512 * 4) {
+                        try {
+                            val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(previewRgba))
+                            val baos = ByteArrayOutputStream()
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 55, baos)
+                            bmp.recycle()
+                            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                            pipe.writeChunk(
+                                "<!--bindx:diff-preview step=$done-->\n" +
+                                    "![preview](data:image/jpeg;base64,$b64)\n",
+                            )
+                            chunks++
+                        } catch (e: Exception) {
+                            Log.w(tag, "ENG-05.2.1 preview encode failed: ${e.message}")
+                        }
+                    }
+                    true
+                }
+                val generated = try {
+                    engine.generateImage(
+                        prompt = request.prompt,
+                        steps = steps,
+                        seed = seed,
+                        cfgScale = cfgScale,
+                        negativePrompt = negativePrompt,
+                        inspectAllSteps = inspectAllSteps,
+                        progressListener = progress,
+                    )
+                } catch (e: Exception) {
+                    Log.e(tag, "Error generating image via QNN NPU: ${e.message}", e)
+                    null
+                }
+                generated to chunks
+            } else {
+                if (!StableDiffusionEngine.isNativeAvailable) {
+                    fail(
+                        writer,
+                        events,
+                        BindXError.ERROR_INTERNAL,
+                        "Vulkan Stable Diffusion native is paused (bindx.buildSd=false). Use a QNN image model, or set bindx.buildSd=true and rebuild.",
+                    )
+                    writer = null
+                    return
+                }
+                val engine = sd()
+                if (!engine.isResident()) {
+                    lastCode = emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started, lastCode)
+                }
+                val loaded = try {
+                    engine.load(resolvedPath, spec.nThreads.coerceIn(1, 8))
+                } catch (e: Exception) {
+                    Log.e(tag, "Failed loading Stable Diffusion model: ${e.message}", e)
+                    false
+                }
+                if (!loaded) {
+                    fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing Stable Diffusion context for $resolvedPath")
+                    writer = null
+                    return
+                }
+                lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
+                val generated = try {
+                    engine.txt2img(
+                        prompt = request.prompt,
+                        negativePrompt = negativePrompt,
+                        steps = steps,
+                        width = 512,
+                        height = 512,
+                        seed = seed,
+                    )
+                } catch (e: Exception) {
+                    Log.e(tag, "Error generating image: ${e.message}", e)
+                    null
+                }
+                generated to 0
+            }
+            val image = bitmap.first
+            var chunksWritten = bitmap.second
+            if (image == null) {
+                fail(writer, events, BindXError.ERROR_INTERNAL, "Stable Diffusion inference failed to sample image.")
+                writer = null
+                return
+            }
+            val baos = ByteArrayOutputStream()
+            image.compress(Bitmap.CompressFormat.PNG, 90, baos)
+            val imageBytes = baos.toByteArray()
+            val imagesDir = File(context.getExternalFilesDir(null), "generated_images")
+            if (!imagesDir.exists()) imagesDir.mkdirs()
+            val imageFile = File(imagesDir, "img_${System.currentTimeMillis()}.png")
+            try {
+                FileOutputStream(imageFile).use { it.write(imageBytes) }
+            } catch (e: Exception) {
+                Log.w(tag, "Failed writing image to external files dir: ${e.message}")
+            }
+            image.recycle()
+            if (!sawOutput) {
+                imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
+                lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
+            }
+            val duration = (System.currentTimeMillis() - imageGenStartedAt).coerceAtLeast(1L)
+            val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
+            val coldLoad = imageLoadDurationMs > 0L
+            val applied = AppliedImageGenSettings(
+                steps = steps,
+                cfgScale = cfgScale,
+                seed = seed,
+                negativePrompt = negativePrompt,
+                inspectAllSteps = inspectAllSteps,
+                width = 512,
+                height = 512,
+            )
+            val appliedJson = JSONObject(applied.toJson())
+                .put("loadDurationMs", imageLoadDurationMs)
+                .put("ttftMs", imageTtftMs.coerceAtLeast(0L))
+                .put("genDurationMs", duration)
+                .put("coldLoad", coldLoad)
+                .toString()
+            val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
+            val imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
+            writer.writeChunk("<!--bindx:image-settings ${applied.toJson()} -->\n")
+            chunksWritten++
+            writer.writeChunk(imageMarkdown)
+            chunksWritten++
+            writer.writeChunk(
+                ModelPerfLog.pipeMarker(
+                    loadDurationMs = imageLoadDurationMs,
+                    ttftMs = imageTtftMs.coerceAtLeast(0L),
+                    genDurationMs = duration,
+                    coldLoad = coldLoad,
+                ),
+            )
+            chunksWritten++
+            emit(events, InferenceStatus.IDLE, spec, "", "", started, lastCode)
+            writer.writeComplete(promptTokens, chunksWritten, duration, "STOP")
+            writer.close()
+            writer = null
+            try {
+                TokenPipeHelper.closePipe(outboundTokenPipe)
+            } catch (_: Exception) {
+            }
+            val audit = JSONObject()
+                .put("imageFile", imageFile.absolutePath)
+                .put("imageBytes", imageBytes.size)
+                .put("promptTokens", promptTokens)
+                .put("completionTokens", 4)
+                .put("loadDurationMs", imageLoadDurationMs)
+                .put("ttftMs", imageTtftMs.coerceAtLeast(0L))
+                .put("genDurationMs", duration)
+                .put("coldLoad", coldLoad)
+                .put("route", spec.displayName)
+                .put("appliedParamsJson", appliedJson)
+                .toString()
+            events.onFinished(chunksWritten, 0, duration, audit)
+            ModelPerfLog.logSample(
+                ModelPerfLog.Sample(
+                    modelId = spec.modelId,
+                    modality = spec.modality,
+                    coldLoad = coldLoad,
+                    loadDurationMs = imageLoadDurationMs,
+                    ttftMs = imageTtftMs.coerceAtLeast(0L),
+                    genDurationMs = duration,
+                    requestId = request.requestId,
+                ),
+            )
+        } catch (e: Exception) {
+            Log.e(tag, "image turn failed: ${e.message}", e)
+            fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Image worker failed")
+        } finally {
+            try {
+                heldFd?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun openModel(uriString: String): Pair<String?, ParcelFileDescriptor?> {
+        val uri = Uri.parse(uriString)
+        return when (uri.scheme) {
+            "content" -> {
+                try {
+                    val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                    if (pfd != null) "/proc/self/fd/${pfd.fd}" to pfd else null to null
+                } catch (e: Exception) {
+                    Log.w(tag, "Failed opening fd for content URI: ${e.message}")
+                    null to null
+                }
+            }
+            "file" -> uri.path to null
+            else -> uriString to null
+        }
+    }
+
+    private fun emit(
+        events: WorkerTurnEvents,
+        code: Int,
+        spec: WorkerLoadSpec,
+        swapFrom: String,
+        swapTo: String,
+        started: Long,
+        lastCode: Int,
+    ): Int {
+        if (lastCode == code) return lastCode
+        val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, swapFrom, swapTo)
+        events.onStatus(code, detail, (System.currentTimeMillis() - started).coerceAtLeast(0L))
+        return code
+    }
+
+    private fun fail(
+        writer: TokenPipeWriter?,
+        events: WorkerTurnEvents,
+        code: Int,
+        message: String,
+    ) {
+        try {
+            writer?.writeError(code, message)
+            writer?.close()
+        } catch (_: Exception) {
+        }
+        events.onError(code, message)
+    }
+}

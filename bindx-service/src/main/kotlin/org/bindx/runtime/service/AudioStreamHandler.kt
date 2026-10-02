@@ -4,12 +4,17 @@ import android.content.Context
 import android.os.IBinder
 import android.util.Log
 import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.*
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.core.AudioChunk
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
@@ -18,17 +23,23 @@ import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
+import org.bindx.runtime.internal.IInferenceWorker
+import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
+import org.json.JSONObject
 
 /**
- * Handles real-time streaming audio ingestion over Binder (Lane 4: Audio Chunk Lane - IPC-04.1).
- * Ingests sliding 16 kHz 16-bit mono linear PCM chunks, feeds resident [SherpaSttEngine],
- * streams progressive partial tokens back to the caller, and records audio audit hints.
+ * Lane 4 audio ingress. PCM stays in this process only for the Room/WAV audit.
+ * Sherpa runs in `:inference_worker`.
  */
 class AudioStreamHandler(
     private val context: Context,
     private val consentManager: ConsentNotificationManager,
+    private val openWorker: (suspend () -> IInferenceWorker)? = null,
+    private val insertAudit: (suspend (InferenceAuditLog) -> Unit)? = null,
+    private val keepVoice: (() -> Boolean)? = null,
+    private val handlerScope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) {
     companion object {
         private const val TAG = "AudioStreamHandler"
@@ -36,7 +47,6 @@ class AudioStreamHandler(
     }
 
     private val app by lazy { context.applicationContext as BindXApplication }
-    private val handlerScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val activeSessions = ConcurrentHashMap<String, ActiveAudioSession>()
 
     private class ActiveAudioSession(
@@ -54,6 +64,7 @@ class AudioStreamHandler(
         val deathRecipient: IBinder.DeathRecipient,
         var workerJob: Job? = null,
         val bargeConfirm: Boolean = false,
+        val retainVoice: Boolean = false,
     )
 
     fun handleStartAudioStream(
@@ -65,13 +76,11 @@ class AudioStreamHandler(
             Log.w(TAG, "Audio stream caller died for requestId: ${request.requestId}")
             cancelAudioStream(request.requestId)
         }
-
         try {
             callback.asBinder().linkToDeath(deathRecipient, 0)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to link death recipient: ${e.message}")
         }
-
         val channel = Channel<AudioChunk>(capacity = CHUNK_QUEUE_CAPACITY)
         val session = ActiveAudioSession(
             requestId = request.requestId,
@@ -85,17 +94,14 @@ class AudioStreamHandler(
             deathRecipient = deathRecipient,
             bargeConfirm = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
                 request.sessionId?.contains("barge_confirm", ignoreCase = true) == true,
+            retainVoice = keepVoice?.invoke() ?: AuditRetention.keepUserVoice(context),
         )
-
         activeSessions[request.requestId] = session
-
-        // Launch dedicated authentication, engine load, and chunk ingestion loop
         session.workerJob = handlerScope.launch {
             try {
                 val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = Modality.STT)
                 val appInfo = when (authResult) {
                     is AppAuthenticator.AuthResult.Approved -> authResult.app
-
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
                         consentManager.triggerConsentFlow(authResult, Modality.STT)
                         val approved = consentManager.awaitUserConsent(
@@ -115,7 +121,6 @@ class AudioStreamHandler(
                         }
                         approved
                     }
-
                     is AppAuthenticator.AuthResult.Denied -> {
                         callback.onError(authResult.errorCode, authResult.reason)
                         cancelAudioStream(request.requestId)
@@ -123,8 +128,6 @@ class AudioStreamHandler(
                     }
                 }
                 session.appInfo = appInfo
-
-                // 1. Check Modality Kill-Switch
                 if (!app.lifecycleManager.checkModalityAllowed(Modality.STT)) {
                     callback.onError(
                         BindXError.ERROR_MODALITY_DISABLED,
@@ -133,25 +136,16 @@ class AudioStreamHandler(
                     cancelAudioStream(request.requestId)
                     return@launch
                 }
-
-                // 2. Ensure Sherpa STT engine is loaded
-                val loaded = ensureSttEngineLoaded(request.preferredModelId)
-                if (!loaded) {
-                    callback.onError(
-                        BindXError.ERROR_NOT_FOUND,
-                        "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
-                    )
-                    cancelAudioStream(request.requestId)
-                    return@launch
-                }
-
                 Log.i(TAG, "Started audio stream session for pkg=${appInfo.packageName} req=${request.requestId}")
-                processSessionAudio(session)
+                processSessionAudio(session, request)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Exception during audio stream worker setup: ${e.message}", e)
                 try {
                     callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT initialization error")
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
                 cancelAudioStream(request.requestId)
             }
         }
@@ -182,108 +176,166 @@ class AudioStreamHandler(
         val session = activeSessions.remove(requestId) ?: return
         try {
             session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         session.chunkChannel.close()
+        try {
+            app.workerProcessManager.getWorker()?.cancel(requestId)
+        } catch (_: Exception) {
+        }
         session.workerJob?.cancel()
         Log.i(TAG, "Cancelled audio stream session: $requestId")
     }
 
-    private suspend fun processSessionAudio(session: ActiveAudioSession) {
+    private suspend fun processSessionAudio(session: ActiveAudioSession, request: InferenceRequest) {
+        val done = CompletableDeferred<WorkerTurnEnd>()
+        val crash = crashListener(done)
+        val workerCallback = object : IInferenceWorkerCallback.Stub() {
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
+                if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
+                    app.workerResidency.mark("STT")
+                }
+            }
+
+            override fun onPartialTranscript(requestId: String?, text: String?) {
+                val partial = text?.trim().orEmpty()
+                if (partial.isEmpty() || partial == session.lastPartial) return
+                session.lastPartial = partial
+                try {
+                    session.callback.onPartialToken(partial)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to dispatch onPartialToken: ${e.message}")
+                }
+            }
+
+            override fun onError(errorCode: Int, errorMessage: String?) {
+                done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "STT streaming error"))
+            }
+
+            override fun onExecutionFinished(
+                chunksWritten: Int,
+                promptTokens: Int,
+                durationMs: Long,
+                auditJson: String?,
+            ) {
+                done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
+            }
+        }
         try {
-            app.sherpaSttEngine.reset()
+            try {
+                app.workerProcessManager.addTurnListener(crash)
+            } catch (_: Exception) {
+            }
+            val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
+            worker.startAudioSession(request, workerCallback)
             for (chunk in session.chunkChannel) {
                 val pcmBytes = chunk.pcmData
                 if (pcmBytes.isNotEmpty()) {
                     session.totalBytesReceived += pcmBytes.size
                     session.chunkCount++
-                    session.pcmOutputStream.write(pcmBytes)
-
-                    // Convert 16 kHz 16-bit signed mono linear PCM to normalized float array [-1.0, 1.0]
-                    val sampleCount = pcmBytes.size / 2
-                    val floatSamples = FloatArray(sampleCount)
-                    val buffer = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-                    for (i in 0 until sampleCount) {
-                        floatSamples[i] = buffer.short / 32768.0f
-                    }
-
-                    app.sherpaSttEngine.feedPcm(floatSamples)
-                    val partial = app.sherpaSttEngine.getPartial().trim()
-                    if (partial.isNotEmpty() && partial != session.lastPartial) {
-                        session.lastPartial = partial
-                        try {
-                            session.callback.onPartialToken(partial)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to dispatch onPartialToken: ${e.message}")
-                        }
+                    if (session.retainVoice) session.pcmOutputStream.write(pcmBytes)
+                }
+                worker.pushAudioChunk(session.requestId, chunk)
+                if (chunk.isLast) break
+            }
+            worker.endAudioSession(session.requestId)
+            when (val end = done.await()) {
+                is WorkerTurnEnd.Failed -> {
+                    app.workerResidency.clearKind("STT")
+                    try {
+                        session.callback.onError(end.code, end.message)
+                    } catch (_: Exception) {
                     }
                 }
-                if (chunk.isLast) {
-                    break
+                is WorkerTurnEnd.Finished -> {
+                    val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val transcript = audit?.optString("responseText").orEmpty()
+                    val route = audit?.optString("route").orEmpty().ifBlank { sessionRoute(session) }
+                    withContext(NonCancellable) {
+                        finalizeSessionAudit(
+                            session,
+                            transcript,
+                            route,
+                            audit?.optInt("promptTokens") ?: 0,
+                            audit?.optInt("completionTokens") ?: 0,
+                            end.durationMs,
+                        )
+                    }
+                    try {
+                        session.callback.onFinalTranscript(transcript)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to dispatch onFinalTranscript: ${e.message}")
+                    }
                 }
             }
-
-            // Drain remaining frames from Sherpa-ONNX stream
-            app.sherpaSttEngine.inputFinished()
-            val finalTranscript = app.sherpaSttEngine.getPartial().trim()
-
-            // Audit BEFORE onFinalTranscript: BindXClient closes the callbackFlow on final
-            // and awaitClose calls cancelInference, which cancels this workerJob. Writing
-            // under NonCancellable keeps continuous-voice STT rows from being dropped.
-            withContext(NonCancellable) {
-                finalizeSessionAudit(session, finalTranscript)
-            }
+        } catch (e: CancellationException) {
             try {
-                session.callback.onFinalTranscript(finalTranscript)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to dispatch onFinalTranscript: ${e.message}")
+                app.workerProcessManager.getWorker()?.cancel(session.requestId)
+            } catch (_: Exception) {
             }
         } catch (e: Exception) {
             Log.e(TAG, "Exception during audio stream processing: ${e.message}", e)
             try {
                 session.callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT streaming error")
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         } finally {
             try {
+                app.workerProcessManager.removeTurnListener(crash)
+            } catch (_: Exception) {
+            }
+            try {
                 session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
             activeSessions.remove(session.requestId)
         }
     }
 
-    private suspend fun finalizeSessionAudit(session: ActiveAudioSession, finalTranscript: String) {
-        val durationMs = System.currentTimeMillis() - session.startTimeMs
-        val pcmBytes = session.pcmOutputStream.toByteArray()
-
+    private suspend fun finalizeSessionAudit(
+        session: ActiveAudioSession,
+        finalTranscript: String,
+        route: String,
+        workerPromptTokens: Int,
+        workerCompletionTokens: Int,
+        workerDurationMs: Long,
+    ) {
+        val durationMs = if (workerDurationMs > 0L) workerDurationMs else System.currentTimeMillis() - session.startTimeMs
+        val pcmBytes = if (session.retainVoice) session.pcmOutputStream.toByteArray() else ByteArray(0)
         val auditPromptHint = AuditRetention.retainPcmAudioForAudit(
             context = context,
             pcmBytes = pcmBytes,
             requestId = session.requestId,
             forceRetain = false,
         )
-
-        val promptTokens = (pcmBytes.size / 32000).coerceAtLeast(1)
-        val completionTokens = (finalTranscript.length / 4).coerceAtLeast(1)
-
-        app.database.inferenceAuditDao().insertLog(
-            InferenceAuditLog(
-                requestId = session.requestId,
-                sessionId = session.sessionId,
-                packageName = session.appInfo?.packageName ?: "org.bindx.chat",
-                appName = session.appInfo?.appName ?: "Sample Spoke Chat",
-                modality = Modality.STT,
-                promptText = auditPromptHint,
-                responseText = finalTranscript,
-                promptTokens = promptTokens,
-                completionTokens = completionTokens,
-                routeUsed = if (session.bargeConfirm) {
-                    "Sherpa-ONNX Streaming STT [barge-confirm]"
-                } else {
-                    "Sherpa-ONNX Streaming STT"
-                },
-                durationMs = durationMs,
-            ),
+        val promptTokens = if (workerPromptTokens > 0) {
+            workerPromptTokens
+        } else {
+            (pcmBytes.size / 32000).coerceAtLeast(1)
+        }
+        val completionTokens = if (workerCompletionTokens > 0) {
+            workerCompletionTokens
+        } else {
+            (finalTranscript.length / 4).coerceAtLeast(1)
+        }
+        val row = InferenceAuditLog(
+            requestId = session.requestId,
+            sessionId = session.sessionId,
+            packageName = session.appInfo?.packageName ?: "org.bindx.chat",
+            appName = session.appInfo?.appName ?: "Sample Spoke Chat",
+            modality = Modality.STT,
+            promptText = auditPromptHint,
+            responseText = finalTranscript,
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
+            routeUsed = route,
+            durationMs = durationMs,
         )
-
+        if (insertAudit != null) {
+            insertAudit.invoke(row)
+        } else {
+            app.database.inferenceAuditDao().insertLog(row)
+        }
         Log.i(
             TAG,
             "TEST_STREAM_STT_RECEIVED_CHUNKS: count=${session.chunkCount} totalBytes=${session.totalBytesReceived} dur=${durationMs}ms",
@@ -295,38 +347,11 @@ class AudioStreamHandler(
         Log.i(TAG, "TEST_AUDIT_STT_HINT: path=$auditPromptHint")
     }
 
-    private fun ensureSttEngineLoaded(preferredModelId: String?): Boolean {
-        if (app.sherpaSttEngine.isResident()) {
-            return true
+    private fun sessionRoute(session: ActiveAudioSession): String {
+        return if (session.bargeConfirm) {
+            "Sherpa-ONNX Streaming STT [barge-confirm]"
+        } else {
+            "Sherpa-ONNX Streaming STT"
         }
-
-        val candidates = mutableListOf<File>()
-
-        if (!preferredModelId.isNullOrBlank()) {
-            candidates.add(File(preferredModelId))
-            candidates.add(File("/sdcard/Documents/LLM Models/$preferredModelId"))
-        }
-
-        // Standard high-performance candidates ordered by accuracy & stability
-        candidates.addAll(
-            listOf(
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
-                File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
-                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
-            ),
-        )
-
-        val resolved = candidates.firstOrNull { it.isDirectory && File(it, "tokens.txt").exists() }
-        if (resolved == null) {
-            Log.e(TAG, "No valid STT model directory with tokens.txt found in candidates")
-            return false
-        }
-
-        Log.i(TAG, "Loading Sherpa STT model from: ${resolved.absolutePath}")
-        return app.sherpaSttEngine.loadFromDir(resolved.absolutePath)
     }
 }

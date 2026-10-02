@@ -34,20 +34,11 @@ internal class InferenceMemoryStaging(
     }
 
     private fun diffusionResidentBytes(): Long {
-        var bytes = 0L
-        if (app.qnnDiffusionPrepared) {
-            try {
-                if (app.qnnEngine.isDiffusionResident()) {
-                    bytes += ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-                }
-            } catch (_: Exception) {}
+        return if (app.workerResidency.image.get()) {
+            ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
+        } else {
+            0L
         }
-        try {
-            if (app.sdEngine.isResident()) {
-                bytes += ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-            }
-        } catch (_: Exception) {}
-        return bytes
     }
 
     /**
@@ -70,24 +61,13 @@ internal class InferenceMemoryStaging(
             "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}; " +
                 "forcing EVICT (safe unload-before-load)",
         )
-        if (app.qnnDiffusionPrepared) {
-            try {
-                if (app.qnnEngine.isDiffusionResident()) {
-                    Log.i(TAG, "Sequential staging: unloading QNN diffusion ($reason)")
-                    app.qnnEngine.unloadDiffusionModel()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "QNN diffusion unload skipped ($reason): ${e.message}")
-            }
-        }
         try {
-            if (app.sdEngine.isResident()) {
-                Log.i(TAG, "Sequential staging: unloading sd.cpp ($reason)")
-                app.sdEngine.unload()
-            }
+            Log.i(TAG, "Sequential staging: unloading diffusion ($reason)")
+            app.workerProcessManager.getWorker()?.unloadResident("IMAGE")
         } catch (e: Exception) {
-            Log.w(TAG, "sd.cpp unload skipped ($reason): ${e.message}")
+            Log.w(TAG, "diffusion unload skipped ($reason): ${e.message}")
         }
+        app.workerResidency.clearKind("IMAGE")
     }
 
     /** ENG-07.2: unload resident LLM only when needed before TEXT_TO_IMAGE. */
@@ -113,7 +93,7 @@ internal class InferenceMemoryStaging(
         )
         try {
             Log.i(TAG, "Sequential staging: unloading LLM ($reason)")
-            app.workerProcessManager.getWorker()?.unloadActiveModel()
+            app.workerProcessManager.getWorker()?.unloadResident("TEXT")
             app.lifecycleManager.evictModel()
         } catch (e: Exception) {
             Log.w(TAG, "Error evicting LLM ($reason): ${e.message}")
