@@ -84,9 +84,11 @@ internal class TtsInferencePath(
             return
         }
         var writeClosed = false
+        var handedOff = false
         fun closeWrite() {
             if (writeClosed) return
             writeClosed = true
+            if (handedOff) app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
             try {
                 tokenWriteEnd.close()
             } catch (_: Exception) {
@@ -146,13 +148,12 @@ internal class TtsInferencePath(
                 done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
             }
         }
-        val crash = crashListener(done)
+        val crash = crashListener(done) { callback.status?.onTerminal() }
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
             } catch (_: Exception) {
             }
-            var handedOff = false
             try {
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(app)
                 if (ttsWarm.modelId != null && ttsWarm.modelId != modelId) {
@@ -162,18 +163,21 @@ internal class TtsInferencePath(
                     app.workerResidency.clearKind("TTS")
                 }
                 callback.workerOwnsPipe = true
+                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
                 worker.executeInference(request, tokenWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "tts dispatch failed: $message", e)
                 callback.onError(BindXError.ERROR_INTERNAL, message)
             } finally {
-                closeWrite()
+                if (!handedOff) closeWrite()
             }
             if (!handedOff) return
             try {
@@ -187,6 +191,7 @@ internal class TtsInferencePath(
                             (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         )
                         callback.onError(end.code, end.message)
+                        app.recycleOnHardwareFault(end.code, end.message)
                     }
                     is WorkerTurnEnd.Finished -> {
                         val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }

@@ -543,7 +543,7 @@ class InferenceCoordinator(private val context: Context) {
                                         lastErrorCode = event.code
                                         lastErrorMessage = event.message
                                         aiNode.isError = true
-                                        aiNode.text = "Inference Error: ${event.message}"
+                                        aiNode.text = "Inference Error (${event.code}): ${event.message}"
                                         onDisplayRefresh()
                                     }
 
@@ -610,7 +610,7 @@ class InferenceCoordinator(private val context: Context) {
                     aiNode.isGenerating = false
                     aiNode.isError = true
                     if (aiNode.text.isBlank() || aiNode.text.startsWith("Retrying")) {
-                        aiNode.text = "Inference Error: $lastErrorMessage"
+                        aiNode.text = "Inference Error ($lastErrorCode): $lastErrorMessage"
                     }
                     setGenerating(false)
                     onDisplayRefresh()

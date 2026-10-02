@@ -59,9 +59,11 @@ internal class ImageInferencePath(
             return
         }
         var writeClosed = false
+        var handedOff = false
         fun closeWrite() {
             if (writeClosed) return
             writeClosed = true
+            if (handedOff) app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
             closeQuietly(tokenWriteEnd)
         }
         val route = selectedModel.displayName
@@ -184,32 +186,34 @@ internal class ImageInferencePath(
                 done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
             }
         }
-        val crash = crashListener(done)
+        val crash = crashListener(done) { callback.status?.onTerminal() }
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
             } catch (_: Exception) {
             }
-            var handedOff = false
             try {
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
                 app.workerResidency.mark("IMAGE")
                 worker.unloadResident("TEXT")
                 callback.workerOwnsPipe = true
+                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
                 worker.executeInference(workerRequest, tokenWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 app.workerResidency.clearKind("IMAGE")
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 app.workerResidency.clearKind("IMAGE")
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "image dispatch failed: $message", e)
                 callback.onError(BindXError.ERROR_INTERNAL, message)
             } finally {
-                closeWrite()
+                if (!handedOff) closeWrite()
             }
             if (!handedOff) return
             val end = try {
@@ -230,6 +234,7 @@ internal class ImageInferencePath(
                         appliedParamsJson = null,
                     )
                     callback.onError(end.code, end.message)
+                    app.recycleOnHardwareFault(end.code, end.message)
                 }
                 is WorkerTurnEnd.Finished -> {
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }

@@ -5,12 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.BindXError
+import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.engine.worker.InferenceWorkerService
 import org.bindx.runtime.internal.IInferenceWorker
 
@@ -32,9 +34,23 @@ internal interface WorkerSession {
 }
 
 /**
+ * Open Lane 2 write-end held by the daemon for one turn.
+ * Unexpected death writes 0x04 and closes. A normal finish only closes.
+ */
+internal interface DaemonWriteEnd {
+    fun writeWorkerCrashed()
+
+    fun close()
+}
+
+/**
  * Binds `:inference_worker` and owns the death-versus-recycle decision.
+ * The daemon keeps each turn's pipe write-end until the turn ends, so a
+ * worker crash is an in-band 510 frame rather than pipe EOF.
  * [recycleWorker] publishes [WorkerConnectionState.RECYCLING] before the kill,
- * so [binderDied] on the binder thread suppresses error 510.
+ * so [binderDied] on the binder thread suppresses a second error 510.
+ * Unexpected death unbinds. The next [awaitWorker] binds again.
+ * This manager does not rebind itself.
  */
 class WorkerProcessManager(
     private val killer: (Int) -> Unit = { pid -> Process.killProcess(pid) },
@@ -46,7 +62,9 @@ class WorkerProcessManager(
     private val session = AtomicReference<WorkerSession?>(null)
     private val worker = AtomicReference<IInferenceWorker?>(null)
     private val turnListeners = ArrayList<WorkerTurnListener>()
+    private val turnPipes = ArrayList<TrackedPipe>()
     private val recycleBarrier = AtomicReference<CompletableDeferred<Unit>?>(null)
+    private val pendingHardwareFailure = AtomicReference<Pair<Int, String>?>(null)
     private var appContext: Context? = null
     private var bound = false
 
@@ -56,6 +74,9 @@ class WorkerProcessManager(
                 name: ComponentName?,
                 binder: IBinder?,
             ) {
+                if (state.get() != WorkerConnectionState.CONNECTING) {
+                    return
+                }
                 if (binder == null) {
                     binderDied()
                     return
@@ -95,6 +116,22 @@ class WorkerProcessManager(
     fun removeTurnListener(listener: WorkerTurnListener) {
         synchronized(gate) {
             turnListeners.remove(listener)
+        }
+    }
+
+    /** Daemon retains [writeEnd] until the turn ends or the worker dies. */
+    fun attachTurnPipe(writeEnd: ParcelFileDescriptor) {
+        attachTurnPipe(writeEnd, androidWriteEnd(writeEnd))
+    }
+
+    internal fun attachTurnPipe(end: DaemonWriteEnd) {
+        attachTurnPipe(writeEnd = null, end = end)
+    }
+
+    /** Drop a write-end the caller is about to close. No-op if death already took it. */
+    fun detachTurnPipe(writeEnd: ParcelFileDescriptor) {
+        synchronized(gate) {
+            turnPipes.removeAll { it.writeEnd === writeEnd }
         }
     }
 
@@ -148,7 +185,7 @@ class WorkerProcessManager(
         readyWorker: IInferenceWorker? = null,
     ) {
         synchronized(gate) {
-            if (state.get() == WorkerConnectionState.RECYCLING) {
+            if (state.get() != WorkerConnectionState.CONNECTING) {
                 return
             }
             session.set(readySession)
@@ -159,6 +196,7 @@ class WorkerProcessManager(
 
     override fun binderDied() {
         val listeners: List<WorkerTurnListener>
+        val pipes: List<TrackedPipe>
         val barrier: CompletableDeferred<Unit>?
         val unexpected: Boolean
         synchronized(gate) {
@@ -169,6 +207,8 @@ class WorkerProcessManager(
                 WorkerConnectionState.RECYCLING -> {
                     state.set(WorkerConnectionState.DISCONNECTED)
                     turnListeners.clear()
+                    pipes = turnPipes.toList()
+                    turnPipes.clear()
                     listeners = emptyList()
                     barrier = recycleBarrier.getAndSet(null)
                     unexpected = false
@@ -178,46 +218,79 @@ class WorkerProcessManager(
                     state.set(WorkerConnectionState.DISCONNECTED)
                     listeners = turnListeners.toList()
                     turnListeners.clear()
+                    pipes = turnPipes.toList()
+                    turnPipes.clear()
                     barrier = null
                     unexpected = true
                 }
             }
         }
         if (unexpected) {
+            dropBinding()
             try {
                 onUnexpectedDeath()
             } catch (_: Exception) {
             }
-        }
-        listeners.forEach { listener ->
-            listener.onWorkerCrashed(
-                BindXError.ERROR_WORKER_CRASHED,
-                "Inference worker process died",
-            )
-            listener.onStatusIdle()
+            listeners.forEach { listener ->
+                try {
+                    listener.onStatusIdle()
+                } catch (_: Exception) {
+                }
+            }
+            pipes.forEach { pipe -> writeCrashFrame(pipe) }
+            listeners.forEach { listener ->
+                listener.onWorkerCrashed(
+                    BindXError.ERROR_WORKER_CRASHED,
+                    WORKER_CRASH_MESSAGE,
+                )
+            }
+        } else {
+            pipes.forEach { pipe ->
+                try {
+                    pipe.end.close()
+                } catch (_: Exception) {
+                }
+            }
         }
         barrier?.complete(Unit)
+    }
+
+    /**
+     * NPU or GPU delegate fault. [recycleWorker] marks RECYCLING, fails the
+     * registered turn once, then kills the worker so the kernel reclaims vendor
+     * driver allocations. Does not bind a replacement worker.
+     */
+    suspend fun onHardwareFailure(errorCode: Int, message: String) {
+        synchronized(gate) {
+            val observed = state.get()
+            if (observed != WorkerConnectionState.READY && observed != WorkerConnectionState.CONNECTING) {
+                return
+            }
+            pendingHardwareFailure.set(errorCode to message)
+        }
+        recycleWorker(forceKill = true)
     }
 
     suspend fun recycleWorker(forceKill: Boolean) {
         val pid: Int
         val barrier = CompletableDeferred<Unit>()
+        val reported: Pair<Int, String>?
+        val listeners: List<WorkerTurnListener>
         synchronized(gate) {
             pid = session.get()?.pid ?: -1
             recycleBarrier.set(barrier)
             state.set(WorkerConnectionState.RECYCLING)
+            reported = pendingHardwareFailure.getAndSet(null)
+            listeners = if (reported != null) turnListeners.toList() else emptyList()
         }
-        if (bound) {
-            val ctx = appContext
-            if (ctx != null) {
-                try {
-                    ctx.unbindService(connection)
-                } catch (_: Exception) {
-                }
+        if (reported != null) {
+            val (code, message) = reported
+            listeners.forEach { listener ->
+                listener.onWorkerCrashed(code, message)
+                listener.onStatusIdle()
             }
-            bound = false
         }
-        unbind()
+        dropBinding()
         if (forceKill && pid > 0) {
             killer(pid)
         }
@@ -234,7 +307,65 @@ class WorkerProcessManager(
         }
     }
 
+    private fun attachTurnPipe(writeEnd: ParcelFileDescriptor?, end: DaemonWriteEnd) {
+        synchronized(gate) {
+            turnPipes.add(TrackedPipe(writeEnd, end))
+        }
+    }
+
+    private fun dropBinding() {
+        if (bound) {
+            val ctx = appContext
+            if (ctx != null) {
+                try {
+                    ctx.unbindService(connection)
+                } catch (_: Exception) {
+                }
+            }
+            bound = false
+        }
+        try {
+            unbind()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun writeCrashFrame(pipe: TrackedPipe) {
+        try {
+            pipe.end.writeWorkerCrashed()
+        } catch (_: Exception) {
+            try {
+                pipe.end.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun androidWriteEnd(writeEnd: ParcelFileDescriptor): DaemonWriteEnd =
+        object : DaemonWriteEnd {
+            override fun writeWorkerCrashed() {
+                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { raw ->
+                    TokenPipeWriter(raw).use { writer ->
+                        writer.writeError(BindXError.ERROR_WORKER_CRASHED, WORKER_CRASH_MESSAGE)
+                    }
+                }
+            }
+
+            override fun close() {
+                try {
+                    writeEnd.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+    private class TrackedPipe(
+        val writeEnd: ParcelFileDescriptor?,
+        val end: DaemonWriteEnd,
+    )
+
     private companion object {
         const val RECYCLE_WAIT_MS = 2_000L
+        const val WORKER_CRASH_MESSAGE = "Inference worker process died"
     }
 }

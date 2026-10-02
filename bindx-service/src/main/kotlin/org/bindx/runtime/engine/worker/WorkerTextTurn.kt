@@ -16,6 +16,7 @@ import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EngineConfig
 import org.bindx.runtime.engine.EnginePrompt
+import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.LlamaEngine
 import org.bindx.runtime.engine.LiteRtLlmEngine
 import org.bindx.runtime.engine.ModelFormat
@@ -199,6 +200,17 @@ internal class WorkerTextTurn(
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: CancellationException) {
             fail(writer, events, BindXError.ERROR_CANCELLED, "Generation stopped by user")
+        } catch (e: HardwareDelegateFault) {
+            Log.e(tag, "HARDWARE_DELEGATE_FAULT tier=${e.tier} ${e.message}", e)
+            val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, "", "")
+            reportHardwareDelegateFailure(
+                writer,
+                events,
+                e,
+                detail,
+                (System.currentTimeMillis() - started).coerceAtLeast(0L),
+            )
+            writer = null
         } catch (e: Exception) {
             Log.e(tag, "worker turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Inference worker failed")

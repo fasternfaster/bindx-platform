@@ -96,7 +96,7 @@ The architecture is formally organized into 6 modular specifications and 3 compa
 *   `ENG-12` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   `ENG-14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
-*   `ENG-15` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
+*   `ENG-15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   `AST-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].

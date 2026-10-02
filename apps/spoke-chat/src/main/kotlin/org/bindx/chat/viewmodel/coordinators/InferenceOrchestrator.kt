@@ -219,7 +219,11 @@ class InferenceOrchestrator(
                     voiceCoordinator.aiVoiceTranscript = message
                 }
             },
-            onInferenceFailed = { _, message: String ->
+            onInferenceFailed = { code, message: String ->
+                Log.i(
+                    "SpokeChat",
+                    "SPOKE_TURN_FAILED code=$code connection=${hubClient.connectionState} message='$message'",
+                )
                 onSessionSave()
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },

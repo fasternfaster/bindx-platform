@@ -246,6 +246,7 @@ class AudioStreamHandler(
                         session.callback.onError(end.code, end.message)
                     } catch (_: Exception) {
                     }
+                    app.recycleOnHardwareFault(end.code, end.message)
                 }
                 is WorkerTurnEnd.Finished -> {
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }

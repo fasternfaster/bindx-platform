@@ -21,10 +21,8 @@ import org.bindx.runtime.common.UriUtils
 
 /**
  * LiteRT-LM hardware-accelerated inference engine for .litertlm model bundles.
- * Implements a 3-tier cascade:
- * Tier 1: Qualcomm Hexagon NPU (via QnnNpuBackend)
- * Tier 2: Qualcomm Adreno GPU (via OpenCL/MLDrift dynamic compilation)
- * Tier 3: CPU (via NEON / KleidiAI vectorization)
+ * Cascade order is NPU, GPU, then CPU. A thrown NPU or GPU delegate stops the
+ * cascade so this turn does not load CPU. A skipped tier still continues.
  */
 class LiteRtLlmEngine(
     private val context: Context,
@@ -105,8 +103,7 @@ class LiteRtLlmEngine(
         }
 
         /**
-         * Attempt one LiteRT backend. On any failure, close the local Engine so
-         * GPU/NPU fallback does not leak a multi-GB resident model (LMKD kill).
+         * Attempt one LiteRT backend. On any failure, close the local Engine.
          * Only publish to activeEngine/activeConversation after full success.
          */
         fun tryBackend(
@@ -128,7 +125,7 @@ class LiteRtLlmEngine(
                 Log.i(TAG, "Successfully loaded model '$modelPath' onto $backendName!")
                 true
             } catch (t: Throwable) {
-                Log.w(TAG, "$label failed (${t.message}). Closed that engine before the next tier.", t)
+                Log.w(TAG, "$label failed (${t.message}). Closed that engine.", t)
                 try {
                     engine?.close()
                 } catch (closeEx: Exception) {
@@ -138,12 +135,12 @@ class LiteRtLlmEngine(
             }
         }
 
-        fun tryGpu(): Boolean {
+        fun tryGpu(): AcceleratorStep {
             if (!canAccel) {
                 Log.w(TAG, "Backend.GPU skipped: insufficient availMem for safe accelerator load.")
-                return false
+                return AcceleratorStep.SKIPPED
             }
-            return tryBackend(
+            val ok = tryBackend(
                 label = "Backend.GPU() (Adreno OpenCL/MLDrift)",
                 backendName = "Qualcomm Adreno GPU",
             ) {
@@ -158,19 +155,20 @@ class LiteRtLlmEngine(
                     ),
                 )
             }
+            return if (ok) AcceleratorStep.SUCCESS else AcceleratorStep.FAULT
         }
 
-        fun tryNpu(): Boolean {
+        fun tryNpu(): AcceleratorStep {
             if (!canAccel) {
                 Log.w(TAG, "Backend.NPU skipped: insufficient availMem for safe accelerator load.")
-                return false
+                return AcceleratorStep.SKIPPED
             }
             if (!isFlagshipSnapdragon) {
                 Log.w(TAG, "Backend.NPU skipped: device is not a Qualcomm flagship SoC.")
-                return false
+                return AcceleratorStep.SKIPPED
             }
             val nativeLibDir = context.applicationInfo.nativeLibraryDir
-            return tryBackend(
+            val ok = tryBackend(
                 label = "Backend.NPU('$nativeLibDir')",
                 backendName = "Qualcomm Hexagon NPU",
             ) {
@@ -185,53 +183,48 @@ class LiteRtLlmEngine(
                     ),
                 )
             }
+            return if (ok) AcceleratorStep.SUCCESS else AcceleratorStep.FAULT
         }
 
-        fun tryCpu(): Boolean = tryBackend(
-            label = "Backend.CPU()",
-            backendName = "CPU",
-        ) {
-            val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
-            Engine(
-                LiteRtEngineConfig(
-                    modelPath = modelPath,
-                    backend = cpu,
-                    visionBackend = cpu,
-                    maxNumTokens = maxTokens,
-                    cacheDir = cacheDir,
-                ),
-            )
+        fun tryCpu(): AcceleratorStep {
+            val ok = tryBackend(
+                label = "Backend.CPU()",
+                backendName = "CPU",
+            ) {
+                val cpu = Backend.CPU(if (params.threadCount > 0) params.threadCount else null)
+                Engine(
+                    LiteRtEngineConfig(
+                        modelPath = modelPath,
+                        backend = cpu,
+                        visionBackend = cpu,
+                        maxNumTokens = maxTokens,
+                        cacheDir = cacheDir,
+                    ),
+                )
+            }
+            return if (ok) AcceleratorStep.SUCCESS else AcceleratorStep.FAULT
         }
 
-        val success =
-            when (pref) {
-                AccelerationPreference.CPU_ONLY -> {
-                    Log.i(TAG, "User preference CPU_ONLY: bypassing GPU and NPU delegates directly.")
-                    tryCpu()
-                }
-
-                AccelerationPreference.PREFER_GPU -> {
-                    Log.i(TAG, "User preference PREFER_GPU: trying GPU first -> CPU fallback.")
-                    tryGpu() || tryCpu()
-                }
-
-                AccelerationPreference.PREFER_NPU -> {
-                    Log.i(TAG, "User preference PREFER_NPU: trying NPU first -> GPU -> CPU fallback.")
-                    tryNpu() || tryGpu() || tryCpu()
-                }
-
-                AccelerationPreference.AUTO -> {
-                    val hasAuxNpu = hasTfLiteAux(modelPath)
-                    Log.i(TAG, "AUTO preference heuristic: hasTfLiteAux=$hasAuxNpu, isFlagshipSnapdragon=$isFlagshipSnapdragon")
-                    if (isFlagshipSnapdragon && hasAuxNpu) {
-                        tryNpu() || tryGpu() || tryCpu()
-                    } else {
-                        tryGpu() || (isFlagshipSnapdragon && tryNpu()) || tryCpu()
-                    }
+        val hasAuxNpu = pref == AccelerationPreference.AUTO && hasTfLiteAux(modelPath)
+        Log.i(
+            TAG,
+            "LiteRT cascade pref=$pref hasTfLiteAux=$hasAuxNpu isFlagshipSnapdragon=$isFlagshipSnapdragon",
+        )
+        val winner = try {
+            AcceleratorCascade.run(
+                AcceleratorCascade.order(pref, isFlagshipSnapdragon, hasAuxNpu),
+            ) { tier ->
+                when (tier) {
+                    AcceleratorTier.NPU -> tryNpu()
+                    AcceleratorTier.GPU -> tryGpu()
+                    AcceleratorTier.CPU -> tryCpu()
                 }
             }
-
-        if (success) return true
+        } catch (fault: HardwareDelegateFault) {
+            Log.e(TAG, "HARDWARE_DELEGATE_FAULT tier=${fault.tier} ${fault.message}")
+            throw fault
+        }
+        if (winner != null) return true
 
         val err = "LiteRtLlmEngine failed to load model '$modelPath' across attempted tiers for preference $pref."
         Log.e(TAG, err)
@@ -342,12 +335,26 @@ class LiteRtLlmEngine(
                     return collectFromConversation(greedyConv)
                 } catch (fallbackEx: Exception) {
                     Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
-                    throw InferenceException("LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}", fallbackEx)
+                    throw acceleratorFaultOrInference(
+                        "LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}",
+                        fallbackEx,
+                    )
                 }
             }
             Log.e(TAG, "Exception during LiteRT-LM inference: ${e.message}", e)
-            throw InferenceException("LiteRT-LM inference failed: ${e.message}", e)
+            throw acceleratorFaultOrInference("LiteRT-LM inference failed: ${e.message}", e)
         }
+    }
+
+    private fun acceleratorFaultOrInference(message: String, cause: Exception): RuntimeException {
+        val tier = when (activeBackendName) {
+            "Qualcomm Hexagon NPU" -> AcceleratorTier.NPU
+            "Qualcomm Adreno GPU" -> AcceleratorTier.GPU
+            else -> null
+        }
+        if (tier == null) return InferenceException(message, cause)
+        Log.e(TAG, "HARDWARE_DELEGATE_FAULT tier=$tier $message", cause)
+        return HardwareDelegateFault(tier, message, cause)
     }
 
     private fun encodeJpeg(
@@ -482,8 +489,8 @@ class LiteRtLlmEngine(
     /**
      * GPU/NPU initialize copies weights into accelerator memory.
      * Allowed when free RAM covers the file plus [LiteRtAccelAffordance.MARGIN_BYTES].
-     * A thrown attempt closes that Engine before the next tier. A worker kill reclaims
-     * the process and does not continue the fallback inside it.
+     * A thrown GPU or NPU attempt closes that Engine and fails the turn. CPU is not
+     * loaded in that same process. A RAM skip still continues to the next tier.
      */
     private fun canAffordAcceleratorLoad(modelSizeBytes: Long): Boolean {
         return try {

@@ -32,12 +32,20 @@ internal class WorkerDiagnostics(
                 "PIPER_SYNTH_CHECK" -> piperCheck(bundle)
                 "WHISPER_BATCH_CHECK" -> whisperCheck(bundle)
                 "SHERPA_INIT_CHECK" -> sherpaCheck(bundle)
+                "WORKER_SELF_TERMINATE" -> selfTerminate()
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
             Log.e(tag, "TEST_${probeType ?: "PROBE"}_FAILED: ${e.message}", e)
             errorJson(e.message ?: "probe failed")
         }
+    }
+
+    private fun selfTerminate(): String {
+        val pid = android.os.Process.myPid()
+        Log.i(tag, "WORKER_SELF_TERMINATE pid=$pid")
+        android.os.Process.killProcess(pid)
+        return "terminated"
     }
 
     private fun piperCheck(args: Bundle): String {

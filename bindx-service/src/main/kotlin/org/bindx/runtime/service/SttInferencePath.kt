@@ -66,10 +66,12 @@ internal class SttInferencePath(
         val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
         var writeClosed = false
         var largeClosed = false
+        var handedOff = false
         var largeRead: ParcelFileDescriptor? = null
         fun closeEnds() {
             if (!writeClosed) {
                 writeClosed = true
+                if (handedOff) app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 closeQuietly(tokenWriteEnd)
             }
             if (!largeClosed) {
@@ -147,28 +149,34 @@ internal class SttInferencePath(
                 done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
             }
         }
-        val crash = crashListener(done)
+        val crash = crashListener(done) { callback.status?.onTerminal() }
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
             } catch (_: Exception) {
             }
-            var handedOff = false
             try {
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
                 callback.workerOwnsPipe = true
+                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
                 worker.executeInference(workerRequest, tokenWriteEnd, largeRead, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "stt dispatch failed: $message", e)
                 callback.onError(BindXError.ERROR_INTERNAL, message)
             } finally {
-                closeEnds()
+                if (!largeClosed) {
+                    largeClosed = true
+                    closeQuietly(largeRead)
+                }
+                if (!handedOff) closeEnds()
             }
             if (!handedOff) return
             val end = done.await()
@@ -181,6 +189,7 @@ internal class SttInferencePath(
                         (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                     )
                     callback.onError(end.code, end.message)
+                    app.recycleOnHardwareFault(end.code, end.message)
                 }
                 is WorkerTurnEnd.Finished -> {
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }

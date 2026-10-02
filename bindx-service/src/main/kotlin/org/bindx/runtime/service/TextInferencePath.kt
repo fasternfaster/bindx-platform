@@ -232,7 +232,7 @@ internal class TextInferencePath(
                 )
             }
         }
-        val crash = crashListener(done)
+        val crash = crashListener(done) { callback.status?.onTerminal() }
         try {
             app.workerProcessManager.addTurnListener(crash)
         } catch (_: Exception) {
@@ -241,13 +241,17 @@ internal class TextInferencePath(
         try {
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
             callback.workerOwnsPipe = true
+            app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
             worker.executeInference(workerRequest, tokenWriteEnd, largeRead, workerCallback, spec.toJson())
             handedOff = true
         } catch (e: CancellationException) {
             callback.workerOwnsPipe = false
+            app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+            closeQuietly(tokenWriteEnd)
             throw e
         } catch (e: Exception) {
             callback.workerOwnsPipe = false
+            app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
             val message = e.message ?: "Inference worker dispatch failed"
             Log.e(tag, "worker dispatch failed: $message", e)
             writeAudit(
@@ -265,12 +269,6 @@ internal class TextInferencePath(
             failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, message)
             return
         } finally {
-            if (handedOff) {
-                try {
-                    tokenWriteEnd.close()
-                } catch (_: Exception) {
-                }
-            }
             try {
                 largeRead?.close()
             } catch (_: Exception) {
@@ -315,6 +313,7 @@ internal class TextInferencePath(
                     appliedParamsJson = null,
                 )
                 callback.onError(end.code, end.message)
+                app.recycleOnHardwareFault(end.code, end.message)
             }
             is WorkerTurnEnd.Finished -> {
                 val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -364,6 +363,10 @@ internal class TextInferencePath(
             try {
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
+            }
+            if (handedOff) {
+                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                closeQuietly(tokenWriteEnd)
             }
         }
     }
@@ -453,13 +456,21 @@ internal class TextInferencePath(
 /** Route heading is the model that ran. Modality stays on the parking icon. */
 internal fun routeLabel(modelName: String, badge: String): String = "$modelName ($badge)"
 
-internal fun crashListener(done: CompletableDeferred<WorkerTurnEnd>): WorkerTurnListener =
+internal fun crashListener(
+    done: CompletableDeferred<WorkerTurnEnd>,
+    onIdle: () -> Unit = {},
+): WorkerTurnListener =
     object : WorkerTurnListener {
         override fun onWorkerCrashed(errorCode: Int, message: String) {
             done.complete(WorkerTurnEnd.Failed(errorCode, message))
         }
 
-        override fun onStatusIdle() = Unit
+        override fun onStatusIdle() {
+            try {
+                onIdle()
+            } catch (_: Exception) {
+            }
+        }
     }
 
 internal sealed class WorkerTurnEnd {

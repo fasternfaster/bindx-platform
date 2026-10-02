@@ -177,10 +177,13 @@ class QnnEngine(
             return true
         }
         return try {
-            loadModelNative(fd, fileSize, params.contextLength, params.threadCount)
+            val ok = loadModelNative(fd, fileSize, params.contextLength, params.threadCount)
+            if (!ok) npuFault("Hexagon NPU initialize failed")
+            true
+        } catch (t: HardwareDelegateFault) {
+            throw t
         } catch (t: Throwable) {
-            Log.e(TAG, "Exception loading model on QNN NPU", t)
-            false
+            npuFault("Hexagon NPU initialize failed", t)
         }
     }
 
@@ -197,8 +200,10 @@ class QnnEngine(
         }
         try {
             streamInferenceNative(prompt, callback)
+        } catch (t: HardwareDelegateFault) {
+            throw t
         } catch (t: Throwable) {
-            Log.e(TAG, "Exception streaming inference on QNN NPU", t)
+            npuFault("Hexagon NPU generation failed", t)
         }
     }
 
@@ -208,10 +213,13 @@ class QnnEngine(
             return true
         }
         return try {
-            loadDiffusionModelNative(dirPath)
+            val ok = loadDiffusionModelNative(dirPath)
+            if (!ok) npuFault("Hexagon NPU diffusion initialize failed")
+            true
+        } catch (t: HardwareDelegateFault) {
+            throw t
         } catch (t: Throwable) {
-            Log.e(TAG, "Exception loading diffusion model on QNN NPU: ${t.message}", t)
-            false
+            npuFault("Hexagon NPU diffusion initialize failed", t)
         }
     }
 
@@ -258,13 +266,13 @@ class QnnEngine(
             }
             return bitmap
         }
-        val rgbaBytes =
-            try {
-                generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
-            } catch (t: Throwable) {
-                Log.e(TAG, "Exception in generateImageNative: ${t.message}", t)
-                null
-            } ?: return null
+        val rgbaBytes = try {
+            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
+        } catch (t: HardwareDelegateFault) {
+            throw t
+        } catch (t: Throwable) {
+            npuFault("Hexagon NPU generation failed", t)
+        } ?: npuFault("Hexagon NPU generation failed")
 
         return try {
             val bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
@@ -303,6 +311,11 @@ class QnnEngine(
         isResidentNative() || isDiffusionResidentNative()
     } catch (_: UnsatisfiedLinkError) {
         mockLoaded
+    }
+
+    private fun npuFault(message: String, cause: Throwable? = null): Nothing {
+        Log.e(TAG, "HARDWARE_DELEGATE_FAULT tier=NPU $message", cause)
+        throw HardwareDelegateFault(AcceleratorTier.NPU, message, cause)
     }
 
     fun initEnvironment(nativeLibraryDir: String) {

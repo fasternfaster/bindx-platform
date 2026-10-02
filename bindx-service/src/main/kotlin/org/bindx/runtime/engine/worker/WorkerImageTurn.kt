@@ -18,6 +18,7 @@ import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.engine.DiffusionProgressListener
+import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
 import org.bindx.runtime.engine.StableDiffusionEngine
@@ -93,6 +94,8 @@ internal class WorkerImageTurn(
                 val loadStartedAt = System.currentTimeMillis()
                 val loaded = try {
                     engine.loadDiffusionModel(modelDir)
+                } catch (e: HardwareDelegateFault) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(tag, "Failed loading QNN diffusion model: ${e.message}", e)
                     false
@@ -148,6 +151,8 @@ internal class WorkerImageTurn(
                         inspectAllSteps = inspectAllSteps,
                         progressListener = progress,
                     )
+                } catch (e: HardwareDelegateFault) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(tag, "Error generating image via QNN NPU: ${e.message}", e)
                     null
@@ -283,6 +288,17 @@ internal class WorkerImageTurn(
                     requestId = request.requestId,
                 ),
             )
+        } catch (e: HardwareDelegateFault) {
+            Log.e(tag, "HARDWARE_DELEGATE_FAULT tier=${e.tier} ${e.message}", e)
+            val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, "", "")
+            reportHardwareDelegateFailure(
+                writer,
+                events,
+                e,
+                detail,
+                (System.currentTimeMillis() - started).coerceAtLeast(0L),
+            )
+            writer = null
         } catch (e: Exception) {
             Log.e(tag, "image turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Image worker failed")

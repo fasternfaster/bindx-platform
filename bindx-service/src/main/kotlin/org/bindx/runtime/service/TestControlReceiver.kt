@@ -37,6 +37,7 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_TEST_AUDIO_STREAM = "org.bindx.TEST_AUDIO_STREAM"
         const val ACTION_TEST_AUDIO_STREAM_ALT = "org.bindx.runtime.ACTION_TEST_AUDIO_STREAM"
         const val ACTION_TEST_INFERENCE = "org.bindx.runtime.ACTION_TEST_INFERENCE"
+        const val ACTION_TEST_WORKER_SELF_TERMINATE = "org.bindx.runtime.ACTION_TEST_WORKER_SELF_TERMINATE"
         const val ACTION_CLEAR_AUDIT_LOGS = "org.bindx.runtime.ACTION_CLEAR_AUDIT_LOGS"
         const val ACTION_TEST_IPC_002 = "org.bindx.TEST_IPC_002"
         const val ACTION_TEST_IPC_002_ALT = "org.bindx.runtime.ACTION_TEST_IPC_002"
@@ -150,6 +151,21 @@ class TestControlReceiver : BroadcastReceiver() {
             ACTION_TEST_INFERENCE -> {
                 val pendingResult = goAsync()
                 TestControlInferenceProbe.run(context, app, intent, scope, pendingResult)
+            }
+
+            ACTION_TEST_WORKER_SELF_TERMINATE -> {
+                scope.launch {
+                    val worker = app.workerProcessManager.getWorker()
+                    if (worker == null) {
+                        Log.e(TAG, "WORKER_SELF_TERMINATE_FAILED: no worker")
+                        return@launch
+                    }
+                    try {
+                        worker.runDiagnostic("WORKER_SELF_TERMINATE", android.os.Bundle())
+                    } catch (e: Exception) {
+                        Log.i(TAG, "WORKER_SELF_TERMINATE_DISPATCHED: ${e.message}")
+                    }
+                }
             }
         }
     }

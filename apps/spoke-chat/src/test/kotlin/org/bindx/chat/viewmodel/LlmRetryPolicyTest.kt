@@ -27,6 +27,11 @@ class LlmRetryPolicyTest {
     }
 
     @Test
+    fun doesNotRetryWorkerCrashed() {
+        assertFalse(LlmRetryPolicy.shouldRetry(1, org.bindx.core.BindXError.ERROR_WORKER_CRASHED))
+    }
+
+    @Test
     fun doesNotRetryTextToImage() {
         assertFalse(LlmRetryPolicy.shouldRetry(1, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
         assertFalse(LlmRetryPolicy.shouldRetry(2, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
