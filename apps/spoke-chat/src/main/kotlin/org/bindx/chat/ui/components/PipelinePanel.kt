@@ -1,0 +1,290 @@
+package org.bindx.chat.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.runtime.common.ui.BindXModelCard
+
+enum class PipelineSlot { TEXT, VISION, STT, TTS, IMAGE_GEN }
+
+fun pipelineSlotOutline(slot: PipelineSlot): Color = when (slot) {
+    PipelineSlot.TEXT -> ParkingModality.TEXT.tint
+    PipelineSlot.VISION -> ParkingModality.VISION.tint
+    PipelineSlot.STT -> ParkingModality.STT.tint
+    PipelineSlot.TTS -> ParkingModality.TTS.tint
+    PipelineSlot.IMAGE_GEN -> ParkingModality.IMAGE.tint
+}
+
+@Composable
+fun PipelinePanel(
+    textModel: ModelOption?,
+    visionModel: ModelOption?,
+    sttModel: ModelOption?,
+    ttsModel: ModelOption?,
+    imageModel: ModelOption?,
+    visionLinked: Boolean,
+    sttLinked: Boolean,
+    onPick: (PipelineSlot) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    val centerSees = textModel?.let { ConversationEngine.seesImages(it) } == true
+    val centerHears = textModel?.let { ConversationEngine.canLinkSpeechIn(it) } == true
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF121212))
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+    ) {
+        ScreenHeader(title = "Models", onBack = onDismiss)
+        SectionLabel("Input")
+        if (!sttLinked) {
+            SlotCard(
+                modality = ParkingModality.STT,
+                model = sttModel,
+                emptyLabel = "No speech-in model",
+                linkHint = centerHears && sttModel != null,
+                onClick = { onPick(PipelineSlot.STT) },
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        if (!visionLinked) {
+            SlotCard(
+                modality = ParkingModality.VISION,
+                model = visionModel,
+                emptyLabel = "No vision model",
+                linkHint = centerSees && visionModel != null,
+                onClick = { onPick(PipelineSlot.VISION) },
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+        SectionLabel("Text and reasoning")
+        SlotCard(
+            modality = ParkingModality.TEXT,
+            model = textModel,
+            emptyLabel = "No text model",
+            onClick = { onPick(PipelineSlot.TEXT) },
+            below = if ((visionLinked && centerSees) || (sttLinked && centerHears)) {
+                {
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider(color = Color(0xFF334155))
+                    if (sttLinked && centerHears) {
+                        IntegratedRow(ParkingModality.STT, "Integrated speech-in") {
+                            onPick(PipelineSlot.STT)
+                        }
+                    }
+                    if (visionLinked && centerSees) {
+                        IntegratedRow(ParkingModality.VISION, "Integrated vision") {
+                            onPick(PipelineSlot.VISION)
+                        }
+                    }
+                }
+            } else {
+                null
+            },
+        )
+        Spacer(Modifier.height(16.dp))
+        SectionLabel("Output")
+        SlotCard(
+            modality = ParkingModality.TTS,
+            model = ttsModel,
+            emptyLabel = "No speech-out model",
+            onClick = { onPick(PipelineSlot.TTS) },
+        )
+        Spacer(Modifier.height(12.dp))
+        SlotCard(
+            modality = ParkingModality.IMAGE,
+            model = imageModel,
+            emptyLabel = "No image model",
+            onClick = { onPick(PipelineSlot.IMAGE_GEN) },
+        )
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun ScreenHeader(title: String, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onBack) {
+            Text("Back", color = Color(0xFFB0BEC5), fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = Color(0xFF94A3B8),
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 8.dp, top = 8.dp),
+    )
+}
+
+@Composable
+private fun SlotCard(
+    modality: ParkingModality,
+    model: ModelOption?,
+    emptyLabel: String,
+    onClick: () -> Unit,
+    linkHint: Boolean = false,
+    below: @Composable (() -> Unit)? = null,
+) {
+    val hint: @Composable (() -> Unit)? = if (linkHint) {
+        {
+            Text(
+                text = "Use multimodal link?",
+                color = Color(0xFFFFB74D),
+                fontSize = 11.sp,
+                fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
+    } else {
+        null
+    }
+    if (model == null) {
+        BindXModelCard(
+            name = emptyLabel,
+            detail = "Install one in BindX",
+            formatLabel = "",
+            formatIcon = null,
+            outlineColor = modality.tint,
+            selected = true,
+            onClick = onClick,
+            below = below,
+        )
+        return
+    }
+    SpokeModelCard(
+        model = model,
+        isSelected = true,
+        onClick = onClick,
+        outlineColor = modality.tint,
+        line2Note = hint,
+        below = below,
+    )
+}
+
+@Composable
+private fun IntegratedRow(modality: ParkingModality, label: String, onDecouple: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(modality.iconRes),
+            contentDescription = null,
+            tint = modality.tint,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(text = label, color = Color(0xFFCBD5E1), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        LinkPill("Decouple", modality.tint, onDecouple)
+    }
+}
+
+@Composable
+private fun LinkPill(label: String, color: Color, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(6.dp),
+        color = color.copy(alpha = 0.18f),
+        border = BorderStroke(1.dp, color),
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+fun PipelinePickList(
+    title: String,
+    models: List<ModelOption>,
+    selectedId: String?,
+    outlineColor: Color,
+    includedModelId: String?,
+    onSelect: (ModelOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF121212))
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ScreenHeader(title = title, onBack = onDismiss)
+        if (models.isEmpty()) {
+            Text("Nothing installed for this slot.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+        }
+        models.forEach { model ->
+            val selected = model.id == selectedId || model.name == selectedId
+            val included = includedModelId != null && model.id == includedModelId
+            SpokeModelCard(
+                model = model,
+                isSelected = selected,
+                outlineColor = outlineColor,
+                detailOverride = if (included) {
+                    ConversationEngine.includedModalityDetail(model.contextWindow)
+                } else {
+                    null
+                },
+                detailColor = if (included) outlineColor else Color(0xFFAAAAAA),
+                detailFontWeight = if (included) FontWeight.SemiBold else FontWeight.Normal,
+                onClick = { onSelect(model) },
+            )
+        }
+    }
+}

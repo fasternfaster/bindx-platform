@@ -40,8 +40,9 @@ class InferenceOrchestrator(
     private val onGenerationStateChanged: (Boolean) -> Unit,
     private val onActiveInferenceModality: ((String?) -> Unit)? = null,
     private val onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
-    private val selectedVisionModelIdProvider: () -> String? = { null },
     private val selectedImageGenModelIdProvider: () -> String? = { null },
+    private val visionLinkedProvider: () -> Boolean = { true },
+    private val selectedVisionModelIdProvider: () -> String? = { null },
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
@@ -223,8 +224,9 @@ class InferenceOrchestrator(
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
             onGenerationStateChanged = onGenerationStateChanged,
-            selectedVisionModelId = selectedVisionModelIdProvider(),
             selectedImageGenModelId = selectedImageGenModelIdProvider(),
+            visionLinked = visionLinkedProvider(),
+            selectedVisionModelId = selectedVisionModelIdProvider(),
             requestedModality = requestedModality,
             onActiveInferenceModality = onActiveInferenceModality,
             onHubParkingStatus = onHubParkingStatus,

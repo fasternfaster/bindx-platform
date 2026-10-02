@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -15,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
@@ -100,8 +102,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
-            selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
+            visionLinkedProvider = { hubCoordinator.visionLinked },
+            selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
         )
     }
 
@@ -121,6 +124,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var currentModelName: String
         get() = hubCoordinator.currentModelName
         private set(value) { /* owned by hubCoordinator, use selectTextModel */ }
+    val engineDropdownLabel: String
+        get() {
+            val model = selectedTextModel
+            return if (model == null) currentModelName else ConversationEngine.dropdownLabel(model)
+        }
     var preferredTtsVoice: String?
         get() = hubCoordinator.preferredTtsVoice
         private set(value) { /* owned by hubCoordinator */ }
@@ -130,6 +138,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = hubCoordinator.selectedSttModelId
     val selectedImageGenModelId: String?
         get() = hubCoordinator.selectedImageGenModelId
+    val visionLinked: Boolean
+        get() = hubCoordinator.visionLinked
+    val sttLinked: Boolean
+        get() = hubCoordinator.sttLinked
 
     val selectedTextModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.name == hubCoordinator.currentModelName || it.id == hubCoordinator.currentModelName }
@@ -303,11 +315,24 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTextModel(model: ModelOption) {
-        hubCoordinator.selectTextModel(model, prefs)
+        showSplitNotice(hubCoordinator.selectTextModel(model, prefs))
     }
 
     fun selectVisionModel(model: ModelOption) {
-        hubCoordinator.selectVisionModel(model, prefs)
+        showSplitNotice(hubCoordinator.selectVisionModel(model, prefs))
+    }
+
+    fun setVisionLinked(linked: Boolean) {
+        showSplitNotice(hubCoordinator.setVisionLinked(linked, prefs))
+    }
+
+    fun setSttLinked(linked: Boolean) {
+        hubCoordinator.setSttLinked(linked, prefs)
+    }
+
+    private fun showSplitNotice(notice: String?) {
+        if (notice.isNullOrBlank()) return
+        Toast.makeText(getApplication(), notice, Toast.LENGTH_LONG).show()
     }
 
     fun selectSttModel(model: ModelOption) {
@@ -543,8 +568,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
-            selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
+            visionLinked = hubCoordinator.visionLinked,
+            selectedVisionModelId = hubCoordinator.selectedVisionModelId,
         )
     }
 
@@ -587,8 +613,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
-            selectedVisionModelId = hubCoordinator.selectedVisionModelId,
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
+            visionLinked = hubCoordinator.visionLinked,
+            selectedVisionModelId = hubCoordinator.selectedVisionModelId,
         )
     }
 

@@ -61,6 +61,7 @@ internal class ImageInferencePath(
         var imageTtftMs = -1L
         val imageGenStartedAt = System.currentTimeMillis()
         val imageColdLoad = try {
+            app.qnnDiffusionPrepared = true
             !app.qnnEngine.isDiffusionResident() && !app.sdEngine.isResident()
         } catch (_: Exception) {
             true

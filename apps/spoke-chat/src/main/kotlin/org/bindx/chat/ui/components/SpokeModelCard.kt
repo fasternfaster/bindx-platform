@@ -1,27 +1,28 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.R
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.BindXModelCard
+import org.bindx.runtime.common.ui.modalityOutlineColor
+import org.bindx.runtime.common.ui.modelTierLevel
 
 @Composable
 fun SpokeModelCard(
@@ -29,180 +30,75 @@ fun SpokeModelCard(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    outlineColor: Color = modalityOutlineColor(model.modality, model.modalitiesCsv),
+    detailOverride: String? = null,
+    detailColor: Color = Color(0xFFAAAAAA),
+    detailFontWeight: FontWeight = FontWeight.Normal,
+    line1Extra: @Composable (() -> Unit)? = null,
+    line2Note: @Composable (() -> Unit)? = null,
+    below: @Composable (() -> Unit)? = null,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) Color(0xFF1B2A3A) else Color(0xFF242424),
-        ),
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isSelected) Color(0xFF2196F3) else Color(0xFF333333),
-        ),
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onClick() },
+    val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
+    val formatLabel = model.format.ifBlank { "GGUF" }
+    BindXModelCard(
+        name = model.name,
+        detail = detailOverride ?: spokeCardDetail(model),
+        formatLabel = formatLabel,
+        formatIcon = painterResource(mapFormatToIcon(formatLabel)),
+        outlineColor = outlineColor,
+        onClick = onClick,
+        modifier = modifier,
+        selected = isSelected,
+        detailColor = detailColor,
+        detailFontWeight = detailFontWeight,
+        tier = model.tier,
+        modality = { SpokeModalityBadge(badgeTitle, badgeColor) },
+        line1Extra = line1Extra,
+        line2Note = line2Note,
+        below = below,
+    )
+}
+
+fun spokeCardDetail(model: ModelOption): String {
+    val ctx = contextSuffix(model)
+    return model.sizeText + ctx
+}
+
+private fun contextSuffix(model: ModelOption): String {
+    if (model.contextWindow <= 0) return ""
+    if (model.modality == Modality.STT || model.modality == Modality.TTS) return ""
+    val formatted = if (model.contextWindow >= 1024 && model.contextWindow % 1024 == 0) {
+        "${model.contextWindow / 1024}K"
+    } else {
+        "${model.contextWindow}"
+    }
+    return " • $formatted ctx"
+}
+
+@Composable
+private fun SpokeModalityBadge(title: String, color: Color) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = color.copy(alpha = 0.18f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
-            // Line 1: Model Name + Modality Badge ("Multimodal", "Text Gen", etc.) + Format Chip
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = model.name,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = badgeColor.copy(alpha = 0.18f),
-                        border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.45f)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(id = resolveSpokeModalityIcon(badgeTitle)),
-                                contentDescription = null,
-                                tint = badgeColor,
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = badgeTitle,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeColor,
-                            )
-                        }
-                    }
-
-                    val formatLabel = model.format.ifBlank { "GGUF" }
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = Color(0xFF2C323D),
-                        border = BorderStroke(1.dp, Color(0xFF3F4756)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(id = mapFormatToIcon(formatLabel)),
-                                contentDescription = null,
-                                tint = Color(0xFFB0BEC5),
-                                modifier = Modifier.size(11.dp),
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = formatLabel,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFB0BEC5),
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Line 2: Size + Context Window + Tier Level Bars + Status
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val sizeText = model.sizeText
-                val ctxText = if (model.contextWindow > 0 && model.modality != Modality.STT && model.modality != Modality.TTS) {
-                    val formattedCtx = if (model.contextWindow >= 1024 && model.contextWindow % 1024 == 0) {
-                        "${model.contextWindow / 1024}K"
-                    } else {
-                        "${model.contextWindow}"
-                    }
-                    " • $formattedCtx ctx"
-                } else {
-                    ""
-                }
-
-                Text(
-                    text = "$sizeText$ctxText",
-                    fontSize = 11.sp,
-                    color = Color(0xFFAAAAAA),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (model.tier.isNotBlank()) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF252A34),
-                            border = BorderStroke(1.dp, Color(0xFF3D4452)),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            ) {
-                                SpokeTierLevelBars(
-                                    tier = model.tier,
-                                    modifier = Modifier.padding(end = 5.dp),
-                                )
-                                Text(
-                                    text = model.tier.uppercase(),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF90A4AE),
-                                )
-                            }
-                        }
-                    }
-
-                    if (isSelected) {
-                        Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = Color(0xFF2196F3).copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, Color(0xFF2196F3).copy(alpha = 0.5f)),
-                        ) {
-                            Text(
-                                text = "ACTIVE",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF64B5F6),
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            Icon(
+                painter = painterResource(id = resolveSpokeModalityIcon(title)),
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(11.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = title,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = color,
+            )
         }
     }
 }
@@ -245,40 +141,6 @@ internal fun mapFormatToIcon(format: String): Int = when (format.uppercase()) {
     else -> R.drawable.ic_fmt_bin
 }
 
-internal fun resolveTierLevel(tier: String): Int = when (tier.trim().lowercase()) {
-    "nano", "tiny", "micro" -> 1
-    "small" -> 2
-    "medium" -> 3
-    "large", "xlarge", "flagship" -> 4
-    else -> 2
-}
+internal fun resolveTierLevel(tier: String): Int = modelTierLevel(tier)
 
-@Composable
-fun SpokeTierLevelBars(
-    tier: String,
-    modifier: Modifier = Modifier,
-    activeColor: Color = Color.White,
-    inactiveColor: Color = Color(0xFF546E7A),
-) {
-    val level = resolveTierLevel(tier)
-    Canvas(modifier = modifier.size(width = 8.dp, height = 9.dp)) {
-        val barCount = 4
-        val barHeight = 1.4.dp.toPx()
-        val spacing = 1.0.dp.toPx()
-        val cornerRadius = CornerRadius(0.7.dp.toPx(), 0.7.dp.toPx())
-        val totalH = barCount * barHeight + (barCount - 1) * spacing
-        val startY = (size.height - totalH) / 2f
 
-        for (i in 0 until barCount) {
-            val barIndexFromBottom = (barCount - 1) - i
-            val isFilled = barIndexFromBottom < level
-            val y = startY + i * (barHeight + spacing)
-            drawRoundRect(
-                color = if (isFilled) activeColor else inactiveColor,
-                topLeft = androidx.compose.ui.geometry.Offset(0f, y),
-                size = androidx.compose.ui.geometry.Size(size.width, barHeight),
-                cornerRadius = cornerRadius,
-            )
-        }
-    }
-}

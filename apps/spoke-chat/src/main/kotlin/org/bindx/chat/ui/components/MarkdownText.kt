@@ -62,6 +62,7 @@ fun MarkdownText(
     modifier: Modifier = Modifier,
     baseTextColor: Color = Color(0xFFECEFF1),
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
+    fontStyle: FontStyle = FontStyle.Normal,
     bubbleId: String? = null,
     speakerLabel: String? = null,
     latencyMs: Long = 0L,
@@ -97,6 +98,7 @@ fun MarkdownText(
                         color = headerColor,
                         fontSize = headerSize,
                         fontWeight = FontWeight.Bold,
+                        fontStyle = fontStyle,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                     )
                 }
@@ -134,6 +136,7 @@ fun MarkdownText(
                             text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                             color = baseTextColor,
                             fontSize = fontSize,
+                            fontStyle = fontStyle,
                             lineHeight = (fontSize.value * 1.45f).sp,
                         )
                     }
@@ -144,6 +147,7 @@ fun MarkdownText(
                         text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
                         color = baseTextColor,
                         fontSize = fontSize,
+                        fontStyle = fontStyle,
                         lineHeight = (fontSize.value * 1.45f).sp,
                     )
                 }

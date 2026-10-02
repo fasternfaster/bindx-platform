@@ -10,7 +10,8 @@ interface IInferenceWorker {
         in InferenceRequest request,
         in ParcelFileDescriptor outboundTokenPipe,
         in ParcelFileDescriptor largePromptPipe,
-        in IInferenceWorkerCallback callback
+        in IInferenceWorkerCallback callback,
+        in String loadSpecJson
     );
 
     oneway void startAudioSession(

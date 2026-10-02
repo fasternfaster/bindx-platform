@@ -16,6 +16,7 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
+import org.bindx.runtime.common.ThoughtChannelEncoder
 import org.bindx.runtime.common.UriUtils
 
 /**
@@ -30,9 +31,6 @@ class LiteRtLlmEngine(
 ) : InferenceEngine {
     companion object {
         private const val TAG = "LiteRtLlmEngine"
-
-        /** Peak GPU/NPU load of a large .litertlm needs weights + workspace beyond file size. */
-        private const val ACCEL_LOAD_MARGIN_BYTES: Long = 900L * 1024 * 1024
 
         /** Hard caps for LiteRT maxNumTokens — 32k KV on E4B-class models LMKD-kills mid-init. */
         private const val MAX_TOKENS_TINY_MODEL: Int = 16384
@@ -102,7 +100,7 @@ class LiteRtLlmEngine(
             Log.w(
                 TAG,
                 "Skipping GPU/NPU for this load: availMem too tight for modelSize=$fileSize " +
-                    "(+${ACCEL_LOAD_MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize.",
+                    "(+${LiteRtAccelAffordance.MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize.",
             )
         }
 
@@ -121,7 +119,7 @@ class LiteRtLlmEngine(
                 Log.i(TAG, "Attempting LiteRT-LM with $label...")
                 engine = buildEngine()
                 engine!!.initialize()
-                val conversation = createConversationWithConfig(engine!!, params)
+                val conversation = createConversationWithConfig(engine!!, params, system = null)
                 activeEngine = engine
                 activeConversation = conversation
                 loadedModelPath = modelPath
@@ -130,7 +128,7 @@ class LiteRtLlmEngine(
                 Log.i(TAG, "Successfully loaded model '$modelPath' onto $backendName!")
                 true
             } catch (t: Throwable) {
-                Log.w(TAG, "$label failed (${t.message}). Falling back...", t)
+                Log.w(TAG, "$label failed (${t.message}). Closed that engine before the next tier.", t)
                 try {
                     engine?.close()
                 } catch (closeEx: Exception) {
@@ -250,31 +248,35 @@ class LiteRtLlmEngine(
         width: Int,
         height: Int,
         callback: TokenListener,
+        system: String? = null,
     ): Boolean {
         val jpeg = encodeJpeg(rgba, width, height)
         Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x$height jpeg=${jpeg.size}")
-        return stream(prompt, jpeg, callback)
+        return stream(prompt, jpeg, callback, system)
     }
+
+    fun streamText(
+        prompt: String,
+        system: String?,
+        callback: TokenListener,
+    ): Boolean = stream(prompt, null, callback, system)
 
     override fun streamInference(
         prompt: String,
         callback: TokenListener,
     ) {
-        stream(prompt, null, callback)
+        stream(prompt, null, callback, null)
     }
 
     private fun stream(
         prompt: String,
         imageJpeg: ByteArray?,
         callback: TokenListener,
+        system: String?,
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
-        val conversation =
-            activeConversation ?: run {
-                Log.e(TAG, "Cannot stream inference: activeConversation is null")
-                throw InferenceException("LiteRtLlmEngine is not ready: no active conversation.")
-            }
         val config = activeConfig ?: EngineConfig()
+        val conversation = openStatelessConversation(engine, config, system)
 
         fun collectFromConversation(conv: Conversation): Boolean {
             var shouldContinue = true
@@ -291,13 +293,15 @@ class LiteRtLlmEngine(
                         ),
                     )
                 }
+            val thoughts = ThoughtChannelEncoder()
             runBlocking(Dispatchers.IO) {
                 messages.collect { message ->
                     if (shouldContinue) {
-                        val piece =
+                        val answer =
                             message.contents.contents
                                 .filterIsInstance<Content.Text>()
                                 .joinToString("") { it.text }
+                        val piece = thoughts.onChunk(message.channels["thought"], answer)
                         if (piece.isNotEmpty()) {
                             receivedTokens++
                             val keepGoing = callback.onToken(piece)
@@ -307,6 +311,13 @@ class LiteRtLlmEngine(
                             }
                         }
                     }
+                }
+            }
+            if (shouldContinue) {
+                val tail = thoughts.finish()
+                if (tail.isNotEmpty()) {
+                    receivedTokens++
+                    callback.onToken(tail)
                 }
             }
             return receivedTokens > 0
@@ -321,7 +332,7 @@ class LiteRtLlmEngine(
             if (isSamplerOrOpenClError) {
                 Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
                 try {
-                    val greedyConv = createConversationWithConfig(engine, config, topKOverride = 1)
+                    val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1)
                     try {
                         activeConversation?.close()
                     } catch (closeEx: Exception) {
@@ -374,11 +385,31 @@ class LiteRtLlmEngine(
         }
     }
 
+    private fun openStatelessConversation(
+        engine: Engine,
+        config: EngineConfig,
+        system: String?,
+    ): Conversation {
+        val fresh = createConversationWithConfig(engine, config, system)
+        val previous = activeConversation
+        activeConversation = fresh
+        if (previous != null && previous !== fresh) {
+            try {
+                previous.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error closing previous LiteRT conversation: ${e.message}")
+            }
+        }
+        Log.i(TAG, "LiteRT conversation opened for this turn only")
+        return fresh
+    }
+
     private fun createConversationWithConfig(
         engine: Engine,
         params: EngineConfig,
+        system: String?,
         topKOverride: Int? = null,
-    ): Conversation = try {
+    ): Conversation {
         val topK = topKOverride ?: if (params.topK > 0) params.topK else 40
         val sampler =
             com.google.ai.edge.litertlm.SamplerConfig(
@@ -387,14 +418,29 @@ class LiteRtLlmEngine(
                 params.temperature.toDouble(),
                 0,
             )
-        val convConfig =
-            com.google.ai.edge.litertlm.ConversationConfig(
-                samplerConfig = sampler,
+        val instruction = system?.trim()?.takeIf { it.isNotEmpty() }?.let { Contents.of(it) }
+        return try {
+            engine.createConversation(
+                com.google.ai.edge.litertlm.ConversationConfig(
+                    systemInstruction = instruction,
+                    samplerConfig = sampler,
+                    thinkingConfig = com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = true),
+                ),
             )
-        engine.createConversation(convConfig)
-    } catch (t: Throwable) {
-        Log.w(TAG, "createConversation with custom SamplerConfig failed (${t.message}). Using default conversation.", t)
-        engine.createConversation()
+        } catch (t: Throwable) {
+            Log.w(TAG, "createConversation with thinking failed (${t.message}). Retrying without it.", t)
+            try {
+                engine.createConversation(
+                    com.google.ai.edge.litertlm.ConversationConfig(
+                        systemInstruction = instruction,
+                        samplerConfig = sampler,
+                    ),
+                )
+            } catch (fallback: Throwable) {
+                Log.w(TAG, "createConversation with SamplerConfig failed (${fallback.message}). Using default conversation.", fallback)
+                engine.createConversation()
+            }
+        }
     }
 
     override fun unload() {
@@ -434,29 +480,20 @@ class LiteRtLlmEngine(
     }
 
     /**
-     * GPU/NPU .litertlm initialize() copies multi-GB weights into accelerator memory.
-     * If availMem cannot cover model + margin, LMKD kills Hub mid-init before catch/fallback.
+     * GPU/NPU initialize copies weights into accelerator memory.
+     * Allowed when free RAM covers the file plus [LiteRtAccelAffordance.MARGIN_BYTES].
+     * A thrown attempt closes that Engine before the next tier. A worker kill reclaims
+     * the process and does not continue the fallback inside it.
      */
     private fun canAffordAcceleratorLoad(modelSizeBytes: Long): Boolean {
-        // E4B-class (>=2GB) LiteRT GPU OpenCL init has repeatedly LMKD-killed Hub at adj 0
-        // even when availMem looked sufficient — CL delegate peak >> file size. Force CPU.
-        if (modelSizeBytes >= LARGE_MODEL_BYTES) {
-            Log.w(
-                TAG,
-                "Accelerator affordance: modelSize=$modelSizeBytes >= ${LARGE_MODEL_BYTES}; " +
-                    "forcing CPU-only (GPU/NPU OpenCL peak LMKD on this class)",
-            )
-            return false
-        }
         return try {
             val am =
                 context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
                     ?: return true
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
-            // Mid-size models: GPU still copies weights; require model + margin headroom.
-            val need = modelSizeBytes + ACCEL_LOAD_MARGIN_BYTES
-            val ok = !info.lowMemory && info.availMem >= need
+            val need = modelSizeBytes + LiteRtAccelAffordance.MARGIN_BYTES
+            val ok = LiteRtAccelAffordance.allowed(info.lowMemory, info.availMem, modelSizeBytes)
             Log.i(
                 TAG,
                 "Accelerator affordance: availMem=${info.availMem} lowMemory=${info.lowMemory} " +

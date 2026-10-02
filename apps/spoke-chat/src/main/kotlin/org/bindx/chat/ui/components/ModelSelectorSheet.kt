@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.R
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.core.Modality
 
 data class ModelOption(
@@ -44,7 +45,6 @@ fun ModelSelectorSheet(
     currentModelName: String,
     availableModels: List<ModelOption>,
     supportedModalities: List<String>,
-    selectedVisionModelId: String? = null,
     selectedSttModelId: String? = null,
     selectedImageGenModelId: String? = null,
     currentVoiceId: String? = null,
@@ -54,7 +54,6 @@ fun ModelSelectorSheet(
     hubHasSttCapability: Boolean = false,
     isHubInstalled: Boolean = true,
     onSelectTextModel: (ModelOption) -> Unit = {},
-    onSelectVisionModel: (ModelOption) -> Unit = {},
     onSelectSttModel: (ModelOption) -> Unit = {},
     onSelectImageGenModel: (ModelOption) -> Unit = {},
     onSelectModel: (ModelOption) -> Unit = onSelectTextModel,
@@ -64,16 +63,8 @@ fun ModelSelectorSheet(
     onOpenBindX: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val chatModels = availableModels.filter {
-        it.modality == Modality.TEXT_LLM ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_LLM) ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
-    }
-    val visionModels = availableModels.filter {
-        it.modality == Modality.VISION ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-            it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
-    }
+    val allInOne = availableModels.filter { ConversationEngine.isAllInOne(it) }
+    val textOnly = availableModels.filter { ConversationEngine.isTextOnly(it) }
     val imageModels = availableModels.filter {
         it.modality == Modality.TEXT_TO_IMAGE ||
             it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.TEXT_TO_IMAGE)
@@ -192,13 +183,12 @@ fun ModelSelectorSheet(
                         }
                     }
                 } else {
-                    // ── 1. Language & Reasoning Models (TEXT_LLM) ──
+                    // ── 1. All-in-one engines (text and vision) ──
                     item {
-                        Text("LANGUAGE & REASONING (LLM)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
+                        Text("ALL-IN-ONE", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                         Spacer(modifier = Modifier.height(4.dp))
                     }
-
-                    if (chatModels.isEmpty()) {
+                    if (allInOne.isEmpty() && textOnly.isEmpty()) {
                         item {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -226,7 +216,7 @@ fun ModelSelectorSheet(
                             }
                         }
                     } else {
-                        items(chatModels) { model ->
+                        items(allInOne) { model ->
                             val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
                             SpokeModelCard(
                                 model = model,
@@ -239,66 +229,29 @@ fun ModelSelectorSheet(
                         }
                     }
 
-                    // ── 2. Multimodal & Vision Models (VISION) ──
+                    // ── 2. Text-only engines ──
                     item {
                         Spacer(modifier = Modifier.height(14.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("MULTIMODAL & VISION", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
-                            if (visionModels.isNotEmpty()) {
-                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFF2D1F47)) {
-                                    Text("VISION READY", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB388FF), modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp))
-                                }
-                            }
-                        }
+                        Text("TEXT", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                         Spacer(modifier = Modifier.height(4.dp))
                     }
-
-                    if (visionModels.isEmpty()) {
-                        item {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF262016),
-                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("No Vision Model Installed", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-                                        Text("Image attachment disabled. Install a multimodal model (e.g. Gemma 4 E2B or paired mmproj) in BindX.", fontSize = 11.sp, color = Color(0xFFFFCC80))
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    OutlinedButton(
-                                        onClick = { onRequestAddModality(Modality.VISION) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        items(visionModels) { model ->
-                            val isSelected = model.id == selectedVisionModelId || (selectedVisionModelId == null && model == visionModels.first())
-                            SpokeModelCard(
-                                model = model,
-                                isSelected = isSelected,
-                                onClick = { onSelectVisionModel(model) },
-                            )
-                        }
+                    items(textOnly) { model ->
+                        val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
+                        SpokeModelCard(
+                            model = model,
+                            isSelected = isSelected,
+                            onClick = {
+                                onSelectTextModel(model)
+                                onSelectModel(model)
+                            },
+                        )
                     }
 
-                    // ── 3. Speech Synthesis Voices (TTS) ──
+                    // ── 3. Tools: speech, listen, image generation ──
                     item {
                         Spacer(modifier = Modifier.height(14.dp))
+                        Text("TOOLS", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,

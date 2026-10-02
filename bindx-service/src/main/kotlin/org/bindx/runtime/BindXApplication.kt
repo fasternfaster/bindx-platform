@@ -53,18 +53,37 @@ class BindXApplication : Application() {
         org.bindx.runtime.engine
             .StableDiffusionEngine()
     }
-    val qnnEngine by lazy {
-        (nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.qnnEngine
-            ?: org.bindx.runtime.engine
-                .QnnEngine(this)
-    }
+    val workerProcessManager by lazy { org.bindx.runtime.engine.WorkerProcessManager() }
+
+    /** Diffusion QNN stays in the daemon until image execution moves. Text QNN lives in the worker. */
+    val qnnEngine by lazy { org.bindx.runtime.engine.QnnEngine(this) }
+
+    @Volatile
+    var qnnDiffusionPrepared: Boolean = false
+
     val lifecycleManager by lazy {
         val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
         val timeout =
             LifecycleManager.clampIdleTimeoutMs(
                 prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS),
             )
-        LifecycleManager(this, nativeEngine, onnxEngine, whisperEngine, sdEngine, idleTimeoutMs = timeout)
+        LifecycleManager(
+            this,
+            unloadNative = {
+                val worker = workerProcessManager.getWorker()
+                if (worker != null) {
+                    try {
+                        worker.unloadActiveModel()
+                    } catch (e: Exception) {
+                        android.util.Log.w("BindXApp", "worker unload failed: ${e.message}")
+                    }
+                }
+            },
+            onnxEngine,
+            whisperEngine,
+            sdEngine,
+            idleTimeoutMs = timeout,
+        )
     }
     val safModelLoader by lazy { SafModelLoader(this) }
     val appAuthenticator by lazy { AppAuthenticator(this, database) }

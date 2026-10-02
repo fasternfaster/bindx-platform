@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.frame.ImageFrameLoader
@@ -42,45 +43,6 @@ class InferenceCoordinator(private val context: Context) {
         activeJob = null
     }
 
-    fun buildFullContextPrompt(
-        conversationTree: ConversationTree,
-        aiNodeId: String,
-        currentPrompt: String,
-        customSystemPrompt: String,
-    ): String {
-        val aiNode = conversationTree.nodes[aiNodeId]
-        val ancestors = mutableListOf<MessageNode>()
-        var curr: MessageNode? = aiNode?.parentId?.let { conversationTree.nodes[it] }
-        while (curr != null) {
-            ancestors.add(0, curr)
-            curr = curr.parentId?.let { conversationTree.nodes[it] }
-        }
-
-        val sb = StringBuilder()
-        if (customSystemPrompt.isNotBlank()) {
-            sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
-        }
-
-        if (ancestors.size > 1) {
-            for (node in ancestors.dropLast(1)) {
-                if (node.route == "Context Memory Anchor") {
-                    sb.append(node.text.trim()).append("\n\n")
-                } else if (node.sender == "USER") {
-                    sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
-                } else if (node.sender == "AI") {
-                    sb.append("Assistant: ").append(sanitizeContextText(node.text).trim()).append("\n\n")
-                }
-            }
-            sb.append("User: ").append(currentPrompt.trim())
-        } else if (ancestors.isNotEmpty() && ancestors[0].route == "Context Memory Anchor") {
-            sb.append(ancestors[0].text.trim()).append("\n\n")
-            sb.append("User: ").append(currentPrompt.trim())
-        } else {
-            sb.append(currentPrompt.trim())
-        }
-        return sb.toString()
-    }
-
     fun streamInference(
         scope: CoroutineScope,
         client: BindXClient,
@@ -100,8 +62,10 @@ class InferenceCoordinator(private val context: Context) {
         /** retryIndex is 1..3 with message like "Retrying 1/3...". */
         onInferenceRetrying: ((retryIndex: Int, maxRetries: Int, message: String) -> Unit)? = null,
         onGenerationStateChanged: (Boolean) -> Unit,
-        selectedVisionModelId: String? = null,
         selectedImageGenModelId: String? = null,
+        /** When false, the vision slot describes pictures and the text engine answers from that text. */
+        visionLinked: Boolean = true,
+        selectedVisionModelId: String? = null,
         /** Optional pre-resolved Hub modality from Spoke routing (TEXT_LLM / TEXT_TO_IMAGE / VISION). */
         requestedModality: String? = null,
         /** Notifies UI which modality is actually running this turn (for parking chrome). */
@@ -114,8 +78,10 @@ class InferenceCoordinator(private val context: Context) {
 
         fun setGenerating(active: Boolean) {
             onGenerationStateChanged(active)
-            if (!active) onActiveInferenceModality?.invoke(null)
-            onHubParkingStatus?.invoke(null)
+            if (!active) {
+                onActiveInferenceModality?.invoke(null)
+                onHubParkingStatus?.invoke(null)
+            }
         }
 
         cancelActiveJob()
@@ -123,28 +89,8 @@ class InferenceCoordinator(private val context: Context) {
 
         activeJob = scope.launch {
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
-            val rgba = try {
-                loadParentFrame(conversationTree, aiNodeId)
-            } catch (e: Exception) {
-                Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
-                aiNode.isError = true
-                aiNode.isGenerating = false
-                aiNode.text = "Could not read the attached image."
-                onDisplayRefresh()
-                onInferenceFailed?.invoke(500, aiNode.text)
-                setGenerating(false)
-                return@launch
-            }
-            if (rgba != null) {
-                Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${rgba.width}x${rgba.height}")
-            }
             val chosenTextModel = availableModels.find { it.name == currentModelName || it.id == currentModelName }
-            val chosenVisionModel = availableModels.find { it.id == selectedVisionModelId }
-                ?: availableModels.find {
-                    it.modality == Modality.VISION ||
-                        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
-                        it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
-                }
+            val engineSeesImages = chosenTextModel?.let { ConversationEngine.seesImages(it) } == true
             val chosenImageGenModel = availableModels.find { it.id == selectedImageGenModelId }
                 ?: availableModels.find {
                     it.modality == Modality.TEXT_TO_IMAGE ||
@@ -160,15 +106,100 @@ class InferenceCoordinator(private val context: Context) {
                 else -> isImageSlash || ModalityIntentRouter.isImageGenIntent(prompt)
             }
 
-            // Graceful degradation when no vision model is installed or selected
-            if (rgba != null && chosenVisionModel == null) {
+            val turnImageUris = if (isImageGen) emptyList() else thisTurnImageUris(conversationTree, aiNodeId)
+            val photoPath = ConversationEngine.photoPath(turnImageUris.size, visionLinked, engineSeesImages)
+            val visionModel = availableModels.find { it.id == selectedVisionModelId && ConversationEngine.isVisionCapable(it) }
+                ?: availableModels.find { ConversationEngine.isVisionCapable(it) }
+            val describer = when (photoPath) {
+                ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER ->
+                    if (visionLinked && engineSeesImages) chosenTextModel else visionModel
+                else -> null
+            }
+            if (photoPath == ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER && describer == null) {
                 aiNode.isError = true
                 aiNode.isGenerating = false
-                aiNode.text = "No multimodal or vision model is installed or selected to process images. Please install or select a vision-capable model in BindX."
+                aiNode.text = "No vision model is installed to describe pictures."
                 onDisplayRefresh()
                 onInferenceFailed?.invoke(404, aiNode.text)
                 setGenerating(false)
                 return@launch
+            }
+
+            val descriptions = if (describer != null) {
+                val lines = mutableListOf<String>()
+                for ((index, uri) in turnImageUris.withIndex()) {
+                    val frame = try {
+                        loadFrame(uri)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
+                        aiNode.isError = true
+                        aiNode.isGenerating = false
+                        aiNode.text = "Could not read the attached image."
+                        onDisplayRefresh()
+                        onInferenceFailed?.invoke(500, aiNode.text)
+                        setGenerating(false)
+                        return@launch
+                    }
+                    Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${frame.width}x${frame.height}")
+                    aiNode.text = "Describing picture ${index + 1} of ${turnImageUris.size}…"
+                    aiNode.isGenerating = true
+                    onDisplayRefresh()
+                    val described = try {
+                        runDescribe(
+                            client = client,
+                            model = describer,
+                            rgba = frame,
+                            sessionId = conversationTree.sessionId,
+                            onActiveInferenceModality = onActiveInferenceModality,
+                            onHubParkingStatus = onHubParkingStatus,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SpokeChat", "TEST_SPOKE_07_DESCRIBE_FAIL ${e.message}")
+                        aiNode.isError = true
+                        aiNode.isGenerating = false
+                        aiNode.text = "Could not describe the attached image."
+                        onDisplayRefresh()
+                        onInferenceFailed?.invoke(500, aiNode.text)
+                        setGenerating(false)
+                        return@launch
+                    }
+                    lines += "Picture ${index + 1}: $described"
+                }
+                lines.joinToString("\n")
+            } else {
+                null
+            }
+
+            val rgba = if (photoPath == ConversationEngine.PhotoPath.LINKED_SINGLE) {
+                try {
+                    loadFrame(turnImageUris.first())
+                } catch (e: Exception) {
+                    Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
+                    aiNode.isError = true
+                    aiNode.isGenerating = false
+                    aiNode.text = "Could not read the attached image."
+                    onDisplayRefresh()
+                    onInferenceFailed?.invoke(500, aiNode.text)
+                    setGenerating(false)
+                    return@launch
+                }
+            } else {
+                null
+            }
+            if (rgba != null) {
+                Log.i("SpokeChat", "TEST_SPOKE_07_FRAME ${rgba.width}x${rgba.height}")
+            }
+            val stampVisionHeading = photoPath == ConversationEngine.PhotoPath.LINKED_SINGLE ||
+                (photoPath == ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER && visionLinked && engineSeesImages)
+            val visionHeadingName = chosenTextModel?.name
+            if (descriptions != null) {
+                aiNode.thinkingText = descriptions
+                aiNode.text = ""
+                onDisplayRefresh()
             }
 
             // Graceful degradation when no image generation model is installed
@@ -190,13 +221,19 @@ class InferenceCoordinator(private val context: Context) {
             onActiveInferenceModality?.invoke(effectiveModality)
 
             val chosenModel = when (effectiveModality) {
-                Modality.VISION -> chosenVisionModel
                 Modality.TEXT_TO_IMAGE -> chosenImageGenModel
                 else -> chosenTextModel
             }
+            if (chosenModel != null && aiNode.route.isNullOrBlank()) {
+                aiNode.route = chosenModel.name
+            }
+            val describeImage = rgba != null && thisTurnAttachedPhoto(conversationTree, aiNodeId)
+            val turnSystemPrompt = ConversationEngine.systemText(customSystemPrompt, describeImage)
 
             val cleanedPrompt = if (isImageGen) {
                 if (isImageSlash) ImageGenTurn.stripSlashPrefix(prompt) else prompt
+            } else if (descriptions != null) {
+                ConversationEngine.withPictureDescriptions(effectivePrompt, descriptions)
             } else {
                 effectivePrompt
             }
@@ -215,7 +252,7 @@ class InferenceCoordinator(private val context: Context) {
                         aiNode.isError = false
                         aiNode.isGenerating = true
                         aiNode.text = msg
-                        aiNode.thinkingText = null
+                        aiNode.thinkingText = descriptions
                         onVoiceTranscriptUpdated(msg)
                         onDisplayRefresh()
                         setGenerating(true)
@@ -242,7 +279,7 @@ class InferenceCoordinator(private val context: Context) {
                         requestId = UUID.randomUUID().toString(),
                         sessionId = conversationTree.sessionId,
                         prompt = cleanedPrompt,
-                        systemPrompt = if (isImageGen) null else customSystemPrompt.takeIf { it.isNotBlank() },
+                        systemPrompt = if (isImageGen) null else turnSystemPrompt.takeIf { it.isNotBlank() },
                         modality = effectiveModality,
                         preferredModelId = chosenModel?.id,
                         allowCloudFallback = false,
@@ -259,7 +296,11 @@ class InferenceCoordinator(private val context: Context) {
                             client.streamEvents(request).collect { event ->
                                 when (event) {
                                     is InferenceEvent.Routing -> {
-                                        aiNode.route = event.route
+                                        aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
+                                            ConversationEngine.visionBubbleHeading(visionHeadingName)
+                                        } else {
+                                            event.route
+                                        }
                                         onDisplayRefresh()
                                     }
 
@@ -475,7 +516,19 @@ class InferenceCoordinator(private val context: Context) {
                                             aiNode.tokensPerSec = (tokenCount * 1000f) / genMs
                                         }
                                         // Drop any legacy Gen: progress suffix from the model title
-                                        aiNode.route = aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
+                                        aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
+                                            ConversationEngine.visionBubbleHeading(visionHeadingName)
+                                        } else {
+                                            aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
+                                        }
+                                        if (descriptions != null) {
+                                            val modelThinking = aiNode.thinkingText?.trim().orEmpty()
+                                            aiNode.thinkingText = if (modelThinking.isEmpty() || modelThinking == descriptions) {
+                                                descriptions
+                                            } else {
+                                                "$descriptions\n\n$modelThinking"
+                                            }
+                                        }
 
                                         aiNode.isGenerating = false
                                         aiNode.isError = false
@@ -583,6 +636,50 @@ class InferenceCoordinator(private val context: Context) {
     }
 
     companion object {
+        fun buildFullContextPrompt(
+            conversationTree: ConversationTree,
+            aiNodeId: String,
+            currentPrompt: String,
+            customSystemPrompt: String,
+        ): String {
+            val aiNode = conversationTree.nodes[aiNodeId]
+            val ancestors = mutableListOf<MessageNode>()
+            var curr: MessageNode? = aiNode?.parentId?.let { conversationTree.nodes[it] }
+            while (curr != null) {
+                ancestors.add(0, curr)
+                curr = curr.parentId?.let { conversationTree.nodes[it] }
+            }
+
+            val sb = StringBuilder()
+            if (customSystemPrompt.isNotBlank()) {
+                sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
+            }
+
+            if (ancestors.size > 1) {
+                for (node in ancestors.dropLast(1)) {
+                    if (node.route == "Context Memory Anchor") {
+                        sb.append(node.text.trim()).append("\n\n")
+                    } else if (node.sender == "USER") {
+                        sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
+                    } else if (node.sender == "AI") {
+                        sb.append(
+                            ConversationEngine.assistantTranscript(
+                                sanitizeContextText(node.text),
+                                node.thinkingText,
+                            ),
+                        )
+                    }
+                }
+                sb.append("User: ").append(currentPrompt.trim())
+            } else if (ancestors.isNotEmpty() && ancestors[0].route == "Context Memory Anchor") {
+                sb.append(ancestors[0].text.trim()).append("\n\n")
+                sb.append("User: ").append(currentPrompt.trim())
+            } else {
+                sb.append(currentPrompt.trim())
+            }
+            return sb.toString()
+        }
+
         private val openPat = Regex("""<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""", RegexOption.IGNORE_CASE)
         private val closePat = Regex("""<\s*/\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""", RegexOption.IGNORE_CASE)
 
@@ -606,8 +703,10 @@ class InferenceCoordinator(private val context: Context) {
         }
 
         /**
-         * During stream only: promote when an Answer:/Final: marker or a solid trailing
-         * paragraph appears. Does NOT last-resort promote the whole CoT (that waits for Complete).
+         * During an open think tag, promote only an explicit Answer:/Final: marker.
+         * A blank line stays inside the block. Gemma's thought channel starts with one
+         * line, a blank line, then the rest of the trace; splitting there spills the
+         * rest into the answer before the close tag arrives.
          */
         fun tryEarlySalvageFromThinking(thinking: String): Pair<String, String>? {
             if (thinking.length < 32) return null
@@ -617,18 +716,6 @@ class InferenceCoordinator(private val context: Context) {
                 val after = thinking.substring(marker.range.last + 1).trim()
                 if (after.length >= 8) {
                     return thinking.substring(0, marker.range.first).trim() to after
-                }
-            }
-            val parts = thinking.split(Regex("\n\\s*\n"))
-            if (parts.size >= 2) {
-                val tail = parts.last().trim()
-                val head = parts.dropLast(1).joinToString("\n\n").trim()
-                if (tail.length >= 24 &&
-                    !tail.startsWith("Let me", ignoreCase = true) &&
-                    !tail.startsWith("I need", ignoreCase = true) &&
-                    !tail.startsWith("The user", ignoreCase = true)
-                ) {
-                    return head to tail
                 }
             }
             return null
@@ -657,21 +744,61 @@ class InferenceCoordinator(private val context: Context) {
         }
     }
 
-    private fun parentImageUri(tree: ConversationTree, aiNodeId: String): String? {
-        var currentId: String? = tree.nodes[aiNodeId]?.parentId
-        while (currentId != null) {
-            val node = tree.nodes[currentId] ?: break
-            val img = node.attachments.firstOrNull { it.mimeType.startsWith("image/") && !it.uriString.isNullOrBlank() }
-            if (img != null) return img.uriString
-            currentId = node.parentId
-        }
-        return null
+    private fun thisTurnAttachedPhoto(tree: ConversationTree, aiNodeId: String): Boolean =
+        thisTurnImageUris(tree, aiNodeId).isNotEmpty()
+
+    private fun thisTurnImageUris(tree: ConversationTree, aiNodeId: String): List<String> {
+        val parentId = tree.nodes[aiNodeId]?.parentId ?: return emptyList()
+        val parent = tree.nodes[parentId] ?: return emptyList()
+        if (parent.sender != "USER") return emptyList()
+        return parent.attachments
+            .filter { it.mimeType.startsWith("image/") && !it.uriString.isNullOrBlank() }
+            .mapNotNull { it.uriString }
+            .take(ConversationEngine.MAX_ATTACHMENTS)
     }
 
-    private suspend fun loadParentFrame(tree: ConversationTree, aiNodeId: String): RgbaImage? {
-        val uri = parentImageUri(tree, aiNodeId) ?: return null
-        return withContext(Dispatchers.IO) {
-            ImageFrameLoader.load(context, Uri.parse(uri))
+    private suspend fun loadFrame(uri: String): RgbaImage = withContext(Dispatchers.IO) {
+        ImageFrameLoader.load(context, Uri.parse(uri))
+    }
+
+    private suspend fun runDescribe(
+        client: BindXClient,
+        model: ModelOption,
+        rgba: RgbaImage,
+        sessionId: String,
+        onActiveInferenceModality: ((String?) -> Unit)?,
+        onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
+    ): String {
+        onActiveInferenceModality?.invoke(Modality.VISION)
+        var request = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            prompt = "Describe this picture.",
+            systemPrompt = ConversationEngine.DESCRIBE_ONE_PICTURE,
+            modality = Modality.VISION,
+            preferredModelId = model.id,
+            allowCloudFallback = false,
+            textParams = TextGenerationParams(maxTokens = 512),
+        )
+        request = FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+        val text = StringBuilder()
+        var failed: String? = null
+        withTimeout(30_000L) {
+            client.streamEvents(request).collect { event ->
+                when (event) {
+                    is InferenceEvent.Token -> {
+                        if (!event.text.contains("<!--bindx:perf")) text.append(event.text)
+                    }
+                    is InferenceEvent.StatusUpdate -> {
+                        val detail = InferenceStatusDetail.decode(event.detailMessage)
+                        onHubParkingStatus?.invoke(reduceHubParkingStatus(null, event.statusCode, detail))
+                    }
+                    is InferenceEvent.Error -> failed = event.message
+                    else -> Unit
+                }
+            }
         }
+        if (failed != null) error(failed)
+        return ConversationEngine.plainDescription(text.toString())
     }
 }

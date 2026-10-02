@@ -263,7 +263,10 @@ class BindXService : Service() {
         }
 
         val frameMemory = effectiveRequest.frameMemory
-        val frame = if (frameMemory != null) {
+        val workerMapsFrame = effectiveRequest.modality == Modality.TEXT_LLM ||
+            effectiveRequest.modality.equals("TEXT", ignoreCase = true) ||
+            effectiveRequest.modality == Modality.VISION
+        val frame = if (frameMemory != null && !workerMapsFrame) {
             try {
                 val mapped = withContext(Dispatchers.IO) {
                     FrameMemoryHelper.map(frameMemory)

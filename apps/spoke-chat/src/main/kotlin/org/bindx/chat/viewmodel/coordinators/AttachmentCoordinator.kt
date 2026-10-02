@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import org.bindx.chat.data.AttachmentItem
+import org.bindx.chat.engine.ConversationEngine
 
 class AttachmentCoordinator(
     private val context: Context,
@@ -48,6 +49,10 @@ class AttachmentCoordinator(
                     }
                 }
             }
+            if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+                return
+            }
             pendingAttachments.add(
                 AttachmentItem(
                     name = fileName,
@@ -70,7 +75,10 @@ class AttachmentCoordinator(
         val name = displayName(uri) ?: "Photo_${System.currentTimeMillis()}.jpg"
         val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
         val (kind, label) = resolveImageSource(uri, fromCamera)
-        pendingAttachments.removeAll { it.mimeType.startsWith("image/") }
+        if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+            Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            return
+        }
         pendingAttachments.add(
             AttachmentItem(
                 name = name,
@@ -80,7 +88,6 @@ class AttachmentCoordinator(
                 sourceLabel = label,
             ),
         )
-        Toast.makeText(context, "Attached $name", Toast.LENGTH_SHORT).show()
     }
 
     private fun resolveImageSource(

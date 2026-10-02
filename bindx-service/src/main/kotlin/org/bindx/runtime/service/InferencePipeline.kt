@@ -48,6 +48,10 @@ class InferencePipeline(
     fun cancelInference(requestId: String) {
         activeJobs.remove(requestId)?.cancel()
         ttsPath.onCancelRequest(requestId)
+        try {
+            app.workerProcessManager.getWorker()?.cancel(requestId)
+        } catch (_: Exception) {
+        }
     }
 
     suspend fun executeApprovedInference(
@@ -200,7 +204,7 @@ class InferencePipeline(
                     return@launch
                 }
 
-                textPath.execute(request, selectedModel, appInfo, piped, startTime, frame)
+                textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                 completedNormally = true
             } catch (e: CancellationException) {
                 if (!completedNormally) {

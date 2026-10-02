@@ -64,7 +64,7 @@ fun ChatTopAppBar(
                         },
                     ),
                     modifier = Modifier
-                        .widthIn(max = 200.dp)
+                        .widthIn(max = 260.dp)
                         .clickable { onModelPillClick() },
                 ) {
                     Row(

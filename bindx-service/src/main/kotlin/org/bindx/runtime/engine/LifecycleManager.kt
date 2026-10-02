@@ -34,7 +34,7 @@ import org.bindx.runtime.ui.statuschrome.ParkingModality
  */
 class LifecycleManager(
     private val context: Context,
-    private val nativeEngine: InferenceEngine,
+    private val unloadNative: () -> Unit,
     private val onnxEngine: OnnxEngine? = null,
     private val whisperEngine: WhisperEngine? = null,
     private val sdEngine: StableDiffusionEngine? = null,
@@ -167,7 +167,7 @@ class LifecycleManager(
                             modelId = loadedModelId,
                         )
                     }
-                    nativeEngine.unload()
+                    unloadNative()
                     onnxEngine?.unloadAll()
                     whisperEngine?.unload()
                     sdEngine?.unload()
@@ -264,7 +264,7 @@ class LifecycleManager(
                 modelId = loadedModelId,
             )
         }
-        nativeEngine.unload()
+        unloadNative()
         onnxEngine?.unloadAll()
         whisperEngine?.unload()
         sdEngine?.unload()

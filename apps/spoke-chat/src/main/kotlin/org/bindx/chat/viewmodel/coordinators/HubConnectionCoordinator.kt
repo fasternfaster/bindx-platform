@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
@@ -43,12 +44,21 @@ class HubConnectionCoordinator(
         private set
     var selectedImageGenModelId: String? by mutableStateOf<String?>(null)
         private set
+    var visionLinked: Boolean by mutableStateOf(true)
+        private set
+    var sttLinked: Boolean by mutableStateOf(false)
+        private set
+
+    private var storedPrefs: SharedPreferences? = null
 
     fun checkHubInstallationAndConnect(prefs: SharedPreferences) {
+        storedPrefs = prefs
         preferredTtsVoice = prefs.getString("preferred_tts_voice", null)
         selectedVisionModelId = prefs.getString("preferred_vision_model", null)
         selectedSttModelId = prefs.getString("preferred_stt_model", null)
         selectedImageGenModelId = prefs.getString("preferred_image_gen_model", null)
+        visionLinked = prefs.getBoolean("vision_linked", true)
+        sttLinked = prefs.getBoolean("stt_linked", false)
         val savedTextModel = prefs.getString("preferred_text_model", null)
         if (!savedTextModel.isNullOrBlank()) {
             currentModelName = savedTextModel
@@ -241,6 +251,10 @@ class HubConnectionCoordinator(
                     selectedImageGenModelId = null
                 }
 
+                val centerSees = chosenChatModel?.let { ConversationEngine.seesImages(it) } == true
+                if (!centerSees) visionLinked = false
+                if (chosenChatModel?.let { ConversationEngine.canLinkSpeechIn(it) } != true) sttLinked = false
+
                 isLoadingModels = false
             }
         }
@@ -249,17 +263,89 @@ class HubConnectionCoordinator(
     fun selectTextModel(
         model: ModelOption,
         prefs: SharedPreferences? = null,
-    ) {
+    ): String? {
         currentModelName = model.name
-        prefs?.edit()?.putString("preferred_text_model", model.name)?.apply()
+        val edit = prefs?.edit()?.putString("preferred_text_model", model.name)
+        if (ConversationEngine.seesImages(model)) {
+            selectedVisionModelId = model.id
+            visionLinked = true
+            edit?.putString("preferred_vision_model", model.id)?.putBoolean("vision_linked", true)
+        } else {
+            visionLinked = false
+            if (selectedVisionModelId == null) {
+                availableModels.firstOrNull { ConversationEngine.isVisionCapable(it) }?.let {
+                    selectedVisionModelId = it.id
+                    edit?.putString("preferred_vision_model", it.id)
+                }
+            }
+            edit?.putBoolean("vision_linked", false)
+        }
+        if (!ConversationEngine.canLinkSpeechIn(model)) {
+            sttLinked = false
+            edit?.putBoolean("stt_linked", false)
+        }
+        edit?.apply()
+        if (visionLinked) return null
+        val vision = availableModels.find { it.id == selectedVisionModelId } ?: return null
+        return noticeIfNew(model, vision, prefs)
     }
 
     fun selectVisionModel(
         model: ModelOption,
         prefs: SharedPreferences? = null,
-    ) {
+    ): String? {
         selectedVisionModelId = model.id
         prefs?.edit()?.putString("preferred_vision_model", model.id)?.apply()
+        if (visionLinked) return null
+        val text = availableModels.find { it.name == currentModelName || it.id == currentModelName } ?: return null
+        return noticeIfNew(text, model, prefs)
+    }
+
+    fun setVisionLinked(
+        linked: Boolean,
+        prefs: SharedPreferences? = null,
+    ): String? {
+        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        if (linked) {
+            if (center == null || !ConversationEngine.seesImages(center)) return null
+            visionLinked = true
+            selectedVisionModelId = center.id
+            prefs?.edit()
+                ?.putBoolean("vision_linked", true)
+                ?.putString("preferred_vision_model", center.id)
+                ?.apply()
+            return null
+        }
+        visionLinked = false
+        if (center != null && ConversationEngine.isVisionCapable(center)) {
+            selectedVisionModelId = center.id
+        }
+        prefs?.edit()
+            ?.putBoolean("vision_linked", false)
+            ?.putString("preferred_vision_model", selectedVisionModelId)
+            ?.apply()
+        val vision = availableModels.find { it.id == selectedVisionModelId } ?: return null
+        val text = center ?: return null
+        return noticeIfNew(text, vision, prefs)
+    }
+
+    fun setSttLinked(linked: Boolean, prefs: SharedPreferences? = null) {
+        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        sttLinked = linked && center != null && ConversationEngine.canLinkSpeechIn(center)
+        prefs?.edit()?.putBoolean("stt_linked", sttLinked)?.apply()
+    }
+
+    private fun noticeIfNew(
+        text: ModelOption,
+        vision: ModelOption,
+        prefs: SharedPreferences?,
+    ): String? {
+        val notice = ConversationEngine.splitPairNotice(text, vision) ?: return null
+        val key = "${text.id}|${vision.id}"
+        val store = prefs ?: storedPrefs
+        if (store?.getString("split_pair_notice", null) == key) return null
+        store?.edit()?.putString("split_pair_notice", key)?.apply()
+        return notice
     }
 
     fun selectSttModel(

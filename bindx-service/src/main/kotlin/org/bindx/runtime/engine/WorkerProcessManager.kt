@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.os.Process
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bindx.core.BindXError
 import org.bindx.runtime.engine.worker.InferenceWorkerService
@@ -42,6 +43,7 @@ class WorkerProcessManager(
     private val gate = Any()
     private val state = AtomicReference(WorkerConnectionState.DISCONNECTED)
     private val session = AtomicReference<WorkerSession?>(null)
+    private val worker = AtomicReference<IInferenceWorker?>(null)
     private val turnListener = AtomicReference<WorkerTurnListener?>(null)
     private val recycleBarrier = AtomicReference<CompletableDeferred<Unit>?>(null)
     private var appContext: Context? = null
@@ -58,12 +60,13 @@ class WorkerProcessManager(
                     return
                 }
                 binder.linkToDeath(this@WorkerProcessManager, 0)
-                val worker = IInferenceWorker.Stub.asInterface(binder)
+                val readyWorker = IInferenceWorker.Stub.asInterface(binder)
                 onBinderReady(
                     object : WorkerSession {
                         override val pid: Int
-                            get() = worker.workerPid
+                            get() = readyWorker.workerPid
                     },
+                    readyWorker,
                 )
             }
 
@@ -90,6 +93,29 @@ class WorkerProcessManager(
         }
         val intent = Intent(app, InferenceWorkerService::class.java)
         bound = app.bindService(intent, connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
+        if (!bound) {
+            synchronized(gate) {
+                if (state.get() == WorkerConnectionState.CONNECTING) {
+                    state.set(WorkerConnectionState.DISCONNECTED)
+                }
+            }
+        }
+    }
+
+    fun getWorker(): IInferenceWorker? = worker.get()
+
+    suspend fun awaitWorker(context: Context, timeoutMs: Long = 10_000): IInferenceWorker {
+        getWorker()?.let { ready ->
+            if (state() == WorkerConnectionState.READY) return ready
+        }
+        bind(context)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val ready = getWorker()
+            if (ready != null && state() == WorkerConnectionState.READY) return ready
+            delay(20)
+        }
+        throw IllegalStateException("Inference worker did not become ready")
     }
 
     internal fun onBindStarted() {
@@ -100,12 +126,16 @@ class WorkerProcessManager(
         }
     }
 
-    internal fun onBinderReady(readySession: WorkerSession) {
+    internal fun onBinderReady(
+        readySession: WorkerSession,
+        readyWorker: IInferenceWorker? = null,
+    ) {
         synchronized(gate) {
             if (state.get() == WorkerConnectionState.RECYCLING) {
                 return
             }
             session.set(readySession)
+            if (readyWorker != null) worker.set(readyWorker)
             state.set(WorkerConnectionState.READY)
         }
     }
@@ -116,6 +146,7 @@ class WorkerProcessManager(
         synchronized(gate) {
             val observed = state.get()
             session.set(null)
+            worker.set(null)
             when (observed) {
                 WorkerConnectionState.RECYCLING -> {
                     state.set(WorkerConnectionState.DISCONNECTED)
@@ -167,6 +198,8 @@ class WorkerProcessManager(
         synchronized(gate) {
             if (state.get() == WorkerConnectionState.RECYCLING) {
                 state.set(WorkerConnectionState.DISCONNECTED)
+                session.set(null)
+                worker.set(null)
                 recycleBarrier.compareAndSet(barrier, null)
             }
         }

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
@@ -48,6 +49,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
 
     var showModelSheet by remember { mutableStateOf(false) }
+    var pickingSlot by remember { mutableStateOf<PipelineSlot?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
@@ -368,55 +370,92 @@ fun ChatScreen(
                     }
                 }
 
-                // Model Selector Bottom Sheet
                 if (showModelSheet) {
-                    ModelSelectorSheet(
-                        currentModelName = viewModel.currentModelName,
-                        availableModels = viewModel.availableModels,
-                        supportedModalities = listOf(
-                            if (viewModel.availableModels.any { it.modality == Modality.TEXT_LLM || it.modalitiesCsv.contains(Modality.TEXT_LLM) || it.modalitiesCsv.contains("MULTIMODAL") }) Modality.TEXT_LLM else "",
-                            if (viewModel.hasLocalVision) Modality.VISION else "",
-                            if (viewModel.hasLocalImageGen) Modality.TEXT_TO_IMAGE else "",
-                            if (viewModel.hasLocalTts) Modality.TTS else "",
-                            if (viewModel.hubHasSttCapability || viewModel.hasLocalStt) Modality.STT else "",
-                        ).filter { it.isNotEmpty() },
-                        selectedVisionModelId = viewModel.selectedVisionModelId,
-                        selectedSttModelId = viewModel.selectedSttModelId,
-                        selectedImageGenModelId = viewModel.selectedImageGenModelId,
-                        currentVoiceId = viewModel.preferredTtsVoice,
-                        hasLocalTts = viewModel.hasLocalTts,
-                        hasLocalStt = viewModel.hasLocalStt,
-                        hubHasSttCapability = viewModel.hubHasSttCapability,
-                        isHubInstalled = viewModel.isHubInstalled,
-                        onSelectTextModel = { model ->
-                            viewModel.selectTextModel(model)
-                        },
-                        onSelectVisionModel = { model ->
-                            viewModel.selectVisionModel(model)
-                        },
-                        onSelectSttModel = { model ->
-                            viewModel.selectSttModel(model)
-                        },
-                        onSelectImageGenModel = { model ->
-                            viewModel.selectImageGenModel(model)
-                        },
-                        onSelectVoice = { voiceId ->
-                            viewModel.setTtsVoice(voiceId)
-                        },
-                        onRequestAddModality = { mod ->
+                    val models = viewModel.availableModels
+                    PipelinePanel(
+                        textModel = viewModel.selectedTextModel,
+                        visionModel = viewModel.selectedVisionModel,
+                        sttModel = viewModel.selectedSttModel,
+                        ttsModel = models.find { voice ->
+                            val id = viewModel.preferredTtsVoice
+                            id != null && (voice.id.equals(id, ignoreCase = true) || voice.name.equals(id, ignoreCase = true))
+                        } ?: models.find { it.modality == Modality.TTS },
+                        imageModel = viewModel.selectedImageGenModel,
+                        visionLinked = viewModel.visionLinked,
+                        sttLinked = viewModel.sttLinked,
+                        onPick = { pickingSlot = it },
+                        onDismiss = {
+                            pickingSlot = null
                             showModelSheet = false
-                            viewModel.requestModalityFromHub(mod, context)
                         },
-                        onInstallHub = {
-                            showModelSheet = false
-                            onInstallHubApp()
-                        },
-                        onOpenBindX = {
-                            showModelSheet = false
-                            onOpenBindXApp()
-                        },
-                        onDismiss = { showModelSheet = false },
                     )
+                    val slot = pickingSlot
+                    if (slot != null) {
+                        val center = viewModel.selectedTextModel
+                        val includedId = when (slot) {
+                            PipelineSlot.VISION -> center?.takeIf { ConversationEngine.seesImages(it) }?.id
+                            PipelineSlot.STT -> center?.takeIf { ConversationEngine.canLinkSpeechIn(it) }?.id
+                            else -> null
+                        }
+                        val choices = models.filter { model ->
+                            when (slot) {
+                                PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
+                                PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
+                                PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
+                                PipelineSlot.TTS -> model.modality == Modality.TTS
+                                PipelineSlot.IMAGE_GEN -> model.modality == Modality.TEXT_TO_IMAGE ||
+                                    model.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) }
+                            }
+                        }.let { filtered ->
+                            val native = includedId?.let { id -> filtered.find { it.id == id } }
+                            if (native == null) filtered else listOf(native) + filtered.filter { it.id != native.id }
+                        }
+                        val selectedId = when (slot) {
+                            PipelineSlot.TEXT -> viewModel.currentModelName
+                            PipelineSlot.VISION -> if (viewModel.visionLinked) includedId else viewModel.selectedVisionModelId
+                            PipelineSlot.STT -> if (viewModel.sttLinked) includedId else viewModel.selectedSttModelId
+                            PipelineSlot.TTS -> viewModel.preferredTtsVoice
+                            PipelineSlot.IMAGE_GEN -> viewModel.selectedImageGenModelId
+                        }
+                        PipelinePickList(
+                            title = when (slot) {
+                                PipelineSlot.TEXT -> "Text engine"
+                                PipelineSlot.VISION -> "Vision"
+                                PipelineSlot.STT -> "Speech in"
+                                PipelineSlot.TTS -> "Speech out"
+                                PipelineSlot.IMAGE_GEN -> "Image generation"
+                            },
+                            models = choices,
+                            selectedId = selectedId,
+                            outlineColor = pipelineSlotOutline(slot),
+                            includedModelId = includedId,
+                            onSelect = { model ->
+                                when (slot) {
+                                    PipelineSlot.TEXT -> viewModel.selectTextModel(model)
+                                    PipelineSlot.VISION -> {
+                                        if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
+                                            viewModel.setVisionLinked(true)
+                                        } else {
+                                            if (viewModel.visionLinked) viewModel.setVisionLinked(false)
+                                            viewModel.selectVisionModel(model)
+                                        }
+                                    }
+                                    PipelineSlot.STT -> {
+                                        if (center != null && model.id == center.id && ConversationEngine.canLinkSpeechIn(center)) {
+                                            viewModel.setSttLinked(true)
+                                        } else {
+                                            viewModel.setSttLinked(false)
+                                            viewModel.selectSttModel(model)
+                                        }
+                                    }
+                                    PipelineSlot.TTS -> viewModel.setTtsVoice(model.id)
+                                    PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
+                                }
+                                pickingSlot = null
+                            },
+                            onDismiss = { pickingSlot = null },
+                        )
+                    }
                 }
 
                 // Conversation Branching: Inline Edit Prompt Dialog

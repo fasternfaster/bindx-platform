@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import org.bindx.chat.ui.selection.ConversationalClipboardManager
 
 @Composable
 fun EngagingStatusText(
@@ -162,20 +161,13 @@ fun ThinkingBubble(
                         color = Color(0xFF38334C),
                         thickness = 0.5.dp,
                     )
-                    val taggedThinking = remember(thinkingText, bubbleId, speakerLabel) {
-                        val trimmed = thinkingText.trim()
-                        if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-                            ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, trimmed)
-                        } else {
-                            androidx.compose.ui.text.AnnotatedString(trimmed)
-                        }
-                    }
-                    Text(
-                        text = taggedThinking,
-                        color = Color(0xFFB0BEC5),
+                    MarkdownText(
+                        markdown = thinkingText.trim(),
+                        baseTextColor = Color(0xFFB0BEC5),
                         fontSize = 12.sp,
-                        lineHeight = 17.sp,
                         fontStyle = FontStyle.Italic,
+                        bubbleId = bubbleId,
+                        speakerLabel = speakerLabel,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }

@@ -1,7 +1,6 @@
 package org.bindx.runtime.ui.statuschrome
 
 import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.engine.CompositeInferenceEngine
 
 /**
  * Best-effort snapshot of currently resident modalities for the parking strip.
@@ -63,13 +62,15 @@ fun snapshotResidentSlots(app: BindXApplication): Pair<List<ResidentModalitySlot
     }
 
     try {
-        val qnn = (app.nativeEngine as? CompositeInferenceEngine)?.qnnEngine ?: app.qnnEngine
-        if (qnn.isReady() && lm.loadedModelModality?.contains("IMAGE", ignoreCase = true) == true) {
-            val existing = live[ParkingModality.IMAGE]
-            slots.putIfAbsent(
-                ParkingModality.IMAGE,
-                existing ?: ResidentModalitySlot(modality = ParkingModality.IMAGE, status = ModelChromeStatus.IDLE),
-            )
+        if (app.qnnDiffusionPrepared) {
+            val qnn = app.qnnEngine
+            if (qnn.isReady() && lm.loadedModelModality?.contains("IMAGE", ignoreCase = true) == true) {
+                val existing = live[ParkingModality.IMAGE]
+                slots.putIfAbsent(
+                    ParkingModality.IMAGE,
+                    existing ?: ResidentModalitySlot(modality = ParkingModality.IMAGE, status = ModelChromeStatus.IDLE),
+                )
+            }
         }
     } catch (_: Exception) {
     }

@@ -35,11 +35,13 @@ internal class InferenceMemoryStaging(
 
     private fun diffusionResidentBytes(): Long {
         var bytes = 0L
-        try {
-            if (app.qnnEngine.isDiffusionResident()) {
-                bytes += ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-            }
-        } catch (_: Exception) {}
+        if (app.qnnDiffusionPrepared) {
+            try {
+                if (app.qnnEngine.isDiffusionResident()) {
+                    bytes += ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
+                }
+            } catch (_: Exception) {}
+        }
         try {
             if (app.sdEngine.isResident()) {
                 bytes += ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
@@ -68,13 +70,15 @@ internal class InferenceMemoryStaging(
             "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}; " +
                 "forcing EVICT (safe unload-before-load)",
         )
-        try {
-            if (app.qnnEngine.isDiffusionResident()) {
-                Log.i(TAG, "Sequential staging: unloading QNN diffusion ($reason)")
-                app.qnnEngine.unloadDiffusionModel()
+        if (app.qnnDiffusionPrepared) {
+            try {
+                if (app.qnnEngine.isDiffusionResident()) {
+                    Log.i(TAG, "Sequential staging: unloading QNN diffusion ($reason)")
+                    app.qnnEngine.unloadDiffusionModel()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "QNN diffusion unload skipped ($reason): ${e.message}")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "QNN diffusion unload skipped ($reason): ${e.message}")
         }
         try {
             if (app.sdEngine.isResident()) {
@@ -89,7 +93,7 @@ internal class InferenceMemoryStaging(
     /** ENG-07.2: unload resident LLM only when needed before TEXT_TO_IMAGE. */
     fun releaseLlmMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L) {
         val llmResident = try {
-            app.lifecycleManager.isModelLoaded.get() || app.nativeEngine.isReady()
+            app.lifecycleManager.isModelLoaded.get()
         } catch (_: Exception) {
             false
         }
@@ -97,13 +101,7 @@ internal class InferenceMemoryStaging(
             Log.i(TAG, "Sequential staging: no LLM resident ($reason)")
             return
         }
-        val llmBytes = try {
-            val llama = (app.nativeEngine as? org.bindx.runtime.engine.CompositeInferenceEngine)?.llamaEngine
-            val native = llama?.getLoadedSize() ?: 0L
-            if (native > 0L) native else 1500L * 1024 * 1024
-        } catch (_: Exception) {
-            1500L * 1024 * 1024
-        }
+        val llmBytes = 1500L * 1024 * 1024
         val decision = ModalityResidencyPolicy.decide(
             memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = llmBytes),
         )
@@ -115,7 +113,7 @@ internal class InferenceMemoryStaging(
         )
         try {
             Log.i(TAG, "Sequential staging: unloading LLM ($reason)")
-            app.nativeEngine.unload()
+            app.workerProcessManager.getWorker()?.unloadActiveModel()
             app.lifecycleManager.evictModel()
         } catch (e: Exception) {
             Log.w(TAG, "Error evicting LLM ($reason): ${e.message}")

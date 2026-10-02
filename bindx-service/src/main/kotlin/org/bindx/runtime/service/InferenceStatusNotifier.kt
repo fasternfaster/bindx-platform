@@ -53,6 +53,13 @@ class InferenceStatusNotifier(
         send(InferenceStatus.IDLE, "", "")
     }
 
+    /** Forward a code the worker already chose. [detail] is sent as-is. */
+    fun forward(code: Int, detail: String, elapsedMillis: Long) {
+        if (lastCode == code) return
+        lastCode = code
+        emit(code, detail, elapsedMillis)
+    }
+
     private fun remember(modality: String, modelId: String?) {
         if (modality.isNotBlank()) this.modality = modality
         if (!modelId.isNullOrBlank()) this.modelId = modelId

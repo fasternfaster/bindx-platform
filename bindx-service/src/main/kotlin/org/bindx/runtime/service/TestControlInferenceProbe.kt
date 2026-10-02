@@ -114,13 +114,11 @@ internal object TestControlInferenceProbe {
                     textParams = TextGenerationParams(maxTokens = maxTokens),
                     imageParams = imageParamsExtra,
                 )
-                mappedFrame = if (attachFrame && modality == Modality.TEXT_LLM) {
+                mappedFrame = null
+                if (attachFrame && modality == Modality.TEXT_LLM) {
                     val rgba = TestControlIpcHarness.rgba(8, 8)
                     request = FrameMemoryHelper.attach(request, rgba, 8, 8)
                     Log.i(TAG, "TEST_ENG_12_3_REQUEST 8x8")
-                    FrameMemoryHelper.map(request.frameMemory!!)
-                } else {
-                    null
                 }
                 val callback = object : org.bindx.core.IInferenceCallback.Stub() {
                     override fun onRoutingDecided(route: String?) {

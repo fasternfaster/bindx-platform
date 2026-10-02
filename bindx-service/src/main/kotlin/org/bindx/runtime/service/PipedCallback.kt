@@ -12,9 +12,17 @@ class PipedCallback(
     val callback: IInferenceCallback,
     val tokenPipe: ParcelFileDescriptor?,
 ) {
-    val writer: TokenPipeWriter? = tokenPipe?.let {
-        TokenPipeWriter(TokenPipeHelper.openOutputStream(it))
+    /**
+     * Text turns set this before the worker binder call.
+     * The worker owns Lane 2, so this callback only relays binder events.
+     */
+    var workerOwnsPipe: Boolean = false
+
+    private val pipeWriter: TokenPipeWriter? by lazy {
+        tokenPipe?.let { TokenPipeWriter(TokenPipeHelper.openOutputStream(it)) }
     }
+
+    private fun activeWriter(): TokenPipeWriter? = if (workerOwnsPipe) null else pipeWriter
 
     /** IPC-01.2 emitter for this request. Terminal phases fire before the pipe trailer. */
     var status: InferenceStatusNotifier? = null
@@ -29,7 +37,7 @@ class PipedCallback(
     }
 
     fun onToken(token: String) {
-        val w = writer ?: return
+        val w = activeWriter() ?: return
         try {
             w.writeChunk(token)
             chunksWritten++
@@ -53,12 +61,12 @@ class PipedCallback(
             // IPC-02.3: COMPLETE.completionTokens MUST equal CHUNK frames on the wire.
             // AdaptiveTokenMicroBatcher merges LLM tokens into fewer CHUNKs; image gen used a
             // hardcoded audit "4". Client BindXClient counts CHUNKs — mismatch was a false 508.
-            writer?.writeComplete(promptTokens, chunksWritten, durationMs, finishReason)
+            activeWriter()?.writeComplete(promptTokens, chunksWritten, durationMs, finishReason)
         } catch (_: Exception) {}
         try {
-            writer?.close()
+            activeWriter()?.close()
         } catch (_: Exception) {}
-        TokenPipeHelper.closePipe(tokenPipe)
+        if (!workerOwnsPipe) TokenPipeHelper.closePipe(tokenPipe)
         try {
             callback.onComplete(finishReason, promptTokens, completionTokens)
         } catch (_: Exception) {}
@@ -67,12 +75,12 @@ class PipedCallback(
     fun onError(errorCode: Int, errorMessage: String) {
         status?.onTerminal()
         try {
-            writer?.writeError(errorCode, errorMessage)
+            activeWriter()?.writeError(errorCode, errorMessage)
         } catch (_: Exception) {}
         try {
-            writer?.close()
+            activeWriter()?.close()
         } catch (_: Exception) {}
-        TokenPipeHelper.closePipe(tokenPipe)
+        if (!workerOwnsPipe) TokenPipeHelper.closePipe(tokenPipe)
         try {
             callback.onError(errorCode, errorMessage)
         } catch (_: Exception) {}
