@@ -64,6 +64,30 @@ The architecture is formally organized into 6 modular specifications and 3 compa
 
 ---
 
+## 2.1 Implementation & Verification Status Legend
+
+BindX platform documentation uses Shields.io status badges to provide instant visibility into implementation state, verification maturity, and active architectural debt across specifications and traceability matrices.
+
+### Badge Taxonomy & Governance Rules
+
+| Badge | Type | Meaning in Platform | Governance Rule & Definition |
+| :--- | :---: | :--- | :--- |
+| [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md) | State | Fully Verified Runtime | Feature is fully implemented, verified via automated CI or physical device testing, and active in the platform runtime. |
+| [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md) | State | Active Refactor / Partial | Actively under development, **OR active on-device via an interim/compromised workaround**. If user-facing functionality is working on-device through an ad-hoc hack (e.g. text token scraping in `SPOKE-03.3`), it **MUST NOT be labeled `Future`**. It is classified as `In Progress` undergoing active architectural refactor, paired with an `Arch Divergence` link to [`SPEC_GAP.md`](SPEC_GAP.md). |
+| [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md) | State | Planned Greenfield | Feature has zero execution code in the platform runtime. (May carry preemptive spec debt under [`SPEC_GAP.md`](SPEC_GAP.md) if the target specification carries design anti-patterns). |
+| [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md) | State | Regression / Failure | Previously functional capability that is failing recent automated tests or on-device verification. Requires priority remediation. |
+| [![](https://img.shields.io/badge/-CI%20Suite-2ea44f)](../TESTING.md) | Verification | Automated CI Suite | Tested on every commit via automated unit/integration suites (`JVM unit test` or automated Android test). |
+| [![](https://img.shields.io/badge/-Manual%20Test-e3b341)](../TESTING.md) | Verification | Device Manual Proof | Verified manually on real physical hardware or Android emulator with documented test receipts. |
+| [![](https://img.shields.io/badge/-Unverified-cf222e)](../TESTING.md) | Verification | Unverified | Not yet verified on physical hardware or lacking automated test coverage. |
+| [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md) | Architecture | Target Spec Divergence | Direct link to the architectural debt entry in [`SPEC_GAP.md`](SPEC_GAP.md), documenting the divergence between the current implementation and ideal architecture, why it is compromised, and the remediation roadmap. |
+
+> **Strict Documentation Boundary Rule:**  
+> 1. All domain specifications (`SPEC_*.md`) contain strictly the **IDEAL target architecture**. They describe how interfaces, data structures, and protocols *should* behave and never restate compromised interim workarounds.  
+> 2. All architectural gaps, compromises, interim regex string hacks, and phased refactoring plans live exclusively in [`SPEC_GAP.md`](SPEC_GAP.md).  
+> 3. Requirements with running code on-device must be labeled `In Progress` (never `Future`) in [`TRACE.md`](../TRACE.md).
+
+---
+
 ## 3. Master Requirement Registry
 
 > **N-Level Hierarchical Convention:** Requirements follow an extensible tree structure (`DOMAIN-NN` root -> `DOMAIN-NN.X` subsystem -> `DOMAIN-NN.X.Y` leaf component). Full granular implementation status, verification tiers, and test references for all sub-requirements are tracked in [`TRACE.md`](../TRACE.md).

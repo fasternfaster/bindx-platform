@@ -267,7 +267,7 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
 
 ## 6. System Prompt Override Governance (`AST-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
 
-### 6.1 Hierarchical Precedence Layering (`AST-06.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06-1)
+### 6.1 Hierarchical Precedence Layering (`AST-06.1`)
 System instructions and inference knobs resolve through a unified 4-tier cascading hierarchy:
 
 $$\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$$
@@ -284,8 +284,8 @@ flowchart TD
 
 *   **Unified Cascading Invariant:** Prompt templates and generation dials follow the identical resolution engine: Engine Default $\rightarrow$ Model Default $\rightarrow$ App Request $\rightarrow$ User Hub Override.
 *   **Hub Override & Important! Final-Say:** The Hub-level override (with the **Important!** lock in BindX Manager Model Tuning) represents the user/device administrator's definitive authority:
-    *   **Generation Dials:** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request (`ENG-05.2.3`, `IPC-01.1.1`).
-    *   **System Instructions:** If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
+    *   **Generation Dials (`ENG-05.2.3`, `IPC-01.1.1`):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
+    *   **System Instructions (`AST-06.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1) If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
 
