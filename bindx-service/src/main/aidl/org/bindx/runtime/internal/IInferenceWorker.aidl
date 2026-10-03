@@ -2,7 +2,7 @@ package org.bindx.runtime.internal;
 
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import org.bindx.core.AudioChunk;
+import android.os.SharedMemory;
 import org.bindx.core.InferenceRequest;
 import org.bindx.runtime.internal.IInferenceWorkerCallback;
 
@@ -17,10 +17,11 @@ interface IInferenceWorker {
 
     oneway void startAudioSession(
         in InferenceRequest request,
+        in SharedMemory audioBuffer,
         in IInferenceWorkerCallback callback
     );
 
-    oneway void pushAudioChunk(String requestId, in AudioChunk chunk);
+    oneway void advanceAudioWritePointer(String requestId, long bytesWritten);
 
     oneway void endAudioSession(String requestId);
 

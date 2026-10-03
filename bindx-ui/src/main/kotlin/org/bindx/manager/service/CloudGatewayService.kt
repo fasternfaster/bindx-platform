@@ -6,7 +6,7 @@ import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
-import org.bindx.core.AudioChunk
+import android.os.SharedMemory
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -31,6 +31,9 @@ class CloudGatewayService : Service() {
     private val binder =
         object : IBindXService.Stub() {
             override fun getServiceVersion(): Int = 1
+
+            override fun registerSession(requestedModalities: List<String>?) {
+            }
 
             override fun hasCapability(
                 modality: String,
@@ -68,13 +71,14 @@ class CloudGatewayService : Service() {
             override fun startAudioStream(
                 request: InferenceRequest,
                 callback: IAudioStreamCallback,
-            ) {
+            ): SharedMemory? {
                 callback.onError(501, "Audio streaming not supported via Cloud Gateway")
+                return null
             }
 
-            override fun streamAudioChunk(
+            override fun advanceAudioWritePointer(
                 requestId: String,
-                chunk: AudioChunk,
+                bytesWritten: Long,
             ) {
             }
 

@@ -251,32 +251,42 @@ internal object TestControlAudioProbes {
                 }
 
                 val service = serviceBinder!!
-                service.startAudioStream(request, callback)
-
-                val chunkSize = 3200
-                var offset = 0
-                var seq = 0L
-                val maxChunks = intent.getIntExtra("max_chunks", 100)
-                val chunkIntervalMs = intent.getLongExtra("chunk_interval_ms", 20L)
-
-                while (offset < pcmBytes.size && seq < maxChunks) {
-                    val end = (offset + chunkSize).coerceAtMost(pcmBytes.size)
-                    val chunkData = pcmBytes.copyOfRange(offset, end)
-                    val isLast = (end >= pcmBytes.size) || (seq + 1L >= maxChunks)
-                    val chunk = org.bindx.core.AudioChunk(
-                        pcmData = chunkData,
-                        isLast = isLast,
-                        sequenceNumber = seq++,
-                        timestampMs = System.currentTimeMillis(),
-                    )
-                    service.streamAudioChunk(requestId, chunk)
-                    offset = end
-                    if (chunkIntervalMs > 0L) {
-                        kotlinx.coroutines.delay(chunkIntervalMs)
-                    }
+                val memory = service.startAudioStream(request, callback)
+                if (memory == null) {
+                    Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Null SharedMemory returned from startAudioStream")
+                    app.unbindService(conn)
+                    return@launch
                 }
+                val mapped = org.bindx.core.AudioRingMemoryHelper.mapReadWrite(memory)
+                var seq = 0L
+                try {
+                    val chunkSize = 3200
+                    var offset = 0
+                    var bytesWritten = 0L
+                    val maxChunks = intent.getIntExtra("max_chunks", 100)
+                    val chunkIntervalMs = intent.getLongExtra("chunk_interval_ms", 20L)
 
-                service.endAudioStream(requestId)
+                    while (offset < pcmBytes.size && seq < maxChunks) {
+                        val end = (offset + chunkSize).coerceAtMost(pcmBytes.size)
+                        val chunkData = pcmBytes.copyOfRange(offset, end)
+                        bytesWritten = org.bindx.core.AudioRingMemoryHelper.writeCircular(
+                            buffer = mapped.byteBuffer,
+                            pcmData = chunkData,
+                            writeOffset = bytesWritten,
+                        )
+                        service.advanceAudioWritePointer(requestId, bytesWritten)
+                        seq++
+                        offset = end
+                        if (chunkIntervalMs > 0L) {
+                            kotlinx.coroutines.delay(chunkIntervalMs)
+                        }
+                    }
+
+                    service.endAudioStream(requestId)
+                } finally {
+                    try { mapped.close() } catch (_: Exception) {}
+                    org.bindx.core.AudioRingMemoryHelper.discard(memory)
+                }
 
                 val finished = completionLatch.await(30, java.util.concurrent.TimeUnit.SECONDS)
                 try {

@@ -2,6 +2,7 @@ package org.bindx.runtime.service
 
 import android.content.Context
 import android.os.IBinder
+import android.os.SharedMemory
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -15,7 +16,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.bindx.core.AudioChunk
+import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.InferenceRequest
@@ -30,7 +31,8 @@ import org.bindx.runtime.security.AppAuthenticator
 import org.json.JSONObject
 
 /**
- * Lane 4 audio ingress. PCM stays in this process only for the Room/WAV audit.
+ * Lane 4 audio ingress. Audio samples are streamed via SharedMemory circular ring buffer.
+ * PCM stays in this process only for the Room/WAV audit (when voice retention is enabled).
  * Sherpa runs in `:inference_worker`.
  */
 class AudioStreamHandler(
@@ -43,7 +45,6 @@ class AudioStreamHandler(
 ) {
     companion object {
         private const val TAG = "AudioStreamHandler"
-        private const val CHUNK_QUEUE_CAPACITY = 128
     }
 
     private val app by lazy { context.applicationContext as BindXApplication }
@@ -56,9 +57,12 @@ class AudioStreamHandler(
         var appInfo: AuthorizedApp? = null,
         val callback: IAudioStreamCallback,
         val startTimeMs: Long,
-        val chunkChannel: Channel<AudioChunk>,
+        val audioMemory: SharedMemory,
+        val mappedBuffer: AudioRingMemoryHelper.MappedBuffer,
+        val pointerChannel: Channel<Long>,
         val pcmOutputStream: ByteArrayOutputStream,
         var totalBytesReceived: Long = 0L,
+        var totalBytesRead: Long = 0L,
         var chunkCount: Int = 0,
         var lastPartial: String = "",
         val deathRecipient: IBinder.DeathRecipient,
@@ -71,7 +75,7 @@ class AudioStreamHandler(
         callingUid: Int,
         request: InferenceRequest,
         callback: IAudioStreamCallback,
-    ) {
+    ): SharedMemory {
         val deathRecipient = IBinder.DeathRecipient {
             Log.w(TAG, "Audio stream caller died for requestId: ${request.requestId}")
             cancelAudioStream(request.requestId)
@@ -81,7 +85,9 @@ class AudioStreamHandler(
         } catch (e: Exception) {
             Log.w(TAG, "Failed to link death recipient: ${e.message}")
         }
-        val channel = Channel<AudioChunk>(capacity = CHUNK_QUEUE_CAPACITY)
+        val audioMemory = AudioRingMemoryHelper.createRegion()
+        val mapped = AudioRingMemoryHelper.mapReadWrite(audioMemory)
+        val pointerChannel = Channel<Long>(capacity = Channel.UNLIMITED)
         val session = ActiveAudioSession(
             requestId = request.requestId,
             sessionId = request.sessionId ?: "",
@@ -89,7 +95,9 @@ class AudioStreamHandler(
             appInfo = null,
             callback = callback,
             startTimeMs = System.currentTimeMillis(),
-            chunkChannel = channel,
+            audioMemory = audioMemory,
+            mappedBuffer = mapped,
+            pointerChannel = pointerChannel,
             pcmOutputStream = ByteArrayOutputStream(),
             deathRecipient = deathRecipient,
             bargeConfirm = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
@@ -149,17 +157,18 @@ class AudioStreamHandler(
                 cancelAudioStream(request.requestId)
             }
         }
+        return audioMemory
     }
 
-    fun handleAudioChunk(requestId: String, chunk: AudioChunk) {
+    fun handleAdvanceAudioWritePointer(requestId: String, bytesWritten: Long) {
         val session = activeSessions[requestId]
         if (session == null) {
-            Log.w(TAG, "streamAudioChunk received for unknown or closed session: $requestId")
+            Log.w(TAG, "advanceAudioWritePointer received for unknown or closed session: $requestId")
             return
         }
-        val result = session.chunkChannel.trySend(chunk)
+        val result = session.pointerChannel.trySend(bytesWritten)
         if (result.isFailure) {
-            Log.w(TAG, "Audio chunk buffer full or closed for requestId: $requestId (dropped=${result.isClosed})")
+            Log.w(TAG, "Audio pointer buffer full or closed for requestId: $requestId (dropped=${result.isClosed})")
         }
     }
 
@@ -169,7 +178,7 @@ class AudioStreamHandler(
             Log.w(TAG, "endAudioStream received for unknown session: $requestId")
             return
         }
-        session.chunkChannel.close()
+        session.pointerChannel.close()
     }
 
     fun cancelAudioStream(requestId: String) {
@@ -178,12 +187,17 @@ class AudioStreamHandler(
             session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
         } catch (_: Exception) {
         }
-        session.chunkChannel.close()
+        session.pointerChannel.close()
         try {
             app.workerProcessManager.getWorker()?.cancel(requestId)
         } catch (_: Exception) {
         }
         session.workerJob?.cancel()
+        try {
+            session.mappedBuffer.close()
+        } catch (_: Exception) {
+        }
+        AudioRingMemoryHelper.discard(session.audioMemory)
         Log.i(TAG, "Cancelled audio stream session: $requestId")
     }
 
@@ -227,16 +241,25 @@ class AudioStreamHandler(
             } catch (_: Exception) {
             }
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
-            worker.startAudioSession(request, workerCallback)
-            for (chunk in session.chunkChannel) {
-                val pcmBytes = chunk.pcmData
-                if (pcmBytes.isNotEmpty()) {
-                    session.totalBytesReceived += pcmBytes.size
-                    session.chunkCount++
-                    if (session.retainVoice) session.pcmOutputStream.write(pcmBytes)
+            worker.startAudioSession(request, session.audioMemory, workerCallback)
+            for (bytesWritten in session.pointerChannel) {
+                val available = (bytesWritten - session.totalBytesRead).toInt()
+                if (available <= 0) continue
+                session.totalBytesReceived = bytesWritten
+                session.chunkCount++
+                if (session.retainVoice) {
+                    val temp = ByteArray(available)
+                    AudioRingMemoryHelper.readCircular(
+                        buffer = session.mappedBuffer.byteBuffer,
+                        dest = temp,
+                        destOffset = 0,
+                        length = available,
+                        readOffset = session.totalBytesRead,
+                    )
+                    session.pcmOutputStream.write(temp)
                 }
-                worker.pushAudioChunk(session.requestId, chunk)
-                if (chunk.isLast) break
+                session.totalBytesRead = bytesWritten
+                worker.advanceAudioWritePointer(session.requestId, bytesWritten)
             }
             worker.endAudioSession(session.requestId)
             when (val end = done.await()) {
@@ -289,6 +312,11 @@ class AudioStreamHandler(
                 session.callback.asBinder().unlinkToDeath(session.deathRecipient, 0)
             } catch (_: Exception) {
             }
+            try {
+                session.mappedBuffer.close()
+            } catch (_: Exception) {
+            }
+            AudioRingMemoryHelper.discard(session.audioMemory)
             activeSessions.remove(session.requestId)
         }
     }

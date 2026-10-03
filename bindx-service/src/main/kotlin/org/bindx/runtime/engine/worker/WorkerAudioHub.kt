@@ -1,16 +1,15 @@
 package org.bindx.runtime.engine.worker
 
+import android.os.SharedMemory
 import android.util.Log
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import org.bindx.core.AudioChunk
+import org.bindx.core.AudioRingMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
@@ -33,68 +32,93 @@ internal class WorkerAudioHub(
     private class Session(
         val request: InferenceRequest,
         val callback: IInferenceWorkerCallback,
-        val channel: Channel<AudioChunk>,
+        val audioBuffer: SharedMemory,
+        val mapped: AudioRingMemoryHelper.MappedBuffer,
+        val pointerChannel: Channel<Long>,
         val startedMs: Long,
+        var workerReadOffset: Long = 0L,
         var job: Job? = null,
     )
 
     private val sessions = ConcurrentHashMap<String, Session>()
 
-    fun start(request: InferenceRequest, callback: IInferenceWorkerCallback) {
+    fun start(request: InferenceRequest, audioBuffer: SharedMemory, callback: IInferenceWorkerCallback) {
         val id = request.requestId
         if (id.isNullOrBlank()) {
             try {
                 callback.onError(BindXError.ERROR_INTERNAL, "Audio session is missing a request id.")
             } catch (_: Exception) {
             }
+            AudioRingMemoryHelper.discard(audioBuffer)
             return
         }
-        val channel = Channel<AudioChunk>(capacity = 128)
-        val session = Session(request, callback, channel, System.currentTimeMillis())
+        val mapped = try {
+            AudioRingMemoryHelper.mapReadOnly(audioBuffer)
+        } catch (e: Exception) {
+            Log.e(tag, "Failed to map audioBuffer read-only: ${e.message}", e)
+            try {
+                callback.onError(BindXError.ERROR_INTERNAL, "Failed to map audio ring buffer")
+            } catch (_: Exception) {
+            }
+            AudioRingMemoryHelper.discard(audioBuffer)
+            return
+        }
+        val channel = Channel<Long>(capacity = Channel.UNLIMITED)
+        val session = Session(request, callback, audioBuffer, mapped, channel, System.currentTimeMillis())
         sessions[id] = session
         session.job = scope.launch {
             try {
                 runSession(session)
             } catch (_: CancellationException) {
-                sessions.remove(id)
+                cleanup(session)
             } catch (e: Exception) {
                 Log.e(tag, "audio session failed: ${e.message}", e)
                 try {
                     callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "STT streaming error")
                 } catch (_: Exception) {
                 }
-                sessions.remove(id)
+                cleanup(session)
             }
         }
     }
 
-    fun push(requestId: String?, chunk: AudioChunk?) {
-        if (requestId == null || chunk == null) return
+    fun advanceWritePointer(requestId: String?, bytesWritten: Long) {
+        if (requestId == null) return
         val session = sessions[requestId]
         if (session == null) {
-            Log.w(tag, "audio chunk for unknown session: $requestId")
+            Log.w(tag, "audio write pointer for unknown session: $requestId")
             return
         }
-        val result = session.channel.trySend(chunk)
+        val result = session.pointerChannel.trySend(bytesWritten)
         if (result.isFailure) {
-            Log.w(tag, "audio chunk dropped for $requestId")
+            Log.w(tag, "audio write pointer dropped for $requestId")
         }
     }
 
     fun end(requestId: String?) {
         if (requestId == null) return
-        sessions[requestId]?.channel?.close()
+        sessions[requestId]?.pointerChannel?.close()
     }
 
     fun cancel(requestId: String?) {
         if (requestId == null) return
         val session = sessions.remove(requestId) ?: return
-        session.channel.close()
-        session.job?.cancel()
+        cleanup(session)
     }
 
     fun cancelAll() {
         sessions.keys.toList().forEach { cancel(it) }
+    }
+
+    private fun cleanup(session: Session) {
+        sessions.remove(session.request.requestId)
+        session.pointerChannel.close()
+        session.job?.cancel()
+        try {
+            session.mapped.close()
+        } catch (_: Exception) {
+        }
+        AudioRingMemoryHelper.discard(session.audioBuffer)
     }
 
     private suspend fun runSession(session: Session) {
@@ -106,7 +130,7 @@ internal class WorkerAudioHub(
                 BindXError.ERROR_NOT_FOUND,
                 "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
             )
-            sessions.remove(request.requestId)
+            cleanup(session)
             return
         }
         status(callback, InferenceStatus.LOADING_WEIGHTS, request, System.currentTimeMillis() - session.startedMs)
@@ -116,7 +140,7 @@ internal class WorkerAudioHub(
                 BindXError.ERROR_NOT_FOUND,
                 "No valid Sherpa-ONNX streaming STT model found or model failed to load.",
             )
-            sessions.remove(request.requestId)
+            cleanup(session)
             return
         }
         sherpa().reset()
@@ -124,16 +148,26 @@ internal class WorkerAudioHub(
         var bytes = 0L
         var lastPartial = ""
         var sawPartial = false
-        for (chunk in session.channel) {
-            val pcmBytes = chunk.pcmData
-            if (pcmBytes.isNotEmpty()) {
-                bytes += pcmBytes.size
-                val sampleCount = pcmBytes.size / 2
-                val floats = FloatArray(sampleCount)
-                val buffer = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN)
-                for (i in 0 until sampleCount) {
-                    floats[i] = buffer.short / 32768.0f
+        try {
+            for (bytesWritten in session.pointerChannel) {
+                var available = (bytesWritten - session.workerReadOffset).toInt()
+                if (available <= 0) continue
+                if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
+                    Log.w(tag, "Audio ring buffer overrun: skipping ${available - AudioRingMemoryHelper.BUFFER_SIZE} bytes")
+                    session.workerReadOffset = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
+                    available = AudioRingMemoryHelper.BUFFER_SIZE
                 }
+                // Samples must be 16-bit aligned
+                val alignedBytes = available - (available % 2)
+                if (alignedBytes <= 0) continue
+
+                val (floats, newReadOffset) = AudioRingMemoryHelper.readCircularToFloats(
+                    buffer = session.mapped.byteBuffer,
+                    readOffset = session.workerReadOffset,
+                    length = alignedBytes,
+                )
+                session.workerReadOffset = newReadOffset
+                bytes += alignedBytes
                 sherpa().feedPcm(floats)
                 val partial = sherpa().getPartial().trim()
                 if (partial.isNotEmpty() && partial != lastPartial) {
@@ -149,28 +183,28 @@ internal class WorkerAudioHub(
                     }
                 }
             }
-            if (chunk.isLast) break
+            sherpa().inputFinished()
+            val transcript = sherpa().getPartial().trim()
+            val durationMs = (System.currentTimeMillis() - session.startedMs).coerceAtLeast(1L)
+            val promptTokens = (bytes / 32000L).toInt().coerceAtLeast(1)
+            val completionTokens = (transcript.length / 4).coerceAtLeast(1)
+            val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
+                request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
+            val route = if (barge) "Sherpa-ONNX Streaming STT [barge-confirm]" else "Sherpa-ONNX Streaming STT"
+            status(callback, InferenceStatus.IDLE, request, durationMs)
+            val audit = JSONObject()
+                .put("responseText", transcript)
+                .put("promptTokens", promptTokens)
+                .put("completionTokens", completionTokens)
+                .put("route", route)
+                .toString()
+            try {
+                callback.onExecutionFinished(0, promptTokens, durationMs, audit)
+            } catch (_: Exception) {
+            }
+        } finally {
+            cleanup(session)
         }
-        sherpa().inputFinished()
-        val transcript = sherpa().getPartial().trim()
-        val durationMs = (System.currentTimeMillis() - session.startedMs).coerceAtLeast(1L)
-        val promptTokens = (bytes / 32000L).toInt().coerceAtLeast(1)
-        val completionTokens = (transcript.length / 4).coerceAtLeast(1)
-        val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
-            request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
-        val route = if (barge) "Sherpa-ONNX Streaming STT [barge-confirm]" else "Sherpa-ONNX Streaming STT"
-        status(callback, InferenceStatus.IDLE, request, durationMs)
-        val audit = JSONObject()
-            .put("responseText", transcript)
-            .put("promptTokens", promptTokens)
-            .put("completionTokens", completionTokens)
-            .put("route", route)
-            .toString()
-        try {
-            callback.onExecutionFinished(0, promptTokens, durationMs, audit)
-        } catch (_: Exception) {
-        }
-        sessions.remove(request.requestId)
     }
 
     private fun resolveDir(preferredModelId: String?): File? {

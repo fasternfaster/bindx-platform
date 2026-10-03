@@ -15,8 +15,7 @@ import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import org.bindx.core.AudioChunk
+import android.os.SharedMemory
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
@@ -221,13 +220,13 @@ class BindXService : Service() {
             }
         }
 
-        override fun startAudioStream(request: InferenceRequest, callback: IAudioStreamCallback) {
+        override fun startAudioStream(request: InferenceRequest, callback: IAudioStreamCallback): SharedMemory {
             val callingUid = Binder.getCallingUid()
-            audioStreamHandler.handleStartAudioStream(callingUid, request, callback)
+            return audioStreamHandler.handleStartAudioStream(callingUid, request, callback)
         }
 
-        override fun streamAudioChunk(requestId: String, chunk: AudioChunk) {
-            audioStreamHandler.handleAudioChunk(requestId, chunk)
+        override fun advanceAudioWritePointer(requestId: String, bytesWritten: Long) {
+            audioStreamHandler.handleAdvanceAudioWritePointer(requestId, bytesWritten)
         }
 
         override fun endAudioStream(requestId: String) {

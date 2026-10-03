@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import org.bindx.core.AudioChunk
+import android.os.SharedMemory
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -218,17 +218,18 @@ class InferenceWorkerService : Service() {
 
         override fun startAudioSession(
             request: InferenceRequest?,
+            audioBuffer: SharedMemory?,
             callback: IInferenceWorkerCallback?,
         ) {
-            if (request == null || callback == null) {
-                Log.e(tag, "startAudioSession missing request or callback")
+            if (request == null || audioBuffer == null || callback == null) {
+                Log.e(tag, "startAudioSession missing request, audioBuffer or callback")
                 return
             }
-            audio().start(request, callback)
+            audio().start(request, audioBuffer, callback)
         }
 
-        override fun pushAudioChunk(requestId: String?, chunk: AudioChunk?) {
-            audio().push(requestId, chunk)
+        override fun advanceAudioWritePointer(requestId: String?, bytesWritten: Long) {
+            audio().advanceWritePointer(requestId, bytesWritten)
         }
 
         override fun endAudioSession(requestId: String?) {
