@@ -1,122 +1,267 @@
 # Specification: Spoke UX, Observability & Voice Duplex (`SPOKE`)
 
+This document defines the user experience, conversation graph engine, full-duplex VoIP audio pipeline, multi-level audit transparency, and multimodal pipeline interaction models for Spoke applications (e.g., `org.bindx.chat`).
+
+---
+
 ## 1. Conversational UX & State Engine (`SPOKE-01`, `SPOKE-02`)
-*   **Tree-Based Branching (`SPOKE-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1) `ConversationTree` maintains conversational turns as non-linear graphs. Every message is a `MessageNode` containing `nodeId`, `parentId`, and `childrenIds`. Editing an earlier prompt creates an alternative branch without destroying subsequent history. Branch points display an inline switcher (`< N / M >`) on assistant turns for seamless branch navigation.
-*   **Text Selection & Clipboard Action (`SPOKE-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2) Message bubble specifications for both user and assistant turns mandate selectable spans across transcripts, code blocks, and conversation inspector entries to ensure users can highlight, select, and copy arbitrary text fragments directly.
-    *   **Invisible Multi-Bubble Conversational Attribution & Gated Selection (`SPOKE-01.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-1) Chat bubble UI must never display "User:" or model attribution labels on screen. When text selection spans across multiple distinct bubbles, clipboard serialization automatically injects `"User:"` or `"<model name>:"` line headers before each turn chunk (separated by `\n\n`). When selecting within a single bubble, text is copied raw without any injected attribution. Collapsed secondary content (such as thinking traces or voice chips) is gated inside `DisableSelection` to prevent accidental inclusion in drag selections, while expanded details remain selectable.
-    *   **Full Conversation Scrolled Selection Retention (`SPOKE-01.2.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-2) Transcript rendering maintains active turns in composition (via scrollable column layout) so that selection ranges and handles persist without being cleared or dropped when scrolled off-screen, enabling full-conversation drag or "Select All" actions. The bottom action bar (`ChatInputDock`) is anchored via `Scaffold(bottomBar = { ... })` with IME and navigation bar insets, ensuring persistent docking that cannot be displaced by transcript expansion or scrolling.
-*   **Drawer Session Actions (Ellipsis Menu & Full Transcript Copy) (`SPOKE-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-3) In the Spoke Chat session drawer, individual Edit and Delete action buttons are consolidated into an overflow ellipsis (`...`) popup menu offering **"Copy all text"**, **"Rename"**, and **"Delete"**. Tapping "Copy all text" extracts the full active conversation branch, formats each turn with speaker attribution (`User:` / `<model name>:`), and copies it to the system clipboard with toast confirmation.
-*   **Pure Kotlin Syntax Highlighter (`SPOKE-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-1) `SyntaxHighlighter` tokenizes 18+ programming languages (Kotlin, Java, Python, JavaScript, TypeScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` with `SpanStyle` styling using the VS Code Dark+ color palette. Rendered inside rounded code cards with language badges, 1-tap clipboard copy, and horizontal scrolling.
-*   **Markdown Heading Theming (`###` Dark Mode Fix) (`SPOKE-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-2) `MarkdownText` heading styles (`#`, `##`, `###`) must inherit `MaterialTheme.colorScheme.onSurface` (or explicitly set to `#E0E0E0` / `#FFFFFF` in dark themes) rather than defaulting to hardcoded black or un-themed colors, preventing contrast failures in dark mode.
-*   **Context Speedometer Real-Time Gauge (`SPOKE-02.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-3) Displays real-time token utilization against the active context limit (`maxContextTokens`), triggering a visual warning at > 70% capacity.
-*   **Inference-Driven Context Compaction (`SPOKE-02.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-4) Tapping the gauge executes semantic compression: replacing naive string truncation or heuristic clipping with an explicit on-device inference prompt (`prompt = "Summarize the preceding conversation into a dense memory anchor..."`). The resulting summary replaces older turns as the `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming 80%+ context headroom.
-*   **Greeting & Name Formatting (`SPOKE-02.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-5) Header greeting template logic parses the user profile display name cleanly without appending possessive apostrophes (e.g., render `"Good morning, Lev"` instead of `"Good morning, Lev's"`). Users can customize their preferred name via a subtle ellipsis overflow menu on the greeting header ("Edit name" dialog: *"What should Spoke Chat call you?"*), persisting locally in `spoke_chat_prefs` without requiring account access or contact permissions. Reverting to device name is supported.
-*   **Welcome Gradient & Pulse Animation (`SPOKE-02.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-6) The idle Spoke Chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with a subtle entrance pulse animation on initial app launch. Upon dispatching the first message, it animates smoothly back to solid neutral dark/black (`#121212`).
-*   **Badge Pruning & Decluttering (`SPOKE-02.7`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-7) Standardizes and reduces chip clutter above the message composer. Retains only primary session state (active model chip and voice status); prunes secondary runtime metadata chips into an expandable info row.
-*   **Continuous Voice HUD (`SPOKE-02.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-8) Full-screen dynamic sinusoidal multi-layer waveform rendered in Jetpack Compose `Canvas` reacting in real time to microphone RMS amplitude.
+
+### 1.1 Non-Linear Tree Branching (`SPOKE-01.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1)
+Conversations are modeled as acyclic directed trees rather than flat linear lists:
+*   **Data Structure:** Every turn is a `MessageNode(nodeId, parentId, childrenIds, role, content, metadata)`.
+*   **Non-Destructive Edits:** Editing an earlier prompt creates a new sibling fork under the same `parentId`, leaving the original branch intact.
+*   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
+
+```mermaid
+graph TD
+    Node1["Node 1: User Prompt"] --> Node2["Node 2: Assistant Reply A"]
+    Node1 --> Node3["Node 3: Assistant Reply B (Forked Edit)"]
+    Node2 --> Node4["Node 4: User Follow-up A"]
+    Node3 --> Node5["Node 5: User Follow-up B"]
+```
+
+### 1.2 Text Selection & Conversational Attribution (`SPOKE-01.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2)
+*   **Universal Selection Container (`SPOKE-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2) Message bubbles across transcripts, code cards, and inspector panels wrap selectable spans inside Compose `SelectionContainer` so users can highlight, select, and copy arbitrary text fragments directly.
+*   **Gated Drag Attribution (`SPOKE-01.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-1)
+    *   **Visual Purity:** Chat bubbles never display `"User:"` or model attribution names on-screen.
+    *   **Multi-Bubble Drag Serialization:** Dragging selection across multiple distinct bubbles injects conversational speaker headers (`"User:"` or `"<model name>:"`) before each turn chunk, separated by `\n\n`.
+    *   **Single-Bubble Copy:** Selecting text inside a single bubble copies raw text without injected speaker headers.
+    *   **Collapsible Content Protection:** Collapsed secondary elements (such as thinking blocks or audio badges) are wrapped in `DisableSelection` to prevent accidental inclusion during drag gestures; expanded elements remain selectable.
+*   **Scrolled Selection Retention (`SPOKE-01.2.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-2-2) Active transcript items remain in composition via scrollable layouts so active selection handles persist without being cleared or dropped when scrolled off-screen. The `ChatInputDock` is anchored via `Scaffold(bottomBar = { ... })` with IME and navigation insets, preventing displacement by scrolling or keyboard appearance.
+*   **Drawer Session Actions (`SPOKE-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-3) In the Spoke Chat session drawer, individual actions are consolidated into an overflow ellipsis (`...`) popup menu offering **"Copy all text"**, **"Rename"**, and **"Delete"**. Tapping "Copy all text" serializes the full active branch with conversational speaker attribution (`User:` / `<model name>:`) to the system clipboard with toast confirmation.
+
+### 1.3 UI Components & Theme Styling (`SPOKE-02.1`..`SPOKE-02.8`)
+*   **Pure Kotlin Syntax Highlighter (`SPOKE-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-1) High-performance lexer tokenizes 18+ programming languages (Kotlin, Java, Python, TypeScript, JavaScript, C, C++, Rust, Go, SQL, Bash, HTML, XML, CSS, JSON, YAML, Swift, Ruby, PHP) into Compose `AnnotatedString` using the VS Code Dark+ color palette, complete with language badges, 1-tap clipboard copy, and horizontal scrolling.
+*   **Markdown Heading Theming (`SPOKE-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-2) `MarkdownText` heading styles (`#`, `##`, `###`) inherit `MaterialTheme.colorScheme.onSurface` (or explicitly `#E0E0E0` / `#FFFFFF` in dark mode) to avoid contrast drops or hardcoded black text on dark backgrounds.
+*   **Context Speedometer Gauge (`SPOKE-02.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-3) Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity.
+*   **Inference-Driven Context Compaction (`SPOKE-02.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-4) Tapping the gauge triggers semantic compaction: replacing naive truncation with an on-device inference prompt (`prompt = "Summarize the preceding conversation into a dense memory anchor..."`) that summarizes ancestral history into a dense `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming $\ge 80\%$ context headroom without hard clipping.
+*   **Header Greeting & Name Preferences (`SPOKE-02.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-5) Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Lev"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
+*   **Welcome Ambient Gradient (`SPOKE-02.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-6) Idle chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with an entrance pulse animation, fading smoothly to neutral dark (`#121212`) when the first turn starts.
+*   **Badge Pruning & Decluttering (`SPOKE-02.7`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-7) Chips above the message composer retain only primary session state (active model chip and voice status); secondary runtime metadata moves into an expandable drawer/info row.
+*   **Continuous Voice Waveform Canvas (`SPOKE-02.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-8) Full-screen dynamic sinusoidal multi-layer waveform rendered in Compose `Canvas` reacting in real-time to microphone RMS amplitude.
 
 ---
 
 ## 2. 3-Level Conversation Inspector (`SPOKE-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03)
-BindX provides a chat-first 3-level audit inspection interface:
-*   **Level 1 & Level 2 App Rollup Table & Session Browser (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Collapsible card of connected applications sorted by recent activity (message counts, sessions, last used, granted modalities), with visual conversation sessions and the **launching app's launcher icon**.
-    *   **Inspector Session Counting & Identification (`SPOKE-03.1.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) The Conversation Inspector card header displays total session count across connected applications (`"X sessions across Y apps"`). Within the session browser, each session is an identifiable, individually collapsible section preserving its session name, start timestamp, session ID, and turn counts. In the collapsed state, the session name is displayed as a single-line truncated preview; when expanded, it renders the full untruncated session title across multiple lines without displacing metadata badges or action controls.
-*   **Level 3 (Chat-First Transcript) (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2)
-    *   `TEXT_LLM` is the primary transcript spine (user and assistant bubbles).
-    *   Consecutive TTS sentence chunks attach directly to the related assistant text bubble (same `sessionId`).
-    *   STT attaches as optional preceding voice metadata on user turns.
-    *   **Filter Chips:** Single row for **Think** (`#FFD54F`), **System** (`#80D8FF`), and **Voice** (`#81C784`). Selected chip hides that layer.
-    *   **Voice OFF (Default):** Hides all TTS/STT text chrome (model tags, timing panels). **Speak and replay controls remain permanently visible** on turns with attached audio.
-    *   **Voice ON:** Expands all TTS/STT details (full spoken chunk text, file paths, duration, tokens/sec).
-    *   **Speak Controls Always Visible:** Play, pause, and restart controls for attached audio must never be hidden by filter toggles.
-    *   **Session System Prompt Deduplication (`SPOKE-03.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) When consecutive turns within an audited session share an unchanged system prompt, the system instructions chip is suppressed on subsequent turns to reduce visual clutter.
-*   **Model Loading & Swap Latency Metrics (`SPOKE-03.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-3) In Level 3 Turn Audit stats, when an inference request incurs a cold model load or engine reload (modality switch, delegate swap), report cold load and display load duration separately from generation (e.g., `Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). **tok/s uses generation time only** (excludes model load). TTFT is generation-relative (first token after generate starts). Hub emits `<!--bindx:perf load_ms=… gen_ms=… ttft_ms=…-->`; Spoke strips it from bubble text. Room time-series graphs remain Future (`SPOKE-08.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) / `ENG-13`).
-*   **Selectable Inspector Transcript (`SPOKE-03.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4) Raw prompt, token breakdown, and debug JSON views in the Inspector wrap contents in selectable containers for easy debugging copy-paste. In Level 3 Turn Audit, expanded thinking and voice details participate in selection, whereas collapsed chips are excluded via `DisableSelection`. Multi-turn selection applies conversational speaker attribution headers upon clipboard copy.
-    *   **Cross-Session Selection & Attribution (`SPOKE-03.4.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4-1) Single-session copy retains conversational speaker attribution (`User:\n...\n\n<Model Name>:\n...`). Copying a whole session or dragging selection across multiple sessions injects session boundary headers with the full untruncated session title (`Session: <name> (ID: <id>, <timestamp>)`) before each session's turns. Duplicate card-level copy buttons are removed in favor of a single copy button per session.
-*   **Inspector Audio Hint Regex (`SPOKE-03.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-5) STT audit entries format as `[WAV Audio: N bytes, file: /data/user/0/.../stt_audio/...wav]`. Path extraction regexes must skip the space after `file:` so the Inspector resolves the WAV path and shows the replay button.
-*   **Mic Exclusivity Rule & Platform Turn Logging (`SPOKE-03.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-6) Client apps must never open a parallel `AudioRecord` while Android's `SpeechRecognizer` is listening (competing capture steals the hardware mic and breaks recognition). Platform turns log transcripts via `HubClient.recordSpokeAudit`.
-*   **Inspector Image Generation Settings Disclosure (`SPOKE-03.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8) For `TEXT_TO_IMAGE` / image-generation turns, Hub persists the **applied** (resolved) diffusion parameter bag on the audit row and Level 3 Turn Audit shows an **Image settings** panel with every model setting and flag that mattered for that generation: resolved steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and effective sample size (fixed 512×512 on current QNN/SD path), alongside existing preview metrics (dimensions/size/duration). Values are what Hub actually ran after App→Hub / Important! resolution — not the raw ask.
 
-*   **Image Panel Details Chevron (`SPOKE-03.9`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9) Generated and user-uploaded image panels in Spoke Chat and BindX Inspector expose a details chevron. Generated images show the applied diffusion settings (same resolved bag as `SPOKE-03.8` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8): steps, CFG scale, seed, negative prompt, `inspectAllSteps`, size). User-uploaded images show source (Camera vs Gallery/Files) and folder/file name when known. Image preview slots use a fixed-size placeholder while the bitmap loads so the transcript does not jump.
+BindX provides a chat-first 3-level audit inspection interface to inspect privacy, latency, and tokens:
 
+```
+┌────────────────────────────────────────────────────────┐
+│ Level 1: App Rollup Table                              │
+│ Connected apps, permissions, session counts, icons     │
+├────────────────────────────────────────────────────────┤
+│ Level 2: Session Browser                               │
+│ Collapsible sessions, timestamps, IDs, turn counts     │
+├────────────────────────────────────────────────────────┤
+│ Level 3: Turn Audit & Chat-First Transcript            │
+│ LLM Spine, TTFT/TPS metrics, Think tags, Audio links   │
+└────────────────────────────────────────────────────────┘
+```
+
+### 2.1 Level 1 & 2: App Rollup Table & Session Browser (`SPOKE-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1)
+*   **App Rollup Table (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Displays connected applications sorted by activity, surfacing launcher icons, message counts, session counts, granted modalities, and last-used timestamps.
+*   **Session Identification (`SPOKE-03.1.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) Header reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying name, start time, ID, and turn counts. In the collapsed state, the title is displayed as a single-line truncated preview; when expanded, it renders the full untruncated session title across multiple lines without displacing badges or action controls.
+
+### 2.2 Level 3: Turn Audit Transcript & Filtering (`SPOKE-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2)
+*   **Primary Spine (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) `TEXT_LLM` bubbles form the transcript spine. Consecutive TTS audio chunks attach directly to the related assistant bubble (`sessionId`); STT attaches as preceding voice metadata on user turns.
+*   **Layer Filter Chips:**
+    *   **Think Chip (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
+    *   **System Chip (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1)).
+    *   **Voice Chip (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
+*   **Permanent Playback Controls:** Play, pause, and restart controls for attached audio are never hidden by filter chips.
+*   **Session System Prompt Deduplication (`SPOKE-03.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) When consecutive turns within an audited session share an unchanged system prompt, the system instructions chip is suppressed on subsequent turns to reduce visual clutter.
+*   **Model Loading vs. Generation Latency (`SPOKE-03.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-3) Displays cold model load duration separately from generation (e.g., `Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). Generation tok/s excludes load duration. TTFT is generation-relative. Wire markers `<!--bindx:perf load_ms=… gen_ms=… ttft_ms=…-->` are stripped from chat bubbles. Room time-series graphs remain Future (`SPOKE-08.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) / `ENG-13`).
+*   **Transcript Container Selection (`SPOKE-03.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4) Raw prompts, token breakdowns, and debug JSON are selectable in `SelectionContainer`. Expanded thinking and voice details participate in selection, while collapsed chips are excluded via `DisableSelection`. Multi-turn selection applies conversational speaker attribution headers upon clipboard copy.
+*   **Cross-Session Selection Attribution & Single Copy Button (`SPOKE-03.4.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4-1) Single-session copy retains conversational speaker attribution (`User:\n...\n\n<Model Name>:\n...`). Copying across session boundaries injects headers with the full session title: `Session: <name> (ID: <id>, <timestamp>)`. Duplicate card-level copy buttons are removed in favor of a single copy button per session.
+*   **Audio Hint Path Extraction (`SPOKE-03.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-5) Regex parser matches `[WAV Audio: N bytes, file: /data/.../stt_audio/...wav]`, explicitly skipping leading whitespace after `file:` to resolve audio files and bind the replay button.
+*   **Mic Exclusivity Rule (`SPOKE-03.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-6) Client applications must never open an `AudioRecord` instance while Android's `SpeechRecognizer` is active (competing capture steals hardware mic). Platform turns log transcripts via `HubClient.recordSpokeAudit()`.
+*   **Composer Long-Press Paste Support (`SPOKE-03.7`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-7) Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
+
+### 2.3 Image Parameter Disclosure & Chevron Panels (`SPOKE-03.8`, `SPOKE-03.9`)
+*   **Applied Diffusion Settings Disclosure (`SPOKE-03.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8) For `TEXT_TO_IMAGE` turns, the Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (fixed 512×512 on current QNN/SD), reflecting post-Hub governance values (not raw ask).
+*   **Image Panel Details Chevron (`SPOKE-03.9`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9) Generated and user-uploaded image panels in Spoke Chat and BindX Inspector expose a details chevron. Generated panels show applied diffusion parameters. User-uploaded panels show image source (Camera vs. Gallery) and folder/filename. Loading preview placeholders use fixed bounding boxes to prevent layout shifts.
 
 ---
 
 ## 3. Full-Duplex VoIP Audio Architecture & Barge-In (`SPOKE-04`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)
+
 Standard Android `TextToSpeech` and `SpeechRecognizer` hide the internal audio pipeline, making reliable acoustic echo cancellation (AEC) and barge-in impossible. BindX models interactive voice as a real-time VoIP connection to an on-device brain:
 
+```mermaid
+flowchart TD
+    subgraph AudioOutput["Audio Output Pipeline"]
+        Synth["Piper TTS Engine (Raw PCM)"] --> AudioTrack["AudioTrack (USAGE_VOICE_COMMUNICATION)"]
+        AudioTrack --> Speaker["Speakerphone / Headset"]
+    end
+
+    subgraph AudioInput["Audio Input Pipeline"]
+        Mic["Microphone"] --> AudioRecord["AudioRecord (16 kHz Linear Mono)"]
+        AudioRecord --> AEC["Hardware AcousticEchoCanceler (AEC)"]
+    end
+
+    AudioTrack -.->|"Hardware Reference Loop (shared audioSessionId)"| AEC
+    AEC --> PostAEC["Clean Post-AEC PCM Stream"]
+
+    subgraph DecisionGating["Barge-In Decision Logic"]
+        PostAEC --> Transient["Transient Suppression Gate<br/>(Ignore first 150-250ms of playback)"]
+        Transient --> Silero["Silero VAD (v5 ONNX)"]
+        Silero --> EnergyGate["Sustained Speech Gate<br/>(200-300ms continuous energy)"]
+    end
+
+    EnergyGate -->|"Barge-In Trigger"| Interrupt["Flush AudioTrack Buffer<br/>Cancel LLM Token Stream<br/>Reset STT State -> LISTENING"]
+    PostAEC -->|"Active Speech PCM"| Lane4["Lane 4 Audio Chunk Stream (Sherpa STT)"]
 ```
-Speaker -> AudioTrack (USAGE_VOICE_COMMUNICATION) -- Hardware Reference Loop --+
-|                                                                              |
-Mic -> AudioRecord (VOICE_COMMUNICATION, 16kHz mono) -> Hardware AEC <---------+
-|
-+--> Silero VAD (Post-AEC) -> Barge-In Trigger (Cancels TTS & LLM instantly)
-+--> Streaming STT (Sherpa Zipformer) -> LLM -> Splitter -> Streaming TTS
-```
 
-> **Diagram Alt-Text:**  
-> VoIP full-duplex audio loop. Speaker output from AudioTrack feeds into hardware echo canceler as reference. Microphone input is cleaned by AEC, directed to Silero VAD for barge-in detection, and streamed to Sherpa-ONNX STT while the mic remains continuously open.
+### 3.1 Session Pairing & Routing Protocol (`SPOKE-04.1`, `SPOKE-04.2`)
+*   **Audio Mode:** Set `AudioManager.mode = MODE_IN_COMMUNICATION` and `speakerphoneOn = true` (or route to SCO/headset).
+*   **Focus:** Acquire audio focus using `USAGE_VOICE_COMMUNICATION`.
+*   **Session Pairing (`SPOKE-04.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1) Pair `AudioRecord` (16 kHz mono) and `AudioTrack` with an identical `audioSessionId`.
+*   **Hardware DSP Attachment (`SPOKE-04.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-2) Attach system `AcousticEchoCanceler` and `NoiseSuppressor` to the shared session ID.
+*   **Direct Synthesis Playback:** Synthesized BindX TTS plays as raw PCM written directly to the paired `AudioTrack`. Platform `android.speech.tts.TextToSpeech` is always a row in `SPOKE-07.15` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-15), playing only when selected.
+*   **Sample Rate Matching:** Maintain identical 16 kHz sample rates across input and output. Rebuild the audio session upon routing changes (e.g., speaker to Bluetooth).
+*   **Continuous Mic Capture:** Never stop or pause `AudioRecord` when TTS begins playback; stopping capture destabilizes hardware echo cancellation reference loops.
+*   **Software Fallback:** If hardware AEC is unavailable, route playback PCM into WebRTC AEC3.
+*   **Architectural Dependency (`ENG-03`, `IPC-04`):** The VoIP AEC pipeline is tightly coupled to the streaming STT loop to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
+*   **Replay Isolation:** Tapping the speaker icon on chat transcript cards executes one-shot playback; it remains completely isolated from the duplex VoIP state machine.
+*   **Acoustic Isolation Requirement:** Hardware AEC must achieve $\ge 15\text{ dB}$ attenuation on physical devices. Emulators lack physical acoustic coupling and typically report `AcousticEchoCanceler.isAvailable() == false`, requiring graceful fallback testing on emulator and acoustic isolation verification on physical hardware.
+*   **Deferred Numeric Gate:** `TEST_AEC_ECHO_ISOLATION` attach path is verified on SM-S938U; measured `deltaDb>=15` remains open and is carried to Sprint 15.
 
-### Audio Initialization & Routing Protocol (`SPOKE-04.1`, `SPOKE-04.2`)
-1.  Set `AudioManager.mode = MODE_IN_COMMUNICATION` and enable `speakerphoneOn = true` (or route to headset).
-2.  Acquire audio focus using `USAGE_VOICE_COMMUNICATION`.
-3.  Pair `AudioRecord` and `AudioTrack` using the identical `audioSessionId` (`SPOKE-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1)).
-4.  Attach system `AcousticEchoCanceler` and `NoiseSuppressor` directly to that shared session ID (`SPOKE-04.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-2)).
-5.  When the selected speech-out model is a BindX voice, synthesized TTS plays as raw PCM written to that `AudioTrack`. Platform `android.speech.tts.TextToSpeech` is always a speech-out row in `SPOKE-07.15` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-15), including when a BindX voice is installed. It plays only when that row is selected.
-6.  Maintain identical 16 kHz sample rates across input and output. Rebuild the audio session upon routing changes (e.g. speaker to Bluetooth).
-7.  **Never stop or restart `AudioRecord` when TTS begins playback.** Stopping capture destabilizes hardware echo cancelers.
-8.  *Software Fallback:* If hardware AEC is unavailable on budget chipsets, route the playback PCM into WebRTC AEC3.
-9.  *Architectural Dependency (`ENG-03`, `IPC-04`):* The VoIP AEC pipeline is tightly coupled to the streaming STT loop (Sprint 2) to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
-10. *Transcript Text Replay Isolation:* Clicking the speaker icon on a chat transcript message card performs one-shot audio playback. It is fully isolated from the interactive VoIP duplex session state machine (mic is closed, no duplex state entered).
-11. *Physical Hardware Verification Requirement:* Hardware AEC acoustic isolation ($\ge 15\text{ dB}$ attenuation) requires physical hardware DSP support and must be validated on a physical device. Emulators lack physical acoustic coupling and typically report `AcousticEchoCanceler.isAvailable() == false`, requiring graceful fallback testing on emulator and acoustic isolation verification on physical hardware.
-12. *Deferred numeric gate (non-blocker):* TEST_AEC_ECHO_ISOLATION attach path is verified on SM-S938U; measured `deltaDb>=15` remains open (capture returned silence floor) and is carried to Sprint 15 with Step 2.5.
-
-### Barge-In & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
-*   **Post-AEC VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
-*   **Transient Suppression:** Disregard audio events during the first 150-250ms of TTS playback to prevent acoustic onset false-triggers.
-*   **Sustained Energy Gate:** Require 200-300ms of continuous speech energy before asserting a barge-in event.
-*   **Interrupt Execution:** Instantly flush the `AudioTrack` buffer, cancel the native LLM token generation loop, reset STT state, and transition to `LISTENING`.
-*   **State Machine:** `IDLE -> LISTENING -> THINKING -> SPEAKING`. Single generation counter (`AtomicInteger`); stale callbacks are discarded.
-*   **Interim Strategy (`SPOKE-04.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-4) Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
+### 3.2 Barge-In Gating & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
+*   **Post-AEC Silero VAD (`SPOKE-04.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04-3) Direct post-AEC PCM into Silero VAD (v5, ~2 MB).
+*   **Transient Suppression Gate:** Drop audio events during the first 150–250ms of TTS playback to prevent acoustic onset false-triggers.
+*   **Sustained Energy Gate:** Require 200–300ms of continuous post-AEC speech energy via Silero VAD before asserting barge-in.
+*   **Interrupt Execution:** On confirmed barge-in: flush `AudioTrack`, cancel native LLM token generation, reset STT state, and transition immediately to `LISTENING`.
+*   **State Machine:** Governed by an `AtomicInteger` turn counter: `IDLE -> LISTENING -> THINKING -> SPEAKING`. Stale turn callbacks are dropped.
+*   **Interim Tap-to-Stop Strategy (`SPOKE-04.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-4) Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
 
 ---
 
 ## 4. Session Lifecycle, Diarization, Analytics & Crash Logging (`SPOKE-05`..`SPOKE-09`)
-*   **Session Lifecycle & Lineage (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint, continue, and omit-id operations across AIDL, propagating parent and branch identifiers into audit tables.
-*   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Mid-session model switching parses previous history into a collapsible card: `(Previous context from other model)`.
-*   **Client-Side Audio Preprocessing (`SPOKE-06.1` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1), `SPOKE-06.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)):** Integrates client-side Silero VAD in `:hub-client-sdk` to filter mic silence before Binder transmission (`SPOKE-06.1`), and provides clustering utilities to classify audio embeddings into speaker profiles ("Speaker 1", "Speaker 2") (`SPOKE-06.2`).
-*   **Multimodal Voice Action Hooks (`SPOKE-07.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1) From the live voice overlay, a camera capture or a SAF document (`ACTION_OPEN_DOCUMENT`) leaves the session up. The composer can take a photo or pick a gallery image the same way. Each image is oriented and carried as tightly packed RGBA_8888. One region holds 331,776,000 pixel bytes (`IPC-03.3`): ten 3840×2160 photos fill it, and more small images are valid when they fit. A larger frame is scaled to fit, and the rest of a list continues on later requests of that conversation. The turn in the tree still keeps 10 attachments, scales each image inside 3840×2160, and sends one frame. Who receives the frames is `SPOKE-07.12` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12). Remembered follow-ups are `SPOKE-07.13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13). A text document is still inlined into the prompt. The voice overlay is unchanged. Verified on device for one image: Spoke Chat image + question answered by both Gemma 4 GGUF/mmproj and LiteRT.
-*   **Attached Photo Thumbnails (`SPOKE-07.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-2) Render an inline thumbnail preview in the user's message bubble for attached photos while the local/cached image file is available in cache or app storage. If the cached file is pruned or evicted, fall back to a compact chip indicator with file name and mime type.
-*   **Image Generation Intent & Slash Command Dispatch (`SPOKE-07.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) Spoke Chat composer enables direct on-device image diffusion triggers via `/image <prompt>` and `/draw <prompt>`, routing to `Modality.TEXT_TO_IMAGE`. Supports inline tuning flags (`--steps <int>`, `--cfg <float>`, `--seed <long>`, `--neg "<string>"` or `-s`, `-c`, `-n`) documented via a composer slash-triggered autocomplete/help popup and `/help` dialog. For conversational natural language turns (e.g. "draw a cat without a head..."), a two-stage LLM intent agent with a structured system prompt interprets user intent, extracts partitioned prompts (positive vs negative prompt) and parameters, and dispatches to the image generation pipeline, displaying the resulting image directly within the chat transcript.
-*   **Image Generation Parameter Customization (`SPOKE-07.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-4) Spoke Chat composer attachment dialog and slash command help popup provide user-facing controls and documentation to customize and inspect diffusion parameters (inference steps, guidance/CFG scale, seed, and negative prompt) before sending image generation turns.
-*   **Spoke Image Generation Timeout & Retry Policy (`SPOKE-07.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-5) Spoke Chat timeout policy sets a 60s timeout for `TEXT_TO_IMAGE` modality and never auto-retries diffusion. `/image` and `/draw` apply only to the composer turn that contains them — they do not stick onto later text follow-ups. Automatic TEXT_LLM retry is only for actual inference failures; a completed Hub turn is not re-sent. Inspector is the source of truth and records every run (no dedupe).
-*   **Image Generation Context Sanitization & Dynamic Gauge Tokens (`SPOKE-07.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-6) Generated image nodes contribute a fixed minimal token weight (10 tokens) in `calculateActiveTokens()`. Previous assistant image turns appear in `buildFullContextPrompt()` as compact descriptors `[Generated Image: "$alt"]` rather than Base64 payloads. The ChatScreen context gauge binds to the active model's dynamic `contextWindow`.
-*   **Interactive Image Viewer & Generation Metrics (`SPOKE-07.7`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-7) Generated images display dimensions and size (`%d×%d PNG • %d KB`) on preview cards in Spoke Chat and BindX Inspector. When Spoke Chat **Show Performance Metrics** is on, preview cards also include generation seconds (`⏱️ %.1fs`). Users can tap images to open a fullscreen dark-backdrop dialog, copy images to clipboard via `FileProvider` content URIs, and save images to `Pictures/BindX` via Android MediaStore.
-*   **Image Preview Navigation Insets (`SPOKE-07.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-8) Fullscreen image preview dialogs in Spoke Chat and BindX Inspector apply window insets (`navigationBarsPadding()` / system bars) so bottom action buttons (Save to Gallery, Copy Image) remain fully visible and tappable above the Android system navigation bar.
-*   **Clipboard Image Cross-App Paste Compatibility (`SPOKE-07.9`):** [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-07-9) Copied generated images use a FileProvider content URI with `Intent.FLAG_GRANT_READ_URI_PERMISSION`, standard image MIME types (`image/png`), and clip data representations that external applications (messaging, notes) can paste.
-*   **Image-Only Bubble Speak/Replay Gating (`SPOKE-07.10`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-10) Assistant turn action bars show Speak and Replay only when the bubble has speakable transcript text after stripping image markdown, `data:image` payloads, and progress markers. Image-only bubbles keep Copy and Retry; Speak/Replay stay hidden.
-*   **Text engine and modality pipeline (`SPOKE-07.12`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12) Tapping the model name on the Spoke chat top bar opens a full-screen pipeline panel. Back sits at the top right. The top bar label is the text engine's display name alone. Modality stays on the parking-strip icons (`ENG-02.8`). The panel places speech-in and vision above the text engine, and speech-out and image generation below it. An unlinked vision or speech-in card shows italic amber "Use multimodal link?" on line 2 before the tier. Tapping that card, or Decouple on a linked row, opens that slot's picker. Picking the center model links it. Picking another model unlinks, then selects that model. Back leaves the link in place. A linked satellite is hidden, and the center card shows an integrated line with no image count and no audio duration. Each row is the shared model card: gray fill `#242424` and a 1 dp outline. Only the selected row keeps the modality-color outline. Other rows use grey `#333333`. The native row detail is "Included modality" or "Included modality • NK ctx", in the slot color. The thinking block renders markdown. An image attach does not toast; the composer chip is the confirmation. A document attach still toasts the file size. While a think tag is open, a blank line stays inside the block. The linked-photo system line asks for a description of the whole picture in thinking and only the user's question in the reply. The catalog row has no such limit. A loaded Gemma mmproj reports vision and audio as booleans only (`ENG-12.2`). Images on a turn use the `IPC-03.3` region. Ten full-size photos fill one region. A larger frame is scaled to fit, and the rest continues on later requests of that conversation. Until `IPC-03.3` and `SPOKE-07.13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13) land, a request carries one frame and the worker clears the cache before the prompt (`ENG-15.2`). Vision linked: that turn sends the frames that fit to the text engine, reports `VISION` on the parking icon, and adds a system line telling the engine to describe each picture in its thinking block. Remembered follow-ups are `SPOKE-07.13`. Until that lands, the next prompt includes that thinking text and does not resend the frames. Vision unlinked: changing the center from a vision-capable model to a text-only model unlinks vision and keeps the previous vision-capable model in the vision slot. If that model is the only installed model that can see, it fills the slot, and the next photo does not wait for a manual pick. Spoke then runs two requests. The vision model receives the images and a system line to describe each picture and return those descriptions. The text engine answers from those descriptions and the user question, and that request carries no frames. When this pair becomes active, Spoke shows one notification naming both models. If the vision file is larger than the text file, the notice says so. Speech-out has no multimodal-link line. The installed TTS tool stays on the card. Image generation has no multimodal-link line. The diffusion model stays on the card. `/image` and `/draw` do not get the describe line and do not send generated pixels on a later turn. Context keeps the prompt and `[Generated Image: "…"]` (`SPOKE-07.6` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-6)). Seeing those pixels later is a new attachment chosen from the conversation gallery. Speech-in shows the multimodal-link line when the center model's installed file reports audio support. That link does not make the center model the transcriber (`SPOKE-07.14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14)). The card does not show a clip length. Device check is open.
-*   **Speech-in is the transcription tool (`SPOKE-07.14`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14) A multimodal model is not an STT modality. Gemma cannot stream transcript chunks, so linking it does not make it the speech-in engine. The STT picker separates **Streaming STT** from **Batch STT**, and the selected row is what the microphone uses. A streaming row is a Sherpa pack: Lane 4, that pack id, and that directory. The worker does not substitute another pack. A batch row is Whisper. Batch capture shows a player scrubber. The playhead moves with the length already recorded, and the control shows the seconds remaining. The take stops at 30 seconds. A smaller countdown is a later substitute if the scrubber is rejected. The system recognizer is always a row in this picker, including when BindX STT models are installed. Its note says it is not from BindX and cannot guarantee privacy. The card note names Streaming or Batch. It does not label a Sherpa pack as Whisper. **Hold for review** is a voice-mode option, on by default while the live loop still finalizes a bad transcript into a turn. While it is on, the microphone does not start a text-engine turn and does not barge in. It writes the transcription into the composer and saves the audio. While the microphone is active, the composer shows that recording is on. While a transcript is still arriving, it shows that transcription is in progress. Another press appends more text. It does not replace the draft. Send is what posts the user turn and runs the text engine. When the selected text engine reports audio support, that text card has a persistent toggle to include dictation audio on Send. The note on the toggle says audio is limited to 30 seconds per clip. The toggle is not reset on each turn. Off sends the composer text alone. On includes the saved segments. Accepting audio does not turn the toggle on. Each mic press is one segment. A segment is raw mono, 16 kHz, float32, and at most 30 seconds. Segments are not joined into a longer buffer. A recording or meeting longer than 30 seconds is split and replayed as `SPOKE-07.14.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14-1). If Send includes audio and the composer is empty, the model transcribes that segment and the chat shows that transcription as the user turn. Not implemented.
-*   **Long Gemma audio (`SPOKE-07.14.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14-1) Gemma 4 transcription or analysis of a meeting or recording longer than 30 seconds splits that audio into sequential segments of at most 30 seconds. Each segment is raw mono, 16 kHz, float32, with samples in [-1, 1]. Gemma 4 spends 25 tokens per second of audio, so one 30-second clip is at most 750 context tokens. Those three numbers come from the model file or its BindX sidecar when that metadata is present. The catalog `contextWindow` is the text context and is not this per-clip budget. When the file publishes neither a rate nor a cap, a Gemma 4 audio model uses 30 seconds, 25 tokens per second, and 750 tokens. The segments stay separate. They are passed in order on one turn. The first experiment sends those segments in order with a system prompt that tells the model to keep listening for more before it replies. If the model still answers before the last segment, the fallback is the combined per-segment outputs, or the KV state carried so the next segment continues the same conversation. That in-turn carry is not the cross-conversation snapshot in `ENG-15.6`. A normal text call still clears the cache until `ENG-15.6`. This multi-segment turn does not clear between its own segments. Not implemented.
-*   **Platform speech cards (`SPOKE-07.15`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-15) The speech-in picker always offers the platform recognizer, and the speech-out picker always offers platform synthesis, including when BindX models for that modality are installed. Each platform card says the engine is not from BindX and cannot guarantee privacy. Selecting a BindX model uses that model. Selecting the platform row uses the platform engine. This is the exception to the `ENG-03` retirement of `SpeechRecognizer` and to `SPOKE-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1) item 5. A selected BindX voice still plays as PCM on the voice `AudioTrack`. Not implemented.
-*   **Remembered pictures (`SPOKE-07.13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13) A picture or text file attached on a turn is copied at attach time and prefilled into the conversation that can see it (`ENG-15.6`). `sessionId` is that conversation. A later question in that conversation sends text only while the cache is live or restored. A silent read inside the conversation, such as a title or a routing peek, uses the same `sessionId` and does not clear or rewrite the cache. Frames that fit `IPC-03.3` go on one request. Frames that do not fit go on later requests of the same session, in order. When vision is a separate model, that model's session holds the image tokens. A pointed follow-up continues that session, and the text session receives the result. Linked Gemma is one session. `/image` and `/draw` outputs are not prefilled. Image copies follow `SPOKE-08.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2) (`audit_retention_days`, default 14 days, `0` = keep forever), so a rebuild in the second week can re-encode the photos. After the snapshot and those files are both gone, replay is transcript text only. Not implemented.
-*   **One-shot follow-up after image gen (`SPOKE-07.11`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-11) `/image`/`/draw` apply to the current composer turn only. Hub COMPLETE.`completionTokens` equals CHUNK frames written (`PipedCallback.chunksWritten`), not LLM token count or image audit `4`. RAM-aware residency (`ENG-07.2`) unloads diffusion before TEXT_LLM only when free RAM cannot fit the next load. **508 remains a real truncate error** (not ignored).
 
-*   **Composer Long-Press Paste Support (`SPOKE-03.7`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-7) Spoke Chat composer text input long-press context menu offers Paste alongside Copy and Cut via the Compose TextField selection manager and clipboard paste action.
-*   **Request file cache and Inspector link (`SPOKE-08.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2) Files and pictures sent through BindX (a Lane 3 frame, or a document on the request) are copied into a dedicated directory under the BindX Runtime app cache. They follow the existing audit retention window (`audit_retention_days`, default 14 days, `0` = keep forever). Android may also evict that cache under storage pressure. The prune deletes only that attachment directory. It leaves `litert_cache/`, `tts_audio/`, and `stt_audio/` alone. Mic audio stays on Keep User Voice (default off). The audit row stores the cache path, and the Inspector shows a link that opens the file for preview.
-    *   **Inspector Cached Photo Thumbnail (`SPOKE-08.2.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2-1) When inspecting an audit turn with an attached photo, display an inline thumbnail preview in the Level 3 Turn Audit card as long as the cached attachment file exists on disk, with tap-to-expand.
-*   **Automatic Crash Logging (`SPOKE-09.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Capture uncaught Java/Kotlin exceptions and native crashes for BindX Runtime and Spoke Chat into a local on-device store (ring buffer / files under app private storage), with optional Inspector export. Does not require network; respects privacy (no automatic cloud upload).
+### 4.1 Session Lineage & Model Switching (`SPOKE-05.1`, `SPOKE-05.2`)
+*   **Lifecycle Primitives (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint, continue, and omit-id operations over AIDL, propagating parent and branch IDs to audit tables.
+*   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
+
+### 4.2 Client Preprocessing & Diarization (`SPOKE-06.1`, `SPOKE-06.2`)
+*   **Edge Silence Suppression (`SPOKE-06.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1) Client SDK Silero VAD in `:hub-client-sdk` filters mic silence before Binder dispatch, dropping inactive buffers.
+*   **Speaker Diarization (`SPOKE-06.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2) Clusters audio embeddings to label speakers ("Speaker 1", "Speaker 2").
+
+### 4.3 Multimodal Voice HUD & Image Actions (`SPOKE-07.1`..`SPOKE-07.11`)
+*   **Multimodal Voice Hooks (`SPOKE-07.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1) Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are packed as `RGBA_8888` into Lane 3 `SharedMemory` (up to 331.7 MB holding ten 3840×2160 photos). Frames larger than 4K are scaled to fit. In-tree turn caps at 10 attachments, scales inside 3840×2160, and sends one frame. Verified on device with Gemma 4 GGUF/mmproj and LiteRT.
+*   **Attached Photo Thumbnails (`SPOKE-07.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-2) Displays inline thumbnail previews of attached photos in message bubbles while cached in storage. If pruned or evicted, falls back to a compact chip with filename and MIME type.
+*   **Slash Command & Intent Dispatch (`SPOKE-07.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) Composer supports `/image <prompt>` and `/draw <prompt>` with inline flags (`--steps`, `--cfg`, `--seed`, `--neg`), routing to `Modality.TEXT_TO_IMAGE`. Natural language prompts trigger a two-stage intent agent to extract positive and negative prompts.
+*   **Image Generation Parameter Customization (`SPOKE-07.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-4) Pre-send parameter dialogs and slash command help popup allow tuning dials (steps, CFG scale, seed, negative prompt).
+*   **Image Generation Timeout & Retry (`SPOKE-07.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-5) Sets a 60-second timeout for `TEXT_TO_IMAGE`; never auto-retries diffusion. Slash commands apply only to the composer turn that contains them. Automatic `TEXT_LLM` retry applies only to actual failures; completed turns are not re-sent. Inspector records every run.
+*   **Context Token Sanitization (`SPOKE-07.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-6) Generated images contribute a flat 10 tokens to `calculateActiveTokens()`; historical images serialize into prompts as `[Generated Image: "$alt"]` rather than Base64 blobs. ChatScreen gauge dynamically binds active model's `contextWindow`.
+*   **Interactive Image Viewer & Metrics (`SPOKE-07.7`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-7) Preview cards show dimensions, size (`%d×%d PNG • %d KB`), and generation latency (`⏱️ %.1fs`). Full-screen dark viewer supports saving to `Pictures/BindX` via MediaStore and clipboard copy via FileProvider.
+*   **Image Preview Navigation Insets (`SPOKE-07.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-8) Fullscreen preview dialog applies window insets (`navigationBarsPadding()` / system bars) so Save and Copy actions remain accessible above system bars.
+*   **Clipboard Cross-App Paste Compatibility (`SPOKE-07.9`):** [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-07-9) Copied images must use `FileProvider` with `FLAG_GRANT_READ_URI_PERMISSION` and standard `image/png` MIME types for external app paste compatibility.
+*   **Image-Only Bubble Action Gating (`SPOKE-07.10`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-10) Assistant turn action bars hide Speak and Replay on image-only bubbles, keeping Copy and Retry.
+*   **Follow-Up Turn CHUNK Accounting (`SPOKE-07.11`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-11) Inbound token pipe drain asserts completion tokens against actual written `0x01` CHUNK frames (`PipedCallback.chunksWritten`), preventing false truncation error 508 on text turns following image generation. RAM-aware residency unloads diffusion before `TEXT_LLM` only when free RAM cannot fit the next load (`ENG-07.2`). 508 remains a real truncate error.
+
+### 4.4 Modality Pipeline Routing & Decoupled Tool Delegation (`SPOKE-07.12`..`SPOKE-07.15`)
+
+```mermaid
+flowchart TD
+    TopBar["Spoke Top Bar (Displays Text Engine Display Name Only)"]
+    TopBar --> TapPanel["Tap Model Name: Opens Full-Screen Pipeline Panel"]
+```
+
+```mermaid
+flowchart TD
+    subgraph PipelinePanel["Full-Screen Pipeline Panel"]
+        SpeechIn["Speech-In Slot (Streaming STT / Batch STT / Platform)"]
+        VisionSlot["Vision Slot (Integrated Multimodal vs. Decoupled Tool)"]
+        TextCenter["Center Slot: Primary Text Engine"]
+        SpeechOut["Speech-Out Slot (Piper TTS / Platform TTS)"]
+        ImageGen["Image Gen Slot (Dedicated QNN / SD Engine)"]
+
+        SpeechIn --> TextCenter
+        VisionSlot --> TextCenter
+        TextCenter --> SpeechOut
+        TextCenter --> ImageGen
+    end
+
+    subgraph VisionExecution["Vision Execution Routing"]
+        Linked["Linked Multimodal (e.g., Gemma 4 + mmproj)<br/>Frames sent directly; describe in think tags"]
+        Decoupled["Decoupled Tool Delegation<br/>Vision model describes photo -> Text model answers from text"]
+    end
+
+    VisionSlot --> Linked
+    VisionSlot --> Decoupled
+```
+
+*   **Top Bar & Parking Strip Chrome:** Top bar displays the center text engine name only. Active inference modalities park on the fixed-size parking strip pill (`ENG-02.8`).
+*   **Pipeline Panel Layout (`SPOKE-07.12`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
+    *   **Top Section:** Speech-In and Vision slots.
+    *   **Center Section:** Selected primary Text LLM engine.
+    *   **Bottom Section:** Speech-Out and Image Generation slots.
+    *   **Card Styling:** Shared model cards with gray `#242424` fill and 1 dp outline; only the active slot retains a modality-colored outline (`#333333` for others). Native row detail is `"Included modality"` or `"Included modality • NK ctx"` in slot color.
+    *   **Multimodal Link Prompts:** Unlinked vision or speech-in card shows italic amber *"Use multimodal link?"* before tier. Tapping that card or Decouple opens that slot's picker. Picking center model links it; picking another model unlinks. Linked satellite is hidden, and center card shows integrated line with no image count or audio duration.
+    *   **Thinking Block Styling:** Markdown renders inside think blocks; blank lines stay inside open blocks. Image attachment does not toast; composer chip serves as confirmation. Document attachment toasts file size.
+*   **Vision Link vs. Decouple Routing (`SPOKE-07.12`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
+    *   **Linked Multimodal:** Center model has native vision capabilities (`LocalModelEntity.pairedProjectorUriString`). Frames are sent directly to the center model; system instructions direct it to describe the scene in thinking tags and answer in output.
+    *   **Decoupled Tool Delegation (Two-Pass Request):** If center model is text-only, an attached photo routes first to the vision model with instructions to describe the image. The resulting text descriptions are injected into the text model's prompt without passing raw frames. Assistant turn bubble heading renders `Name · Vision`. Spoke shows a single notification naming both models (noting if vision file is larger than text file).
+*   **Remembered Pictures in Sessions (`SPOKE-07.13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13) Attached photos and text files are prefilled into the KV cache of that session (`ENG-15.6`). Subsequent questions on that session send text only while the cache is valid. A silent read uses the same `sessionId` without clearing the cache. Image copies follow `SPOKE-08.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2) (14-day retention).
+*   **Speech-In Transcription Tool (`SPOKE-07.14`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14)
+    *   **Tool Separation:** A multimodal text model is not an STT modality. Speech-In picker separates Streaming STT (Sherpa packs) from Batch STT (Whisper).
+    *   **Batch Scrubber:** Batch STT records with a visual player scrubber showing elapsed and remaining time, stopping at 30 seconds.
+    *   **Hold-for-Review:** Default **ON**. Dictation fills the composer draft and holds audio without auto-submitting or barging in. Sending the composer dispatches the turn. Another mic press appends text to the draft without replacing it.
+    *   **Text Card Audio Toggle:** If the center text model supports direct audio, an audio toggle includes up to 30 seconds of dictation audio with the prompt.
+*   **Sequential Long Audio Chunking (`SPOKE-07.14.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-14-1) Audio longer than 30 seconds is split into sequential 30-second mono 16 kHz float32 chunks in $[-1, 1]$ (750 tokens per chunk at 25 tokens/s). Chunks are sent in order with instructions to keep listening before replying, maintaining KV state across chunks without inter-chunk clearing.
+*   **Platform Speech Cards (`SPOKE-07.15`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-15) Speech-In and Speech-Out pickers always offer the platform recognizer (`SpeechRecognizer`) and synthesizer (`TextToSpeech`). Cards display notices warning that platform speech engines are not from BindX and cannot guarantee privacy.
+
+### 4.5 Retention, Attachments & Crash Diagnostics (`SPOKE-08`, `SPOKE-09`)
+*   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) Inspector exposes date range filters, scheduled purge policies, aggregate token/latency graphs, and JSON audit export/import.
+*   **Request Attachment Cache & Thumbnails (`SPOKE-08.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2) Request attachments (Lane 3 frames, documents) are stored in the Runtime cache (`attachment_cache/`) and pruned according to `audit_retention_days` (default 14 days, 0 = keep forever). Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails (`SPOKE-08.2.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2-1)).
+*   **Inspector Cached Photo Thumbnail Preview (`SPOKE-08.2.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2-1) Inline thumbnail previews in Inspector Level 3 Turn Audit with tap-to-expand while the cached attachment exists on disk.
+*   **Automatic Crash Logging (`SPOKE-09.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Captures uncaught Kotlin/Java exceptions and native crashes for Runtime and Spoke Chat into an on-device ring buffer under private storage, with optional Inspector export and zero automatic network uploads.
 
 ---
 
-## 5. Data Ownership & Retention Policy (Spoke vs Hub)
-Spoke applications and BindX choose independently how they retain user data:
-*   **Spoke Chat (`org.bindx.chat`):**
-    *   Owns text conversation trees and persistence of chat transcripts.
-    *   Regenerates TTS on-demand for assistant message playback; does not archive synthesized WAV files.
-    *   **Never stores user voice prompts:** Microphone WAV/PCM is discarded immediately after transcription; utterances become text nodes only.
-*   **BindX Daemon (`org.bindx.runtime`):**
-    *   Owns the audit trail for transparency and debugging: prompts, responses, routes, tokens, latency, and (when retained) TTS audio artifacts under `tts_audio/`.
-    *   **Configurable Retention Window:** User-configurable retention (in days; `0` = keep forever) prunes Room audit records and expired audio files (`tts_audio/`, `stt_audio/`). The same window prunes cached request files and pictures once `SPOKE-08.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-2) is in place.
-    *   **Keep User Voice (Opt-In):** Explicit setting (default **OFF**). When off, the daemon redacts mic/STT audio payloads from audit records. When enabled, mic audio is retained in `stt_audio/` with file hints for Inspector replay.
-    *   **Platform Speech Privacy Notification:** Whenever STT or TTS utilizes device platform engines (Google / Samsung), Spoke Chat must notify the user (dialog + persistent badge) that audio or transcripts may leave the device.
+## 5. Data Ownership & Retention Architecture (Spoke vs. Hub)
+
+### 5.1 Data Partitioning & Ownership Boundaries
+
+```mermaid
+flowchart LR
+    subgraph SpokeApp["Spoke Chat App (org.bindx.chat)"]
+        Transcripts["Conversation Trees & Message History"]
+        LiveTTS["On-Demand TTS Playback (No WAV archiving)"]
+        MicDiscard["Immediate Mic PCM Discard (Zero prompt audio saved)"]
+    end
+
+    subgraph HubRuntime["BindX Daemon (org.bindx.runtime)"]
+        AuditLog["Audit Database (Room AuditLogEntity)"]
+        TTSRetention["TTS Output Artifacts (tts_audio/)"]
+        STTRetention["stt_audio/ (Retained ONLY if Keep User Voice is ON)"]
+        AttachmentCache["Request File Cache (attachment_cache/)"]
+    end
+
+    Transcripts -->|"Audit metadata via AIDL"| AuditLog
+```
+
+### 5.2 Automated Retention & Pruning Lifecycle
+
+```mermaid
+flowchart TD
+    subgraph RetentionSources["Daemon Artifacts Subject to Retention Policy"]
+        DB["Room Audit Database Records"]
+        TTS["TTS Output Artifacts (tts_audio/)"]
+        STT["STT Audio (stt_audio/ - Opt-In)"]
+        Attach["Request File Cache (attachment_cache/)"]
+    end
+
+    RetentionSources -->|"audit_retention_days (Default 14 days, 0 = Keep Forever)"| PruneCycle["Prune Expired DB Rows,<br/>Audio WAVs & Cached Images"]
+```
+
+*   **Spoke Chat Ownership:**
+    *   Owns conversation trees, edits, message text, and transcripts.
+    *   Regenerates TTS speech on-demand; never archives synthesized audio files.
+    *   **Never stores user voice prompts:** Microphone PCM is discarded immediately after transcription; utterances exist solely as text nodes.
+*   **BindX Daemon Ownership:**
+    *   Owns system audit records: prompt tokens, completion tokens, latency, routes, and TTS audio artifacts under `tts_audio/`.
+*   **Configurable Retention Window:** Configurable retention (`audit_retention_days`, default 14 days, 0 = forever) automatically prunes Room audit records, audio artifacts, and cached attachments.
+*   **Keep User Voice (Opt-In):** Explicit setting (default **OFF**). When disabled, the daemon redacts mic/STT audio from disk. When enabled, recordings are kept in `stt_audio/` for debugging replay.
+*   **Platform Speech Privacy Warnings:** When using platform speech engines, Spoke Chat surfaces dialogs and persistent badges warning that audio or transcripts may leave the device.
