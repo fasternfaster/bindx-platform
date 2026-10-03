@@ -202,12 +202,14 @@ flowchart TD
     WorkerService --> NativePiper
     WorkerService --> NativeSD
 
-    Service -->|"Lane 2: Returns Read FD"| SpokeUI
-    WorkerService -->|"Lane 2: Writes Outbound Token Pipe"| SpokeUI
+    Service -->|"Lane 2: Returns Read FD (Pipe_Client)"| SpokeUI
+    WorkerService -->|"Lane 2: Writes Pipe_Worker"| Service
+    Service -.->|"Kernel splice() Bridge"| SpokeUI
     SpokeUI -->|"Lane 3: Ashmem Direct Buffer"| WorkerService
-    SpokeUI -->|"Lane 4: Audio PCM Sliding Chunks"| WorkerService
+    SpokeUI -->|"Lane 4: Ashmem Ring Buffer (Write)"| Service
+    Service -->|"Lane 4: Ashmem Ring Buffer (Read-Only)"| WorkerService
 
-    WorkerService -->|"onExecutionFinished (JSON audit)"| Audit
+    WorkerService -->|"workerFinished (stats & bytes)"| Audit
 ```
 
 | Responsibility Dimension | Main Daemon Process (`org.bindx.runtime`) | Private Worker (`:inference_worker`) |
@@ -244,15 +246,21 @@ If execution is occurring within `:inference_worker`, initialization returns ear
 
 ### 6.2 Data Transport & Lane Handoff (`ENG-15.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2)
 
-The daemon coordinates pipe and memory descriptors without copying streaming byte payloads across process boundaries:
+The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Supervisor**, preserving zero-trust audit custody without paying user-space proxying overhead:
 
-* **Lane 2 Outbound Pipe Coupling:**
-1. The client invokes `IBindXService.streamInference()`.
-2. The daemon creates a POSIX pipe (`ParcelFileDescriptor.createPipe()`).
-3. The daemon returns the **read-end FD** to the Spoke client.
-4. The daemon forwards the **write-end FD** to `:inference_worker` via `IInferenceWorker.executeInference()` (`oneway`).
-5. The daemon holds its write-end duplicate open until turn completion to prevent premature EOF during transient state handoffs, closing it immediately upon completion or crash.
-6. Native token generation in the worker writes framed chunks (`0x01` CHUNK, `0x02` FLUSH, `0x03` COMPLETE, `0x04` ERROR) directly to the pipe. Weights may stay resident between calls.
+* **Lane 2 Kernel Pipe Splicing:**
+  1. The client invokes `IBindXService.streamInference()`.
+  2. The daemon provisions two pipe pairs: `Pipe_Worker` and `Pipe_Client`.
+  3. The daemon returns the read end of `Pipe_Client` to the Spoke client and passes the write end of `Pipe_Worker` to `:inference_worker`.
+  4. In the daemon, a kernel-level bridge forwards pages using the `splice()` / `tee()` system calls. Pages move directly between kernel page caches without entering the daemon's user-space heap.
+  5. The daemon monitors descriptor boundaries, tracking real-time byte counts and detecting native EOF or crash events instantly.
+  6. The native engine in the worker writes pure payload bytes (`IPC-02.3`). Out-of-band completion metrics are sent directly to the daemon via `workerFinished()`.
+
+* **Lane 4 Ashmem Audio Ring Buffer (`IPC-04.1`):**
+  Audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, ~2 seconds of 16 kHz 16-bit mono PCM) shared between Spoke and Daemon, with a read-only descriptor forwarded to `:inference_worker`. Spoke writes PCM into the ring buffer and pings the daemon via lightweight index updates (<1 KB synchronous AIDL), eliminating double-hop Binder parcel forwarding.
+
+* **Out-of-Band Audit Verification:**
+  Upon turn termination, the worker signals the daemon with execution metrics (`chunks`, `promptTokens`, `completionTokens`, `durationMs`). The daemon validates that the worker's reported byte count matches the kernel pipe descriptor's tracked bytes, writes the authoritative Room audit record (`ENG-15.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5)), and dispatches `IInferenceCallback.onComplete(stats)` to the client. If the worker crashes, the daemon detects pipe closure, writes a crash record, and emits `onError(510)`.
 
 * **Large Inbound Prompts:**
 Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed chunks (`IPC-02.1`), bypassing Binder parcel size limitations.
@@ -260,14 +268,10 @@ Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed 
 * **Lane 3 SharedMemory Forwarding:**
 `InferenceRequest.frameMemory` is forwarded to the worker over AIDL. The worker invokes `SharedMemory.mapReadOnly()`, obtaining a direct `ByteBuffer` mapped directly to native tensors without heap copies.
 
-* **Binary Memory Layout of Lane 2 Streaming Frames:**
-```
-[4B Big-Endian Length][1B Frame Tag][Payload Bytes...]
-Tags: 0x01 (CHUNK), 0x02 (FLUSH), 0x03 (COMPLETE), 0x04 (ERROR)
-```
-
 * **One-Shot & Interim Cache Handling:**
 Until session KV snapshots (`ENG-15.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)) are implemented, the worker clears the KV cache and opens a fresh LiteRT conversation on every call. A Gemma 4 audio recording longer than 30 seconds is the exception in `SPOKE-07.14.1`: its segments share one turn and the cache is not cleared between those segments (not implemented). A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written.
+
+* *Architectural Divergence & Burn-Down:* Active implementation divergence (user-space pipe duplication and double-hop Binder audio proxying) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
 
 ---
 

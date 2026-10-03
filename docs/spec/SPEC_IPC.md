@@ -147,52 +147,19 @@ To maximize throughput without causing UI stutter, generated `TEXT_LLM` tokens p
     *   A sentence delimiter is encountered (`\n`, `.`, `!`, `?`, ```` ` ````, `:`, `;`, and CJK punctuation marks).
 
 ### 3.3 Outbound Token Streaming Pipe Protocol (`IPC-02.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3)
-Clean-sheet decoupling of the data plane from the Binder control plane (no backwards compatibility shims needed during greenfield development). `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the pipe using structured in-band length-prefixed framing:
+Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the POSIX pipe as **pure, unframed payload bytes**:
 
-```
-┌────────────────────────┬─────────────┬────────────────────────────────────┐
-│ Payload Length (4B BE) │ Tag ID (1B) │           Payload Bytes            │
-└────────────────────────┴─────────────┴────────────────────────────────────┘
-```
-
-#### Frame Tag Definitions
-| Tag ID | Hex | Name | Payload Structure |
-| :---: | :---: | :--- | :--- |
-| `1` | `0x01` | `CHUNK` | UTF-8 generated text chunk. |
-| `2` | `0x02` | `FLUSH` | Empty payload; frame sync marker for UI composition. |
-| `3` | `0x03` | `COMPLETE` | `[4B promptTokens][4B completionTokens][8B durationMs][UTF-8 finishReason]` |
-| `4` | `0x04` | `ERROR` | `[4B errorCode][UTF-8 errorMessage]` |
-
-#### Complete Trailer Payload Schema (`0x03`)
-```
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Prompt Tokens (4B BE)                    |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                    Completion Tokens (4B BE)                  |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                                                               |
-+                    Generation Duration Ms (8B BE)             +
-|                                                               |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Finish Reason (UTF-8) ...                |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-```
-
-#### Worker Write End & Zero-Copy Forwarding (`ENG-15.2`)
-*   The daemon creates the pipe via `createPipe()`, returns the read end to the client, and passes the write end to `:inference_worker`.
-*   The native engine in `:inference_worker` writes the frames directly.
-*   The daemon closes its write-end duplicate and does not copy token bytes.
-*   Hub `COMPLETE.completionTokens` counts the `0x01 CHUNK` frames written (`PipedCallback.chunksWritten`), representing transport units, not the raw micro-batched token count.
-
-#### Backpressure & Truncation Invariants
-*   **Kernel Backpressure:** Enforced at the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
-*   **Drain Assertion:** The client SDK accumulates frames until `0x03 COMPLETE` is received. It asserts that total received `0x01 CHUNK` frames strictly match the trailer's `completionTokens` count.
-*   **Truncation Detection:** If EOF occurs prior to `0x03` or chunk counts mismatch, the client throws `ERROR_PIPE_TRUNCATED` (508) immediately rather than surfacing an incomplete turn.
+*   **Pure Data Payload:** The pipe carries solely generated UTF-8 text bytes (or binary preview bytes for image modalities). No in-band tag headers (`0x01`–`0x04`) or trailers are multiplexed into the byte stream.
+*   **Standard POSIX EOF:** Stream completion is indicated by standard POSIX EOF (`read()` returns `0`) when the write end of the descriptor closes.
+*   **Out-of-Band RPC Termination:** Terminal execution metrics (`promptTokens`, `completionTokens`, `durationMs`, `finishReason`) and error states are dispatched exclusively via Lane 1 AIDL:
+    *   `IInferenceCallback.onComplete(InferenceStats stats)` delivers final token counts and timing.
+    *   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
+*   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
+*   **Kernel Backpressure:** Enforced directly by the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
+*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy multiplexed `0x01`–`0x04` framing) is tracked in [`SPEC_GAP.md#gap-ipc-01`](SPEC_GAP.md#gap-ipc-01).
 
 ### 3.4 Verification & Stress Validation
-*   `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM.
+*   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.
 *   Emulator `TC-IPC-002` passed: a 2 MB roundtrip and a 1.1 MB `streamInference` with no `TransactionTooLargeException`. A 250 KB prompt stays in the parcel.
 *   Automated verification in `scripts/test_sprint5_ipc.ps1` validated:
     *   `TC-S5-01`: Normal pipe streaming.
@@ -249,19 +216,17 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 
 ### 5.1 Sliding PCM Streaming Protocol (`IPC-04.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
 *   **Audio Format:** 16 kHz, 16-bit linear mono PCM.
-*   **Sliding Buffer Envelope:** Chunks are delivered via `AudioChunk` parcelables over `IAudioStreamCallback` in sliding 500ms intervals (~16,000 bytes/sec). Defined in `:spec` and wrapped in Kotlin Coroutine/Flow helpers (`streamAudio`, `streamAudioPcm`, `streamAudioEvents`) in `:sdk` (`bindx-open`).
+*   **SharedMemory (Ashmem) Circular Audio Ring Buffer:**
+    *   To eliminate double-hop Binder IPC context switches and scheduling jitter, audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, capacity for ~2 seconds of 16 kHz 16-bit linear PCM).
+    *   The ring buffer is created by the daemon and shared with the calling Spoke app (read/write) and `:inference_worker` (read-only).
+    *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL) to the daemon.
+    *   **Strict Custody & Audit Oversight:** The daemon maintains full custody of the stream, evaluating VAD, persisting voice retention WAV files (`stt_audio/session_*.wav` when enabled), and signaling `:inference_worker` to ingest frames.
+    *   **Worker Execution (`ENG-15.7`, `ENG-03`):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
 *   **Control Handshake:**
-    *   `startAudioSession(String sessionId)` initializes the stream.
-    *   `oneway pushAudioChunk(AudioChunk chunk)` delivers non-blocking PCM buffers.
+    *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
-*   **Worker Handoff & Transcripts (`ENG-15.7`, `ENG-03`):**
-    *   `AudioStreamHandler` in daemon forwards session start, `pushAudioChunk`, session end, and `cancel` to `:inference_worker`.
-    *   Worker feeds the resident `SherpaSttEngine` frame-by-frame.
-    *   Partials return via `onPartialTranscript`, which daemon relays as `onPartialToken`.
-    *   Daemon delivers `onFinalTranscript`.
-    *   When keep-user-voice is enabled, daemon writes the Room WAV hint (`stt_audio/session_*.wav`).
-    *   Verification: Public lane verified via `scripts/test_audio_stream.ps1`. Worker handoff phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (Sherpa loaded in `:inference_worker` and daemon relayed transcript).
+*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk`) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
 
 ### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.

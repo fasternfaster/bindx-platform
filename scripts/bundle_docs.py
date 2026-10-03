@@ -44,6 +44,7 @@ def generate_bundled_markdown(base_dir, output_path):
         ('docs/spec/SPEC_AST.md', 'Model Asset Storage (SAF), Metadata Sidecars, Recipes & Model Catalog'),
         ('docs/spec/SPEC_SPOKE.md', 'Spoke UX, Branching Trees, Inspector, Full-Duplex AEC & Audio Retention'),
         ('docs/spec/SPEC_ACT.md', 'Agentic Action Harness Sandbox, Floating HUD & Input Injection'),
+        ('docs/spec/SPEC_GAP.md', 'Architectural Divergence & Technical Debt Backlog (CURRENT_BAD vs IDEAL)'),
         ('docs/TRACE.md', 'Requirements Traceability Matrix (32 Requirements & 84 Citations)'),
         ('docs/TESTING.md', 'Verification Matrix, ADB Broadcast Commands & SM8750 Benchmarks'),
         ('docs/DEVICE_DEPLOY.md', 'Device Deployment, 16KB ELF Alignment, Keystore Signing & Troubleshooting'),
