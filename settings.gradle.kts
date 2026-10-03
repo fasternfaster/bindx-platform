@@ -31,6 +31,7 @@ includeBuild("../bindx-open") {
 
 // Core Runtime Modules & Engines
 include(":bindx-common")
+include(":audio-duplex")
 include(":engine-litert")
 
 // Standalone Android Applications

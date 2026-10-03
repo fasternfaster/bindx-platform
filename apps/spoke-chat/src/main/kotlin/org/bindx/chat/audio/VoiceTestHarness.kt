@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.bindx.audio.duplex.decodeWavPcm16Mono
+import org.bindx.audio.duplex.resamplePcm16Mono
+import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 
@@ -55,13 +58,13 @@ internal class VoiceTestHarness(
                 } else {
                     context.assets.open("org/bindx/chat/vad/speech_fixture.wav").use { it.readBytes() }
                 }
-                val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes)
+                val decoded = decodeWavPcm16Mono(bytes)
                     ?: error("fixture is not PCM16 mono WAV")
                 val (pcmBytes, rate) = decoded
                 val pcm16 = if (rate == 16_000) {
                     shortsFromLe(pcmBytes)
                 } else {
-                    shortsFromLe(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
+                    shortsFromLe(resamplePcm16Mono(pcmBytes, rate))
                 }
                 val channel = stream.pcmChannel
                 val cb = voip.current?.onPcmCaptured

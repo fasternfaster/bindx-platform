@@ -6,6 +6,8 @@ import android.content.Intent
 import android.util.Log
 import kotlin.math.PI
 import kotlin.math.sin
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.rmsDb
 
 /**
  * Physical-device AEC check (SPOKE-04.2 / Sprint 2 Step 2.4).
@@ -33,7 +35,7 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
     }
 
     private fun runIsolation(context: Context) {
-        val session = VoipAudioSession(context)
+        val session = VoipSessionManager(context)
         val st = session.open(enableAec = true)
         Log.i(
             TAG,
@@ -70,7 +72,7 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
             Thread.sleep(200) // let speaker output settle
             val samples = session.capturePcmMs(1000)
             writer.join(2000)
-            return VoipAudioSession.rmsDb(samples)
+            return rmsDb(samples)
         }
 
         val dbOn = measure(aecOn = true)
@@ -95,11 +97,11 @@ class AecEchoIsolationReceiver : BroadcastReceiver() {
         freqHz: Double,
         amplitude: Double,
     ): ByteArray {
-        val n = VoipAudioSession.SAMPLE_RATE * durationMs / 1000
+        val n = VoipSessionManager.SAMPLE_RATE * durationMs / 1000
         val out = ByteArray(n * 2)
         val amp = (amplitude * 32767.0).coerceIn(0.0, 32767.0)
         for (i in 0 until n) {
-            val sample = (sin(2.0 * PI * freqHz * i / VoipAudioSession.SAMPLE_RATE) * amp).toInt()
+            val sample = (sin(2.0 * PI * freqHz * i / VoipSessionManager.SAMPLE_RATE) * amp).toInt()
             out[i * 2] = (sample and 0xff).toByte()
             out[i * 2 + 1] = ((sample shr 8) and 0xff).toByte()
         }

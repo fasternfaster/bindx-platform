@@ -7,6 +7,9 @@ import android.util.Log
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.random.Random
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.decodeWavPcm16Mono
+import org.bindx.audio.duplex.resamplePcm16Mono
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
 
@@ -54,7 +57,7 @@ class VadBargeInReceiver : BroadcastReceiver() {
         speechVad.close()
         Log.i(TAG, "TEST_VAD_BARGE_IN: speechDone fwd=$speechFwd firstFwdMs=$firstFwdMs prob=$speechProb")
 
-        val session = VoipAudioSession(context)
+        val session = VoipSessionManager(context)
         val status = session.open(enableAec = true)
         Log.i(TAG, "TEST_VAD_BARGE_IN: voipOpen aecOn=${status.aecEnabled}")
         val bargeVad = SileroVad.create(context)
@@ -89,14 +92,14 @@ class VadBargeInReceiver : BroadcastReceiver() {
     private fun loadSpeechFrames(context: Context): List<ShortArray> {
         val bytes = context.assets.open("org/bindx/chat/vad/speech_fixture.wav").use { it.readBytes() }
         val decoded =
-            VoipAudioSession.decodeWavPcm16Mono(bytes)
+            decodeWavPcm16Mono(bytes)
                 ?: error("bundled speech_fixture.wav is not PCM16 mono WAV")
         val (pcmBytes, rate) = decoded
         val pcm16 =
             if (rate == SileroVad.SAMPLE_RATE) {
                 bytesToShorts(pcmBytes)
             } else {
-                bytesToShorts(VoipAudioSession.resamplePcm16Mono(pcmBytes, rate))
+                bytesToShorts(resamplePcm16Mono(pcmBytes, rate))
             }
         Log.i(TAG, "TEST_VAD_BARGE_IN: using bundled speech fixture samples=${pcm16.size}")
         return pcm16

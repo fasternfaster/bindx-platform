@@ -143,7 +143,6 @@ flowchart TD
 *   **Replay Isolation:** Tapping the speaker icon on chat transcript cards executes one-shot playback; it remains completely isolated from the duplex VoIP state machine.
 *   **Acoustic Isolation Requirement:** Hardware AEC must achieve $\ge 15\text{ dB}$ attenuation on physical devices (`TC-SPK-004`). Emulators lack physical acoustic coupling and report `AcousticEchoCanceler.isAvailable() == false`, verified via WebRTC AEC3 fallback and headless byte-stream testing.
 *   **Deferred Numeric Gate:** `TEST_AEC_ECHO_ISOLATION` attach path is verified on SM-S938U; measured `deltaDb>=15` remains open and is carried to Sprint 15.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-spoke-01) Active implementation divergence (coupling physical audio HAL into Spoke UI `AudioAssistant` and double-hop Binder parcels) is tracked in [`SPEC_GAP.md#gap-spoke-01`](SPEC_GAP.md#gap-spoke-01).
 
 ### 3.2 Barge-In Gating & State Machine Protocol (`SPOKE-04.3`, `SPOKE-04.4`)
 *   **Client-Side `BargeInCoordinator`:** Encapsulated in `:audio-duplex`:

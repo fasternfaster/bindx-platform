@@ -2,6 +2,11 @@ package org.bindx.chat.audio
 
 import android.content.Context
 import android.util.Log
+import org.bindx.audio.duplex.PcmRingBuffer
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.pcmRms
+import org.bindx.audio.duplex.shortsToLeBytes
+import org.bindx.audio.duplex.silencePadBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,8 +48,8 @@ internal class HubStreamingStt(
         fun discardHubSttRecord()
         fun stopListeningInternal()
         fun destroyWarmedSpeechRecognizer()
-        fun ensureVoipSession(): VoipAudioSession?
-        fun voipSession(): VoipAudioSession?
+        fun ensureVoipSession(): VoipSessionManager?
+        fun voipSession(): VoipSessionManager?
         fun hubSttAvailable(): Boolean
         fun startBatchListening()
         fun beginSttCapture()

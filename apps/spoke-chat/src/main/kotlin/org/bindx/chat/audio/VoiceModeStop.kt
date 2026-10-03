@@ -8,6 +8,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
+import org.bindx.audio.duplex.BargeInCoordinator
+
 /**
  * Ways to leave a live voice turn. They are not interchangeable:
  * [endUtterance] closes the mic stream and keeps the audio so a transcript can finish.
@@ -22,7 +24,7 @@ internal class VoiceModeStop(
     private val stream: HubStreamingStt,
     private val hubBatch: HubBatchStt,
     private val voip: VoipSessionHolder,
-    private val barge: BargeInMonitor,
+    private val barge: BargeInCoordinator,
     private val platform: PlatformSpeechRecognizer,
     private val host: Host,
 ) {

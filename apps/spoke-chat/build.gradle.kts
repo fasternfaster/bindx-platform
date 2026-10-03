@@ -41,6 +41,7 @@ dependencies {
 
     implementation(libs.bindx.client)
     implementation(project(":bindx-common"))
+    implementation(project(":audio-duplex"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -2,6 +2,7 @@ package org.bindx.chat.audio
 
 import android.content.Context
 import android.util.Log
+import org.bindx.audio.duplex.VoipSessionManager
 
 /**
  * One live VoIP session: paired mic/speaker plus acoustic echo cancellation.
@@ -13,14 +14,14 @@ import android.util.Log
 internal class VoipSessionHolder(private val context: Context) {
     private val TAG = "SpokeAudioAssistant"
 
-    var current: VoipAudioSession? = null
+    var current: VoipSessionManager? = null
         private set
 
     /** Open paired Record/Track + AEC for live neural TTS (SPOKE-04.1/04.2). */
-    fun ensure(): VoipAudioSession? {
+    fun ensure(): VoipSessionManager? {
         current?.let { if (it.isOpen) return it }
         return try {
-            VoipAudioSession(context).also {
+            VoipSessionManager(context).also {
                 val st = it.open(enableAec = true)
                 current = it
                 Log.i(

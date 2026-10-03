@@ -2,15 +2,15 @@ package org.bindx.chat.audio
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.AudioTrack
 import android.media.MediaPlayer
-import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import org.bindx.audio.duplex.BargeInCoordinator
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.pcmRms
+import org.bindx.audio.duplex.shortsToLeBytes
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -86,7 +86,7 @@ class AudioAssistant(
         override fun applyPlaybackAudioAttributes(player: MediaPlayer) {
             this@AudioAssistant.applyPlaybackAudioAttributes(player)
         }
-        override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
+        override fun ensureVoipSession(): VoipSessionManager? = this@AudioAssistant.ensureVoipSession()
         override fun startListeningAfterDelay() {
             this@AudioAssistant.startListeningAfterDelay()
         }
@@ -174,7 +174,7 @@ class AudioAssistant(
         },
     )
     private var ttsPlayStartedAtMs = 0L
-    private val bargeHost = object : BargeInMonitor.Host {
+    private val bargeHost = object : BargeInCoordinator.Host {
         override val isContinuousMode: Boolean
             get() = this@AudioAssistant.isContinuousMode
         override val isTtsPlaying: Boolean
@@ -185,7 +185,7 @@ class AudioAssistant(
                 playbackState == TtsPlaybackState.LOADING
         override val auditSessionId: String?
             get() = this@AudioAssistant.auditSessionId
-        override fun voipSession(): VoipAudioSession? = voip.current
+        override fun voipSession(): VoipSessionManager? = voip.current
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun warmSpeechRecognizerIfNeeded() {
             platform.warm()
@@ -197,7 +197,7 @@ class AudioAssistant(
             this@AudioAssistant.bargeInToListen()
         }
     }
-    private val barge = BargeInMonitor(
+    private val barge = BargeInCoordinator(
         context = context,
         scope = scope,
         hubClientProvider = hubClientProvider,
@@ -258,8 +258,8 @@ class AudioAssistant(
         override fun destroyWarmedSpeechRecognizer() {
             platform.destroyWarmed()
         }
-        override fun ensureVoipSession(): VoipAudioSession? = this@AudioAssistant.ensureVoipSession()
-        override fun voipSession(): VoipAudioSession? = voip.current
+        override fun ensureVoipSession(): VoipSessionManager? = this@AudioAssistant.ensureVoipSession()
+        override fun voipSession(): VoipSessionManager? = voip.current
         override fun hubSttAvailable(): Boolean = this@AudioAssistant.hubSttAvailable()
         override fun startBatchListening() {
             this@AudioAssistant.hubBatch.start()
@@ -573,7 +573,7 @@ class AudioAssistant(
     private fun setNominatingDuck(active: Boolean) = ttsFocus.setNominatingDuck(active)
 
     /** Open the VoIP session, or return the one that is already open. */
-    private fun ensureVoipSession(): VoipAudioSession? = voip.ensure()
+    private fun ensureVoipSession(): VoipSessionManager? = voip.ensure()
 
     /** Close the VoIP session so the device recognizer can own the microphone. */
     private fun releaseVoipSession() = voip.release()

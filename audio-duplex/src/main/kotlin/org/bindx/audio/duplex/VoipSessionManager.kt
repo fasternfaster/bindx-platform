@@ -1,4 +1,4 @@
-package org.bindx.chat.audio
+package org.bindx.audio.duplex
 
 import android.content.Context
 import android.media.AudioAttributes
@@ -14,13 +14,12 @@ import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Paired VoIP capture/playback under [AudioManager.MODE_IN_COMMUNICATION] (SPOKE-04.1 / 04.2).
+ * Paired VoIP capture and playback under [AudioManager.MODE_IN_COMMUNICATION] (SPOKE-04.1 / SPOKE-04.2).
  *
- * Shares one [audioSessionId] across [AudioRecord] + [AudioTrack] so system
- * [AcousticEchoCanceler] / [NoiseSuppressor] can attach. Live neural TTS must play
- * through [AudioTrack]; transcript speaker-icon replay stays outside this session.
+ * Encapsulates Android hardware HAL audio routing, USAGE_VOICE_COMMUNICATION focus,
+ * paired AudioRecord and AudioTrack sharing an identical audioSessionId, and hardware AEC/NS.
  */
-class VoipAudioSession(
+class VoipSessionManager(
     private val context: Context,
 ) {
     data class Status(
@@ -37,21 +36,16 @@ class VoipAudioSession(
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     @Volatile private var audioRecord: AudioRecord? = null
-
     @Volatile private var audioTrack: AudioTrack? = null
-
     @Volatile private var aec: AcousticEchoCanceler? = null
-
     @Volatile private var ns: NoiseSuppressor? = null
 
     @Volatile private var previousMode: Int = AudioManager.MODE_NORMAL
-
     @Volatile private var previousSpeakerphone: Boolean = false
-
     @Volatile private var sessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
     private val drainRunning = AtomicBoolean(false)
 
-    /** Post-AEC mic frames (shorts, length). Called on drain thread. */
+    /** Post-AEC mic frames (shorts, length). Called on background drain thread. */
     @Volatile var onPcmCaptured: ((ShortArray, Int) -> Unit)? = null
 
     @Volatile private var drainThread: Thread? = null
@@ -66,6 +60,7 @@ class VoipAudioSession(
 
         previousMode = audioManager.mode
         previousSpeakerphone = audioManager.isSpeakerphoneOn
+
         // Requires MODIFY_AUDIO_SETTINGS; without it mode stays NORMAL and AEC is weak.
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
         try {
@@ -119,7 +114,6 @@ class VoipAudioSession(
         audioRecord = record
 
         // Attach AEC/NS on the capture session BEFORE creating AudioTrack.
-        // Some OEMs return null from create() if a Track already owns the session.
         var aecOn = false
         var nsOn = false
         val aecAvail = AcousticEchoCanceler.isAvailable()
@@ -257,8 +251,7 @@ class VoipAudioSession(
     }
 
     fun setAecEnabled(enabled: Boolean): Boolean {
-        val effect = aec
-        if (effect == null) return false
+        val effect = aec ?: return false
         return try {
             effect.enabled = enabled
             effect.enabled
@@ -330,7 +323,6 @@ class VoipAudioSession(
     }
 
     private fun attachAec(session: Int): Boolean = try {
-        // Release prior instance if retrying
         try {
             aec?.release()
         } catch (_: Exception) {
@@ -441,9 +433,7 @@ class VoipAudioSession(
                     try {
                         val n = record.read(buf, 0, buf.size)
                         if (n < 0) break
-                        if (n >
-                            0
-                        ) {
+                        if (n > 0) {
                             try {
                                 onPcmCaptured?.invoke(buf, n)
                             } catch (e: Exception) {
@@ -470,83 +460,16 @@ class VoipAudioSession(
     }
 
     companion object {
-        private const val TAG = "VoipAudioSession"
+        private const val TAG = "VoipSessionManager"
         const val SAMPLE_RATE = 16_000
 
-        /** Decode a standard 16-bit mono WAV; returns PCM bytes + sample rate. */
-        fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
-            if (wav.size < 44) return null
-            if (wav[0] != 'R'.code.toByte() || wav[1] != 'I'.code.toByte()) return null
-            var offset = 12
-            var sampleRate = SAMPLE_RATE
-            var dataOffset = -1
-            var dataSize = 0
-            while (offset + 8 <= wav.size) {
-                val id = String(wav, offset, 4, Charsets.US_ASCII)
-                val size =
-                    (wav[offset + 4].toInt() and 0xff) or
-                        ((wav[offset + 5].toInt() and 0xff) shl 8) or
-                        ((wav[offset + 6].toInt() and 0xff) shl 16) or
-                        ((wav[offset + 7].toInt() and 0xff) shl 24)
-                offset += 8
-                when (id) {
-                    "fmt " -> {
-                        if (size >= 16 && offset + 16 <= wav.size) {
-                            sampleRate = (wav[offset + 4].toInt() and 0xff) or
-                                ((wav[offset + 5].toInt() and 0xff) shl 8) or
-                                ((wav[offset + 6].toInt() and 0xff) shl 16) or
-                                ((wav[offset + 7].toInt() and 0xff) shl 24)
-                        }
-                    }
+        fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? =
+            org.bindx.audio.duplex.decodeWavPcm16Mono(wav)
 
-                    "data" -> {
-                        dataOffset = offset
-                        dataSize = size.coerceAtMost(wav.size - offset)
-                        break
-                    }
-                }
-                offset += size
-            }
-            if (dataOffset < 0 || dataSize <= 0) return null
-            return wav.copyOfRange(dataOffset, dataOffset + dataSize) to sampleRate
-        }
+        fun resamplePcm16Mono(pcm: ByteArray, fromRate: Int): ByteArray =
+            org.bindx.audio.duplex.resamplePcm16Mono(pcm, fromRate, SAMPLE_RATE)
 
-        /** Linear resample 16-bit mono PCM to [SAMPLE_RATE]. */
-        fun resamplePcm16Mono(
-            pcm: ByteArray,
-            fromRate: Int,
-        ): ByteArray {
-            if (fromRate == SAMPLE_RATE || pcm.isEmpty()) return pcm
-            if (fromRate <= 0) return pcm
-            val inSamples = pcm.size / 2
-            val outSamples = (inSamples.toLong() * SAMPLE_RATE / fromRate).toInt().coerceAtLeast(1)
-            val out = ByteArray(outSamples * 2)
-            for (i in 0 until outSamples) {
-                val src = i.toDouble() * fromRate / SAMPLE_RATE
-                val i0 = src.toInt().coerceIn(0, inSamples - 1)
-                val i1 = (i0 + 1).coerceAtMost(inSamples - 1)
-                val frac = src - i0
-                val s0 = (pcm[i0 * 2].toInt() and 0xff) or (pcm[i0 * 2 + 1].toInt() shl 8)
-                val s1 = (pcm[i1 * 2].toInt() and 0xff) or (pcm[i1 * 2 + 1].toInt() shl 8)
-                val s0s = s0.toShort().toInt()
-                val s1s = s1.toShort().toInt()
-                val mixed = (s0s + ((s1s - s0s) * frac)).toInt().coerceIn(-32768, 32767)
-                out[i * 2] = (mixed and 0xff).toByte()
-                out[i * 2 + 1] = ((mixed shr 8) and 0xff).toByte()
-            }
-            return out
-        }
-
-        fun rmsDb(samples: ShortArray): Double {
-            if (samples.isEmpty()) return -120.0
-            var acc = 0.0
-            for (s in samples) {
-                val v = s.toDouble()
-                acc += v * v
-            }
-            val rms = kotlin.math.sqrt(acc / samples.size)
-            if (rms < 1e-6) return -120.0
-            return 20.0 * kotlin.math.log10(rms / 32768.0)
-        }
+        fun rmsDb(samples: ShortArray): Double =
+            org.bindx.audio.duplex.rmsDb(samples)
     }
 }

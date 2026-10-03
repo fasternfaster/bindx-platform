@@ -1,6 +1,7 @@
 package org.bindx.chat.audio
 
 import android.media.MediaPlayer
+import org.bindx.audio.duplex.VoipSessionManager
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -46,7 +47,7 @@ internal class TtsPlayback(
         fun abandonTtsAudioFocus()
         fun applyBargeInDuck(player: MediaPlayer?)
         fun applyPlaybackAudioAttributes(player: MediaPlayer)
-        fun ensureVoipSession(): VoipAudioSession?
+        fun ensureVoipSession(): VoipSessionManager?
         fun startListeningAfterDelay()
         fun postToMain(block: () -> Unit)
     }
@@ -446,13 +447,13 @@ internal class TtsPlayback(
             Log.w(TAG, "read WAV failed: ${e.message}")
             return false
         }
-        val decoded = VoipAudioSession.decodeWavPcm16Mono(bytes) ?: return false
+        val decoded = VoipSessionManager.decodeWavPcm16Mono(bytes) ?: return false
         val (rawPcm, rate) = decoded
-        val pcm = if (rate == VoipAudioSession.SAMPLE_RATE) {
+        val pcm = if (rate == VoipSessionManager.SAMPLE_RATE) {
             rawPcm
         } else {
-            Log.i(TAG, "Resampling TTS WAV $rate Hz -> ${VoipAudioSession.SAMPLE_RATE} Hz for VoIP AudioTrack")
-            VoipAudioSession.resamplePcm16Mono(rawPcm, rate)
+            Log.i(TAG, "Resampling TTS WAV $rate Hz -> ${VoipSessionManager.SAMPLE_RATE} Hz for VoIP AudioTrack")
+            VoipSessionManager.resamplePcm16Mono(rawPcm, rate)
         }
         val session = try {
             host.ensureVoipSession()

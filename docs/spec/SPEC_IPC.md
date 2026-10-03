@@ -227,9 +227,9 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-01) Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk` and audio HAL coupling) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01) and [`SPEC_GAP.md#gap-spoke-01`](SPEC_GAP.md#gap-spoke-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-01) Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk`) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
 
 ### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
 *   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
-*   **VoIP Acoustic Coupling (`SPOKE-04`):** The stream receives reference-canceled PCM from `VoipAudioSession` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction (`SPOKE-04`), achieving low partial latency (<250ms) for interactive voice dialogue.
+*   **VoIP Acoustic Coupling (`SPOKE-04`):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction (`SPOKE-04`), achieving low partial latency (<250ms) for interactive voice dialogue.

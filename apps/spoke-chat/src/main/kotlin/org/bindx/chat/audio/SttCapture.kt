@@ -3,6 +3,9 @@ package org.bindx.chat.audio
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import org.bindx.audio.duplex.isRiffWav
+import org.bindx.audio.duplex.shortsToLeBytes
+import org.bindx.audio.duplex.wrapPcm16MonoWav
 
 /**
  * Buffered mic PCM (and an optional recognizer audio URI) turned into one WAV.
