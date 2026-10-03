@@ -93,6 +93,7 @@ class CloudStreamer(
                     var totalTokens = 0
                     val promptTokens = prompt.length / 4
                     response.body?.source()?.let { source ->
+                        val durationMs: Long
                         try {
                             while (!source.exhausted()) {
                                 val line = source.readUtf8Line() ?: break
@@ -101,26 +102,27 @@ class CloudStreamer(
                                     val token = extractGeminiToken(data)
                                     if (token.isNotEmpty()) {
                                         totalTokens++
-                                        writer.writeChunk(token)
+                                        writer.writeRaw(token)
                                     }
                                 }
                             }
-                            val durationMs = System.currentTimeMillis() - startTime
-                            writer.writeComplete(promptTokens, totalTokens, durationMs, "STOP")
+                            durationMs = System.currentTimeMillis() - startTime
                             writer.close()
                         } catch (e: Exception) {
                             try {
-                                writer.writeError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
                                 writer.close()
                             } catch (_: Exception) {
                             }
+                            TokenPipeHelper.closePipe(writePipe)
+                            callback.onError(BindXError.ERROR_INTERNAL, e.message ?: "Pipe stream error")
+                            return@let
                         } finally {
                             TokenPipeHelper.closePipe(writePipe)
                         }
-                        callback.onComplete("STOP", promptTokens, totalTokens)
+                        val stats = org.bindx.core.InferenceStats("STOP", promptTokens, totalTokens, durationMs)
+                        callback.onComplete(stats)
                     } ?: run {
                         try {
-                            writer.writeError(BindXError.ERROR_INTERNAL, "Empty response body from cloud.")
                             writer.close()
                         } catch (_: Exception) {
                         }

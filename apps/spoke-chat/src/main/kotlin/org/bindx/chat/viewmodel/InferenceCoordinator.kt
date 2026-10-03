@@ -498,22 +498,27 @@ class InferenceCoordinator(private val context: Context) {
                                             onVoiceTranscriptUpdated(aiNode.text)
                                         }
                                         val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                        val stats = event.stats
                                         // Prefer Hub generation-only duration (excludes load). Fall back to wall - load.
                                         val genMs = when {
+                                            stats != null && stats.durationMs > 0L -> stats.durationMs
                                             hubGenDurationMs > 0L -> hubGenDurationMs
                                             event.durationMs > 0L -> event.durationMs
                                             hubLoadDurationMs > 0L && wallMs > hubLoadDurationMs -> wallMs - hubLoadDurationMs
                                             else -> wallMs
                                         }.coerceAtLeast(1L)
-                                        val loadMs = hubLoadDurationMs.coerceAtLeast(0L)
+                                        val loadMs = when {
+                                            stats != null && stats.loadMs > 0L -> stats.loadMs
+                                            else -> hubLoadDurationMs.coerceAtLeast(0L)
+                                        }
                                         aiNode.loadDurationMs = loadMs
                                         // Total latency shown to user includes load when present.
                                         aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
-                                        aiNode.completionTokens = tokenCount
-                                        aiNode.promptTokens = (prompt.length / 4).coerceAtLeast(1)
-                                        if (tokenCount > 0) {
+                                        aiNode.completionTokens = if (tokenCount > 0) tokenCount else (stats?.completionTokens ?: event.completionTokens)
+                                        aiNode.promptTokens = (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 } ?: (prompt.length / 4).coerceAtLeast(1)
+                                        if (aiNode.completionTokens > 0) {
                                             // tok/s = generation only (never divide by load+gen wall).
-                                            aiNode.tokensPerSec = (tokenCount * 1000f) / genMs
+                                            aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / genMs
                                         }
                                         // Drop any legacy Gen: progress suffix from the model title
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {

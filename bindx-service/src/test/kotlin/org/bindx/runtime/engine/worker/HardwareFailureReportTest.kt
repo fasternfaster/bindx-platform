@@ -15,7 +15,7 @@ import org.junit.Test
 
 class HardwareFailureReportTest {
     @Test
-    fun reportWritesLane2ErrorAndIdle() {
+    fun reportWritesLane2EofAndIdle() {
         val output = ByteArrayOutputStream()
         val writer = TokenPipeWriter(output)
         var status = -1
@@ -46,10 +46,7 @@ class HardwareFailureReportTest {
             0L,
         )
         val frame = TokenPipeHelper.readNextFrame(ByteArrayInputStream(output.toByteArray()))
-        assertTrue(frame is TokenFrame.Error)
-        val pipeError = frame as TokenFrame.Error
-        assertEquals(BindXError.ERROR_WORKER_CRASHED, pipeError.errorCode)
-        assertEquals("Adreno GPU delegate failed", pipeError.errorMessage)
+        org.junit.Assert.assertNull(frame)
         assertEquals(InferenceStatus.IDLE, status)
         assertEquals(BindXError.ERROR_WORKER_CRASHED, error)
         assertEquals("Adreno GPU delegate failed", message)

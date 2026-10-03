@@ -344,10 +344,9 @@ class WorkerProcessManager(
     private fun androidWriteEnd(writeEnd: ParcelFileDescriptor): DaemonWriteEnd =
         object : DaemonWriteEnd {
             override fun writeWorkerCrashed() {
-                ParcelFileDescriptor.AutoCloseOutputStream(writeEnd).use { raw ->
-                    TokenPipeWriter(raw).use { writer ->
-                        writer.writeError(BindXError.ERROR_WORKER_CRASHED, WORKER_CRASH_MESSAGE)
-                    }
+                try {
+                    writeEnd.close()
+                } catch (_: Exception) {
                 }
             }
 

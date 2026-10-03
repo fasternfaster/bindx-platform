@@ -97,13 +97,12 @@ internal class WorkerBatchSttTurn(
                 return
             }
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
-            writer.writeChunk(transcript)
+            writer.writeRaw(transcript)
             val chunksWritten = 1
             val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
             val completionTokens = (transcript.length / 4).coerceAtLeast(1)
             val durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
-            writer.writeComplete(promptTokens, chunksWritten, durationMs, "STOP")
             writer.close()
             writer = null
             try {
@@ -153,7 +152,6 @@ internal class WorkerBatchSttTurn(
         message: String,
     ) {
         try {
-            writer?.writeError(code, message)
             writer?.close()
         } catch (_: Exception) {
         }

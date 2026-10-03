@@ -15,7 +15,6 @@ internal fun reportHardwareDelegateFailure(
 ) {
     val message = fault.message ?: "Hardware delegate failed"
     try {
-        writer?.writeError(BindXError.ERROR_WORKER_CRASHED, message)
         writer?.close()
     } catch (_: Exception) {
     }

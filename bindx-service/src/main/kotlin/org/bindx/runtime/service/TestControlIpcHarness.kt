@@ -150,8 +150,8 @@ internal object TestControlIpcHarness {
                                 override fun onRoutingDecided(route: String?) {
                                     Log.i("TC-IPC-002", "Test 3 Binder: routing=$route")
                                 }
-                                override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
-                                    Log.i("TC-IPC-002", "Test 3 Binder: complete $reason")
+                                override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                                    Log.i("TC-IPC-002", "Test 3 Binder: complete ${stats?.finishReason}")
                                     resultLatch.countDown()
                                 }
                                 override fun onError(errorCode: Int, errorMessage: String?) {
@@ -173,8 +173,8 @@ internal object TestControlIpcHarness {
                                 try {
                                     val inputStream = TokenPipeHelper.openInputStream(pfd)
                                     while (true) {
-                                        val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
-                                        Log.i("TC-IPC-002", "Test 3 Binder: token frame $frame")
+                                        val chunk = TokenPipeHelper.readRawChunk(inputStream) ?: break
+                                        Log.i("TC-IPC-002", "Test 3 Binder: token chars ${chunk.length}")
                                     }
                                 } catch (e: Exception) {
                                     Log.i("TC-IPC-002", "Test 3 Binder reader: ${e.message}")
@@ -303,7 +303,7 @@ internal object TestControlIpcHarness {
                     try {
                         val callback = object : org.bindx.core.IInferenceCallback.Stub() {
                             override fun onRoutingDecided(route: String?) {}
-                            override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
+                            override fun onComplete(stats: org.bindx.core.InferenceStats?) {
                                 resultLatch.countDown()
                             }
                             override fun onError(errorCode: Int, errorMessage: String?) {
@@ -323,7 +323,7 @@ internal object TestControlIpcHarness {
                             try {
                                 val inputStream = TokenPipeHelper.openInputStream(pfd)
                                 while (true) {
-                                    if (TokenPipeHelper.readNextFrame(inputStream) == null) break
+                                    if (TokenPipeHelper.readRawChunk(inputStream) == null) break
                                 }
                             } catch (_: Exception) {} finally {
                                 TokenPipeHelper.closePipe(pfd)

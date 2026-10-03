@@ -4,6 +4,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
@@ -27,7 +28,7 @@ class PipedCallback(
     /** IPC-01.2 emitter for this request. Terminal phases fire before the pipe trailer. */
     var status: InferenceStatusNotifier? = null
 
-    /** CHUNK frames actually written on the token pipe (drain assertion uses this, not LLM token count). */
+    /** Chunks written on the token pipe. */
     private var chunksWritten = 0
 
     fun onRoutingDecided(route: String) {
@@ -39,10 +40,10 @@ class PipedCallback(
     fun onToken(token: String) {
         val w = activeWriter() ?: return
         try {
-            w.writeChunk(token)
+            w.writeRaw(token)
             chunksWritten++
         } catch (e: Exception) {
-            Log.w("InferencePipeline", "Pipe writeChunk error: ${e.message}")
+            Log.w("InferencePipeline", "Pipe writeRaw error: ${e.message}")
         }
     }
 
@@ -55,28 +56,25 @@ class PipedCallback(
     }
 
     fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
-        // Queue IDLE on Binder before the pipe trailer closes the client channel.
+        // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
-        try {
-            // IPC-02.3: COMPLETE.completionTokens MUST equal CHUNK frames on the wire.
-            // AdaptiveTokenMicroBatcher merges LLM tokens into fewer CHUNKs; image gen used a
-            // hardcoded audit "4". Client BindXClient counts CHUNKs — mismatch was a false 508.
-            activeWriter()?.writeComplete(promptTokens, chunksWritten, durationMs, finishReason)
-        } catch (_: Exception) {}
         try {
             activeWriter()?.close()
         } catch (_: Exception) {}
         if (!workerOwnsPipe) TokenPipeHelper.closePipe(tokenPipe)
+        val stats = InferenceStats(
+            finishReason = finishReason,
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
+            durationMs = durationMs
+        )
         try {
-            callback.onComplete(finishReason, promptTokens, completionTokens)
+            callback.onComplete(stats)
         } catch (_: Exception) {}
     }
 
     fun onError(errorCode: Int, errorMessage: String) {
         status?.onTerminal()
-        try {
-            activeWriter()?.writeError(errorCode, errorMessage)
-        } catch (_: Exception) {}
         try {
             activeWriter()?.close()
         } catch (_: Exception) {}

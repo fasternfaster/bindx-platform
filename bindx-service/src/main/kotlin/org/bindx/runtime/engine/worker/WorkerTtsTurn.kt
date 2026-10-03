@@ -86,13 +86,13 @@ internal class WorkerTtsTurn(
             val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
             var chunksWritten = 0
-            writer.writeChunk("data:audio/wav;base64,")
+            writer.writeRaw("data:audio/wav;base64,")
             chunksWritten++
             val chunkSize = 32768
             var offset = 0
             while (offset < base64Audio.length) {
                 val end = (offset + chunkSize).coerceAtMost(base64Audio.length)
-                writer.writeChunk(base64Audio.substring(offset, end))
+                writer.writeRaw(base64Audio.substring(offset, end))
                 chunksWritten++
                 offset = end
             }
@@ -101,7 +101,6 @@ internal class WorkerTtsTurn(
             val durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
             val response = "[WAV Audio: ${audioBytes.size} bytes, file: ${audioFile.absolutePath}]"
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
-            writer.writeComplete(promptTokens, chunksWritten, durationMs, "STOP")
             writer.close()
             writer = null
             try {
@@ -141,7 +140,6 @@ internal class WorkerTtsTurn(
         message: String,
     ) {
         try {
-            writer?.writeError(code, message)
             writer?.close()
         } catch (_: Exception) {
         }

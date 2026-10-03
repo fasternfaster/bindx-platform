@@ -3,6 +3,7 @@ package org.bindx.runtime.service
 import android.content.Intent
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatus
 import org.bindx.core.TokenPipeHelper
 import org.junit.Assert.assertEquals
@@ -17,7 +18,7 @@ class PipedCallbackStatusOrderTest {
         var idleWhilePipeEmpty = false
         val callback = object : IInferenceCallback.Stub() {
             override fun onRoutingDecided(route: String?) {}
-            override fun onComplete(finishReason: String?, promptTokens: Int, completionTokens: Int) {}
+            override fun onComplete(stats: InferenceStats?) {}
             override fun onError(errorCode: Int, errorMessage: String?) {}
             override fun onConsentRequired(consentIntent: Intent?) {}
             override fun onParamsAcknowledged(ack: InferenceAck?) {}

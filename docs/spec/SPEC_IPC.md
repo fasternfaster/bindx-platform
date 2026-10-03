@@ -157,7 +157,6 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
     *   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
 *   **Kernel Backpressure:** Enforced directly by the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-01) Active implementation divergence (legacy multiplexed `0x01`–`0x04` framing) is tracked in [`SPEC_GAP.md#gap-ipc-01`](SPEC_GAP.md#gap-ipc-01).
 
 ### 3.4 Verification & Stress Validation
 *   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.

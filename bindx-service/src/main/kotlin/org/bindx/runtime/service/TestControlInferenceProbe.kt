@@ -124,8 +124,8 @@ internal object TestControlInferenceProbe {
                     override fun onRoutingDecided(route: String?) {
                         Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
                     }
-                    override fun onComplete(reason: String?, promptTokens: Int, completionTokens: Int) {
-                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='$reason' promptTokens=$promptTokens completionTokens=$completionTokens")
+                    override fun onComplete(stats: org.bindx.core.InferenceStats?) {
+                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens}")
                     }
                     override fun onError(errorCode: Int, errorMessage: String?) {
                         Log.e(TAG, "TEST_INFERENCE_ERROR: code=$errorCode message='$errorMessage'")
@@ -146,10 +146,8 @@ internal object TestControlInferenceProbe {
                     try {
                         val inputStream = TokenPipeHelper.openInputStream(pipe[0])
                         while (true) {
-                            val frame = TokenPipeHelper.readNextFrame(inputStream) ?: break
-                            if (frame is TokenFrame.Chunk) {
-                                Log.i(TAG, "TEST_INFERENCE_TOKEN: '${frame.text}'")
-                            }
+                            val chunk = TokenPipeHelper.readRawChunk(inputStream) ?: break
+                            Log.i(TAG, "TEST_INFERENCE_TOKEN: '$chunk'")
                         }
                     } catch (e: Exception) {
                         Log.e(TAG, "Pipe reader error: ${e.message}")

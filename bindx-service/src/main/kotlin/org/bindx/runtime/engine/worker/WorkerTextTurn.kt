@@ -148,7 +148,7 @@ internal class WorkerTextTurn(
             var ttftMs = -1L
             val genStarted = System.currentTimeMillis()
             val batcher = AdaptiveTokenMicroBatcher { chunk ->
-                pipe.writeChunk(chunk)
+                pipe.writeRaw(chunk)
                 chunksWritten++
                 true
             }
@@ -177,7 +177,7 @@ internal class WorkerTextTurn(
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
             val promptTokens = (prompt.length / 4).coerceAtLeast(1)
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
-            pipe.writeChunk(
+            pipe.writeRaw(
                 ModelPerfLog.pipeMarker(
                     loadDurationMs = loadDurationMs,
                     ttftMs = ttftMs.coerceAtLeast(0L),
@@ -186,7 +186,6 @@ internal class WorkerTextTurn(
                 ),
             )
             chunksWritten++
-            pipe.writeComplete(promptTokens, chunksWritten, durationMs, "STOP")
             pipe.close()
             writer = null
             val audit = JSONObject()
@@ -311,7 +310,6 @@ internal class WorkerTextTurn(
         message: String,
     ) {
         try {
-            writer?.writeError(code, message)
             writer?.close()
         } catch (_: Exception) {
         }

@@ -243,11 +243,11 @@ internal class WorkerImageTurn(
                 .toString()
             val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
             val imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
-            writer.writeChunk("<!--bindx:image-settings ${applied.toJson()} -->\n")
+            writer.writeRaw("<!--bindx:image-settings ${applied.toJson()} -->\n")
             chunksWritten++
-            writer.writeChunk(imageMarkdown)
+            writer.writeRaw(imageMarkdown)
             chunksWritten++
-            writer.writeChunk(
+            writer.writeRaw(
                 ModelPerfLog.pipeMarker(
                     loadDurationMs = imageLoadDurationMs,
                     ttftMs = imageTtftMs.coerceAtLeast(0L),
@@ -257,7 +257,6 @@ internal class WorkerImageTurn(
             )
             chunksWritten++
             emit(events, InferenceStatus.IDLE, spec, "", "", started, lastCode)
-            writer.writeComplete(promptTokens, chunksWritten, duration, "STOP")
             writer.close()
             writer = null
             try {
@@ -349,7 +348,6 @@ internal class WorkerImageTurn(
         message: String,
     ) {
         try {
-            writer?.writeError(code, message)
             writer?.close()
         } catch (_: Exception) {
         }
