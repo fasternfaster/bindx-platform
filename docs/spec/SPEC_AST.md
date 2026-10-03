@@ -53,29 +53,34 @@ flowchart TD
 *   **Granular UI Controls:** The Model Tuning sheet surfaces discrete per-backend cache breakdowns (e.g., `GPU Cache: 776 MB`, `CPU Cache: 788 MB`) with individual manual purge buttons and warnings prior to mode switching alerting the user that a new large cache artifact will be generated while leaving the previous artifact on disk.
 
 ### 1.4 Sherpa-ONNX STT Multi-File Bundle Indexing (`AST-01.5`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
-Sherpa-ONNX Zipformer / NeMo transducer packs are **one catalog model per folder**, never fragmented rows per `.onnx` shard. Mirrors the existing Genie multi-file bundle pattern in `SafModelLoader`.
+Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics.
 
-> **[ASCII Wireframe / Directory Layout Callout]**  
+> **[Canonical Bundle Directory Layout Callout]**  
 > `models/sherpa-zipformer-en-2023-06-26/`  
-> `├── encoder-epoch-99-avg-1.onnx   (Acoustic encoder)`  
-> `├── decoder-epoch-99-avg-1.onnx   (Autoregressive decoder)`  
-> `├── joiner-epoch-99-avg-1.onnx    (Joint network)`  
-> `├── tokens.txt                    (Vocabulary tokens)`  
-> `└── bindx-sidecar.json            (Optional: display metadata)`  
+> `├── manifest.json                  (Canonical self-describing directory manifest)`  
+> `├── encoder.onnx                   (Explicit relative entry point)`  
+> `├── decoder.onnx                   (Explicit relative entry point)`  
+> `├── joiner.onnx                    (Explicit relative entry point)`  
+> `└── tokens.txt                     (Vocabulary tokens)`  
 
-*   **Structural Pack Detection (`AST-01.5.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-1) Detection requires structural co-presence of `encoder*.onnx`, `decoder*.onnx`, `joiner*.onnx`, and `tokens.txt` (or equivalent tokens file) within the directory boundary. Detection is structural co-presence, not modality classification from a lone filename. `ModelModalityClassifier` continues to ignore filenames for modality; the pack itself is emitted as modality `STT` (an optional BindX sidecar may override display metadata only).
-*   **Component Row Suppression (`AST-01.5.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-2) Do not emit separate `LocalModelEntity` rows for `encoder` / `decoder` / `joiner` / `tokens` (or other auxiliary ONNX shards inside a detected pack). The catalog row size represents the aggregate sum of all pack components. Orphan single `.onnx` files outside a pack remain unchanged (Piper path or `UNCLASSIFIED`).
+*   **Self-Describing Directory Manifest Envelope (`AST-01.5.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-1) The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights.
+*   **Component Row Suppression & Atomic Ingestion (`AST-01.5.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-2) The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets.
 *   **Ready vs. Needs Setup Contract (`AST-01.5.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)
-    *   **Ready (`Modality.isUsable = true`):** All required pack components exist and resolve for `SherpaSttEngine.loadFromDir` / `loadExplicit`.
+    *   **Ready (`Modality.isUsable = true`):** All relative paths specified in `entry_points` exist and resolve for `SherpaSttEngine.loadExplicit`.
     *   **Needs Setup:** Incomplete packs render a single disabled **Needs Setup** STT row enumerating missing components, preventing clutter from broken shards.
+*   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
+    *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline (`AST-03.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3), `AST-03.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4)) generates and writes `manifest.json` automatically upon downloading or extracting packs.
+    *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `manifest.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
 
 ---
 
 ## 2. JSON Metadata Sidecars & Capability Manifest (`AST-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02)
 
-### 2.1 Sidecar Deserialization Schema (`AST-02.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-1)
-Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON sidecar files matching the model file stem (or directory name for bundles):
+### 2.1 Sidecar Deserialization Schema & Canonical Envelopes (`AST-02.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-1)
+Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON metadata:
 
+1. **Standalone Model Sidecars (`<stem>.json`):**
+Matching the model file stem for standalone GGUF or LiteRT models:
 ```json
 {
   "id": "qwen2.5-0.5b-instruct-q4_k_m",
@@ -90,14 +95,31 @@ Rich model attributes, runtime engine bindings, and hardware requirements are de
 }
 ```
 
+2. **Canonical Directory Manifest Envelope (`manifest.json`):**
+Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal companion bundles) to declare self-describing identity and relative entry points:
+```json
+{
+  "manifest_version": 1,
+  "id": "sherpa-zipformer-en-2023",
+  "modality": "SPEECH_TO_TEXT",
+  "engine": "SHERPA_ONNX",
+  "entry_points": {
+    "encoder": "encoder.onnx",
+    "decoder": "decoder.onnx",
+    "joiner": "joiner.onnx",
+    "tokens": "tokens.txt"
+  }
+}
+```
+
 ### 2.2 Sidecar Requirement Matrix (`AST-02.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2)
 
 | Format / Target | Sidecar Requirement | Engine Parsing Behavior | Usability Gate |
 | :--- | :--- | :--- | :--- |
 | **Piper TTS (`.onnx`)** (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)) | **Mandatory** (`.onnx.json`) | Engine reads `phoneme_id_map` and sample rate directly from JSON. | Deserialization failure results in invalid phonemes and empty audio. |
-| **GGUF Models (`.gguf`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** | Internal GGUF key-value metadata is read automatically by `llama.cpp`. | Optional overrides for display alias or context bounds. |
-| **LiteRT (`.litertlm`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4)). |
-| **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Optional** | Component presence checked structurally (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)), not phoneme sidecars. |
+| **GGUF Models (`.gguf`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Internal GGUF key-value metadata is read automatically by `llama.cpp`. | Optional overrides for display alias or context bounds. |
+| **LiteRT (`.litertlm`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4)). |
+| **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)) on declared entry points. |
 
 *   **LiteRT False Warning Suppression (`AST-02.2.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) Pass-1 catalog scanners must ignore or downgrade spurious `Error reading json` logs when arbitrary auxiliary JSON descriptors reside next to `.litertlm` bundles (sidecars are optional).
 *   **UI & Cache Indication:** The UI clarifies that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function (except Piper TTS).
