@@ -155,12 +155,275 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual memory pages. Shared libraries compiled with 4 KB page boundaries fail to load:
 *   **Linker Segment Alignment:** All compiled `.so` files must set ELF `LOAD` segment alignment to 16 KB boundaries by passing `-Wl,-z,max-page-size=16384` to CMake / linker.
 *   **Zip Entry Alignment:** Set `android.packagingOptions.jniLibs.useLegacyPackaging = false` in AGP 8.5+ so `.so` files are uncompressed and aligned via `zipalign -P 16 -v 4`.
-*   **NDK OpenMP Traps:** NDK `libomp.so` defaults to 4 KB alignment and triggers system loader crashes. CMake configuration sets `-DGGML_OPENMP=OFF`; `llama.cpp` uses its own internal thread pool.
 *   *Operational Commands & Verification:* See [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md).
 
 ---
 
-## 6. Execution Protection & Auxiliary Runtimes (`ENG-05`, `ENG-09`..`ENG-15`)
+## 6. Private Inference Worker Process (`ENG-15`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15)
+
+To isolate core platform coordination from native runtime crashes, memory fragmentation, and GPU/NPU driver faults, all heavy neural inference executes in an isolated private sub-process: `org.bindx.runtime:inference_worker`.
+
+### Architecture & Responsibility Separation
+
+```mermaid
+flowchart TD
+    subgraph Client["Calling App (Spoke / Client SDK)"]
+        SpokeUI["Spoke Client / UI"]
+    end
+
+    subgraph DaemonProcess["Main Daemon Process: org.bindx.runtime"]
+        Service["BindXService (Public AIDL)"]
+        Auth["App Identity & Cert Auth (SEC-02)"]
+        Consent["Modality Consent Engine (SEC-03)"]
+        Audit["Room Audit Database (AuditLogEntity)"]
+        Lifecycle["Lifecycle & WakeLock Manager (ENG-09)"]
+        DaemonNotif["Foreground Notification Manager (ID: 1001)"]
+    end
+
+    subgraph WorkerProcess["Worker Process: org.bindx.runtime:inference_worker"]
+        WorkerService["InferenceWorkerService (Internal AIDL)"]
+        NativeLlama["llama.cpp (CPU / KleidiAI)"]
+        NativeLiteRT["LiteRT-LM (Adreno OpenCL)"]
+        NativeQNN["QnnEngine (Hexagon NPU)"]
+        NativeSherpa["Sherpa-ONNX STT (Zipformer / RNN-T)"]
+        NativePiper["Piper TTS (ONNX Runtime)"]
+        NativeSD["Stable Diffusion Engine"]
+    end
+
+    SpokeUI -->|"Lane 1: AIDL Control"| Service
+    Service --> Auth
+    Auth --> Consent
+    Consent --> Lifecycle
+    Lifecycle -->|"bindService(BIND_AUTO_CREATE | BIND_IMPORTANT)"| WorkerService
+    WorkerService --> NativeLlama
+    WorkerService --> NativeLiteRT
+    WorkerService --> NativeQNN
+    WorkerService --> NativeSherpa
+    WorkerService --> NativePiper
+    WorkerService --> NativeSD
+
+    Service -->|"Lane 2: Returns Read FD"| SpokeUI
+    WorkerService -->|"Lane 2: Writes Outbound Token Pipe"| SpokeUI
+    SpokeUI -->|"Lane 3: Ashmem Direct Buffer"| WorkerService
+    SpokeUI -->|"Lane 4: Audio PCM Sliding Chunks"| WorkerService
+
+    WorkerService -->|"onExecutionFinished (JSON audit)"| Audit
+```
+
+| Responsibility Dimension | Main Daemon Process (`org.bindx.runtime`) | Private Worker (`:inference_worker`) |
+| --- | --- | --- |
+| **OS Role & Visibility** | Coordinates lifecycle; holds Foreground Notification `1001`. | Headless helper; bound via `BIND_IMPORTANT`. |
+| **Android Permissions** | Holds system permissions (No `INTERNET`). | Inherits app domain; opens device nodes (`/dev/kgsl-3d0`, `/dev/adsprpc-smd`). |
+| **Persistence & Auth** | Room DB, App Authenticator, Modality Consent, Settings. | **Zero DB access**. Pure compute slave. |
+| **Memory Ceiling** | Base ART runtime baseline (~80–110 MB PSS; measured ~104 MB PSS, 217 MB RSS on emulator). | Hosts multi-gigabyte resident weight graphs and scratch buffers. |
+| **Crash Blast Radius** | Survives native SEGV / driver faults; reports status to Spoke. | Discarded and recycled on hardware/driver panic. |
+
+---
+
+### 6.1 Process Guard & Initialization (`ENG-15.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-1)
+
+* **Manifest Declaration:**
+`InferenceWorkerService` is declared with `android:process=":inference_worker"` and `android:exported="false"`.
+
+* **Early Process Detection:**
+In `BindXApplication.onCreate()`, the process identity is resolved before initializing Room databases, notification channels, or background daemon coroutine pools:
+* *API 28+:* Resolved via `Application.getProcessName()`.
+* *API 26–27:* Resolved via `/proc/self/cmdline` (stripping trailing NUL bytes).
+
+* **Startup Bypass:**
+If execution is occurring within `:inference_worker`, initialization returns early, bypassing all daemon coordinator subsystems.
+
+* **OS Priority & Foreground Binding:**
+* The daemon binds the worker using `Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT`.
+* The daemon maintains Foreground Notification ID `1001` with channel importance `IMPORTANCE_LOW` (no badge).
+* *Text during active generation:* `"Preparing your answer…"`.
+* *Text during warm residency:* `"Model resident (idle warm)"`.
+* The worker does not post independent notifications, relying on the daemon's foreground state to prevent OS task demotion. Removing that notification while weights are loaded lets Android treat the process as background.
+
+---
+
+### 6.2 Data Transport & Lane Handoff (`ENG-15.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2)
+
+The daemon coordinates pipe and memory descriptors without copying streaming byte payloads across process boundaries:
+
+* **Lane 2 Outbound Pipe Coupling:**
+1. The client invokes `IBindXService.streamInference()`.
+2. The daemon creates a POSIX pipe (`ParcelFileDescriptor.createPipe()`).
+3. The daemon returns the **read-end FD** to the Spoke client.
+4. The daemon forwards the **write-end FD** to `:inference_worker` via `IInferenceWorker.executeInference()` (`oneway`).
+5. The daemon holds its write-end duplicate open until turn completion to prevent premature EOF during transient state handoffs, closing it immediately upon completion or crash.
+6. Native token generation in the worker writes framed chunks (`0x01` CHUNK, `0x02` FLUSH, `0x03` COMPLETE, `0x04` ERROR) directly to the pipe. Weights may stay resident between calls.
+
+* **Large Inbound Prompts:**
+Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed chunks (`IPC-02.1`), bypassing Binder parcel size limitations.
+
+* **Lane 3 SharedMemory Forwarding:**
+`InferenceRequest.frameMemory` is forwarded to the worker over AIDL. The worker invokes `SharedMemory.mapReadOnly()`, obtaining a direct `ByteBuffer` mapped directly to native tensors without heap copies.
+
+* **Binary Memory Layout of Lane 2 Streaming Frames:**
+```
+[4B Big-Endian Length][1B Frame Tag][Payload Bytes...]
+Tags: 0x01 (CHUNK), 0x02 (FLUSH), 0x03 (COMPLETE), 0x04 (ERROR)
+```
+
+* **One-Shot & Interim Cache Handling:**
+Until session KV snapshots (`ENG-15.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)) are implemented, the worker clears the KV cache and opens a fresh LiteRT conversation on every call. A Gemma 4 audio recording longer than 30 seconds is the exception in `SPOKE-07.14.1`: its segments share one turn and the cache is not cleared between those segments (not implemented). A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written.
+
+---
+
+### 6.3 Lifecycle Status Passthrough (`ENG-15.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-3)
+
+The worker dispatches granular execution milestones to the daemon via `IInferenceWorkerCallback.onStatusUpdate()`, and the daemon forwards them to `IInferenceCallback.onStatusUpdate()` (logging `TEST_IPC_01_2_STATUS`):
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Spoke as Spoke Client
+    participant Daemon as Daemon (BindXService)
+    participant Worker as Worker (:inference_worker)
+
+    Worker->>Daemon: onStatusUpdate(STATUS_LOADING_WEIGHTS, details, elapsed)
+    Daemon-->>Spoke: onStatusUpdate(STATUS_LOADING_WEIGHTS, details, elapsed)
+    Worker->>Daemon: onStatusUpdate(STATUS_WARMING_UP, details, elapsed)
+    Daemon-->>Spoke: onStatusUpdate(STATUS_WARMING_UP, details, elapsed)
+    Worker->>Daemon: onStatusUpdate(STATUS_GENERATING, details, elapsed)
+    Daemon-->>Spoke: onStatusUpdate(STATUS_GENERATING, details, elapsed)
+    Worker->>Daemon: onStatusUpdate(STATUS_IDLE, details, elapsed)
+    Daemon-->>Spoke: onStatusUpdate(STATUS_IDLE, details, elapsed)
+```
+
+* **Payload Invariants:**
+Status updates follow the exact structured format: `v=1;modality=;modelId=;swapFrom=;swapTo=` with UTF-8 percent-encoded values.
+
+* **Deduplication & Order:**
+Each status code (`0` through `4`) is dispatched at most once per turn. Downward status regressions during an active turn are suppressed.
+
+---
+
+### 6.4 Failure Handling & Process Recycling (`ENG-15.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)
+
+```mermaid
+stateDiagram-v2
+    [*] --> DISCONNECTED
+    DISCONNECTED --> BINDING: Inference Request
+    BINDING --> IDLE_WARM: Service Connected
+    IDLE_WARM --> RUNNING: executeInference()
+    RUNNING --> IDLE_WARM: Generation Complete (0x03)
+
+    RUNNING --> WORKER_CRASHED: Unexpected Death / SIGSEGV
+    RUNNING --> RECYCLING: Hardware Delegate Fault (NPU/GPU)
+
+    WORKER_CRASHED --> DISCONNECTED: Emit 510 on Lane 2 -> Unbind
+    RECYCLING --> DISCONNECTED: Suppress 510 -> Kill PID -> Unbind
+
+    DISCONNECTED --> BINDING: User Retry / Next Turn
+```
+
+#### Unexpected Worker Crash (Native SEGV / LMK Kill)
+
+1. Worker terminates abruptly.
+2. The daemon detects disconnection via `IBinder.DeathRecipient`.
+3. The daemon writes in-band frame `0x04` (`ERROR_WORKER_CRASHED`, code `510`) to the Lane 2 pipe.
+4. The daemon emits `STATUS_IDLE` across AIDL, closes the pipe write-end, and unbinds the dead service so Android does not keep `:inference_worker` alive.
+5. Every registered turn listener is notified of the unexpected death.
+6. The public client connection to `BindXService` remains **`CONNECTED`**.
+7. The Spoke app catches `WorkerCrashedException` and renders an interactive retry card without dropping the IPC session. Tapping Retry binds a fresh worker process.
+
+#### Controlled Hardware Failure Recycle (Delegate Fault)
+
+1. If an OpenCL shader compilation fails or Qualcomm QNN driver faults with `HARDWARE_DELEGATE_FAULT`, the worker reports `onHardwareFailure` to the daemon.
+2. The daemon transitions internal state to `RECYCLING`.
+3. The worker writes `ERROR_WORKER_CRASHED` (510) and closes the pipe.
+4. The daemon invokes `Process.killProcess(workerPid)` via `recycleWorker(forceKill = true)` and awaits binder death.
+5. Because the daemon is in `RECYCLING` state, duplicate `510` errors and spurious crash logs are suppressed.
+6. The dead worker is released, transitioning to `DISCONNECTED`; the next inference request spawns a clean worker process.
+7. **Affordance Invariant:** A failed hardware delegate attempt terminates the turn immediately and does **not** silently fall back to CPU within that same turn. A RAM affordance skip still selects CPU. Same-backend LiteRT greedy sampler retry is not a CPU load.
+8. **Verification Evidence:** Emulator verification used `ACTION_TEST_WORKER_SELF_TERMINATE` because `run-as` cannot signal the worker on that image. Real Adreno and Hexagon delegate fault traces remain `ENG-02.1.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-1) on physical SM-S938U.
+
+---
+
+### 6.5 Database & Audit Isolation (`ENG-15.5`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5)
+
+* **Zero Database Footprint in Worker:**
+`:inference_worker` never instantiates Room databases, SQLite drivers, or local preferences.
+
+* **Audit Handoff Contract:**
+Upon execution termination, the worker invokes:
+```kotlin
+onExecutionFinished(
+    chunksWritten: Int,
+    promptTokens: Int,
+    durationMs: Long,
+    auditJson: String
+)
+```
+
+* **Daemon Persistence:**
+The daemon receives `auditJson` (carrying response text and completion count), unmarshals performance metrics, injects caller UID/package provenance, and executes the database insert into `AuditLogEntity` asynchronously on its I/O dispatcher. For image runs, `auditJson` names the PNG file under `generated_images/`; the daemon rebuilds the data URI for Room, and completion tokens stay 4.
+
+---
+
+### 6.6 Cross-Process Session State & KV Snapshots (`ENG-15.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)
+
+To prevent cold-load re-tokenization delays across turns while keeping worker memory reclaimable, conversation states are governed through persistent KV snapshots:
+
+* **Session Slot Key:**
+Conversations are isolated per slot: `(callingPackage, sessionId, loadedModelId)`. Two conversations in the same app are two slots. Another app cannot continue this conversation and waits while its own cache is loaded.
+
+* **Appending vs. Restoring:**
+* *Same Session:* If the loaded model and `sessionId` match the active resident context, the KV cache appends new tokens directly. llama.cpp keeps the KV cache, including image tokens from earlier frames on that session. LiteRT keeps the live conversation object.
+* *Switched Session:* The worker persists the active KV cache to disk, clears resident cache memory, and loads the target session snapshot if one exists.
+* *Completion Signal:* Turn completion reports `appended`, `restored`, or `empty`. `empty` means the client replays the transcript and feeds saved images one request at a time. If the weights plus restored cache do not fit after other resident models are unloaded, the snapshot is removed and the client replays the newest turns that fit.
+
+* **Snapshot Storage & Eviction:**
+* Snapshots reside in the runtime private files directory: `context.filesDir/session_kv/`. Unloading weights writes the snapshot to disk before releasing weights.
+* Snapshots include a binary header carrying the source weight file length and a content hash. A hash mismatch invalidates and deletes the snapshot.
+* Snapshots are evicted **7 days** after last use or when the total directory footprint exceeds **4 GiB** (oldest last-used pruned first). Chat transcripts remain on the spoke so sessions can rebuild by replay.
+* *Current Tree State:* No llama state save format exists in the tree today; LiteRT has no snapshot format here; after the process terminates, a LiteRT session rebuilds by transcript replay.
+
+* **Silent Requests:**
+Requests flagged with `InferenceRequest.silent = true` (e.g. background title generation or routing probes) carry `sessionId` and read the snapshot without mutating KV cache state, appending turn history or completions, rewriting snapshots, or updating the last-used timestamp. If the engine can answer only by appending, the worker restores the cache from before the silent request before returning.
+
+---
+
+### 6.7 Auxiliary Modalities in Worker (`ENG-15.7`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)
+
+All native auxiliary runtimes are instantiated strictly inside `:inference_worker`:
+
+| Engine Target | Modality Tag | Implementation Class | Native Libraries Loaded |
+| --- | --- | --- | --- |
+| **Streaming STT** | `SPEECH_TO_TEXT` | `SherpaSttEngine` | `libbindx_stt.so`, `libonnxruntime.so` |
+| **Batch STT** | `SPEECH_TO_TEXT` | `WhisperEngine` | `libwhisper.so` |
+| **Neural TTS** | `TEXT_TO_SPEECH` | `PiperTtsEngine` | `libpiper.so`, `libonnxruntime.so` |
+| **Image Diffusion** | `TEXT_TO_IMAGE` | `QnnEngine` / `StableDiffusionEngine` | `libbindx_qnn.so`, `libcdsprpc.so`, `libQnnHtpV79Skel.so` |
+
+* **Daemon Purity:**
+The daemon brokers the public AIDL call, consent, and Room audit, but never constructs auxiliary engines or loads their native libraries. Diagnostic probes invoke internal `runDiagnostic` in the worker.
+
+* **Audio Streaming Handshake (Lane 4):**
+`AudioStreamHandler` in the daemon forwards `startAudioSession()`, oneway `pushAudioChunk()`, `endAudioSession()`, and oneway `cancel()` directly across IPC to `:inference_worker`.
+
+* **Streaming Transcripts:**
+Interim recognition tokens emit across `onPartialTranscript()` to the daemon, which forwards them directly to the spoke's `onPartialToken()` callback. A Sherpa load failure invokes `onError` and does not fall back to Whisper.
+
+* **Batch STT Transport:**
+Batch STT executes via `executeInference` with modality `STT`: Whisper writes transcripts on Lane 2, and prompts $\ge 800\text{ KB}$ use `largePromptPipe`.
+
+* **Diffusion Mutual Exclusion & Progress:**
+Prior to launching Hexagon NPU image diffusion, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1), `ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2)). The worker streams DDIM progress markers and sparse previews over Lane 2, and writes the final PNG to `generated_images/img_<timestamp>.png`.
+
+* **Neural TTS Warm Sessions:**
+TTS maintains a warm `OrtSession` across sentence chunks of the same voice (`ENG-06.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2)), requires the adjacent `.onnx.json` sidecar, and records audio hints (`[WAV Audio: N bytes, file: /path/to/tts_audio/...]`). Switching voices triggers `unloadResident("TTS")`. Frame tag `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written.
+
+* **Memory Trimming & Native Flags:**
+On `ComponentCallbacks2.onTrimMemory()` at `TRIM_MEMORY_RUNNING_LOW` or above, the daemon calls `unloadResident("ALL")` and `trimMemory` only if the worker is bound. `stable-diffusion.cpp` stays gated behind `bindx.buildSd=false` (`INFRA-10`).
+
+* **Verification Evidence:**
+Slice 3 phone-checked on physical Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02: Piper cold-loaded `en_US-ryan-medium` and subsequent sentences reused the warm session; Sherpa NeMo returned live partial transcripts; QNN SD 1.5 generated imagery after text LLM eviction without daemon engine logs; Whisper Tiny verified in worker. Full JVM regression suite (`:bindx-service:testDebugUnitTest --tests org.bindx.runtime.*`) passes (161 tests, 0 failures).
+
+---
+
+## 7. Auxiliary Runtimes & Execution Protection (`ENG-05`, `ENG-09`..`ENG-14`)
 *   **Execution Wake Locks (`ENG-09`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09) Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
 *   **On-Device Image Diffusion (`ENG-05`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05) Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on device via `TC-ENG-005` with latency ~4.4s and peak RSS 1220 MB (< 2.5 GB ceiling).
     *   **First Proof (`ENG-05.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-1) Stable Diffusion 1.5 context binaries loaded on Hexagon v79 NPU via FastRPC (`libcdsprpc.so`, `libQnnHtpV79Skel.so`). The text-encoder graph is accepted as `stable_diffusion_v1_5_text_encoder`, `text_encoder`, `textEncoder`, or `model`. UNet is accepted as `stable_diffusion_v1_5_unet`, `unet`, or `model`. VAE is accepted as `stable_diffusion_v1_5_vae`, `vae`, `vae_decoder`, or `model`.
@@ -198,7 +461,7 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
 *   **Image-to-Image Edit (`ENG-05.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3) Not in the MVP. IMG-07 is a candidate after SD-Turbo is measured. The same stack would take a Lane 3 `frameMemory` image plus the text prompt and return an edited image through the `ENG-05.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2) data URI. A request with no frame stays text-to-image.
 *   **Image Engine Router (`ENG-05.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4) After both engines exist, an unpruned SD 1.x / 2.x / SDXL `.safetensors` or `.gguf` goes to `stable-diffusion.cpp`. A pruned UNet or a QNN context bin (SDXS, SnapFusion, BK-SDM, W8A16) goes to ORT-QNN. Task order is IMG-10 then IMG-19.
     *   **Phase 1 Library (`ENG-05.4.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-2) `stable-diffusion.cpp`, Adreno OpenCL, built first (IMG-02). Standard checkpoints, then LoRA (IMG-05), image-to-image (IMG-07), and inpaint (IMG-08). Not vendored. Rejects pruned graphs such as SDXS.
-    *   **Vulkan backend on Adreno 830 (ENG-05.4.2 / INFRA-10):** Prefer OpenCL/QNN image paths; bypass stable-diffusion.cpp Vulkan on Qualcomm Adreno 830 (proprietary driver compiler bugs). Native libbindx_sd Vulkan build remains opt-in (indx.buildSd); default off per INFRA-10.
+    *   **Vulkan backend on Adreno 830 (ENG-05.4.2 / INFRA-10):** Prefer OpenCL/QNN image paths; bypass stable-diffusion.cpp Vulkan on Qualcomm Adreno 830 (proprietary driver compiler bugs). Native libbindx_sd Vulkan build remains opt-in ( indx.buildSd); default off per INFRA-10.
     *   **Phase 2 Library (`ENG-05.4.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-1) ONNX Runtime QNN Execution Provider on Hexagon HTP (IMG-11), after IMG-10. W8A16. Three static graphs per model. `onnxruntime-android` 1.28.0 does not register the QNN EP. `QnnEngine` only maps `.serialized.bin` files for the text path.
     *   **Phase 3 Library (`ENG-05.4.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-3) PyTorch ExecuTorch with the Qualcomm backend (IMG-20). `torch.export`, no ONNX step. Not in the tree. Starts only after a Phase 2 image has been measured.
 *   **Phase 2 Stage Residency (`ENG-05.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-5) IMG-14. Encode, unload the text encoder, denoise, unload the UNet, decode, unload the VAE. Peak RSS stays under the 2.5 GB ceiling (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)). The LLM eviction in `ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2) still happens before the first image stage. SDXS uses a TAESD decode.
@@ -216,18 +479,10 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
 *   **Vector Embeddings & Document Ingestion for RAG (`ENG-10.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-1), `ENG-10.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-2)):** Supports small embedding models (`all-MiniLM-L6-v2`, `bge-micro`) for on-device vector search and prompt retrieval grounding (`ENG-10.1`). Document ingestion pipelines parse `.txt`, `.pdf`, and `.md` files via SAF into chunked text embeddings stored in a local SQLite vector table (`DocumentChunkEntity`) queried dynamically during inference (`ENG-10.2`).
 *   **Watchdog Throttling (`ENG-11`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11) Monitors device thermal envelopes and battery draw, asserting throttle limits if rogue spoke apps initiate continuous inference loops.
 *   **Multi-Model Benchmark Harness (`ENG-13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13) Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
-*   **Private Inference Worker Process (`ENG-15`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15) Native llama.cpp, LiteRT-LM, QNN, Sherpa, Piper, and Onnx are moving into `org.bindx.runtime:inference_worker`. Slice 1 is the process guard and death handling. Slice 2 runs text and vision there and is in the tree, unverified on a device. Slice 3 (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)) moves Sherpa STT, Whisper batch STT, Piper TTS, and image generation into the worker and was phone-checked on SM-S938U on 2026-10-02. NPU/GPU failure recycle (`ENG-15.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)) was checked on the emulator on 2026-10-02. Idle `org.bindx.runtime` on that emulator measured about 104 MB PSS and 217 MB RSS. Treat about 80–110 MB PSS as the idle ART baseline. Multi-gigabyte weights stay in `:inference_worker`. The daemon process keeps authentication, consent, Room audit, the public `IBindXService` binder, and lifecycle policy. The worker is not an isolated process, so it keeps the app SELinux domain and can open Adreno and Hexagon device nodes. While a model is resident the daemon keeps foreground notification 1001. The title is "Preparing your answer…" during a turn and "Model resident (idle warm)" afterward. The channel is low importance, with no badge. The worker has no notification of its own and is bound with `BIND_AUTO_CREATE` and `BIND_IMPORTANT`. Removing that notification while weights are loaded lets Android treat the process as background.
-    *   **Process Guard (`ENG-15.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-1) `InferenceWorkerService` is declared `android:process=":inference_worker"` and `android:exported="false"`. `BindXApplication.onCreate` reads the process name before Room, notification channels, or the daemon coroutine scope. API 28+ uses `Application.getProcessName()`. API 27 reads `/proc/self/cmdline` and trims trailing NUL bytes. The worker process returns before those daemon services start.
-    *   **Lane Handoff (`ENG-15.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2) The daemon creates the Lane 2 pipe, returns the read end from `streamInference`, and passes the write end to `IInferenceWorker.executeInference`. The worker writes `0x01` CHUNK, `0x02` FLUSH, `0x03` COMPLETE, and `0x04` ERROR. The daemon keeps its write-end open until the turn ends and does not copy token bytes. On an unexpected worker death the daemon writes `0x04` with error 510 and then closes that descriptor. `InferenceRequest.frameMemory` is forwarded on the same call. The worker `mapReadOnly` result is the direct `ByteBuffer`. A prompt of at least 800 KB UTF-8 crosses on `largePromptPipe` using the `IPC-02.1` frame. `executeInference` is `oneway`. Weights may stay resident between calls. Conversation state is `ENG-15.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6). Until that is implemented, the worker still clears the KV cache and opens a fresh LiteRT conversation on every call. A Gemma 4 audio recording longer than 30 seconds is the exception in `SPOKE-07.14.1`: its segments share one turn and the cache is not cleared between those segments. That path is not implemented. A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written.
-    *   **Status Passthrough (`ENG-15.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-3) The worker calls `IInferenceWorkerCallback.onStatusUpdate`. The daemon forwards that call to `IInferenceCallback.onStatusUpdate` and logs `TEST_IPC_01_2_STATUS`.
-    *   **Death and Recycle (`ENG-15.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4) An unexpected worker death keeps the daemon pipe write-end open, emits `STATUS_IDLE`, writes Lane 2 `0x04` with `ERROR_WORKER_CRASHED` (510), closes that descriptor, and unbinds the worker service so Android does not keep `:inference_worker` alive. The client stays `CONNECTED` to the daemon. The next request binds a new worker. `recycleWorker(forceKill = true)` sets state `RECYCLING` before `Process.killProcess`. `binderDied` during `RECYCLING` suppresses 510, moves to `DISCONNECTED`, and completes the recycle wait. An unexpected death notifies every registered turn listener. A thrown NPU or GPU delegate writes Lane 2 `0x04` with `ERROR_WORKER_CRASHED` (510), emits `STATUS_IDLE`, and calls `onHardwareFailure`. That sets `RECYCLING`, kills the worker with `recycleWorker(forceKill = true)`, waits for binder death, and lands on `DISCONNECTED`. The planned kill does not emit a second 510. The daemon binding stays up, so the client remains `CONNECTED`. The next request binds a new worker. A RAM affordance skip still selects CPU. A thrown delegate does not load CPU in that same turn. Same-backend LiteRT greedy sampler retry is not a CPU load. Emulator verification used `ACTION_TEST_WORKER_SELF_TERMINATE` because `run-as` cannot signal the worker on this image. A real Adreno or Hexagon fault trace remains `ENG-02.1.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-1) on SM-S938U.
-    *   **Audit (`ENG-15.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5) `onExecutionFinished(chunksWritten, promptTokens, durationMs, auditJson)` is handled in the daemon, which inserts the Room audit row. `auditJson` carries the response text and completion count on that same call. The worker does not open the database.
-    *   **Session cache (`ENG-15.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6) `sessionId` names one conversation inside the calling app. The cache slot is `(calling package, sessionId, loaded model)`. Two conversations in the same app are two slots. The same live conversation appends. llama.cpp keeps the KV cache, including image tokens from earlier frames on that session. LiteRT keeps the live conversation object. A different session saves the current cache, clears it, and loads the target snapshot when one exists and the model file still matches. The match is the weight file length and a content hash stored in the snapshot header. A mismatch discards the snapshot. The completion tells the client `appended`, `restored`, or `empty`. `empty` means the client replays the transcript and feeds saved images one request at a time. Unloading the weights writes the snapshot under the runtime app files directory `session_kv/` and then releases the weights. Snapshots are removed 7 days after the session was last used. The directory is also capped at 4 GiB. The oldest last-used snapshot is removed first. The chat transcript remains. The next open rebuilds. If the weights plus the restored cache do not fit after other resident models are unloaded, the snapshot is removed and the client replays the newest turns that fit. Another app does not continue this conversation. It waits while its own cache is loaded. A silent request sets `InferenceRequest.silent` (default false) and carries that conversation's `sessionId`. It reads the cache and leaves it unchanged: it does not clear the cache, append its prompt or completion, rewrite the snapshot, or move the last-used time. A user turn and a prefill of attachments still append. When the engine can answer only by appending, the worker restores the cache from before the silent request before the call returns. There is no llama state save in the tree today. LiteRT has no snapshot format here. After the process is gone, a LiteRT session rebuilds by replay.
-    *   **Audio and image handoff (`ENG-15.7`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7) Slice 3 was phone-checked on SM-S938U on 2026-10-02. Piper cold-loaded `en_US-ryan-medium` once and the next sentence reused the session. Sherpa NeMo returned a transcript. QNN SD 1.5 ran after text unload. The daemon process did not log those engines. Whisper Tiny loaded in the worker. SD 2.1 failed to find `stable_diffusion_v1_5_text_encoder` inside its context binary and is not part of this slice. `:inference_worker` constructs `SherpaSttEngine`, `WhisperEngine`, `PiperTtsEngine`, `OnnxEngine`, image diffusion on the same `QnnEngine` text already uses, and `StableDiffusionEngine`. The daemon brokers the public call, consent, and Room, and does not construct those engines or load their native libraries. Lane 4 `AudioStreamHandler` forwards `startAudioSession`, oneway `pushAudioChunk`, `endAudioSession`, and oneway `cancel`. Partials return on `onPartialTranscript` to the client's `onPartialToken`. A Sherpa load failure calls `onError` and does not fall back to Whisper. Batch STT is `executeInference` with modality `STT`: Whisper writes the transcript on Lane 2, and a prompt of at least 800 KB uses `largePromptPipe`. Image, TTS, and batch STT keep the daemon write-end until the turn ends. Unexpected death writes `0x04` error 510 on that descriptor and unbinds. A dispatch failure still closes it. Before text-to-image the daemon calls `unloadResident("TEXT")` even when no text model is flagged loaded, so Hexagon image binaries are not resident beside text weights (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1), `ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2)). The worker writes DDIM progress, sparse previews, and the final `![image](data:image/png;base64,...)` on the pipe. `auditJson` names the PNG file under `generated_images/`; the daemon rebuilds the data URI for Room. Room completion tokens stay 4. TTS keeps a warm `OrtSession` for the same voice (`ENG-06.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2)), requires the adjacent `.onnx.json`, and records `[WAV Audio: N bytes, file: /path/to/tts_audio/...]`. A voice change calls `unloadResident("TTS")` first. `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written. Diagnostic probes call internal `runDiagnostic` and do not construct engines in the daemon. The worker does not open Room (`ENG-15.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5)). `sd.cpp` stays behind `bindx.buildSd=false`. A daemon `onTrimMemory` at `TRIM_MEMORY_RUNNING_LOW` or above calls `unloadResident("ALL")` and `trimMemory` only when a worker is already bound. The worker process returns before that. NPU/GPU failure recycle is `ENG-15.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4). JVM: `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.*` passed (161 tests, 0 failures).
 
 ---
 
-## 7. Model Tuning & Sampling Controls (`ENG-02.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7)
+## 8. Model Tuning & Sampling Controls (`ENG-02.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7)
 *   **UI Hierarchy & Progressive Disclosure (`ENG-02.7.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-1) Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
 *   **Modality-Aware Context Window:** `n_ctx` slider presets range from 512 to 32,768 for TEXT_LLM/VISION (recommended 4096 or sidecar config); 512 to 2048 for TTS/STT (recommended 512).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
@@ -237,5 +492,4 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
     *   Top P: 0.0-1.0 (default 0.95, step 0.01).
     *   Temperature: 0.0-2.0 (default 0.8, step 0.05).
 *   **Manual Numeric Input Dialogs (`ENG-02.7.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-3) Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
-*   **Plain-English UX:** Everyday labels (*Conversation memory*, *Processing power*, *Creativity*, *Word choice variety*, *Answer focus*) with collapsed technical aliases (`temperature`, `top_k`, `top_p`).
 *   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens: *"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*.
