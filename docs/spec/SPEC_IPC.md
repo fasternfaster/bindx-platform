@@ -58,7 +58,8 @@ flowchart TD
 
 ### 2.2 Parameter Bags & Asked ≠ Provided Negotiation (`IPC-01.1.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
 *   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_ENG.md`](SPEC_ENG.md) §7 / `ENG-05.2.3` for bag fields and dial semantics).
-*   **Resolution Precedence:** Dials resolve strictly as **User → App → Hub**. A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
+*   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions (`AST-06.1`). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
+*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
 *   **Shield Acknowledgment (`onParamsAcknowledged`):**  
     When execution dials deviate from what the application requested, the daemon invokes:
     ```aidl

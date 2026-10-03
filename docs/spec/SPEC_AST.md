@@ -245,23 +245,26 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
 ## 6. System Prompt Override Governance (`AST-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
 
 ### 6.1 Hierarchical Precedence Layering (`AST-06.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06-1)
-System prompts resolve through a 4-tier hierarchy:
+System instructions and inference knobs resolve through a unified 4-tier cascading hierarchy:
+
+$$\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$$
 
 ```mermaid
 flowchart TD
-    Tier1["1. Spoke Request (Dynamic in InferenceRequest)"]
-    Tier2["2. Per-App Override (BindX Settings per Calling UID)"]
-    Tier3["3. Per-Model Default (Sidecar JSON / Tuning Sheet)"]
-    Tier4["4. Engine Default (Hardcoded Canonical Architecture)"]
+    Tier1["1. Engine Default (Hardcoded Canonical Architecture)"]
+    Tier2["2. Model Default (Sidecar JSON / Catalog Manifest)"]
+    Tier3["3. App Request (Dynamic in InferenceRequest)"]
+    Tier4["4. User Hub Override (Hub Settings / Important! Lock)"]
 
-    Tier1 -->|Highest Priority| ResolvedPrompt
-    Tier2 -->|Fallback if empty| ResolvedPrompt
-    Tier3 -->|Fallback if empty| ResolvedPrompt
-    Tier4 -->|Base Fallback| ResolvedPrompt
+    Tier1 --> Tier2 --> Tier3 --> Tier4 --> ResolvedConfig["Resolved Configuration"]
 ```
 
-*   **Precedence Order:** Spoke Request $\rightarrow$ Per-App Override $\rightarrow$ Per-Model Default $\rightarrow$ Engine Default.
-*   **Parallel Dial Governance:** Inference sampling and diffusion dials use a parallel User $\rightarrow$ App $\rightarrow$ Hub governance model with per-dial **Important!** Hub final-say (`ENG-05.2.3`, `IPC-01.1.1`); prompt hierarchy resolution operates independently.
+*   **Unified Cascading Invariant:** Prompt templates and generation dials follow the identical resolution engine: Engine Default $\rightarrow$ Model Default $\rightarrow$ App Request $\rightarrow$ User Hub Override.
+*   **Hub Override & Important! Final-Say:** The Hub-level override (with the **Important!** lock in BindX Manager Model Tuning) represents the user/device administrator's definitive authority:
+    *   **Generation Dials:** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request (`ENG-05.2.3`, `IPC-01.1.1`).
+    *   **System Instructions:** If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
+*   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
+*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
 
 ### 6.2 Voice Mode System Hint (`AST-06.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2)
 In interactive full-duplex voice sessions, `VOICE_MODE_SYSTEM_HINT` is appended automatically to enforce answer-first, concise spoken conversational prose without markdown formatting or think-tag coaching.
