@@ -53,6 +53,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 *   **Instantaneous Revocation Semantics:**
     *   Users can revoke authorization per package name in BindX Settings ("Connected Applications").
     *   Revocation immediately deletes the database record, terminates active POSIX streaming pipes, invalidates tokens, and rejects subsequent IPC calls with `ERROR_UNAUTHORIZED` (401).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-sec-01) Active implementation divergence (legacy 450ms debounce timer vs upfront batch consent) is tracked in [`SPEC_GAP.md#gap-sec-01`](SPEC_GAP.md#gap-sec-01).
 
 ---
 

@@ -59,7 +59,7 @@ flowchart TD
 ### 2.2 Parameter Bags & Asked ≠ Provided Negotiation (`IPC-01.1.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
 *   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_ENG.md`](SPEC_ENG.md) §7 / `ENG-05.2.3` for bag fields and dial semantics).
 *   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions (`AST-06.1`). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
-*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
 *   **Shield Acknowledgment (`onParamsAcknowledged`):**  
     When execution dials deviate from what the application requested, the daemon invokes:
     ```aidl
@@ -76,7 +76,7 @@ flowchart TD
 *   `allowCloudFallback` stays a placeholder.
 
 ### 2.3 Lifecycle State Phase Stream (`IPC-01.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2)
-The oneway `IInferenceCallback` surfaces execution phase milestones to update Spoke UI status without crossing Binder during generation (request-scoped phase callback, not a standing listener; `IPC-01.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6) stays Future):
+The oneway `IInferenceCallback` surfaces execution phase milestones to update Spoke UI status without crossing Binder during generation (request-scoped phase callback, not a standing listener; `IPC-01.6` stays Future):
 ```aidl
 void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
 ```
@@ -157,7 +157,7 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
     *   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
 *   **Kernel Backpressure:** Enforced directly by the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
-*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy multiplexed `0x01`–`0x04` framing) is tracked in [`SPEC_GAP.md#gap-ipc-01`](SPEC_GAP.md#gap-ipc-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-01) Active implementation divergence (legacy multiplexed `0x01`–`0x04` framing) is tracked in [`SPEC_GAP.md#gap-ipc-01`](SPEC_GAP.md#gap-ipc-01).
 
 ### 3.4 Verification & Stress Validation
 *   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.
@@ -210,7 +210,7 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 *   **Dynamic Buffer Sizing & Visual Patch Ceiling:** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the active model's native visual patch ceiling (max 1024px on the long edge, preserving aspect ratio) prior to buffer allocation. A $1024 \times 1024$ uncompressed RGBA frame requires ~4.19 MB (vs ~33.18 MB for 4K), capping a full 10-frame batch allocation to $\le 42\text{ MB}$ (an 87% memory reduction). The `SharedMemory` region is allocated dynamically for the exact aggregate frame size, replacing static 331.7 MB fixed allocations.
 *   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
 *   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
-*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy 331 MB static ashmem buffer) is tracked in [`SPEC_GAP.md#gap-ipc-02`](SPEC_GAP.md#gap-ipc-02).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-02) Active implementation divergence (legacy 331 MB static ashmem buffer) is tracked in [`SPEC_GAP.md#gap-ipc-02`](SPEC_GAP.md#gap-ipc-02).
 
 ---
 
@@ -228,7 +228,7 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
-*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk`) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-01) Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk` and audio HAL coupling) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01) and [`SPEC_GAP.md#gap-spoke-01`](SPEC_GAP.md#gap-spoke-01).
 
 ### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.

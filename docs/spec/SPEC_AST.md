@@ -69,8 +69,9 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
     *   **Ready (`Modality.isUsable = true`):** All relative paths specified in `entry_points` exist and resolve for `SherpaSttEngine.loadExplicit`.
     *   **Needs Setup:** Incomplete packs render a single disabled **Needs Setup** STT row enumerating missing components, preventing clutter from broken shards.
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
-    *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline (`AST-03.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3), `AST-03.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4)) generates and writes `manifest.json` automatically upon downloading or extracting packs.
+    *   **Model Manager Auto-Generation:** In environments with BindX Manager (`bindx-ui`), the download and acquisition pipeline (`AST-03.3`, `AST-03.4`) generates and writes `manifest.json` automatically upon downloading or extracting packs.
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `manifest.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md#gap-ast-02`](SPEC_GAP.md#gap-ast-02).
 
 ---
 
@@ -118,8 +119,8 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 | :--- | :--- | :--- | :--- |
 | **Piper TTS (`.onnx`)** (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)) | **Mandatory** (`.onnx.json`) | Engine reads `phoneme_id_map` and sample rate directly from JSON. | Deserialization failure results in invalid phonemes and empty audio. |
 | **GGUF Models (`.gguf`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Internal GGUF key-value metadata is read automatically by `llama.cpp`. | Optional overrides for display alias or context bounds. |
-| **LiteRT (`.litertlm`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4)). |
-| **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)) on declared entry points. |
+| **LiteRT (`.litertlm`)** (`AST-02.2.2`) | **Optional** (`.json`) | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4`). |
+| **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
 
 *   **LiteRT False Warning Suppression (`AST-02.2.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) Pass-1 catalog scanners must ignore or downgrade spurious `Error reading json` logs when arbitrary auxiliary JSON descriptors reside next to `.litertlm` bundles (sidecars are optional).
 *   **UI & Cache Indication:** The UI clarifies that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function (except Piper TTS).
@@ -286,7 +287,7 @@ flowchart TD
     *   **Generation Dials:** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request (`ENG-05.2.3`, `IPC-01.1.1`).
     *   **System Instructions:** If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
-*   *Architectural Divergence & Burn-Down:* Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
 
 ### 6.2 Voice Mode System Hint (`AST-06.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2)
 In interactive full-duplex voice sessions, `VOICE_MODE_SYSTEM_HINT` is appended automatically to enforce answer-first, concise spoken conversational prose without markdown formatting or think-tag coaching.
