@@ -78,10 +78,20 @@ Workloads are governed by three hard scheduling tiers:
 
 ## 4. Additive Memory Residency & Streaming TTS Budget (`ENG-04`, `ENG-07`)
 
-### Additive RAM Formula
+### Additive RAM Formula & Proportional Headroom Governor
 $$\text{RAM}_{\text{active}} = \text{RAM}_{\text{OS}} + \sum_{m \in \text{Active}} \left( \text{Weights}_m + \text{KV\_Cache}_m + \text{ScratchBuffer}_m \right)$$
 
-BindX enforces a strict 2.5 GB mobile RAM ceiling (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)):
+BindX enforces a strict 2.5 GB mobile RAM ceiling on baseline memory-constrained profiles (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)), governed by dynamic proportional headroom calculations and pre-flight graph queries:
+
+*   **Proportional Headroom Budgeting (`ActivityManager`):**
+    Instead of fixed static byte floors that fail across diverse hardware tiers, the platform calculates dynamic headroom using Android's `ActivityManager.MemoryInfo`:
+    $$\text{TargetHeadroom} = \max(\text{TotalMem} \times 0.20, \; 600\text{ MB})$$
+    $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
+*   **Pre-Flight Graph Size Queries (`ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2), `ENG-07.2.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-2-1)):**
+    Each native engine inspects and exposes the exact mmap tensor byte sizes and context allocation prior to execution:
+    $$\text{CandidateFootprint} = \text{ModelWeightBytes} + \text{KVBytes}$$
+    When a secondary modality is requested (e.g. image diffusion or concurrent TTS), the governor compares $\text{CandidateFootprint}$ directly against $\text{PermissibleFootprint}$. If it fits with dynamic headroom margin, co-residency is preserved (both models stay warm); if it does not fit, the platform sequentially stages execution or evicts the least recently used model before loading.
+    *   *Architectural Divergence & Burn-Down:* Active implementation divergence (coarse always-EVICT on diffusion start and static byte floors in TTS budget) is tracked in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03).
 *   **Model load + TTFT logging (logcat; Room Future):** Hub logs `BindXPerf` samples for `load_ms` (model load only), `ttft_ms` (first token after generate starts — excludes load), and `gen_ms` (generation-only). COMPLETE/`InferenceAuditLog.durationMs` is **generation-only** so tok/s never divides by load+gen. In the target architecture, latency and timing breakdowns (`loadMs`, `generationMs`, `ttftMs`) belong exclusively in the out-of-band `InferenceStats` envelope delivered via `IInferenceCallback.onComplete(stats)`, never injected as pseudo-HTML comment strings into the chat stream. Load is surfaced separately in Spoke/Inspector when > 0. TODO: persist `ModelPerfSample` in Room for time-series graphs (`SPOKE-03.3`, `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13), `SPOKE-08.1`).
     *   *Architectural Divergence & Burn-Down:* Active implementation divergence (in-band wire comments `<!--bindx:perf...-->` vs. typed `InferenceStats`) is tracked in [`SPEC_GAP.md#gap-eng-02`](SPEC_GAP.md#gap-eng-02).
 *   **Smart peak-resource prediction (`ENG-07.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5) Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**. Do not implement now.
@@ -117,21 +127,24 @@ StreamingTtsBudget.decide()   ◄── OVERLAP | SERIAL | DEGRADED
 > **Diagram Alt-Text:**  
 > Mid-generation streaming TTS architecture. LLM tokens stream to spoke sentence buffer, which evaluates memory budget. If budget permits (OVERLAP), completed sentences stream to Piper TTS while LLM continues generating. Under memory pressure (SERIAL/DEGRADED), TTS waits for full response completion.
 
-#### Budget Inputs & Thresholds
+#### Budget Inputs & Headroom Thresholds
 
-| Threshold Constant | Default Value | Meaning |
+In the target architecture, budget decisions evaluate dynamic headroom against secondary synthesis requirements rather than rigid byte caps on primary models:
+
+| Budget Parameter | Formula / Target Value | Meaning |
 | :--- | :--- | :--- |
-| `OVERLAP_MIN_AVAIL_BYTES` | **1.2 GB** | Device available RAM must be above this AND LLM size <= max to allow simultaneous overlap. |
-| `OVERLAP_MAX_LLM_BYTES` | **800 MB** | Gemma-sized models (~3 GB) always exceed this, forcing SERIAL mode. |
-| `SERIAL_MIN_AVAIL_BYTES` | **400 MB** | Below this threshold, mode becomes DEGRADED (sequential TTS, platform fallback on OOM). |
-| `PIPER_FOOTPRINT_BYTES` | **80 MB** | Heuristic coexistence cost for Piper ONNX weights + runtime workspace. |
+| `TargetHeadroom` | $\max(\text{TotalMem} \times 0.20, \; 600\text{ MB})$ | Dynamic safety buffer reserved for Android OS and background services. |
+| `PermissibleFootprint` | $\text{AvailMem} - \text{TargetHeadroom}$ | Maximum allowable RAM for co-resident secondary inference pipelines. |
+| `PIPER_FOOTPRINT_BYTES` | **80 MB** | Coexistence cost for Piper ONNX weights + runtime workspace buffers. |
 
-#### Decision Rules
+*(Legacy static constants `OVERLAP_MIN_AVAIL_BYTES = 1.2 GB` and `OVERLAP_MAX_LLM_BYTES = 800 MB` are tracked as architectural divergence in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03)).*
+
+#### Decision Rules (Target Architecture)
 1.  Override file / pref wins (`overlap` | `serial` | `degraded`).
 2.  `lowMemory == true` -> **SERIAL** (logs low memory state).
-3.  `availMem < SERIAL_MIN_AVAIL_BYTES` -> **DEGRADED**.
-4.  `availMem >= OVERLAP_MIN_AVAIL_BYTES` AND `0 < llmSize <= OVERLAP_MAX_LLM_BYTES` -> **OVERLAP**.
-5.  Else -> **SERIAL** (shipping default for ~3 GB models).
+3.  `availMem < TargetHeadroom` -> **DEGRADED** (sequential TTS, platform fallback on OOM).
+4.  `PermissibleFootprint >= PIPER_FOOTPRINT_BYTES` -> **OVERLAP** (permits 2B–3B models to stream speech concurrently on 12–16 GB flagships whenever headroom is verified).
+5.  Else -> **SERIAL** (safely serialized execution on RAM-constrained devices).
 
 #### Warm OrtSession & Prefetch Rules
 1.  Keep Piper `OrtSession` warm across multi-chunk playback of the same voice.
@@ -414,7 +427,7 @@ Interim recognition tokens emit across `onPartialTranscript()` to the daemon, wh
 Batch STT executes via `executeInference` with modality `STT`: Whisper writes transcripts on Lane 2, and prompts $\ge 800\text{ KB}$ use `largePromptPipe`.
 
 * **Diffusion Mutual Exclusion & Progress:**
-Prior to launching Hexagon NPU image diffusion, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1), `ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2)). The worker streams DDIM progress markers and sparse previews over Lane 2, and writes the final PNG to `generated_images/img_<timestamp>.png`.
+Prior to launching Hexagon NPU image diffusion, the daemon evaluates dynamic headroom via `PermissibleFootprint` and pre-flight graph size queries: if the candidate diffusion footprint exceeds permissible headroom, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1), `ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2), `ENG-07.2.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-2-1)). The worker streams DDIM progress markers and sparse previews over Lane 2, and writes the final PNG to `generated_images/img_<timestamp>.png`. Active implementation divergence (unconditional always-EVICT safety brake) is tracked in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03).
 
 * **Neural TTS Warm Sessions:**
 TTS maintains a warm `OrtSession` across sentence chunks of the same voice (`ENG-06.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2)), requires the adjacent `.onnx.json` sidecar, and records audio hints (`[WAV Audio: N bytes, file: /path/to/tts_audio/...]`). Switching voices triggers `unloadResident("TTS")`. Frame tag `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written.
