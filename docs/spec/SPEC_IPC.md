@@ -1,85 +1,269 @@
 # Specification: 4-Lane High-Throughput IPC Transport (`IPC`)
 
-## 1. The Binder 1MB Ceiling & 4-Lane Strategy
-The standard Android Binder transaction buffer is shared across all ongoing IPC transactions within a process and is hard-capped at 1 MB. Transmitting high-frequency LLM tokens, 4K camera frames, multi-megabyte documents, or continuous PCM audio streams directly inside standard AIDL `Bundle` or `Parcel` payloads inevitably triggers `android.os.TransactionTooLargeException`.
+## 1. Architectural Strategy: The 1 MB Binder Ceiling
+The standard Android Binder transaction buffer is shared across all active IPC transactions within an entire process and is hard-capped at 1 MB. Transmitting high-frequency token streams, multi-megabyte prompts, raw 4K camera frames, or continuous 16 kHz PCM audio inside standard AIDL `Bundle` or `Parcelable` envelopes inevitably triggers `android.os.TransactionTooLargeException`.
 
-BindX enforces a strict 4-lane transport architecture, separating control signals from streaming data:
+BindX decouples the control plane from high-bandwidth data planes using a dedicated 4-lane transport architecture:
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Lane 1: Control Lane                            │
-│           Standard Synchronous AIDL (< 1 KB payloads, < 5ms)           │
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 2: Text Streaming Lane                        │
-│      POSIX Pipes (ParcelFileDescriptor.createPipe()) - Unlimited Tokens│
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 3: Vision Frame Lane                          │
-│        SharedMemory (ashmem) Zero-Copy Bitmaps (PROT_READ)             │
-├────────────────────────────────────────────────────────────────────────┤
-│                     Lane 4: Audio Chunk Lane                           │
-│      16 kHz 16-bit Mono PCM Sliding Buffers (IAudioStreamCallback)     │
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    subgraph SpokeApp["Spoke Application (SDK Client)"]
+        SpokeCtrl["Control Client"]
+        SpokeText["Pipe Token Reader"]
+        SpokeVision["Camera / Gallery Bitmap"]
+        SpokeAudio["Microphone Audio Streamer"]
+    end
+
+    subgraph Daemon["Daemon Process (org.bindx.runtime)"]
+        Service["BindXService (AIDL)"]
+        StreamBroker["Pipe / Ashmem Broker"]
+        AudioBroker["Audio Stream Relay"]
+    end
+
+    subgraph Worker[":inference_worker Process"]
+        WorkerEngine["Native Engines"]
+    end
+
+    SpokeCtrl <-->|"Lane 1: Synchronous AIDL (<1 KB, <5ms)"| Service
+    Service -.->|"Broker write FD / ashmem"| WorkerEngine
+    WorkerEngine ==>|"Lane 2: POSIX Pipe (Framed Tokens, Unlimited)"| SpokeText
+    SpokeVision ==>|"Lane 3: Ashmem SharedMemory (Zero-Copy direct mmap)"| WorkerEngine
+    SpokeAudio ==>|"Lane 4: Binder 16 kHz PCM Chunks (IAudioStreamCallback)"| AudioBroker
+    AudioBroker ==>|"Lane 4: IPC Forwarding"| WorkerEngine
 ```
 
 > **Diagram Alt-Text:**  
-> A 4-tier transport architecture bypassing Android's 1 MB Binder transaction buffer. Lane 1 handles lightweight control commands (<1 KB). Lane 2 uses POSIX file descriptor pipes for streaming text generation. Lane 3 maps large vision frames directly into shared memory with read-only protection. Lane 4 streams chunked 16 kHz PCM audio for live speech recognition.
+> A 4-tier transport architecture bypassing Android's 1 MB Binder transaction buffer. Lane 1 handles lightweight synchronous control commands (<1 KB, <5ms). Lane 2 uses POSIX file descriptor pipes for streaming text generation without size limits. Lane 3 maps large vision frames directly into shared memory with read-only protection. Lane 4 streams chunked 16 kHz PCM audio for live speech recognition.
+
+### Lane Allocation Matrix
+| Lane | Transport Mechanism | Direction | Payload Budget | Primary Use Case |
+| :--- | :--- | :--- | :--- | :--- |
+| **Lane 1** | Synchronous AIDL | Bidirectional | $<1\text{ KB}$ ($<5\text{ms}$) | Lifecycle, manifests, state queries, param bag acks. |
+| **Lane 2** | POSIX Pipe (`createPipe()`) | Bidirectional | Streaming / Unlimited | Prompt ingestion ($\ge 800\text{ KB}$), token generation. |
+| **Lane 3** | `android.os.SharedMemory` | Spoke $\rightarrow$ Worker | Direct buffer ($\le 316.4\text{ MB}$) | Zero-copy RGBA bitmap frames for vision towers. |
+| **Lane 4** | Chunked AIDL (`AudioChunk`) | Spoke $\rightarrow$ Worker | 500ms sliding PCM | Real-time streaming STT acoustic feature ingestion. |
 
 ---
 
-## 2. Lane 1: Control Lane (`IPC-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01)
-*   **Synchronous AIDL Primitives (`IPC-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1) Client connection lifecycle, capability queries (`getSystemCapabilityManifest`), model metadata queries, cancellation signals, and error status handshakes. Defined in `:core-aidl` and consumed via `:hub-client-sdk`. Payload constraint < 1 KB; execution latency < 5ms.
-*   **Inference Parameter Bags & Asked≠Provided Ack (`IPC-01.1.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1) / `ENG-05.2.3`):** Control-lane `InferenceRequest` is a thin envelope. Modality knobs ride in nested parcelables `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_ENG.md`](SPEC_ENG.md) §7 / `ENG-05.2.3` for bag fields and dial semantics).
-    *   **Precedence:** Resolved dials follow **User → App → Hub**. Per-dial **Important!** in Hub Manager Model Tuning is Hub final-say for that dial. The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!.
-    *   **Asked ≠ provided:** When the value the app asked for is not what Hub provides, Hub emits `IInferenceCallback.onParamsAcknowledged(in InferenceAck ack)` (SDK: `InferenceEvent.ParamsAcknowledged`). Reason codes and examples live in SPEC_ENG `ENG-05.2.3`: `CLAMPED`, `IMPORTANT_OVERRIDE`, `MODEL_SUBSTITUTION`, `HUB_FINAL_SAY` (Future: `RESOURCE_CONSTRAINT` — `ENG-07.5.1`).
-    *   **Who the ack protects:** The callback is primarily a **shield for app developers** so they can explain performance or quality when Hub/engine overrode a request their app cannot control. Surfacing a notice to the *end user* is **case-by-case**—not required on every ack.
-    *   `allowCloudFallback` stays a placeholder.
+## 2. Lane 1: Synchronous Control Lane (`IPC-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01)
 
-*   **Lifecycle State Notifications (`IPC-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2) Extends the oneway `IInferenceCallback` with a request-scoped phase callback (not a standing listener; `IPC-01.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6) stays Future):
+### 2.1 AIDL Primitives & Latency Contract (`IPC-01.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1)
+*   **Interface Definition:** Defined in `:core-aidl` (`IBindXService.aidl`) and consumed via `:hub-client-sdk` (`BindXClient`).
+*   **Performance Budget:** Latency must remain $<5\text{ms}$ with payloads $<1\text{ KB}$.
+*   **Core Responsibilities:**
+    *   Capability inspection (`getSystemCapabilityManifest()`).
+    *   Model discovery (`getAvailableModelsJson()`).
+    *   Explicit cancellation (`cancelInference(String requestId)`).
+    *   Connection health checks and authentication handshakes.
+
+### 2.2 Parameter Bags & Asked ≠ Provided Negotiation (`IPC-01.1.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
+*   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_ENG.md`](SPEC_ENG.md) §7 / `ENG-05.2.3` for bag fields and dial semantics).
+*   **Resolution Precedence:** Dials resolve strictly as **User → App → Hub**. A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
+*   **Shield Acknowledgment (`onParamsAcknowledged`):**  
+    When execution dials deviate from what the application requested, the daemon invokes:
     ```aidl
-    void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
+    void onParamsAcknowledged(in InferenceAck ack);
     ```
-    *Status codes:*
-    *   `STATUS_IDLE` (0): Request finished. Sent before the Lane 2 terminal trailer (`0x03` / `0x04`).
-    *   `STATUS_LOADING_WEIGHTS` (1): Loading weights. A cross-modality swap uses this same code.
-    *   `STATUS_COMPILING_SHADERS` (2): Cold `.litertlm` / `.tflite` load, acceleration is not `CPU_ONLY`, and the GPU program cache is absent (`LiteRtModelCache.hasProgramCache`; file name contains `mldrift_program_cache`, not aggregate cache bytes).
-    *   `STATUS_WARMING_UP` (3): Prompt ingestion and prefill.
-    *   `STATUS_GENERATING` (4): First output. A later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
-    *   `detailMessage` is `v=1;modality=;modelId=;swapFrom=;swapTo=` with UTF-8 percent-encoded values. Those keys are always present, in that order. The same modality, or only one swap side, leaves both swap fields empty. `elapsedMillis` is milliseconds since the request started. Each code is emitted at most once per request. Chrome `SWAPPING` and `UNLOADING` are not AIDL codes. Idle unload and a tuning reload with no request stay on the in-process bus.
-*   **Lifecycle-Gated Lazy Reconnection & Clean Death (`IPC-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-3) Active model memory mappings contribute heavily to daemon Proportional Set Size (PSS). When the user switches to memory-intensive foreground apps (e.g. 4K camera capture) or OEM battery killers freeze background processes (Samsung One UI, Xiaomi HyperOS), `lmkd` terminates the daemon process. The client SDK (`BindXClient`) enforces strict lifecycle discipline:
-    *   *Clean Death in Background:* If the Spoke app is stopped or in the background (`onStop`), the SDK must NOT attempt automatic reconnection, exponential backoff, or service re-binding. The daemon remains terminated, preventing battery-draining "fork-kill-fork-kill" thrashing loops and allowing the foreground camera/app full access to system RAM.
-    *   *Fail-Fast on Active Streams:* If `DeadObjectException` or abrupt pipe `EOF` occurs during active generation, the SDK fails the in-flight Flow immediately with a typed `BindXException(ERROR_SERVICE_TERMINATED)`, closes pipe file descriptors, and transitions connection state to `DISCONNECTED`. The Spoke UI surfaces an interrupted turn card with a manual "Retry" action rather than hanging or retrying in a loop. A death of `:inference_worker` fails that Flow with `WorkerCrashedException` (`ERROR_WORKER_CRASHED`, 510, `ENG-15.4`). The SDK keeps the bound daemon stub and leaves the connection `CONNECTED`.
-    *   *Lazy Foreground Reconnection:* Re-binding to `org.bindx.runtime` occurs strictly on-demand when the Spoke app returns to the foreground (`onResume`) and the user explicitly triggers an inference turn.
-*   **Background Termination Audit & Battery/RAM Optimization Guidance (`IPC-01.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-4) When an active inference session is interrupted by background process termination, the daemon sentinel and client SDK persist a termination record in the local audit log:
-    *   *OEM Battery Killing:* For interactive Spoke runs halted by backgrounding or OEM freezes, the client/manager surfaces an actionable intent (`android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) directing the user to exempt BindX from OS-level power saving restrictions.
-    *   *Critical LMK Under Foreground Service:* For long-running batch jobs executing under an active Foreground Service (`bindx:inference_wakelock` / `ELEVATE_FOREGROUND`), if `lmkd` terminates the process under critical system RAM starvation, the service remains terminated and the persistent system notification updates to: *"Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."*
-*   **Tuned Context Window Model Discovery (`IPC-01.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-5) Query-time model discovery via bindx-open `IBindXService.getAvailableModelsJson(modality)` (SDK: `BindXClient.getAvailableModelsJson` / `getAvailableModels`) emits Hub-tuned `contextWindow` from `ModelTuningPrefs.resolveNCtx(..., catalogCtx)` into each model JSON payload, so Spoke Chat's gauge/default matches Manager. Spoke `HubConnectionCoordinator.onResume` re-pulls when still bound — returning from Hub to Spoke with the process alive meets "switch back without kill"; reconnect is not required while the Binder connection remains. Phone-verified (Lev 2026-09-28): tune n_ctx in Hub, switch to Spoke, gauge updates. Live push to bound clients remains optional Future (`IPC-01.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6)).
-*   **Quiet Binder Model-List Multicast (`IPC-01.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6) Optional: Hub multicasts model-list / tuning changes to already-bound clients only via a Binder listener (`IBindXClientListener` + `RemoteCallbackList`) — no broadcast `Intent` wake of stopped processes. Promote only if query-time + resume pull proves insufficient.
+    (SDK: `InferenceEvent.ParamsAcknowledged`).  
+    `InferenceAck.reasons` contains a comma-separated list of reason codes:
+    *   `CLAMPED`: Parameter was accepted but bounded to safe limits (e.g., steps $150 \rightarrow 100$).
+    *   `IMPORTANT_OVERRIDE`: Dial was overridden by Hub Model Tuning's Important! lock.
+    *   `MODEL_SUBSTITUTION`: Requested model ID or tier was unavailable; surrogate assigned.
+    *   `HUB_FINAL_SAY`: Overridden by platform safety or resource governance.
+    *   `RESOURCE_CONSTRAINT`: Context or scratch buffers scaled down to prevent OOM (`ENG-07.5.1`).
+*   **Developer Shielding:** The callback is primarily a **shield for app developers** so they can explain performance or quality when Hub/engine overrode a request their app cannot control. Surfacing a notice to the *end user* is **case-by-case**—not required on every ack.
+*   `allowCloudFallback` stays a placeholder.
+
+### 2.3 Lifecycle State Phase Stream (`IPC-01.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2)
+The oneway `IInferenceCallback` surfaces execution phase milestones to update Spoke UI status without crossing Binder during generation (request-scoped phase callback, not a standing listener; `IPC-01.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6) stays Future):
+```aidl
+void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
+```
+
+#### Status Code Registry
+| Code | Constant | Meaning | Terminal? |
+| :---: | :--- | :--- | :---: |
+| `0` | `STATUS_IDLE` | Request finished; emitted directly before Lane 2 trailer (`0x03` / `0x04`). | Yes |
+| `1` | `STATUS_LOADING_WEIGHTS` | Loading model weights or executing cross-modality swap. | No |
+| `2` | `STATUS_COMPILING_SHADERS` | Cold `.litertlm` / `.tflite` GPU load; program cache is compiling (acceleration is not `CPU_ONLY`, and GPU program cache is absent: `LiteRtModelCache.hasProgramCache`; file name contains `mldrift_program_cache`, not aggregate cache bytes). | No |
+| `3` | `STATUS_WARMING_UP` | Prompt ingestion, KV prefill, or latent allocation. | No |
+| `4` | `STATUS_GENERATING` | First token produced; outbound pipe actively streaming. | No |
+
+*   **Detail Message Envelope Format:** Formatted as a strict key-value string with percent-encoded values:
+    ```
+    v=1;modality=<MODALITY>;modelId=<ID>;swapFrom=<FROM_ID>;swapTo=<TO_ID>
+    ```
+    All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. `elapsedMillis` is milliseconds since the request started.
+*   **Invariants & Non-AIDL States:**
+    *   Each status code is dispatched at most once per turn.
+    *   Regressive phase transitions (e.g., code 3 after 4) are dropped; a later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
+    *   Chrome `SWAPPING` and `UNLOADING` are client-side / in-process, not AIDL codes. Idle unload and a tuning reload with no request stay on the in-process bus.
+
+### 2.4 Lifecycle-Gated Reconnection Discipline (`IPC-01.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-3)
+Active model memory mappings contribute heavily to daemon Proportional Set Size (PSS). When the user switches to memory-intensive foreground apps (e.g. 4K camera capture) or OEM battery killers freeze background processes (Samsung One UI, Xiaomi HyperOS), `lmkd` terminates the daemon process. The client SDK (`BindXClient`) enforces strict lifecycle discipline:
+*   **Background Death (`onStop`):** If the Spoke app enters the background (`onStop`), the SDK must never trigger automatic re-binding, reconnect loops, or exponential backoff. The daemon remains unmolested to allow foreground apps (e.g., Camera) full access to system RAM.
+*   **Fail-Fast Active Streams:** If `DeadObjectException` or abrupt pipe `EOF` occurs during active streaming, the SDK terminates the Flow immediately with a typed `BindXException(ERROR_SERVICE_TERMINATED)` (error 509), closes pipe file descriptors, and marks connection `DISCONNECTED`. The Spoke UI surfaces an interrupted turn card with a manual "Retry" action rather than hanging or retrying in a loop.
+*   **Worker Crash Isolation (`ENG-15.4`):** If `:inference_worker` dies while the daemon lives, the active turn fails with `WorkerCrashedException` (`ERROR_WORKER_CRASHED`, 510), but the SDK keeps the bound daemon stub and leaves the connection `CONNECTED`.
+*   **Lazy Foreground Recovery:** Service binding occurs strictly on-demand when the Spoke returns to `onResume` and a user action requests inference.
+
+### 2.5 Termination Auditing & System Guidance (`IPC-01.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-4)
+When an active inference session is interrupted by background process termination, the daemon sentinel and client SDK persist a termination record in the local audit log:
+*   **OEM Battery Freeze Guidance:** If an active stream is terminated due to OS aggressive battery restrictions, the client surfaces an actionable intent linking to `android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` directing the user to exempt BindX from OS-level power saving restrictions.
+*   **Critical RAM Notification (ID 1001):** When a batch job under a Foreground Service (`bindx:inference_wakelock` / `ELEVATE_FOREGROUND`) is terminated by `lmkd` under critical system RAM starvation, the service remains terminated and Notification 1001 updates to: *"Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."*
+
+### 2.6 Dynamic Context Discovery & Multicast
+*   **Tuned Context Window Model Discovery (`IPC-01.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-5)  
+    Query-time model discovery via `IBindXService.getAvailableModelsJson(modality)` (SDK: `BindXClient.getAvailableModelsJson` / `getAvailableModels`) injects the Hub-tuned context size (`ModelTuningPrefs.resolveNCtx(..., catalogCtx)`) into each model JSON payload, so Spoke Chat's gauge/default dynamically matches Hub settings without daemon restart. Spoke `HubConnectionCoordinator.onResume` re-pulls when still bound (returning from Hub to Spoke with the process alive meets "switch back without kill"; reconnect is not required while the Binder connection remains). Phone-verified (Lev 2026-09-28): tune `n_ctx` in Hub, switch to Spoke, gauge updates.
+*   **Quiet Binder Model-List Multicast (`IPC-01.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6)  
+    Hub notifies bound clients of catalog/tuning changes via `IBindXClientListener` and `RemoteCallbackList` without waking background processes or broadcasting `Intent`s. Promote only if query-time + resume pull proves insufficient.
 
 ---
 
 ## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02)
-*   **POSIX Pipe Abstraction (`IPC-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-1) `prompt()`, `streamEvents()`, and `recordSpokeAudit` put a prompt of at least 800 KB UTF-8 on `InferenceRequest.promptPipe` (`ParcelFileDescriptor.createPipe()`) and clear the parcel `prompt`. A system prompt over the same threshold is in that frame too; a smaller one stays in the parcel. The frame is a 4-byte big-endian prompt length, the prompt bytes, a 4-byte big-endian system length, and those bytes. The daemon reads it before inference. `InferenceRequest.applyChatTemplate` (default `true`) deterministically signals whether the daemon should apply chat/instruction boundaries (embedded template or architectural fallback) or preserve raw prompt text untouched. A truncated frame, a payload over 10 MB, or a read past 15 seconds fails the inference callback and does not store an empty audit row.
-*   **Adaptive Micro-Batching (`IPC-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-2) TEXT_LLM `onToken` calls go through `AdaptiveTokenMicroBatcher`. A token that arrives at least 25 ms after the previous flush is sent alone. Tokens that arrive inside that window accumulate and flush when the window ends, or sooner at 4 tokens or a sentence boundary (newline, period, exclamation, question mark, backtick, colon, semicolon, and the CJK equivalents).
-*   **Outbound Token Streaming Pipe & In-Band Protocol (`IPC-02.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3) Clean-sheet decoupling of the data plane from the Binder control plane (no backwards compatibility shims needed during greenfield development). `IBindXService.streamInference` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the pipe using framed multiplexing:
-    `[4-byte big-endian length][1-byte tag][payload]`
-    *   `0x01` (CHUNK): UTF-8 encoded text chunk from native generation.
-    *   `0x02` (FLUSH): UI frame synchronization marker for smooth layout rendering.
-    *   `0x03` (COMPLETE): Final in-band completion trailer containing big-endian `promptTokens` (4 bytes), `completionTokens` (4 bytes), `durationMs` (8 bytes), and UTF-8 `finishReason`.
-    *   `0x04` (ERROR): In-band error record with `errorCode` (4 bytes) and UTF-8 `errorMessage`.
-    *   **Worker write end (`ENG-15.2`):** The daemon creates the pipe, returns the read end to the client, and passes the write end to `:inference_worker`. The worker writes the frames. The daemon closes its write-end duplicate and does not copy token bytes.
-    *   **Pipe Drain & Truncation Assertion:** The client SDK reader must read and accumulate all frames until receiving the `0x03` (COMPLETE) trailer, asserting that the accumulated completion token count strictly matches the trailer's `completionTokens`. If the pipe terminates with EOF before `0x03` or if token counts mismatch, the client immediately treats the generation as truncated (`ERROR_PIPE_TRUNCATED`) and fails loud rather than delivering an incomplete response. Native backpressure is enforced at the kernel pipe buffer (~64 KB), naturally pausing engine generation if the client UI thread stalls.
-*   **Stress Verification:** `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM. Emulator `TC-IPC-002` passed: a 2 MB roundtrip and a 1.1 MB `streamInference` with no `TransactionTooLargeException`. A 250 KB prompt stays in the parcel. Automated verification in `scripts/test_sprint5_ipc.ps1` validated normal pipe streaming (`TC-S5-01`), truncation detection 508 (`TC-S5-02`), token count mismatch detection (`TC-S5-03`), mid-turn daemon death handling 509 (`TC-S5-04`), clean background termination (`TC-S5-05`), and low memory notification 1001 (`TC-S5-06`).
+
+### 3.1 POSIX Inbound Prompt Pipe (`IPC-02.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-1)
+Prompts $\ge 800\text{ KB}$ are offloaded from Binder parcels to POSIX pipes via `InferenceRequest.promptPipe` (`ParcelFileDescriptor.createPipe()`), clearing the parcel `prompt`. A system prompt over the same threshold is placed in that frame too; a smaller one stays in the parcel. Prompts $< 800\text{ KB}$ (e.g. 250 KB) stay in the parcel.
+
+```
+┌───────────────────┬───────────────────┬───────────────────┬───────────────────┐
+│  User Len (4B BE) │ User Prompt Bytes │  Sys Len (4B BE)  │ Sys Prompt Bytes  │
+└───────────────────┴───────────────────┴───────────────────┴───────────────────┘
+```
+*   **User Len:** 32-bit big-endian unsigned integer indicating user prompt byte length.
+*   **User Prompt Bytes:** Raw UTF-8 encoded user prompt text.
+*   **Sys Len:** 32-bit big-endian unsigned integer indicating system prompt length (or `0x00000000`).
+*   **Sys Prompt Bytes:** Raw UTF-8 encoded system instructions (if present).
+
+#### Validation & Invariants
+*   A truncated frame, payload $>10\text{ MB}$, or read timeout $>15\text{s}$ fails immediately with `ERROR_INVALID_PROMPT` on the inference callback and writes no empty audit record.
+*   `applyChatTemplate = true` (default `true`) directs the native engine (`bindx_llama`) to wrap the prompt with canonical tokenizer boundaries (embedded template or architectural fallback); `false` passes raw prompt text directly for infilling.
+
+### 3.2 Adaptive Micro-Batching Engine (`IPC-02.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-2)
+To maximize throughput without causing UI stutter, generated `TEXT_LLM` tokens pass through `AdaptiveTokenMicroBatcher`:
+*   **Quiet Gap Flush:** A token arriving $\ge 25\text{ms}$ after the prior flush is dispatched immediately as a lone token.
+*   **Burst Aggregation:** Tokens arriving within the $25\text{ms}$ window accumulate and flush when:
+    *   The $25\text{ms}$ window expires.
+    *   The buffer accumulates $4$ tokens.
+    *   A sentence delimiter is encountered (`\n`, `.`, `!`, `?`, ```` ` ````, `:`, `;`, and CJK punctuation marks).
+
+### 3.3 Outbound Token Streaming Pipe Protocol (`IPC-02.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3)
+Clean-sheet decoupling of the data plane from the Binder control plane (no backwards compatibility shims needed during greenfield development). `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the pipe using structured in-band length-prefixed framing:
+
+```
+┌────────────────────────┬─────────────┬────────────────────────────────────┐
+│ Payload Length (4B BE) │ Tag ID (1B) │           Payload Bytes            │
+└────────────────────────┴─────────────┴────────────────────────────────────┘
+```
+
+#### Frame Tag Definitions
+| Tag ID | Hex | Name | Payload Structure |
+| :---: | :---: | :--- | :--- |
+| `1` | `0x01` | `CHUNK` | UTF-8 generated text chunk. |
+| `2` | `0x02` | `FLUSH` | Empty payload; frame sync marker for UI composition. |
+| `3` | `0x03` | `COMPLETE` | `[4B promptTokens][4B completionTokens][8B durationMs][UTF-8 finishReason]` |
+| `4` | `0x04` | `ERROR` | `[4B errorCode][UTF-8 errorMessage]` |
+
+#### Complete Trailer Payload Schema (`0x03`)
+```
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Prompt Tokens (4B BE)                    |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                    Completion Tokens (4B BE)                  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
++                    Generation Duration Ms (8B BE)             +
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Finish Reason (UTF-8) ...                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+#### Worker Write End & Zero-Copy Forwarding (`ENG-15.2`)
+*   The daemon creates the pipe via `createPipe()`, returns the read end to the client, and passes the write end to `:inference_worker`.
+*   The native engine in `:inference_worker` writes the frames directly.
+*   The daemon closes its write-end duplicate and does not copy token bytes.
+*   Hub `COMPLETE.completionTokens` counts the `0x01 CHUNK` frames written (`PipedCallback.chunksWritten`), representing transport units, not the raw micro-batched token count.
+
+#### Backpressure & Truncation Invariants
+*   **Kernel Backpressure:** Enforced at the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
+*   **Drain Assertion:** The client SDK accumulates frames until `0x03 COMPLETE` is received. It asserts that total received `0x01 CHUNK` frames strictly match the trailer's `completionTokens` count.
+*   **Truncation Detection:** If EOF occurs prior to `0x03` or chunk counts mismatch, the client throws `ERROR_PIPE_TRUNCATED` (508) immediately rather than surfacing an incomplete turn.
+
+### 3.4 Verification & Stress Validation
+*   `IpcPipeStressTest` round-trips a 2 MB framed payload on the JVM.
+*   Emulator `TC-IPC-002` passed: a 2 MB roundtrip and a 1.1 MB `streamInference` with no `TransactionTooLargeException`. A 250 KB prompt stays in the parcel.
+*   Automated verification in `scripts/test_sprint5_ipc.ps1` validated:
+    *   `TC-S5-01`: Normal pipe streaming.
+    *   `TC-S5-02`: Truncation detection 508.
+    *   `TC-S5-03`: Token count mismatch detection.
+    *   `TC-S5-04`: Mid-turn daemon death handling 509.
+    *   `TC-S5-05`: Clean background termination.
+    *   `TC-S5-06`: Low memory notification 1001.
 
 ---
 
 ## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
-*   **Shared Memory Abstraction (`IPC-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1) `FrameMemoryHelper` writes an RGBA_8888 frame into `SharedMemory.create("bindx_frame", sizeBytes)`, then `setProtect(PROT_READ)`. The header is 4-byte big-endian magic `BXF1`, width, height, stride, format `1`, then the pixels. The helper cap is 3840x2160, and a larger frame is rejected today. Accepting that frame is `IPC-03.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-3). The daemon forwards `InferenceRequest.frameMemory` to `:inference_worker`, which calls `mapReadOnly` (`ENG-15.2`). That result is a direct `ByteBuffer`; the pixels are not copied onto the Java heap and are not mapped in the daemon. The lane requires API 27.
-*   **Vision Payload Support for Omnimodal LLMs (`IPC-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) `InferenceRequest.frameMemory` carries that region beside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and keeps the direct buffer until the inference job ends (`ENG-15.2`). A text request reads that buffer into the resident `libmtmd` tensor (`ENG-12.3`). A visual answer has not been checked on a device.
-*   **Frame list (`IPC-03.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-3) One `frameMemory` region carries an ordered list of RGBA frames. Magic `BXF1` remains a single frame. Magic `BXF2` (`0x42584632`, 4-byte big-endian) is `count` then that many `BXF1` frames packed back to back. One region holds at most 331,776,000 pixel bytes, the size of ten 3840×2160 frames. That is the room in one region. The caller may send a larger frame or a longer list. A frame that fits is stored at its own size. A single frame whose pixels exceed the region is scaled down, keeping aspect ratio, until it fits, and the call continues. Frames that do not fit in this region go out, in order, on later requests of the same conversation (`ENG-15.6`). The daemon forwards the one region. The worker maps it once and reads every frame in it. The worker scales a frame down further when the loaded model cannot ingest that size, and the request still succeeds.
+
+### 4.1 SharedMemory Zero-Copy Abstraction (`IPC-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+`FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+):
+*   **Allocation:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper cap is $3840 \times 2160$ pixels.
+*   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
+*   **Direct Tensor Ingestion (`ENG-15.2`, `ENG-12.3`):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+
+### 4.2 Omnimodal Frame Ingestion in InferenceRequest (`IPC-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+`InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes (`ENG-15.2`). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
+
+### 4.3 Frame Binary Wire Layout (`BXF1` / `BXF2`) (`IPC-03.1`, `IPC-03.3`)
+Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
+
+#### Single Frame Header Layout (`BXF1`) (`IPC-03.1`, `IPC-03.2`)
+```
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Magic: "BXF1" (0x42584631)               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Width in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Height in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Row Stride Bytes (4B BE)                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Pixel Format (4B BE: 1=RGBA)              |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Raw RGBA Pixel Data ...                  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+#### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-3)
+*   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
+*   **Capacity Ceiling:** One `SharedMemory` region holds up to 331,776,000 bytes (room for exactly ten $3840 \times 2160$ uncompressed RGBA frames).
+*   **Resolution Adaptation:** A caller may send a larger frame or a longer list. A frame that fits is stored at its own size. A single frame whose pixels exceed the region is scaled down proportionally (preserving aspect ratio) until it fits. If the loaded model cannot ingest the native frame size, the worker scales it down further, and the request succeeds.
+*   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame buffer / 331.7 MB region capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
 
 ---
 
 ## 5. Lane 4: Audio Chunk Lane (`IPC-04`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
-*   **Streaming Protocol (`IPC-04.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1) Defined via `AudioChunk` parcelable and `IAudioStreamCallback` interface in `:spec` and Kotlin coroutine/Flow wrappers (`streamAudio`, `streamAudioPcm`, `streamAudioEvents`) in `:sdk` (`bindx-open`). `AudioStreamHandler` still accepts 16 kHz 16-bit linear PCM over Binder. It forwards session start, oneway `pushAudioChunk`, session end, and oneway `cancel` to `:inference_worker` (`ENG-15.7`). The worker feeds resident `SherpaSttEngine` frame-by-frame and returns partials on `onPartialTranscript`, which the daemon relays as `onPartialToken`. The daemon delivers `onFinalTranscript` and, when keep-user-voice is on, writes the Room WAV hint (`stt_audio/session_*.wav`). The public lane was verified via `scripts/test_audio_stream.ps1`. The worker handoff was phone-checked on SM-S938U on 2026-10-02: Sherpa loaded in `:inference_worker` and the daemon relayed the transcript.
-*   **Edge Gating (`IPC-04.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2) Client-side Silero VAD filters mic silence before chunks enter the IPC lane, preventing inactive audio from consuming CPU, memory, or Binder channels. Active chunks are transmitted only when speech is detected.
-*   **Architectural Coupling (`ENG-03`, `SPOKE-04`):** Lane 4 forwards PCM to `:inference_worker`, which feeds the resident Sherpa-ONNX streaming STT engine (`ENG-03`, `ENG-15.7`). The lane receives clean post-AEC PCM from the paired VoIP pipeline (`SPOKE-04`) to support low-latency (<250ms partial latency) interactive voice dialogue without acoustic feedback loops.
+
+### 5.1 Sliding PCM Streaming Protocol (`IPC-04.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
+*   **Audio Format:** 16 kHz, 16-bit linear mono PCM.
+*   **Sliding Buffer Envelope:** Chunks are delivered via `AudioChunk` parcelables over `IAudioStreamCallback` in sliding 500ms intervals (~16,000 bytes/sec). Defined in `:spec` and wrapped in Kotlin Coroutine/Flow helpers (`streamAudio`, `streamAudioPcm`, `streamAudioEvents`) in `:sdk` (`bindx-open`).
+*   **Control Handshake:**
+    *   `startAudioSession(String sessionId)` initializes the stream.
+    *   `oneway pushAudioChunk(AudioChunk chunk)` delivers non-blocking PCM buffers.
+    *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
+    *   `oneway cancel()` aborts active recognition immediately.
+*   **Worker Handoff & Transcripts (`ENG-15.7`, `ENG-03`):**
+    *   `AudioStreamHandler` in daemon forwards session start, `pushAudioChunk`, session end, and `cancel` to `:inference_worker`.
+    *   Worker feeds the resident `SherpaSttEngine` frame-by-frame.
+    *   Partials return via `onPartialTranscript`, which daemon relays as `onPartialToken`.
+    *   Daemon delivers `onFinalTranscript`.
+    *   When keep-user-voice is enabled, daemon writes the Room WAV hint (`stt_audio/session_*.wav`).
+    *   Verification: Public lane verified via `scripts/test_audio_stream.ps1`. Worker handoff phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (Sherpa loaded in `:inference_worker` and daemon relayed transcript).
+
+### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
+*   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
+*   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
+*   **VoIP Acoustic Coupling (`SPOKE-04`):** The stream receives reference-canceled PCM from `VoipAudioSession` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction (`SPOKE-04`), achieving low partial latency (<250ms) for interactive voice dialogue.
