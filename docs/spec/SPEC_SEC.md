@@ -27,9 +27,14 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame (`ENG-05.3`).
     *   `VISION`: Multimodal image and document evaluation (`mmproj`).
     *   `SYSTEM_1`: On-device typed decisions (`ENG-14`). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
-*   **Dynamic Modality Consent Escalation:** If an application already authorized for one capability (e.g. `TEXT_LLM`) requests an unapproved modality (e.g. `TEXT_TO_IMAGE`), the daemon automatically surfaces a runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
+*   **Upfront Multi-Modality Scoping Handshake:** Spoke applications declare their required capabilities upfront in the initial connection handshake:
+    ```kotlin
+    bindxClient.connect(requestedModalities = setOf(TEXT_LLM, SPEECH_TO_TEXT, TEXT_TO_SPEECH))
+    ```
+*   **Instantaneous Batch Consent Presentation:** The daemon evaluates declared capabilities immediately upon connection. If authorization is required, it displays a single, instantaneous permission bottom sheet covering all declared modalities at once, completely removing artificial sleep or debounce delay timers.
+*   **Dynamic Modality Consent Escalation:** If an application already authorized for an initial set of capabilities requests an unapproved modality post-connect (e.g. initiating dynamic image generation via `TEXT_TO_IMAGE`), the daemon automatically surfaces an incremental runtime consent prompt with Hugging Face task taxonomy badges and merges newly approved permissions into the caller's record.
 *   **Dual-Channel User Prompting:**
-    *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground (coalesced ~450ms so rapid multi-modality probes become a single dialog sheet).
+    *   *Interactive Foreground Popup:* BindX launches `ConsentActivity` in the foreground immediately upon bind evaluation.
     *   *Heads-Up System Notification:* High-priority notification (`IMPORTANCE_HIGH`) displaying the **spoke launcher icon** (large icon) and **friendly app label** first--never leading with raw package names.
 *   **Factual Have / Need Inventory:**
     *   For each requested modality, the consent sheet surfaces BindX's installed-model inventory:
