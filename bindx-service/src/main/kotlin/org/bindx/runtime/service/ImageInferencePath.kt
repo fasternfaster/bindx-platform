@@ -240,6 +240,9 @@ internal class ImageInferencePath(
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val promptTokens = audit?.optInt("promptTokens")
                         ?: (request.prompt.length / 4).coerceAtLeast(1)
+                    val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
+                    val ttftMs = audit?.optLong("ttftMs") ?: 0L
+                    val coldLoad = audit?.optBoolean("coldLoad") ?: false
                     val response = imageMarkdown(request.prompt, audit?.optString("imageFile").orEmpty())
                     val applied = audit?.optString("appliedParamsJson").orEmpty().ifBlank { null }
                     writeAudit(
@@ -262,7 +265,15 @@ internal class ImageInferencePath(
                         Log.e(tag, "token counter update failed: ${e.message}")
                     }
                     activeJobs.remove(request.requestId)
-                    callback.onComplete("STOP", promptTokens, ROOM_COMPLETION_TOKENS, end.durationMs)
+                    callback.onComplete(
+                        finishReason = "STOP",
+                        promptTokens = promptTokens,
+                        completionTokens = ROOM_COMPLETION_TOKENS,
+                        durationMs = end.durationMs,
+                        loadMs = loadDurationMs,
+                        ttftMs = ttftMs,
+                        isColdLoad = coldLoad,
+                    )
                 }
             }
         } finally {

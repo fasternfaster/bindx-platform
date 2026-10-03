@@ -37,4 +37,39 @@ class PipedCallbackStatusOrderTest {
         // available() check taken inside the IDLE callback, before that write.
         assertTrue(idleWhilePipeEmpty)
     }
+
+    @Test
+    fun onCompletePopulatesTypedInferenceStatsEnvelope() {
+        var deliveredStats: InferenceStats? = null
+        val callback = object : IInferenceCallback.Stub() {
+            override fun onRoutingDecided(route: String?) {}
+            override fun onComplete(stats: InferenceStats?) {
+                deliveredStats = stats
+            }
+            override fun onError(errorCode: Int, errorMessage: String?) {}
+            override fun onConsentRequired(consentIntent: Intent?) {}
+            override fun onParamsAcknowledged(ack: InferenceAck?) {}
+            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+        }
+        val pipe = TokenPipeHelper.createPipe()
+        val piped = PipedCallback(callback, pipe[1])
+        piped.onComplete(
+            finishReason = "STOP",
+            promptTokens = 15,
+            completionTokens = 42,
+            durationMs = 2100L,
+            loadMs = 1240L,
+            ttftMs = 350L,
+            isColdLoad = true,
+        )
+        val stats = deliveredStats
+        assertTrue(stats != null)
+        assertEquals("STOP", stats!!.finishReason)
+        assertEquals(15, stats.promptTokens)
+        assertEquals(42, stats.completionTokens)
+        assertEquals(2100L, stats.durationMs)
+        assertEquals(1240L, stats.loadMs)
+        assertEquals(350L, stats.ttftMs)
+        assertTrue(stats.isColdLoad)
+    }
 }

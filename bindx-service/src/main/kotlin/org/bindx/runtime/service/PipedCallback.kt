@@ -55,7 +55,15 @@ class PipedCallback(
         } catch (_: Exception) {}
     }
 
-    fun onComplete(finishReason: String, promptTokens: Int, completionTokens: Int, durationMs: Long = 0L) {
+    fun onComplete(
+        finishReason: String,
+        promptTokens: Int,
+        completionTokens: Int,
+        durationMs: Long = 0L,
+        loadMs: Long = 0L,
+        ttftMs: Long = 0L,
+        isColdLoad: Boolean = false,
+    ) {
         // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
         try {
@@ -66,7 +74,10 @@ class PipedCallback(
             finishReason = finishReason,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
-            durationMs = durationMs
+            durationMs = durationMs,
+            loadMs = loadMs,
+            ttftMs = ttftMs,
+            isColdLoad = isColdLoad,
         )
         try {
             callback.onComplete(stats)

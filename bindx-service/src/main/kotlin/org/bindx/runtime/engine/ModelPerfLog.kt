@@ -72,16 +72,6 @@ object ModelPerfLog {
         // TODO(Room time-series): inferencePerfDao().insert(sample) once ModelPerfSample lands.
     }
 
-    /** In-band pipe marker for Spoke (stripped from bubble text). */
-    fun pipeMarker(
-        loadDurationMs: Long,
-        ttftMs: Long,
-        genDurationMs: Long,
-        coldLoad: Boolean,
-    ): String {
-        val cold = if (coldLoad) 1 else 0
-        return "<!--bindx:perf load_ms=$loadDurationMs ttft_ms=$ttftMs gen_ms=$genDurationMs cold=$cold-->\n"
-    }
 
     /** JSON bag for InferenceAuditLog.appliedParamsJson (Inspector can show Load separately). */
     fun appliedParamsJson(

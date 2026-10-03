@@ -356,7 +356,15 @@ internal class TextInferencePath(
                     accelPref,
                 )
                 activeJobs.remove(request.requestId)
-                callback.onComplete("STOP", end.promptTokens, completionTokens, end.durationMs)
+                callback.onComplete(
+                    finishReason = "STOP",
+                    promptTokens = end.promptTokens,
+                    completionTokens = completionTokens,
+                    durationMs = end.durationMs,
+                    loadMs = loadDurationMs,
+                    ttftMs = ttftMs,
+                    isColdLoad = coldLoad,
+                )
             }
         }
         } finally {

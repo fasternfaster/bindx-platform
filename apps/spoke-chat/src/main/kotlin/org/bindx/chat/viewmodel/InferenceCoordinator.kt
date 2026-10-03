@@ -263,9 +263,6 @@ class InferenceCoordinator(private val context: Context) {
                     val thinkingBuffer = StringBuilder()
                     val textBuffer = StringBuilder()
                     var tokenCount = 0
-                    var hubLoadDurationMs = 0L
-                    var hubGenDurationMs = 0L
-                    var hubTtftMs = -1L
                     var thinkingNotified = false
                     var gotComplete = false
                     var gotError = false
@@ -329,25 +326,12 @@ class InferenceCoordinator(private val context: Context) {
 
                                     is InferenceEvent.Token -> {
                                         val token = event.text
-                                        if (token.contains("<!--bindx:perf")) {
-                                            Regex("""load_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                                hubLoadDurationMs = it
-                                                aiNode.loadDurationMs = it
-                                            }
-                                            Regex("""gen_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                                hubGenDurationMs = it
-                                            }
-                                            Regex("""ttft_ms=(\d+)""").find(token)?.groupValues?.getOrNull(1)?.toLongOrNull()?.let {
-                                                hubTtftMs = it
-                                            }
-                                            // Marker only — not a generation token / not bubble text.
-                                        } else {
-                                            val generated = reduceHubParkingOnToken(hubParking)
-                                            if (generated != hubParking) {
-                                                hubParking = generated
-                                                onHubParkingStatus?.invoke(generated)
-                                            }
-                                            tokenCount++
+                                        val generated = reduceHubParkingOnToken(hubParking)
+                                        if (generated != hubParking) {
+                                            hubParking = generated
+                                            onHubParkingStatus?.invoke(generated)
+                                        }
+                                        tokenCount++
                                             // ENG-05.2.1: progressive denoising — replace preview/progress in place
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                                 when {
@@ -482,7 +466,6 @@ class InferenceCoordinator(private val context: Context) {
                                                 }
                                                 onDisplayRefresh()
                                             } // end non-image Token path
-                                        } // end non-perf token
                                     }
 
                                     is InferenceEvent.Complete -> {
@@ -499,18 +482,14 @@ class InferenceCoordinator(private val context: Context) {
                                         }
                                         val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
                                         val stats = event.stats
-                                        // Prefer Hub generation-only duration (excludes load). Fall back to wall - load.
+                                        // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
                                         val genMs = when {
                                             stats != null && stats.durationMs > 0L -> stats.durationMs
-                                            hubGenDurationMs > 0L -> hubGenDurationMs
                                             event.durationMs > 0L -> event.durationMs
-                                            hubLoadDurationMs > 0L && wallMs > hubLoadDurationMs -> wallMs - hubLoadDurationMs
+                                            stats != null && stats.loadMs > 0L && wallMs > stats.loadMs -> wallMs - stats.loadMs
                                             else -> wallMs
                                         }.coerceAtLeast(1L)
-                                        val loadMs = when {
-                                            stats != null && stats.loadMs > 0L -> stats.loadMs
-                                            else -> hubLoadDurationMs.coerceAtLeast(0L)
-                                        }
+                                        val loadMs = (stats?.loadMs ?: 0L).coerceAtLeast(0L)
                                         aiNode.loadDurationMs = loadMs
                                         // Total latency shown to user includes load when present.
                                         aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
@@ -792,7 +771,7 @@ class InferenceCoordinator(private val context: Context) {
             client.streamEvents(request).collect { event ->
                 when (event) {
                     is InferenceEvent.Token -> {
-                        if (!event.text.contains("<!--bindx:perf")) text.append(event.text)
+                        text.append(event.text)
                     }
                     is InferenceEvent.StatusUpdate -> {
                         val detail = InferenceStatusDetail.decode(event.detailMessage)

@@ -201,6 +201,9 @@ internal class SttInferencePath(
                     }
                     val completionTokens = audit?.optInt("completionTokens", (response.length / 4).coerceAtLeast(1))
                         ?: (response.length / 4).coerceAtLeast(1)
+                    val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
+                    val ttftMs = audit?.optLong("ttftMs") ?: 0L
+                    val coldLoad = audit?.optBoolean("coldLoad") ?: false
                     writeAudit(
                         request, appInfo, auditPrompt, response, promptTokens, completionTokens, route, end.durationMs,
                     )
@@ -215,7 +218,15 @@ internal class SttInferencePath(
                         Log.e(tag, "token counter update failed: ${e.message}")
                     }
                     activeJobs.remove(request.requestId)
-                    callback.onComplete("STOP", promptTokens, completionTokens, end.durationMs)
+                    callback.onComplete(
+                        finishReason = "STOP",
+                        promptTokens = promptTokens,
+                        completionTokens = completionTokens,
+                        durationMs = end.durationMs,
+                        loadMs = loadDurationMs,
+                        ttftMs = ttftMs,
+                        isColdLoad = coldLoad,
+                    )
                 }
             }
         } finally {

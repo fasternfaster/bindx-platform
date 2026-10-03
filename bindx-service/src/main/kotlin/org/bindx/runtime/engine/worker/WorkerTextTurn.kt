@@ -177,17 +177,20 @@ internal class WorkerTextTurn(
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
             val promptTokens = (prompt.length / 4).coerceAtLeast(1)
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
-            pipe.writeRaw(
-                ModelPerfLog.pipeMarker(
+            pipe.close()
+            writer = null
+            ModelPerfLog.logSample(
+                ModelPerfLog.Sample(
+                    modelId = spec.modelId,
+                    modality = spec.modality,
+                    coldLoad = cold,
                     loadDurationMs = loadDurationMs,
                     ttftMs = ttftMs.coerceAtLeast(0L),
                     genDurationMs = durationMs,
-                    coldLoad = cold,
+                    requestId = request.requestId,
+                    timestampMs = System.currentTimeMillis(),
                 ),
             )
-            chunksWritten++
-            pipe.close()
-            writer = null
             val audit = JSONObject()
                 .put("responseText", response.toString())
                 .put("completionTokens", completionTokens)

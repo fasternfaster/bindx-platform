@@ -198,6 +198,9 @@ internal class TtsInferencePath(
                         val response = audit?.optString("responseText").orEmpty()
                         val promptTokens = audit?.optInt("promptTokens", end.promptTokens) ?: end.promptTokens
                         val completionTokens = audit?.optInt("completionTokens", 1) ?: 1
+                        val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
+                        val ttftMs = audit?.optLong("ttftMs") ?: 0L
+                        val coldLoad = audit?.optBoolean("coldLoad") ?: false
                         ttsWarm.modelId = audit?.optString("modelId").orEmpty().ifBlank { modelId }
                         writeAudit(
                             request, appInfo, response, promptTokens, completionTokens, route, end.durationMs,
@@ -217,7 +220,15 @@ internal class TtsInferencePath(
                             Log.e(tag, "token counter update failed: ${e.message}")
                         }
                         activeJobs.remove(request.requestId)
-                        callback.onComplete("STOP", promptTokens, completionTokens, end.durationMs)
+                        callback.onComplete(
+                            finishReason = "STOP",
+                            promptTokens = promptTokens,
+                            completionTokens = completionTokens,
+                            durationMs = end.durationMs,
+                            loadMs = loadDurationMs,
+                            ttftMs = ttftMs,
+                            isColdLoad = coldLoad,
+                        )
                     }
                 }
             } catch (e: CancellationException) {

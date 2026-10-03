@@ -51,11 +51,14 @@ class TextInferencePathHandoffTest {
                 )
             }
         }
+        val statsSlot = slot<org.bindx.core.InferenceStats>()
+        val clientCallback = mockk<IInferenceCallback>(relaxed = true)
+        every { clientCallback.onComplete(capture(statsSlot)) } returns Unit
         path.execute(
             request = InferenceRequest(requestId = "r1", prompt = "hello", modality = "TEXT_LLM"),
             selectedModel = model(),
             appInfo = appInfo(),
-            callback = PipedCallback(mockk<IInferenceCallback>(relaxed = true), null),
+            callback = PipedCallback(clientCallback, null),
             startTime = 1L,
             tokenWriteEnd = writeEnd,
         )
@@ -65,6 +68,13 @@ class TextInferencePathHandoffTest {
         assertEquals(99L, audits[0].durationMs)
         assertEquals("hello", audits[0].promptText)
         assertEquals(2, audits[0].completionTokens)
+        assertTrue(statsSlot.isCaptured)
+        assertEquals(3L, statsSlot.captured.loadMs)
+        assertEquals(4L, statsSlot.captured.ttftMs)
+        assertTrue(statsSlot.captured.isColdLoad)
+        assertEquals(99L, statsSlot.captured.durationMs)
+        assertEquals(17, statsSlot.captured.promptTokens)
+        assertEquals(2, statsSlot.captured.completionTokens)
     }
 
     @Test

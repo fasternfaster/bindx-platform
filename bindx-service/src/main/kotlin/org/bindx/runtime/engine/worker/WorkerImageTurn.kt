@@ -247,15 +247,6 @@ internal class WorkerImageTurn(
             chunksWritten++
             writer.writeRaw(imageMarkdown)
             chunksWritten++
-            writer.writeRaw(
-                ModelPerfLog.pipeMarker(
-                    loadDurationMs = imageLoadDurationMs,
-                    ttftMs = imageTtftMs.coerceAtLeast(0L),
-                    genDurationMs = duration,
-                    coldLoad = coldLoad,
-                ),
-            )
-            chunksWritten++
             emit(events, InferenceStatus.IDLE, spec, "", "", started, lastCode)
             writer.close()
             writer = null
