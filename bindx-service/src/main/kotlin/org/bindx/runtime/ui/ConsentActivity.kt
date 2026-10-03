@@ -85,18 +85,6 @@ class ConsentActivity : ComponentActivity() {
                     }
                     var modalityStatus by remember { mutableStateOf<Map<String, ModalityInventoryStatus>>(emptyMap()) }
 
-                    // Absorb late probes (Chat TEXT then TTS/STT within the coalesce window).
-                    LaunchedEffect(packageName) {
-                        repeat(8) {
-                            delay(200)
-                            val pending = consentManager.getPendingModalities(packageName)
-                            if (pending.isNotEmpty()) {
-                                val merged = (modalities + pending).distinct()
-                                if (merged != modalities) modalities = merged
-                            }
-                        }
-                    }
-
                     LaunchedEffect(modalities) {
                         modalityStatus = withContext(Dispatchers.IO) {
                             resolveModalityInventory(modalities)
@@ -142,14 +130,12 @@ class ConsentActivity : ComponentActivity() {
     }
 
     private fun parseModalities(intent: Intent): List<String> {
-        val multi = intent.getStringExtra(EXTRA_MODALITIES)
+        return intent.getStringExtra(EXTRA_MODALITIES)
             ?.split(",")
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
+            ?.distinct()
             .orEmpty()
-        if (multi.isNotEmpty()) return multi.distinct()
-        val single = intent.getStringExtra(EXTRA_MODALITY)?.trim().orEmpty()
-        return if (single.isNotEmpty()) listOf(single) else emptyList()
     }
 
     private suspend fun resolveModalityInventory(

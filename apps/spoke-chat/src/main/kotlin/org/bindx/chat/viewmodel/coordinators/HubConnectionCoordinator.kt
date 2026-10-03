@@ -106,6 +106,13 @@ class HubConnectionCoordinator(
         serviceConnection =
             BindXClient.connect(
                 context = application,
+                requestedModalities = setOf(
+                    Modality.TEXT_LLM,
+                    Modality.VISION,
+                    Modality.TEXT_TO_IMAGE,
+                    Modality.TTS,
+                    Modality.STT,
+                ),
                 onReady = { client: BindXClient ->
                     hubClient = client
                     onHubClientReady(client)

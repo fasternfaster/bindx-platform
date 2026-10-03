@@ -50,15 +50,39 @@ class BindXService : Service() {
     }
 
     private val binder = object : IBindXService.Stub() {
-        override fun getServiceVersion(): Int {
+        override fun getServiceVersion(): Int = 1
+
+        override fun registerSession(requestedModalities: List<String>) {
             val callingUid = Binder.getCallingUid()
             serviceScope.launch {
+                val cleanedModalities = requestedModalities
+                    .flatMap { it.split(",") }
+                    .map { it.trim().uppercase() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .ifEmpty { listOf(Modality.TEXT_LLM) }
+
                 val auth = app.appAuthenticator.authenticateCaller(callingUid)
-                if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
-                    consentManager.triggerConsentFlow(auth, Modality.TEXT_LLM)
+                when (auth) {
+                    is AppAuthenticator.AuthResult.Approved -> {
+                        val missingModalities = cleanedModalities.filter { !auth.app.allowsModality(it) }
+                        if (missingModalities.isNotEmpty()) {
+                            val requiresConsent = AppAuthenticator.AuthResult.RequiresConsent(
+                                packageName = auth.app.packageName,
+                                certHash = auth.app.certHash,
+                                appName = auth.app.appName,
+                            )
+                            consentManager.triggerConsentFlow(requiresConsent, missingModalities)
+                        }
+                    }
+                    is AppAuthenticator.AuthResult.RequiresConsent -> {
+                        consentManager.triggerConsentFlow(auth, cleanedModalities)
+                    }
+                    is AppAuthenticator.AuthResult.Denied -> {
+                        Log.w(TAG, "registerSession denied for caller UID $callingUid: ${auth.reason}")
+                    }
                 }
             }
-            return 1
         }
 
         override fun hasCapability(modality: String, minTier: String): Boolean {
@@ -68,7 +92,7 @@ class BindXService : Service() {
             }
             Log.d(TAG, "hasCapability: modality=$modality, minTier=$minTier, callingUid=$callingUid, auth=$auth")
             if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
-                consentManager.triggerConsentFlow(auth, modality)
+                consentManager.triggerConsentFlow(auth, listOf(modality))
                 return false
             } else if (auth is AppAuthenticator.AuthResult.Denied) {
                 return false
@@ -94,7 +118,7 @@ class BindXService : Service() {
                 app.appAuthenticator.authenticateCaller(callingUid)
             }
             if (auth is AppAuthenticator.AuthResult.RequiresConsent) {
-                consentManager.triggerConsentFlow(auth, modality)
+                consentManager.triggerConsentFlow(auth, listOf(modality))
                 return "[]"
             } else if (auth is AppAuthenticator.AuthResult.Denied) {
                 return "[]"
@@ -299,8 +323,8 @@ class BindXService : Service() {
             val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = effectiveRequest.modality)
             when (authResult) {
                 is AppAuthenticator.AuthResult.RequiresConsent -> {
-                    // Coalesce with any other modalities this spoke already probed.
-                    consentManager.triggerConsentFlow(authResult, effectiveRequest.modality)
+                    // Escalate dynamically for the requested modality
+                    consentManager.triggerConsentFlow(authResult, listOf(effectiveRequest.modality))
                     val mods = consentManager.getPendingModalities(authResult.packageName)
                         .ifEmpty { listOf(effectiveRequest.modality) }
                     val consentIntent = consentManager.createConsentIntent(

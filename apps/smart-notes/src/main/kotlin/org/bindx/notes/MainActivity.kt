@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         if (BindXClient.isInstalled(this)) {
             serviceConnection = BindXClient.connect(
                 context = this,
+                requestedModalities = setOf(Modality.TEXT_LLM),
                 onReady = { client -> hubClient = client },
                 onError = { /* Handle disconnect */ },
             )

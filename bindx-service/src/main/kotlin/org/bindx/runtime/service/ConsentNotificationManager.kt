@@ -5,8 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.BitmapDrawable
-import android.os.Handler
-import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.ConcurrentHashMap
@@ -27,32 +25,19 @@ class ConsentNotificationManager(private val context: Context) {
     private val app by lazy { context.applicationContext as BindXApplication }
 
     companion object {
-        /** Brief window so Chat's TEXT/TTS/STT probes land in one dialog. */
-        private const val COALESCE_MS = 450L
-
         /** Avoid stacking multiple ConsentActivity instances for the same package. */
         private const val RELAUNCH_GUARD_MS = 2500L
 
         /** Shared across Service + ConsentActivity instances. */
-        private val mainHandler = Handler(Looper.getMainLooper())
         private val pendingModalities = ConcurrentHashMap<String, MutableSet<String>>()
-        private val coalesceRunnables = ConcurrentHashMap<String, Runnable>()
         private val lastActivityLaunchMs = ConcurrentHashMap<String, Long>()
 
         fun peekPendingModalities(packageName: String): List<String> = pendingModalities[packageName]?.toList()?.sorted() ?: emptyList()
 
         fun clearPending(packageName: String) {
             pendingModalities.remove(packageName)
-            coalesceRunnables.remove(packageName)?.let { mainHandler.removeCallbacks(it) }
         }
     }
-
-    fun createConsentIntent(
-        packageName: String,
-        certHash: String,
-        appName: String,
-        modality: String,
-    ): Intent = createConsentIntent(packageName, certHash, appName, listOf(modality))
 
     fun createConsentIntent(
         packageName: String,
@@ -78,52 +63,37 @@ class ConsentNotificationManager(private val context: Context) {
         clearPending(packageName)
     }
 
-    fun triggerConsentFlow(auth: AppAuthenticator.AuthResult.RequiresConsent, modality: String) {
+    fun triggerConsentFlow(auth: AppAuthenticator.AuthResult.RequiresConsent, modalities: List<String>) {
         val set = pendingModalities.getOrPut(auth.packageName) {
             ConcurrentHashMap.newKeySet()
         }
-        modality.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { set.add(it) }
+        modalities.flatMap { it.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { set.add(it) }
 
-        val modalities = set.toList().sorted()
+        val allModalities = set.toList().sorted()
         val consentIntent = createConsentIntent(
             packageName = auth.packageName,
             certHash = auth.certHash,
             appName = auth.appName,
-            modalities = modalities,
+            modalities = allModalities,
         )
 
-        postConsentNotification(auth, consentIntent, modalities)
+        postConsentNotification(auth, consentIntent, allModalities)
 
-        // Coalesce rapid hasCapability / getAvailableModels probes into one launch.
-        coalesceRunnables.remove(auth.packageName)?.let { mainHandler.removeCallbacks(it) }
-        val launch = Runnable {
-            coalesceRunnables.remove(auth.packageName)
-            val latest = pendingModalities[auth.packageName]?.toList()?.sorted()
-                ?: modalities
-            val intent = createConsentIntent(
-                packageName = auth.packageName,
-                certHash = auth.certHash,
-                appName = auth.appName,
-                modalities = latest,
-            )
-            // Refresh notification with the final modality list.
-            postConsentNotification(auth, intent, latest)
-
-            val now = System.currentTimeMillis()
-            val lastLaunch = lastActivityLaunchMs[auth.packageName] ?: 0L
-            if (now - lastLaunch < RELAUNCH_GUARD_MS) {
-                Log.d(TAG, "Skipping ConsentActivity relaunch for ${auth.packageName} (guard)")
-                return@Runnable
-            }
-            lastActivityLaunchMs[auth.packageName] = now
-            try {
-                context.startActivity(intent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not launch ConsentActivity directly: ${e.message}")
-            }
+        val now = System.currentTimeMillis()
+        val lastLaunch = lastActivityLaunchMs[auth.packageName] ?: 0L
+        if (now - lastLaunch < RELAUNCH_GUARD_MS) {
+            Log.d(TAG, "Skipping ConsentActivity relaunch for ${auth.packageName} (guard)")
+            return
         }
-        coalesceRunnables[auth.packageName] = launch
-        mainHandler.postDelayed(launch, COALESCE_MS)
+        lastActivityLaunchMs[auth.packageName] = now
+        try {
+            context.startActivity(consentIntent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not launch ConsentActivity directly: ${e.message}")
+        }
     }
 
     suspend fun awaitUserConsent(

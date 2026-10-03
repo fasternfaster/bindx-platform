@@ -103,7 +103,7 @@ class AudioStreamHandler(
                 val appInfo = when (authResult) {
                     is AppAuthenticator.AuthResult.Approved -> authResult.app
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
-                        consentManager.triggerConsentFlow(authResult, Modality.STT)
+                        consentManager.triggerConsentFlow(authResult, listOf(Modality.STT))
                         val approved = consentManager.awaitUserConsent(
                             packageName = authResult.packageName,
                             certHash = authResult.certHash,
