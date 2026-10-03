@@ -84,7 +84,8 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 > **Strict Documentation Boundary Rule:**  
 > 1. All domain specifications (`SPEC_*.md`) contain strictly the **IDEAL target architecture**. They describe how interfaces, data structures, and protocols *should* behave and never restate compromised interim workarounds.  
 > 2. All architectural gaps, compromises, interim regex string hacks, and phased refactoring plans live exclusively in [`SPEC_GAP.md`](SPEC_GAP.md).  
-> 3. Requirements with running code on-device must be labeled `In Progress` (never `Future`) in [`TRACE.md`](../TRACE.md).
+> 3. Requirements with running code on-device must be labeled `In Progress` (never `Future`) in [`TRACE.md`](../TRACE.md).  
+> 4. Shields.io status badges next to requirement headings throughout SPEC documents are automatically synchronized from [`TRACE.md`](../TRACE.md) by `scripts/sync_trace_badges.py`. Do not manually update badge images in SPEC files; update `TRACE.md` instead.
 
 ---
 
