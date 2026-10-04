@@ -1,7 +1,7 @@
 package org.bindx.chat.audio
 
 /**
- * Converts chat/markdown assistant text into speakable prose for TTS.
+ * Converts chat/markdown/LaTeX assistant text into natural speakable prose for TTS.
  * Display UI should keep the original markdown; only the synth path uses this.
  */
 object SpeechTextSanitizer {
@@ -21,6 +21,8 @@ object SpeechTextSanitizer {
             """<\s*/?\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""",
             RegexOption.IGNORE_CASE,
         )
+    private val htmlComment = Regex("""<!--[\s\S]*?-->""")
+    private val dataUri = Regex("""data:image/[A-Za-z0-9+/=;,._\-]+""")
     private val codeFence = Regex("```[\\s\\S]*?```")
     private val inlineCode = Regex("`([^`]+)`")
     private val imageMd = Regex("!\\[[^\\]]*\\]\\([^)]*\\)")
@@ -30,7 +32,44 @@ object SpeechTextSanitizer {
     private val numbered = Regex("^\\s*\\d+\\.\\s+", RegexOption.MULTILINE)
     private val tableRow = Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE)
     private val tableSep = Regex("^\\s*[-|:\\s]{3,}\\s*$", RegexOption.MULTILINE)
-    private val mdDecor = Regex("[*_~>`#|]")
+    private val strikethrough = Regex("~~([^~]+)~~")
+
+    // Semantic LaTeX unwrapping
+    private val latexTextWrappers =
+        Regex("""\\(?:text|mathrm|mathbf|mathit|textbf|textit)\{([^{}]+)\}""")
+    private val latexFrac = Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")
+    private val latexSqrt = Regex("""\\sqrt\{([^{}]+)\}""")
+    private val mathBlockDelim = Regex("""\$\$""")
+    private val mathInlineDelim = Regex("""(?<!\\)\$""")
+
+    // Mathematical operators & comparisons to spoken words
+    private val approx = Regex("""(?:\s*\\approx\b|\s*\\sim\b|\s*≈|\s*~=)""")
+    private val notEqual = Regex("""(?:\s*\\neq\b|\s*≠|\s*!=)""")
+    private val lessOrEqual = Regex("""(?:\s*\\leq\b|\s*\\le\b|\s*≤|\s*<=)""")
+    private val greaterOrEqual = Regex("""(?:\s*\\geq\b|\s*\\ge\b|\s*≥|\s*>=)""")
+    private val plusMinus = Regex("""(?:\s*\\pm\b|\s*\\mp\b|\s*±)""")
+    private val times = Regex("""(?:\s*\\times\b|\s*\\cdot\b|\s*×|\s*·)""")
+    private val degree = Regex("""(?:\s*\\degree\b|\s*\^\\circ\b|°)""")
+    private val percent = Regex("""(?<=\d)\s*%""")
+    private val ampersand = Regex("""\s*&\s*""")
+
+    // Exponents / Powers
+    private val exponentSquared = Regex("""\^\{?2\}?""")
+    private val exponentCubed = Regex("""\^\{?3\}?""")
+    private val exponentN = Regex("""\^\{?(\d+)\}?""")
+
+    // Greek letters
+    private val greekLetters =
+        Regex("""\\(alpha|beta|gamma|delta|epsilon|theta|lambda|mu|pi|sigma|omega)\b""", RegexOption.IGNORE_CASE)
+
+    // Flow arrows
+    private val arrowEquivalent = Regex("""\s*(?:<=>|<==>|⇔)\s*""")
+    private val arrowImplies = Regex("""\s*(?:=>|==>|⇒)\s*""")
+    private val arrowTo = Regex("""\s*(?:->|-->|→)\s*""")
+    private val arrowFrom = Regex("""\s*(?:<-|<--|←)\s*""")
+
+    // Markdown syntax chars and lingering brackets/escapes to strip
+    private val mdDecor = Regex("""[*_~>`#|$\\{}]""")
     private val multiSpace = Regex("\\s{2,}")
     private val sentenceSplit = Regex("(?<=[.!?])\\s+")
 
@@ -43,21 +82,64 @@ object SpeechTextSanitizer {
 
     fun sanitizeForSpeech(text: String): String {
         var s = text
+
+        // Stage 1: Strip non-speech and structural markers
         s = thinkBlockClosed.replace(s, " ")
         s = thinkBlockUnclosed.replace(s, " ")
         s = thinkTagFragments.replace(s, " ")
+        s = htmlComment.replace(s, " ")
+        s = dataUri.replace(s, " ")
         s = codeFence.replace(s, " ")
-        s = inlineCode.replace(s, " $1 ")
         s = imageMd.replace(s, " ")
-        s = linkMd.replace(s, " $1 ")
         s = tableRow.replace(s, " ")
         s = tableSep.replace(s, " ")
         s = heading.replace(s, "")
         s = bullet.replace(s, "")
         s = numbered.replace(s, "")
+
+        // Stage 2: Semantic LaTeX unwrapping
+        var prev: String
+        do {
+            prev = s
+            s = latexTextWrappers.replace(s, " $1 ")
+            s = latexFrac.replace(s, " $1 over $2 ")
+            s = latexSqrt.replace(s, " square root of $1 ")
+        } while (s != prev)
+        s = mathBlockDelim.replace(s, " ")
+        s = mathInlineDelim.replace(s, "")
+
+        // Stage 3: Operators & Symbols to Words
+        s = approx.replace(s, " approximately ")
+        s = notEqual.replace(s, " is not equal to ")
+        s = lessOrEqual.replace(s, " is less than or equal to ")
+        s = greaterOrEqual.replace(s, " is greater than or equal to ")
+        s = plusMinus.replace(s, " plus or minus ")
+        s = times.replace(s, " times ")
+        s = degree.replace(s, " degrees ")
+        s = percent.replace(s, " percent")
+        s = ampersand.replace(s, " and ")
+        s = exponentSquared.replace(s, " squared")
+        s = exponentCubed.replace(s, " cubed")
+        s = exponentN.replace(s, " to the power of $1")
+        s = greekLetters.replace(s, " $1 ")
+
+        // Stage 4: Flow arrows
+        s = arrowEquivalent.replace(s, " is equivalent to ")
+        s = arrowImplies.replace(s, " implies ")
+        s = arrowTo.replace(s, " to ")
+        s = arrowFrom.replace(s, " from ")
+
+        // Stage 5: Markdown formatting prose preservation
+        s = inlineCode.replace(s, " $1 ")
+        s = linkMd.replace(s, " $1 ")
+        s = strikethrough.replace(s, " $1 ")
         s = mdDecor.replace(s, "")
+
+        // Stage 6: Spoken prose normalization
         s = s.replace('\r', ' ').replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
+        s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")
+
         // Strip repeated role prefixes and leading junk in alternation
         repeat(3) {
             s = leadingJunk.replace(s, "").trim()

@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.MessageNode
@@ -432,15 +433,8 @@ fun ChatMessageItem(
     }
 }
 
-/** Strip image markdown / data URIs / progress markers; leftover prose is speakable. */
-internal fun speakableTranscriptText(raw: String): String {
-    var s = raw
-    s = s.replace(Regex("""!\[[^\]]*]\([^)]*\)"""), " ")
-    s = s.replace(Regex("""data:image/[A-Za-z0-9+/=;,._\-]+"""), " ")
-    s = s.replace(Regex("""<!--\s*bindx:[^>]*-->"""), " ")
-    s = s.replace(Regex("""\*[^*\n]+\*"""), " ")
-    return s.replace(Regex("""\s+"""), " ").trim()
-}
+/** Strip non-prose and formatting; leftover prose is speakable. */
+internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
 
 
 /** Modality icon for an assistant bubble heading (ENG-02.8 chrome alignment). */
