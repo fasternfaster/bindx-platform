@@ -204,12 +204,11 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
-#### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-03-3)
+#### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
 *   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
 *   **Dynamic Buffer Sizing & Visual Patch Ceiling:** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the active model's native visual patch ceiling (max 1024px on the long edge, preserving aspect ratio) prior to buffer allocation. A $1024 \times 1024$ uncompressed RGBA frame requires ~4.19 MB (vs ~33.18 MB for 4K), capping a full 10-frame batch allocation to $\le 42\text{ MB}$ (an 87% memory reduction). The `SharedMemory` region is allocated dynamically for the exact aggregate frame size, replacing static 331.7 MB fixed allocations.
 *   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
 *   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-02) Active implementation divergence (legacy 331 MB static ashmem buffer) is tracked in [`SPEC_GAP.md#gap-ipc-02`](SPEC_GAP.md#gap-ipc-02).
 
 ---
 

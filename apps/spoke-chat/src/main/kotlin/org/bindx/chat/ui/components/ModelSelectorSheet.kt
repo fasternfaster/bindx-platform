@@ -37,6 +37,7 @@ data class ModelOption(
     val contextWindow: Int = 0,
     val format: String = "",
     val modalitiesCsv: String = "",
+    val maxImageEdge: Int = 1024,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -4,13 +4,18 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
 import kotlin.math.min
+import org.bindx.core.FrameMemoryHelper
 
 /**
  * Lane 3 pixel packing for `SPOKE-07`.
  * Android [android.graphics.Bitmap.getPixels] returns `0xAARRGGBB`.
- * The shared-memory frame is tightly packed RGBA bytes, capped at 3840x2160.
+ * The shared-memory frame carries downsampled compressed JPEG bytes (or legacy RGBA).
  */
 object RgbaFrame {
+    const val MAX_PATCH_EDGE = 1024
+    const val MAX_FRAME_PIXELS = MAX_PATCH_EDGE * MAX_PATCH_EDGE
+    const val MAX_FRAME_RGBA_BYTES = MAX_FRAME_PIXELS * 4
+
     data class Orientation(
         val degrees: Int,
         val flipHorizontal: Boolean,
@@ -84,4 +89,5 @@ class RgbaImage(
     val pixels: ByteBuffer,
     val width: Int,
     val height: Int,
+    val format: Int = FrameMemoryHelper.FORMAT_JPEG,
 )

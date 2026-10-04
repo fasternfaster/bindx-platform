@@ -77,4 +77,47 @@ class RgbaFrameTest {
             assertEquals(0xFF, bytes[3].toInt() and 0xFF)
         }
     }
+
+    @Test
+    fun fitsInside1024PatchCeilingPreservingAspect() {
+        assertEquals(1024, RgbaFrame.MAX_PATCH_EDGE)
+        val (w, h) = RgbaFrame.fittedSize(4000, 3000, RgbaFrame.MAX_PATCH_EDGE, RgbaFrame.MAX_PATCH_EDGE)
+        assertEquals(1024, w)
+        assertEquals(768, h)
+        val (tallW, tallH) = RgbaFrame.fittedSize(2000, 4000, RgbaFrame.MAX_PATCH_EDGE, RgbaFrame.MAX_PATCH_EDGE)
+        assertEquals(512, tallW)
+        assertEquals(1024, tallH)
+    }
+
+    @Test
+    fun inSampleSizeRespectsTargetEdge() {
+        assertEquals(2, RgbaFrame.inSampleSize(4000, 3000, 1024, 1024))
+        assertEquals(1, RgbaFrame.inSampleSize(1000, 750, 1024, 1024))
+    }
+
+    @Test
+    fun compressedJpegAttachesAndMapsFormat() {
+        val jpegHeader = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x12, 0x34)
+        val req = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            prompt = "look at this compressed photo",
+            modality = Modality.VISION,
+        )
+        val attached = FrameMemoryHelper.attachCompressed(req, jpegHeader, 1024, 768, FrameMemoryHelper.FORMAT_JPEG)
+        try {
+            FrameMemoryHelper.map(attached.frameMemory!!).use { mapped ->
+                assertEquals(1024, mapped.width)
+                assertEquals(768, mapped.height)
+                assertEquals(FrameMemoryHelper.FORMAT_JPEG, mapped.format)
+                val readBack = ByteArray(jpegHeader.size)
+                mapped.pixels.get(readBack)
+                assertEquals(0xFF.toByte(), readBack[0])
+                assertEquals(0xD8.toByte(), readBack[1])
+                assertEquals(0xFF.toByte(), readBack[2])
+                assertEquals(0xE0.toByte(), readBack[3])
+            }
+        } finally {
+            attached.frameMemory?.close()
+        }
+    }
 }

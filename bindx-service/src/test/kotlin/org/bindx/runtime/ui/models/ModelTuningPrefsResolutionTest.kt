@@ -1,5 +1,8 @@
 package org.bindx.runtime.ui.models
 
+import android.content.SharedPreferences
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,5 +109,37 @@ class ModelTuningPrefsResolutionTest {
             )
         assertEquals(12345L, r.value)
         assertFalse(r.importantOverride)
+    }
+
+    @Test
+    fun visionMaxEdge_defaultWhenUnset() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(any()) } returns false
+        every { prefs.getBoolean(any(), any()) } returns false
+
+        val edge = ModelTuningPrefs.resolveVisionMaxEdge(prefs, "model-1", defaultEdge = 1024)
+        assertEquals(1024, edge)
+    }
+
+    @Test
+    fun visionMaxEdge_appWinsWhenNotImportant() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(ModelTuningPrefs.visionMaxEdgeKey("model-1")) } returns true
+        every { prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey("model-1"), any()) } returns 512
+        every { prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey("model-1"), false) } returns false
+
+        val edge = ModelTuningPrefs.resolveVisionMaxEdge(prefs, "model-1", appOverride = 2048)
+        assertEquals(2048, edge)
+    }
+
+    @Test
+    fun visionMaxEdge_hubWinsWhenImportant() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(ModelTuningPrefs.visionMaxEdgeKey("model-1")) } returns true
+        every { prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey("model-1"), any()) } returns 512
+        every { prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey("model-1"), false) } returns true
+
+        val edge = ModelTuningPrefs.resolveVisionMaxEdge(prefs, "model-1", appOverride = 2048)
+        assertEquals(512, edge)
     }
 }

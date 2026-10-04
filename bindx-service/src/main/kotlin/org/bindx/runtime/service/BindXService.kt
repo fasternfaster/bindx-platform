@@ -146,6 +146,7 @@ class BindXService : Service() {
                         put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
                         val catalogCtx = m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
+                        put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
                         put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
                         put("modalitiesCsv", m.modalitiesCsv)
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())

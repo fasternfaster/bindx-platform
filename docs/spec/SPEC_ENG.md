@@ -87,11 +87,10 @@ BindX enforces a strict 2.5 GB mobile RAM ceiling on baseline memory-constrained
     Instead of fixed static byte floors that fail across diverse hardware tiers, the platform calculates dynamic headroom using Android's `ActivityManager.MemoryInfo`:
     $$\text{TargetHeadroom} = \max(\text{TotalMem} \times 0.20, \; 600\text{ MB})$$
     $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
-*   **Pre-Flight Graph Size Queries (`ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2), `ENG-07.2.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-2-1)):**
+*   **Pre-Flight Graph Size Queries (`ENG-07.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2), `ENG-07.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2-1)):**
     Each native engine inspects and exposes the exact mmap tensor byte sizes and context allocation prior to execution:
     $$\text{CandidateFootprint} = \text{ModelWeightBytes} + \text{KVBytes}$$
     When a secondary modality is requested (e.g. image diffusion or concurrent TTS), the governor compares $\text{CandidateFootprint}$ directly against $\text{PermissibleFootprint}$. If it fits with dynamic headroom margin, co-residency is preserved (both models stay warm); if it does not fit, the platform sequentially stages execution or evicts the least recently used model before loading.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) Active implementation divergence (coarse always-EVICT on diffusion start and static byte floors in TTS budget) is tracked in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03).
 *   **Model load + TTFT logging (logcat; Room Future):** Hub logs `BindXPerf` samples for `load_ms` (model load only), `ttft_ms` (first token after generate starts — excludes load), and `gen_ms` (generation-only). COMPLETE/`InferenceAuditLog.durationMs` is **generation-only** so tok/s never divides by load+gen. In the target architecture, latency and timing breakdowns (`loadMs`, `generationMs`, `ttftMs`) belong exclusively in the out-of-band `InferenceStats` envelope delivered via `IInferenceCallback.onComplete(stats)`, never injected as pseudo-HTML comment strings into the chat stream. Load is surfaced separately in Spoke/Inspector when > 0. TODO: persist `ModelPerfSample` in Room for time-series graphs (`SPOKE-03.3`, `ENG-13`, `SPOKE-08.1`).
     *   *Architectural Alignment:* Out-of-band typed delivery via `InferenceStats` on `IInferenceCallback.onComplete` shipped in Step 7.3 (`SPOKE-03.3`). Remaining preview/audio decoupling tracked in [`SPEC_GAP.md#gap-eng-02`](SPEC_GAP.md#gap-eng-02).
 *   **Smart peak-resource prediction (`ENG-07.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5) Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**. Do not implement now.
@@ -136,8 +135,6 @@ In the target architecture, budget decisions evaluate dynamic headroom against s
 | `TargetHeadroom` | $\max(\text{TotalMem} \times 0.20, \; 600\text{ MB})$ | Dynamic safety buffer reserved for Android OS and background services. |
 | `PermissibleFootprint` | $\text{AvailMem} - \text{TargetHeadroom}$ | Maximum allowable RAM for co-resident secondary inference pipelines. |
 | `PIPER_FOOTPRINT_BYTES` | **80 MB** | Coexistence cost for Piper ONNX weights + runtime workspace buffers. |
-
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) Legacy static constants `OVERLAP_MIN_AVAIL_BYTES = 1.2 GB` and `OVERLAP_MAX_LLM_BYTES = 800 MB` are tracked as architectural divergence in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03).
 
 #### Decision Rules (Target Architecture)
 1.  Override file / pref wins (`overlap` | `serial` | `degraded`).
@@ -425,7 +422,7 @@ Interim recognition tokens emit across `onPartialTranscript()` to the daemon, wh
 Batch STT executes via `executeInference` with modality `STT`: Whisper writes transcripts on Lane 2, and prompts $\ge 800\text{ KB}$ use `largePromptPipe`.
 
 * **Diffusion Mutual Exclusion & Progress:**
-Prior to launching Hexagon NPU image diffusion, the daemon evaluates dynamic headroom via `PermissibleFootprint` and pre-flight graph size queries: if the candidate diffusion footprint exceeds permissible headroom, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1`, `ENG-07.2`, `ENG-07.2.1`). The worker streams DDIM progress markers and sparse previews over Lane 2, and writes the final PNG to `generated_images/img_<timestamp>.png`. (*Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) Active implementation divergence is tracked in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03)).
+Prior to launching Hexagon NPU image diffusion, the daemon evaluates dynamic headroom via `PermissibleFootprint` and pre-flight graph size queries: if the candidate diffusion footprint exceeds permissible headroom, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1`, `ENG-07.2`, `ENG-07.2.1`). The worker streams DDIM progress markers and sparse previews over Lane 2, and writes the final PNG to `generated_images/img_<timestamp>.png`.
 
 * **Neural TTS Warm Sessions:**
 TTS maintains a warm `OrtSession` across sentence chunks of the same voice (`ENG-06.2`), requires the adjacent `.onnx.json` sidecar, and records audio hints (`[WAV Audio: N bytes, file: /path/to/tts_audio/...]`). Switching voices triggers `unloadResident("TTS")`. Frame tag `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written.

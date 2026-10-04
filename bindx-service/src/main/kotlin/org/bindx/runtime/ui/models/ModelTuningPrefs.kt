@@ -63,6 +63,13 @@ object ModelTuningPrefs {
 
     fun inspectAllStepsKey(modelId: String) = "diff_inspect_all_steps_$modelId"
 
+    const val DEFAULT_VISION_MAX_EDGE = 1024
+    val VISION_EDGE_PRESETS = listOf(512, 1024, 2048, 4096)
+
+    fun visionMaxEdgeKey(modelId: String) = "vision_max_edge_$modelId"
+
+    fun visionMaxEdgeImportantKey(modelId: String) = "vision_max_edge_important_$modelId"
+
     fun resolveAccelerationPreference(
         prefs: SharedPreferences,
         modelId: String?,
@@ -390,5 +397,23 @@ object ModelTuningPrefs {
     ): Boolean {
         val hub = modelId != null && prefs.getBoolean(inspectAllStepsKey(modelId), false)
         return hub || requestInspect
+    }
+
+    fun resolveVisionMaxEdge(
+        prefs: SharedPreferences,
+        modelId: String?,
+        defaultEdge: Int = DEFAULT_VISION_MAX_EDGE,
+        appOverride: Int? = null,
+    ): Int {
+        if (modelId == null) return appOverride ?: defaultEdge
+        val hubImportant = prefs.getBoolean(visionMaxEdgeImportantKey(modelId), false)
+        val hubValue = if (prefs.contains(visionMaxEdgeKey(modelId))) {
+            prefs.getInt(visionMaxEdgeKey(modelId), defaultEdge)
+        } else {
+            null
+        }
+        if (hubImportant && hubValue != null) return hubValue
+        if (appOverride != null && appOverride > 0) return appOverride
+        return hubValue ?: defaultEdge
     }
 }

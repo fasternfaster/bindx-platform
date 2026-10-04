@@ -377,11 +377,37 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
         env->ExceptionClear();
         return empty;
     }
-    if (position < 0 || limit < position || (size_t)(limit - position) < need) {
+    if (position < 0 || limit < position) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL truncated frame");
         return empty;
     }
-    const unsigned char* rgba = static_cast<const unsigned char*>(address) + position;
+    const size_t len = (size_t)(limit - position);
+    const unsigned char* data = static_cast<const unsigned char*>(address) + position;
+
+    // Auto-detect compressed image format (JPEG magic: 0xFF 0xD8 0xFF)
+    if (len >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) {
+        auto wrapper = mtmd_helper_bitmap_init_from_buf(
+            g_active.mtmd,
+            data,
+            len,
+            false,
+            mtmd_helper_init_opt_default()
+        );
+        if (wrapper.bitmap == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL jpeg decode");
+            return empty;
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_ENG_12_3_INGEST_JPEG %zu bytes", len);
+        return mtmd::bitmap_ptr(wrapper.bitmap);
+    }
+
+    const size_t pixels = (size_t)width * (size_t)height;
+    const size_t need = pixels * 4;
+    if (len < need) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL truncated frame");
+        return empty;
+    }
+    const unsigned char* rgba = data;
     std::vector<unsigned char> rgb(pixels * 3);
     for (size_t i = 0; i < pixels; ++i) {
         rgb[i * 3] = rgba[i * 4];

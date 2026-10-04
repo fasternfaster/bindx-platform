@@ -24,6 +24,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -112,6 +116,22 @@ fun ModelTuningSheet(
     val isTextToImage = remember(selectedModality, model.modality) {
         val m = selectedModality.ifBlank { model.modality }.uppercase()
         m == Modality.TEXT_TO_IMAGE
+    }
+
+    val isVision = remember(selectedModality, model.modality, model.modalitiesCsv) {
+        val m = selectedModality.ifBlank { model.modality }.uppercase()
+        m == Modality.VISION || model.modalitiesCsv.split(',', ';', '|').any { it.trim().uppercase() == Modality.VISION }
+    }
+
+    var visionMaxEdge by remember {
+        mutableIntStateOf(
+            prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE)
+        )
+    }
+    var visionMaxEdgeImportant by remember {
+        mutableStateOf(
+            prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), false)
+        )
     }
 
     val savedSteps = if (prefs.contains(ModelTuningPrefs.diffusionStepsKey(model.modelId))) {
@@ -393,6 +413,66 @@ fun ModelTuningSheet(
                                 onAdvancedExpandedChange = { advancedExpanded = it },
                             )
                         }
+                        if (isVision) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E2836)),
+                                border = BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.3f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column {
+                                            Text(
+                                                "Vision Resolution Ceiling",
+                                                color = Color(0xFF80D8FF),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                            Text(
+                                                "Max long edge: ${visionMaxEdge}px",
+                                                color = Color.LightGray,
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(
+                                                checked = visionMaxEdgeImportant,
+                                                onCheckedChange = { visionMaxEdgeImportant = it },
+                                                colors = CheckboxDefaults.colors(
+                                                    checkedColor = Color(0xFF00E676),
+                                                    checkmarkColor = Color.Black,
+                                                ),
+                                            )
+                                            Text("Important!", fontSize = 11.sp, color = Color.White)
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        ModelTuningPrefs.VISION_EDGE_PRESETS.forEach { preset ->
+                                            FilterChip(
+                                                selected = visionMaxEdge == preset,
+                                                onClick = { visionMaxEdge = preset },
+                                                label = { Text("${preset}px", fontSize = 11.sp) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = Color(0xFF80D8FF),
+                                                    selectedLabelColor = Color.Black,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         ModelRamFootprintCard(ram)
                         ModelTuningPrivacyNote()
                     }
@@ -474,6 +554,11 @@ fun ModelTuningSheet(
                                     .putBoolean(ModelTuningPrefs.diffusionSeedImportantKey(model.modelId), seedImportant)
                                     .putBoolean(ModelTuningPrefs.negativePromptImportantKey(model.modelId), negativeImportant)
                                     .putBoolean(ModelTuningPrefs.inspectAllStepsKey(model.modelId), inspectAllSteps)
+                            }
+                            if (isVision) {
+                                editor
+                                    .putInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), visionMaxEdge)
+                                    .putBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), visionMaxEdgeImportant)
                             }
                             editor.apply()
 

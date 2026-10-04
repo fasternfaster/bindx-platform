@@ -243,9 +243,26 @@ class LiteRtLlmEngine(
         callback: TokenListener,
         system: String? = null,
     ): Boolean {
-        val jpeg = encodeJpeg(rgba, width, height)
-        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x$height jpeg=${jpeg.size}")
+        val isJpeg = isJpegBuffer(rgba)
+        val jpeg = if (isJpeg) {
+            val bytes = ByteArray(rgba.remaining())
+            val dup = rgba.duplicate()
+            dup.get(bytes)
+            bytes
+        } else {
+            encodeJpeg(rgba, width, height)
+        }
+        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x$height jpeg=${jpeg.size} directJpeg=$isJpeg")
         return stream(prompt, jpeg, callback, system)
+    }
+
+    private fun isJpegBuffer(buf: ByteBuffer): Boolean {
+        if (buf.remaining() < 3) return false
+        val dup = buf.duplicate()
+        val b0 = dup.get().toInt() and 0xFF
+        val b1 = dup.get().toInt() and 0xFF
+        val b2 = dup.get().toInt() and 0xFF
+        return b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF
     }
 
     fun streamText(

@@ -11,9 +11,13 @@ import org.bindx.core.FrameMemoryHelper
 
 /** Decodes a content URI into the RGBA bytes Lane 3 expects. */
 object ImageFrameLoader {
+    const val MAX_PATCH_EDGE = 1024
+    const val JPEG_QUALITY = 85
+
     fun load(
         context: Context,
         uri: Uri,
+        maxEdge: Int = MAX_PATCH_EDGE,
     ): RgbaImage {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -22,12 +26,13 @@ object ImageFrameLoader {
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalArgumentException("Not an image")
         }
+        val targetEdge = if (maxEdge > 0) maxEdge else FrameMemoryHelper.MAX_WIDTH
         val sample =
             RgbaFrame.inSampleSize(
                 bounds.outWidth,
                 bounds.outHeight,
-                FrameMemoryHelper.MAX_WIDTH,
-                FrameMemoryHelper.MAX_HEIGHT,
+                targetEdge,
+                targetEdge,
             )
         val decoded =
             resolver.openInputStream(uri)?.use {
@@ -42,8 +47,8 @@ object ImageFrameLoader {
             RgbaFrame.fittedSize(
                 oriented.width,
                 oriented.height,
-                FrameMemoryHelper.MAX_WIDTH,
-                FrameMemoryHelper.MAX_HEIGHT,
+                targetEdge,
+                targetEdge,
             )
         val scaled =
             if (oriented.width == width && oriented.height == height) {
@@ -54,11 +59,13 @@ object ImageFrameLoader {
                 }
             }
         try {
-            val argb = IntArray(width * height)
-            scaled.getPixels(argb, 0, width, 0, 0, width, height)
-            val pixels = java.nio.ByteBuffer.allocateDirect(width * height * 4)
-            RgbaFrame.packArgbToRgba(argb, pixels)
-            return RgbaImage(pixels, width, height)
+            val out = java.io.ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            val bytes = out.toByteArray()
+            val pixels = java.nio.ByteBuffer.allocateDirect(bytes.size)
+            pixels.put(bytes)
+            pixels.flip()
+            return RgbaImage(pixels, width, height, FrameMemoryHelper.FORMAT_JPEG)
         } finally {
             scaled.recycle()
         }

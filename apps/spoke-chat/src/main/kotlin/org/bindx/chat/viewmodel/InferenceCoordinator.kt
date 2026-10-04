@@ -17,6 +17,7 @@ import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
 import org.bindx.chat.frame.ImageFrameLoader
+import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.routing.ModalityIntentRouter
@@ -129,7 +130,7 @@ class InferenceCoordinator(private val context: Context) {
                 val lines = mutableListOf<String>()
                 for ((index, uri) in turnImageUris.withIndex()) {
                     val frame = try {
-                        loadFrame(uri)
+                        loadFrame(uri, describer.maxImageEdge)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -176,7 +177,8 @@ class InferenceCoordinator(private val context: Context) {
 
             val rgba = if (photoPath == ConversationEngine.PhotoPath.LINKED_SINGLE) {
                 try {
-                    loadFrame(turnImageUris.first())
+                    val maxEdge = chosenTextModel?.maxImageEdge ?: RgbaFrame.MAX_PATCH_EDGE
+                    loadFrame(turnImageUris.first(), maxEdge)
                 } catch (e: Exception) {
                     Log.w("SpokeChat", "TEST_SPOKE_07_FRAME_FAIL ${e.message}")
                     aiNode.isError = true
@@ -284,7 +286,11 @@ class InferenceCoordinator(private val context: Context) {
                     )
                     if (rgba != null) {
                         // streamEvents closes the region when the call returns, so each attempt attaches again.
-                        request = FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+                        request = if (rgba.format == FrameMemoryHelper.FORMAT_JPEG) {
+                            FrameMemoryHelper.attachCompressed(request, rgba.pixels, rgba.width, rgba.height, FrameMemoryHelper.FORMAT_JPEG)
+                        } else {
+                            FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+                        }
                     }
 
                     try {
@@ -741,8 +747,8 @@ class InferenceCoordinator(private val context: Context) {
             .take(ConversationEngine.MAX_ATTACHMENTS)
     }
 
-    private suspend fun loadFrame(uri: String): RgbaImage = withContext(Dispatchers.IO) {
-        ImageFrameLoader.load(context, Uri.parse(uri))
+    private suspend fun loadFrame(uri: String, maxEdge: Int = RgbaFrame.MAX_PATCH_EDGE): RgbaImage = withContext(Dispatchers.IO) {
+        ImageFrameLoader.load(context, Uri.parse(uri), maxEdge)
     }
 
     private suspend fun runDescribe(
@@ -764,7 +770,11 @@ class InferenceCoordinator(private val context: Context) {
             allowCloudFallback = false,
             textParams = TextGenerationParams(maxTokens = 512),
         )
-        request = FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+        request = if (rgba.format == FrameMemoryHelper.FORMAT_JPEG) {
+            FrameMemoryHelper.attachCompressed(request, rgba.pixels, rgba.width, rgba.height, FrameMemoryHelper.FORMAT_JPEG)
+        } else {
+            FrameMemoryHelper.attach(request, rgba.pixels, rgba.width, rgba.height)
+        }
         val text = StringBuilder()
         var failed: String? = null
         withTimeout(30_000L) {

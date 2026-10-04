@@ -169,6 +169,7 @@ class HubConnectionCoordinator(
                             contextWindow = m.contextWindow,
                             format = m.format,
                             modalitiesCsv = m.modalitiesCsv,
+                            maxImageEdge = m.maxImageEdge,
                         ),
                     )
                 }
