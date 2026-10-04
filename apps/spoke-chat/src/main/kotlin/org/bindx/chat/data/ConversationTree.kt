@@ -65,9 +65,10 @@ class ConversationTree(
     fun branchMessage(
         nodeId: String,
         newText: String,
-        attachments: List<AttachmentItem> = emptyList(),
+        attachments: List<AttachmentItem>? = null,
     ): MessageNode {
         val target = nodes[nodeId] ?: throw IllegalArgumentException("Node not found: $nodeId")
+        val effectiveAttachments = attachments ?: target.attachments
         val parentId = target.parentId
 
         if (parentId == null) {
@@ -75,7 +76,7 @@ class ConversationTree(
                 MessageNode(
                     sender = target.sender,
                     text = newText,
-                    attachments = attachments,
+                    attachments = effectiveAttachments,
                 )
             nodes[newRoot.id] = newRoot
             rootIds.add(newRoot.id)
@@ -89,7 +90,7 @@ class ConversationTree(
                 parentId = parentId,
                 sender = target.sender,
                 text = newText,
-                attachments = attachments,
+                attachments = effectiveAttachments,
             )
         nodes[newBranch.id] = newBranch
         parent.childrenIds.add(newBranch.id)

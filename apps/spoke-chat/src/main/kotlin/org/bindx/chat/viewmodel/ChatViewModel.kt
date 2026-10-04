@@ -529,9 +529,19 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun branchAndExecute(targetUserNodeId: String, newText: String) {
+    fun branchAndExecute(
+        targetUserNodeId: String,
+        newText: String,
+        attachments: List<AttachmentItem>? = null,
+    ) {
         val client: BindXClient = hubCoordinator.hubClient ?: return
-        val newBranchNode = sessionCoordinator.conversationTree.branchMessage(targetUserNodeId, newText)
+        val targetNode = sessionCoordinator.conversationTree.nodes[targetUserNodeId]
+        val effectiveAttachments = attachments ?: targetNode?.attachments ?: emptyList()
+        val newBranchNode = sessionCoordinator.conversationTree.branchMessage(
+            nodeId = targetUserNodeId,
+            newText = newText,
+            attachments = effectiveAttachments,
+        )
         val aiNode = sessionCoordinator.conversationTree.appendChild(newBranchNode.id, "AI", "")
         aiNode.isGenerating = true
         sessionCoordinator.refreshDisplayMessages()

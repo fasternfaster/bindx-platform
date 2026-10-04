@@ -470,6 +470,16 @@ fun ChatScreen(
                                     fontSize = 12.sp,
                                     color = Color.Gray,
                                 )
+                                val editingTarget = editingNodeId?.let { viewModel.conversationTree.nodes[it] }
+                                val attCount = editingTarget?.attachments?.size ?: 0
+                                if (attCount > 0) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = "Attached media ($attCount) will be preserved in this branch.",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF80D8FF),
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 OutlinedTextField(
                                     value = editingText,

@@ -10,6 +10,7 @@ This document defines the user experience, conversation graph engine, full-duple
 Conversations are modeled as acyclic directed trees rather than flat linear lists:
 *   **Data Structure:** Every turn is a `MessageNode(nodeId, parentId, childrenIds, role, content, metadata)`.
 *   **Non-Destructive Edits:** Editing an earlier prompt creates a new sibling fork under the same `parentId`, leaving the original branch intact.
+*   **Attachment Preservation on Branching (`SPOKE-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05), `SPOKE-07.2`):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
 *   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
 
 ```mermaid
