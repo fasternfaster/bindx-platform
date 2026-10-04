@@ -120,7 +120,7 @@ fun PrivacyDegradationDialog(
                     Text("Upgrade in BindX", color = Color(0xFF64B5F6), fontWeight = FontWeight.SemiBold)
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("Cancel", color = Color.Gray)
+                    Text("Dismiss", color = Color.Gray)
                 }
             }
         },

@@ -442,7 +442,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.stopVoiceMode()
         privacyCoordinator.enablePlatformSttTestMode()
         Log.i(TAG, "TEST_PRIVACY_SHOWN: hasLocalStt=$hasLocalStt hasLocalTts=$hasLocalTts usesHubStt=$usesHubStt degraded=$isCloudAudioDegraded")
-        showPrivacyDegradationDialog = true
+        privacyCoordinator.requestVoiceActionWithPrivacyCheck(false) {
+            simulateVoiceTurn(phrase)
+        }
+        showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
         viewModelScope.launch {
             delay(500)
             if (showPrivacyDegradationDialog) acceptPrivacyDegradation(false)
@@ -454,12 +457,28 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun speak(text: String, voice: String? = null, onDone: (() -> Unit)? = null) = voicePlaybackCoordinator.speak(text, voice, onDone)
     fun toggleSpeakMessage(nodeId: String, text: String) {
-        voicePlaybackCoordinator.toggleSpeakMessage(nodeId, text)
-        ttsPlayingNodeId = voicePlaybackCoordinator.ttsPlayingNodeId
+        if (!hasLocalTts && warnCloudSpeechFallback) {
+            privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
+                voicePlaybackCoordinator.toggleSpeakMessage(nodeId, text)
+                ttsPlayingNodeId = voicePlaybackCoordinator.ttsPlayingNodeId
+            }
+            showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
+        } else {
+            voicePlaybackCoordinator.toggleSpeakMessage(nodeId, text)
+            ttsPlayingNodeId = voicePlaybackCoordinator.ttsPlayingNodeId
+        }
     }
     fun restartSpeakMessage(nodeId: String, text: String) {
-        voicePlaybackCoordinator.restartSpeakMessage(nodeId, text)
-        ttsPlayingNodeId = nodeId
+        if (!hasLocalTts && warnCloudSpeechFallback) {
+            privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
+                voicePlaybackCoordinator.restartSpeakMessage(nodeId, text)
+                ttsPlayingNodeId = nodeId
+            }
+            showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
+        } else {
+            voicePlaybackCoordinator.restartSpeakMessage(nodeId, text)
+            ttsPlayingNodeId = nodeId
+        }
     }
     fun postAssistantSpeech(text: String, userPrompt: String? = null, voice: String? = null) {
         voicePlaybackCoordinator.postAssistantSpeech(sessionCoordinator.conversationTree, text, userPrompt, voice, { sessionCoordinator.refreshDisplayMessages() }, { sessionCoordinator.saveCurrentSession() })

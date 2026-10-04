@@ -50,7 +50,9 @@ class PrivacyCoordinator(
 
     fun dismissPrivacyDegradation() {
         showPrivacyDegradationDialog = false
+        val action: (() -> Unit)? = pendingAudioAction
         pendingAudioAction = null
+        action?.invoke()
     }
 
     fun clearPending() {

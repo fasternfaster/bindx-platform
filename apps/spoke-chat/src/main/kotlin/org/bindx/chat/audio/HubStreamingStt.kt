@@ -52,6 +52,7 @@ internal class HubStreamingStt(
         fun voipSession(): VoipSessionManager?
         fun hubSttAvailable(): Boolean
         fun startBatchListening()
+        fun startPlatformListening()
         fun beginSttCapture()
         fun appendSttPcm(bytes: ByteArray)
     }
@@ -114,7 +115,8 @@ internal class HubStreamingStt(
             if (host.hubSttAvailable()) {
                 host.startBatchListening()
             } else {
-                host.onError("VoIP audio session failed to open for streaming STT.")
+                Log.w(TAG, "Streaming Hub STT VoIP failed and Hub STT unavailable; degrading to platform SpeechRecognizer")
+                host.startPlatformListening()
             }
             return
         }

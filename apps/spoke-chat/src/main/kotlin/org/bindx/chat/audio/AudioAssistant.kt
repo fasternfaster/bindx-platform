@@ -264,6 +264,9 @@ class AudioAssistant(
         override fun startBatchListening() {
             this@AudioAssistant.hubBatch.start()
         }
+        override fun startPlatformListening() {
+            this@AudioAssistant.platform.start()
+        }
         override fun beginSttCapture() {
             this@AudioAssistant.beginSttCapture()
         }
