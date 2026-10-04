@@ -86,8 +86,12 @@ fun ThinkingBubble(
     modifier: Modifier = Modifier,
     bubbleId: String? = null,
     speakerLabel: String? = null,
+    expanded: Boolean? = null,
+    onToggleExpand: (() -> Unit)? = null,
 ) {
-    var isExpanded by remember { mutableStateOf(initiallyExpanded) }
+    var localExpanded by remember { mutableStateOf(initiallyExpanded) }
+    val isExpanded = expanded ?: localExpanded
+    val toggle = onToggleExpand ?: { localExpanded = !localExpanded }
 
     Surface(
         shape = RoundedCornerShape(12.dp),
@@ -102,7 +106,7 @@ fun ThinkingBubble(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { isExpanded = !isExpanded },
+                        .clickable { toggle() },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {

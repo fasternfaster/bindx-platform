@@ -258,6 +258,7 @@ fun ChatMessageItem(
                 }
 
                 // Dedicated Thinking Bubble (Stripped of <think> tags, shown by default)
+                var isThinkingExpanded by remember(node.id) { mutableStateOf(initiallyExpandedThinking) }
                 if (!node.thinkingText.isNullOrBlank()) {
                     ThinkingBubble(
                         thinkingText = node.thinkingText!!,
@@ -265,6 +266,8 @@ fun ChatMessageItem(
                         isStillThinking = node.isGenerating && node.text.isBlank(),
                         bubbleId = "think_${node.id}",
                         speakerLabel = "Thinking Process",
+                        expanded = isThinkingExpanded,
+                        onToggleExpand = { isThinkingExpanded = !isThinkingExpanded },
                     )
                 }
 
@@ -349,7 +352,15 @@ fun ChatMessageItem(
 
                 // Action Bar below AI response (Copy, Speak/Replay when speakable text, Retry)
                 if (!node.isGenerating && node.text.isNotBlank()) {
-                    val speakableText = remember(node.text) { speakableTranscriptText(node.text) }
+                    val speakableText = remember(node.text, node.thinkingText, isThinkingExpanded) {
+                        val answer = speakableTranscriptText(node.text)
+                        if (isThinkingExpanded && !node.thinkingText.isNullOrBlank()) {
+                            val thinking = speakableTranscriptText(node.thinkingText!!)
+                            if (thinking.isNotBlank()) "Thinking process. $thinking. Answer. $answer" else answer
+                        } else {
+                            answer
+                        }
+                    }
                     val hasSpeakableText = speakableText.isNotBlank()
                     DisableSelection {
                         Row(

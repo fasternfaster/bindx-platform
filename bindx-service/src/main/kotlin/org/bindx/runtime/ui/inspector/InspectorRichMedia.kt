@@ -17,12 +17,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
+import org.bindx.runtime.common.ui.MathSymbolFormatter
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -95,7 +97,7 @@ fun InspectorRichMediaContent(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (textWithoutImage.isNotBlank()) {
                 Text(
-                    text = tagContent(textWithoutImage),
+                    text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(textWithoutImage, baseTextColor)),
                     fontSize = 12.sp,
                     color = baseTextColor,
                     lineHeight = 17.sp,
@@ -139,133 +141,126 @@ fun InspectorRichMediaContent(
 
             var detailsExpanded by remember(imageUrl) { mutableStateOf(false) }
             DisableSelection {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFF1B232D),
-                    border = BorderStroke(1.dp, Color(0xFF2C3949)),
-                    modifier = Modifier.fillMaxWidth(),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1B232D))
+                        .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(8.dp))
+                        .padding(6.dp),
                 ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(240.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF151B22))
-                                .clickable(enabled = bitmap != null) { openFullscreen() },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (bitmap != null) {
-                                Image(
-                                    bitmap = bitmap!!.asImageBitmap(),
-                                    contentDescription = altText.ifBlank { "Generated Image" },
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit,
-                                )
-                            } else {
-                                Text("preview", fontSize = 12.sp, color = Color(0xFF90A4AE))
-                            }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF151B22))
+                            .clickable(enabled = bitmap != null) { openFullscreen() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap!!.asImageBitmap(),
+                                contentDescription = altText.ifBlank { "Generated Image" },
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        } else {
+                            Text("preview", fontSize = 12.sp, color = Color(0xFF90A4AE))
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f, fill = false),
+                        ) {
+                            Text(
+                                text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFB0BEC5),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f, fill = false),
-                            ) {
-                                Icon(
-                                    Icons.Default.Image,
-                                    contentDescription = null,
-                                    tint = Color(0xFF80D8FF),
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = Color(0xFFB0BEC5),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                if (detailLines.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { detailsExpanded = !detailsExpanded },
-                                        modifier = Modifier.size(26.dp),
-                                    ) {
-                                        Icon(
-                                            if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                            contentDescription = "Image details",
-                                            tint = Color(0xFFCE93D8),
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
+                            if (detailLines.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { detailsExpanded = !detailsExpanded },
+                                    modifier = Modifier.size(26.dp),
+                                ) {
+                                    Icon(
+                                        if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = "Image details",
+                                        tint = Color(0xFFCE93D8),
+                                        modifier = Modifier.size(15.dp),
+                                    )
                                 }
-                                if (bitmap != null) {
-                                    IconButton(
-                                        onClick = { openFullscreen() },
-                                        modifier = Modifier.size(26.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Visibility,
-                                            contentDescription = "View Fullscreen",
-                                            tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
+                            }
+                            if (bitmap != null) {
+                                IconButton(
+                                    onClick = { openFullscreen() },
+                                    modifier = Modifier.size(26.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Visibility,
+                                        contentDescription = "View Fullscreen",
+                                        tint = Color(0xFF80D8FF),
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
 
-                                    IconButton(
-                                        onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
-                                        modifier = Modifier.size(26.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.ContentCopy,
-                                            contentDescription = "Copy Image",
-                                            tint = Color(0xFFB0BEC5),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
+                                    modifier = Modifier.size(26.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.ContentCopy,
+                                        contentDescription = "Copy Image",
+                                        tint = Color(0xFFB0BEC5),
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
 
-                                    IconButton(
-                                        onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
-                                        modifier = Modifier.size(26.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Download,
-                                            contentDescription = "Save to Gallery",
-                                            tint = Color(0xFF00E676),
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
+                                    modifier = Modifier.size(26.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Download,
+                                        contentDescription = "Save to Gallery",
+                                        tint = Color(0xFF00E676),
+                                        modifier = Modifier.size(15.dp),
+                                    )
                                 }
                             }
                         }
-                        AnimatedVisibility(visible = detailsExpanded && detailLines.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    "Image settings",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFCE93D8),
-                                )
-                                for (line in detailLines) {
-                                    Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
-                                }
+                    }
+                    AnimatedVisibility(visible = detailsExpanded && detailLines.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                "Image settings",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCE93D8),
+                            )
+                            for (line in detailLines) {
+                                Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
                             }
                         }
                     }
@@ -287,7 +282,7 @@ fun InspectorRichMediaContent(
             val displayText = if (text.startsWith("data:audio/")) "(Synthesized audio payload)" else text
             if (displayText.isNotBlank() && !displayText.startsWith("data:audio/")) {
                 Text(
-                    text = tagContent(displayText),
+                    text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(displayText, baseTextColor)),
                     fontSize = 12.sp,
                     color = baseTextColor,
                     lineHeight = 17.sp,
@@ -300,9 +295,9 @@ fun InspectorRichMediaContent(
         return
     }
 
-    // Default: Plain text with clean formatting
+    // Default: Rich markdown and math formatting
     Text(
-        text = tagContent(text),
+        text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(text, baseTextColor)),
         fontSize = 12.sp,
         color = baseTextColor,
         lineHeight = 17.sp,

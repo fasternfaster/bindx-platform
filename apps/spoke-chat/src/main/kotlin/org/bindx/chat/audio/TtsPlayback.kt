@@ -333,34 +333,15 @@ internal class TtsPlayback(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // Binder/onError used to escape as an uncaught Main coroutine crash.
                         Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; queueing platform TTS fallback")
-                        val rest = StringBuilder(chunk)
-                        while (true) {
-                            val next = chunks.tryReceive().getOrNull() ?: break
-                            rest.append(' ').append(next)
-                        }
-                        if (myGeneration == ttsGeneration) {
-                            playQueue.send(PlaybackItem.Fallback(rest.toString()))
-                        }
-                        playQueue.close()
-                        return@launch
+                        null
                     }
                     if (myGeneration != ttsGeneration) return@launch
                     if (payload != null) {
                         playQueue.send(PlaybackItem.Audio(payload))
                     } else {
-                        Log.w(TAG, "No audio payload for chunk $index; queueing platform TTS fallback")
-                        val rest = StringBuilder(chunk)
-                        while (true) {
-                            val next = chunks.tryReceive().getOrNull() ?: break
-                            rest.append(' ').append(next)
-                        }
-                        if (myGeneration == ttsGeneration) {
-                            playQueue.send(PlaybackItem.Fallback(rest.toString()))
-                        }
-                        playQueue.close()
-                        return@launch
+                        Log.w(TAG, "No neural audio payload for chunk $index; queueing platform TTS fallback for this chunk")
+                        playQueue.send(PlaybackItem.Fallback(chunk))
                     }
                 }
             } catch (e: CancellationException) {
@@ -372,7 +353,6 @@ internal class TtsPlayback(
             }
         }
         var played = 0
-        var delegatedToPlatformTts = false
         try {
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
@@ -385,20 +365,98 @@ internal class TtsPlayback(
                     }
                     is PlaybackItem.Fallback -> {
                         if (myGeneration == ttsGeneration) {
-                            Log.i(TAG, "TTS transitioning to platform TTS fallback (${item.text.length} chars)")
-                            delegatedToPlatformTts = true
-                            speakWithPlatformTts(item.text, onDone)
+                            played++
+                            Log.i(TAG, "TTS play fallback chunk $played via platform TextToSpeech ('${item.text.take(30)}...')")
+                            speakChunkWithPlatformTtsAndAwait(item.text, myGeneration)
                         }
-                        break
                     }
                 }
             }
         } finally {
             producer.cancel()
         }
-        if (myGeneration == ttsGeneration && !delegatedToPlatformTts) {
+        if (myGeneration == ttsGeneration) {
             finishPlayback(onDone)
             if (host.isContinuousMode) host.startListeningAfterDelay()
+        }
+    }
+
+    private suspend fun speakChunkWithPlatformTtsAndAwait(text: String, generation: Long) {
+        if (generation != ttsGeneration) return
+        val tts = textToSpeech ?: return
+        if (!isTtsInitialized) return
+
+        // Adapt language based on character script (SPOKE-04.5)
+        val locale = detectLanguageLocale(text)
+        try {
+            val avail = tts.isLanguageAvailable(locale)
+            if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                tts.language = locale
+            } else {
+                tts.language = Locale.US
+            }
+        } catch (_: Exception) {}
+
+        suspendCancellableCoroutine { cont ->
+            val utteranceId = "chunk_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(6)}"
+            val listener = object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {
+                    if (id == utteranceId) {
+                        isTtsPlaying = true
+                        isTtsPaused = false
+                        notifyPlayback(TtsPlaybackState.PLAYING)
+                        host.onTtsPlaybackStarted()
+                    }
+                }
+
+                override fun onDone(id: String?) {
+                    if (id == utteranceId && cont.isActive) {
+                        cont.resume(Unit)
+                    }
+                }
+
+                override fun onError(id: String?) {
+                    if (id == utteranceId && cont.isActive) {
+                        cont.resume(Unit)
+                    }
+                }
+            }
+            tts.setOnUtteranceProgressListener(listener)
+            cont.invokeOnCancellation {
+                try {
+                    tts.stop()
+                } catch (_: Exception) {}
+            }
+            host.requestTtsAudioFocus()
+            val res = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (res != TextToSpeech.SUCCESS && cont.isActive) {
+                cont.resume(Unit)
+            }
+        }
+    }
+
+    private fun detectLanguageLocale(text: String): Locale {
+        var cyrillic = 0
+        var cjk = 0
+        var arabic = 0
+        for (cp in text.codePoints()) {
+            val block = Character.UnicodeBlock.of(cp)
+            if (block == Character.UnicodeBlock.CYRILLIC || block == Character.UnicodeBlock.CYRILLIC_SUPPLEMENTARY) {
+                cyrillic++
+            } else if (block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
+                block == Character.UnicodeBlock.HIRAGANA ||
+                block == Character.UnicodeBlock.KATAKANA
+            ) {
+                cjk++
+            } else if (block == Character.UnicodeBlock.ARABIC) {
+                arabic++
+            }
+        }
+        return when {
+            cyrillic > 2 -> Locale("ru")
+            cjk > 2 -> Locale.CHINESE
+            arabic > 2 -> Locale("ar")
+            else -> Locale.US
         }
     }
 

@@ -12,6 +12,10 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.withTimeout
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
@@ -293,10 +297,11 @@ class InferenceCoordinator(private val context: Context) {
                         }
                     }
 
+                    val maxTurnDurationMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 180_000L else 300_000L
+                    val idleTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 120_000L else 35_000L
                     try {
-                        val turnTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 120_000L else 30_000L
-                        withTimeout(turnTimeoutMs) {
-                            client.streamEvents(request).collect { event ->
+                        withTimeout(maxTurnDurationMs) {
+                            client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
                                 when (event) {
                                     is InferenceEvent.Routing -> {
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
@@ -560,9 +565,9 @@ class InferenceCoordinator(private val context: Context) {
                             gotError = true
                             lastErrorCode = 408
                             lastErrorMessage = if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                                "Image diffusion timed out after 120s"
+                                "Image diffusion timed out after 180s"
                             } else {
-                                "Inference timed out after 30s"
+                                "Inference timed out after inactivity (${idleTimeoutMs / 1000}s without tokens)"
                             }
                         }
                     } catch (e: CancellationException) {
@@ -795,4 +800,22 @@ class InferenceCoordinator(private val context: Context) {
         if (failed != null) error(failed)
         return ConversationEngine.plainDescription(text.toString())
     }
+
+    private fun <T> Flow<T>.timeoutAfterIdle(idleTimeoutMs: Long): Flow<T> = flow {
+        coroutineScope {
+            val channel = produceIn(this)
+            while (true) {
+                val result = withTimeout(idleTimeoutMs) {
+                    channel.receiveCatching()
+                }
+                if (result.isClosed) {
+                    val cause = result.exceptionOrNull()
+                    if (cause != null) throw cause
+                    break
+                }
+                emit(result.getOrThrow())
+            }
+        }
+    }
 }
+

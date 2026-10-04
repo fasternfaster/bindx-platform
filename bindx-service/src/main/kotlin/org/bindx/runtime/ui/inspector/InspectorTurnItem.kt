@@ -46,7 +46,7 @@ fun NormalChatTurnItem(
     isSystemPromptSameAsPrevious: Boolean = false,
 ) {
     // 1. Separate System Prompt from User Prompt
-    var showHiddenSystem by remember { mutableStateOf(false) }
+    var isSystemExpanded by remember(hideSystemPrompts) { mutableStateOf(!hideSystemPrompts) }
     var isPreviousContextExpanded by remember { mutableStateOf(false) }
 
     val rawPrompt = log.promptText ?: ""
@@ -68,7 +68,7 @@ fun NormalChatTurnItem(
     val (previousContext, currentPrompt) = parsePromptContext(rawUserPrompt)
 
     // 2. Separate Thinking Traces from AI Response (tolerates mangled/unclosed Gemma tags)
-    var showHiddenThinking by remember { mutableStateOf(false) }
+    var isThinkingExpanded by remember(hideThinkingTraces) { mutableStateOf(!hideThinkingTraces) }
     val rawResponse = log.responseText ?: ""
     val (thinkingText, cleanResponse) = remember(rawResponse) { splitThinkingTrace(rawResponse) }
 
@@ -82,51 +82,36 @@ fun NormalChatTurnItem(
     ) {
         // A. Optional System Prompt (if present and not identical to previous turn in session)
         if (!systemText.isNullOrBlank() && !isSystemPromptSameAsPrevious) {
-            if (hideSystemPrompts && !showHiddenSystem) {
-                DisableSelection {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF1C2530),
-                        border = BorderStroke(1.dp, Color(0xFF2C394A)),
-                        modifier = Modifier.clickable { showHiddenSystem = true },
-                    ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF1B2633),
+                border = BorderStroke(1.dp, Color(0xFF334458)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(8.dp)) {
+                    DisableSelection {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { isSystemExpanded = !isSystemExpanded },
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("System Instructions (${systemText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFF80D8FF))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(13.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("System Prompt (${systemText.length} chars)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = Color(0xFF80D8FF))
+                            }
+                            Icon(
+                                if (isSystemExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (isSystemExpanded) "Collapse" else "Expand",
+                                tint = Color(0xFF80D8FF),
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF1B2633),
-                    border = BorderStroke(1.dp, Color(0xFF334458)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        DisableSelection {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { if (hideSystemPrompts) showHiddenSystem = false },
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Settings, contentDescription = null, tint = Color(0xFF80D8FF), modifier = Modifier.size(13.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("System Prompt", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFF80D8FF))
-                                }
-                                if (hideSystemPrompts) {
-                                    Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
+                    if (isSystemExpanded) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         val taggedSystem = remember(log.id, systemText, sessionId) {
                             ConversationalClipboardManager.tagBubbleText(
                                 bubbleId = "sys_${log.id}",
@@ -321,51 +306,36 @@ fun NormalChatTurnItem(
                 // Optional Thinking Trace
                 if (!thinkingText.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(6.dp))
-                    if (hideThinkingTraces && !showHiddenThinking) {
-                        DisableSelection {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF1E2830),
-                                border = BorderStroke(1.dp, Color(0xFF2C3946)),
-                                modifier = Modifier.clickable { showHiddenThinking = true },
-                            ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF141C22),
+                        border = BorderStroke(1.dp, Color(0xFF263644)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            DisableSelection {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { isThinkingExpanded = !isThinkingExpanded },
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Thinking Process (${thinkingText.length} chars) - Tap to reveal", fontSize = 10.sp, color = Color(0xFFFFD54F))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Thinking Process (${thinkingText.length} chars)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = Color(0xFFFFD54F))
+                                    }
+                                    Icon(
+                                        if (isThinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (isThinkingExpanded) "Collapse" else "Expand",
+                                        tint = Color(0xFFFFD54F),
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                 }
                             }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF141C22),
-                            border = BorderStroke(1.dp, Color(0xFF263644)),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(modifier = Modifier.padding(8.dp)) {
-                                DisableSelection {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { if (hideThinkingTraces) showHiddenThinking = false },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(12.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Thinking Process", fontWeight = FontWeight.Bold, fontSize = 10.sp, color = Color(0xFFFFD54F))
-                                        }
-                                        if (hideThinkingTraces) {
-                                            Text("Tap to collapse", fontSize = 9.sp, color = Color.Gray)
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
+                            if (isThinkingExpanded) {
+                                Spacer(modifier = Modifier.height(6.dp))
                                 val taggedThinking = remember(log.id, thinkingText, sessionId) {
                                     ConversationalClipboardManager.tagBubbleText(
                                         bubbleId = "think_${log.id}",
@@ -429,21 +399,41 @@ fun NormalChatTurnItem(
                 }
 
                 DisableSelection {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = timingLabel,
-                            fontSize = 10.sp,
-                            color = Color(0xFF81C784),
-                        )
-                        Text(
-                            text = if (isImageTurn) "Image Generation" else "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
-                            fontSize = 10.sp,
-                            color = Color(0xFF78909C),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = timingLabel,
+                                fontSize = 10.sp,
+                                color = Color(0xFF81C784),
+                            )
+                            if (isImageTurn) {
+                                Text(
+                                    text = "Image Generation",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF78909C),
+                                )
+                            }
+                        }
+                        if (!isImageTurn) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF78909C),
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
+import org.bindx.runtime.common.ui.MathSymbolFormatter
 
 sealed class MarkdownBlock {
     data class Header(val level: Int, val text: String) : MarkdownBlock()
@@ -535,55 +536,8 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
 }
 
 /**
- * Parses inline markdown: **bold**, *italic*, and `inline code`.
+ * Parses inline markdown: math symbols, exponents, $...$, **bold**, *italic*, and `inline code`.
  */
-fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
-    var cursor = 0
-    val regex = Regex("(\\*\\*([^*]+)\\*\\*)|(\\*([^*]+)\\*)|(`([^`]+)`)")
-    val matches = regex.findAll(text)
+fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString =
+    MathSymbolFormatter.parseInlineMarkdownWithMath(text, defaultColor)
 
-    for (match in matches) {
-        val range = match.range
-        if (range.first > cursor) {
-            append(text.substring(cursor, range.first))
-        }
-
-        when {
-            // **bold**
-            match.value.startsWith("**") && match.value.endsWith("**") -> {
-                val inner = match.groupValues[2]
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
-                append(inner)
-                pop()
-            }
-
-            // *italic*
-            match.value.startsWith("*") && match.value.endsWith("*") -> {
-                val inner = match.groupValues[4]
-                pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                append(inner)
-                pop()
-            }
-
-            // `code`
-            match.value.startsWith("`") && match.value.endsWith("`") -> {
-                val inner = match.groupValues[6]
-                pushStyle(
-                    SpanStyle(
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Medium,
-                        background = Color(0xFF263238),
-                        color = Color(0xFF80D8FF),
-                    ),
-                )
-                append(" $inner ")
-                pop()
-            }
-        }
-        cursor = range.last + 1
-    }
-
-    if (cursor < text.length) {
-        append(text.substring(cursor))
-    }
-}
