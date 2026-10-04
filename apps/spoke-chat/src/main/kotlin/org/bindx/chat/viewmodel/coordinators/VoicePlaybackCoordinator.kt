@@ -31,6 +31,7 @@ class VoicePlaybackCoordinator(
 
                 TtsPlaybackState.IDLE -> {
                     ttsPlayingNodeId = nodeId
+                    voiceCoordinator.syncAuditSessionId()
                     assistant.speak(text, preferredVoiceProvider()) {
                         if (ttsPlayingNodeId == nodeId) ttsPlayingNodeId = null
                     }
@@ -38,6 +39,7 @@ class VoicePlaybackCoordinator(
             }
         } else {
             ttsPlayingNodeId = nodeId
+            voiceCoordinator.syncAuditSessionId()
             assistant.speak(text, preferredVoiceProvider()) {
                 if (ttsPlayingNodeId == nodeId) ttsPlayingNodeId = null
             }
@@ -50,6 +52,7 @@ class VoicePlaybackCoordinator(
     ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
         ttsPlayingNodeId = nodeId
+        voiceCoordinator.syncAuditSessionId()
         if (assistant.cachedUtteranceMatches(text)) {
             assistant.restartSpeaking()
         } else {

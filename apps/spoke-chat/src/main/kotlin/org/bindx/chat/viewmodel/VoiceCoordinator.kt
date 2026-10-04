@@ -302,7 +302,7 @@ class VoiceCoordinator(private val context: Context) {
         mainHandler.removeCallbacks(transcribeTickRunnable)
     }
 
-    private fun syncAuditSessionId() {
+    fun syncAuditSessionId() {
         audioAssistant?.auditSessionId = sessionIdProvider?.invoke()
     }
 

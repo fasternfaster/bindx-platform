@@ -86,6 +86,9 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                         } ?: sLogs.firstOrNull {
                             it.modality.trim().equals("STT", ignoreCase = true) &&
                                 !it.responseText.isNullOrBlank()
+                        } ?: sLogs.firstOrNull {
+                            it.modality.trim().equals("TTS", ignoreCase = true) &&
+                                !it.promptText.isNullOrBlank()
                         } ?: firstLog
 
                     val rawPrompt =

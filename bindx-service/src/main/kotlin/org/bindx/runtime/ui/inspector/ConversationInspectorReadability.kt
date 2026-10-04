@@ -169,34 +169,39 @@ internal fun InspectorSessionTurnList(
     }
     val showVoiceDetails = !hideVoiceModalities
 
-    Column(verticalArrangement = Arrangement.spacedBy(spacedBy)) {
-        for ((turnIdx, turn) in displayTurns.withIndex()) {
-            when (turn) {
-                is ChatDisplayTurn.TextTurn -> {
-                    val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
-                    val isSameSystem = prevTurn != null &&
-                        !turn.log.systemPrompt.isNullOrBlank() &&
-                        turn.log.systemPrompt == prevTurn.log.systemPrompt
-                    NormalChatTurnItem(
-                        log = turn.log,
-                        hideThinkingTraces = hideThinkingTraces,
-                        hideSystemPrompts = hideSystemPrompts,
-                        ttsChunks = turn.ttsChunks,
-                        precedingStt = turn.precedingStt,
-                        showVoiceDetails = showVoiceDetails,
-                        sessionId = sessionId,
-                        sessionHeader = sessionHeader,
-                        isSystemPromptSameAsPrevious = isSameSystem,
-                    )
-                }
+    if (displayTurns.isEmpty()) {
+        Text(
+            text = "No turns to display for current filter settings.",
+            fontSize = 12.sp,
+            color = Color.Gray,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(spacedBy)) {
+            for ((turnIdx, turn) in displayTurns.withIndex()) {
+                when (turn) {
+                    is ChatDisplayTurn.TextTurn -> {
+                        val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
+                        val isSameSystem = prevTurn != null &&
+                            !turn.log.systemPrompt.isNullOrBlank() &&
+                            turn.log.systemPrompt == prevTurn.log.systemPrompt
+                        NormalChatTurnItem(
+                            log = turn.log,
+                            hideThinkingTraces = hideThinkingTraces,
+                            hideSystemPrompts = hideSystemPrompts,
+                            ttsChunks = turn.ttsChunks,
+                            precedingStt = turn.precedingStt,
+                            showVoiceDetails = showVoiceDetails,
+                            sessionId = sessionId,
+                            sessionHeader = sessionHeader,
+                            isSystemPromptSameAsPrevious = isSameSystem,
+                        )
+                    }
 
-                is ChatDisplayTurn.VoiceTurn -> {
-                    val isStt = turn.chunks.firstOrNull()
-                        ?.modality?.equals("STT", ignoreCase = true) == true
-                    if (isStt || showVoiceDetails) {
+                    is ChatDisplayTurn.VoiceTurn -> {
                         CompactVoiceTurnItem(
                             chunks = turn.chunks,
-                            showVoiceDetails = showVoiceDetails || isStt,
+                            showVoiceDetails = showVoiceDetails,
                             sessionId = sessionId,
                             sessionHeader = sessionHeader,
                         )
