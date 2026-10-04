@@ -126,8 +126,17 @@ class SessionCoordinator(
     }
 
     fun refreshDisplayMessages() {
-        displayMessages.clear()
-        displayMessages.addAll(conversationTree.getActiveDisplayThread())
+        val updated = conversationTree.getActiveDisplayThread()
+        if (displayMessages.size == updated.size) {
+            for (i in displayMessages.indices) {
+                if (displayMessages[i] != updated[i]) {
+                    displayMessages[i] = updated[i]
+                }
+            }
+        } else {
+            displayMessages.clear()
+            displayMessages.addAll(updated)
+        }
     }
 
     fun compressActiveContext() {

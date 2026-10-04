@@ -118,4 +118,19 @@ class SpeechTextSanitizerTest {
         val clean = org.bindx.chat.ui.components.speakableTranscriptText(raw)
         assertEquals("Italic statement and bold point", clean)
     }
+
+    @Test
+    fun expandsParenthesizedAndStandaloneAcronyms() {
+        val raw = "In General Relativity (GR) and Quantum Mechanics (QM), we compare QFT with GR."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("In General Relativity G R and Quantum Mechanics Q M, we compare Q F T with G R.", clean)
+    }
+
+    @Test
+    fun expandsKnownTechAcronymsAndUnits() {
+        val raw = "LLM with 15dB isolation and 200ms latency on NPU using AI."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("L L M with 15 decibels isolation and 200 milliseconds latency on N P U using A I.", clean)
+    }
 }
+

@@ -68,6 +68,27 @@ object SpeechTextSanitizer {
     private val arrowTo = Regex("""\s*(?:->|-->|→)\s*""")
     private val arrowFrom = Regex("""\s*(?:<-|<--|←)\s*""")
 
+    // Acronyms & Letter-by-Letter Pronunciation
+    private val parenthesizedAcronym = Regex("""\(([A-Z]{2,6})\)""")
+    private val standaloneAcronym = Regex("""\b([A-Z]{2,5})\b""")
+    private val knownAcronyms = setOf(
+        "GR", "QM", "QFT", "SR", "AEC", "VAD", "LLM", "TTS", "STT", "ASR",
+        "NPU", "CPU", "GPU", "TPU", "RAM", "ROM", "API", "SDK", "UI", "UX",
+        "URL", "URI", "JSON", "YAML", "XML", "HTML", "CSS", "SQL", "AI", "ML",
+        "DL", "NLP", "RMS", "DSP", "AOSP", "HAL", "IPC", "AIDL", "PCM", "WAV",
+        "MP3", "FPS", "TPS", "TTFT", "QNN", "RGB", "RGBA", "PNG", "JPEG",
+        "PDF", "HTTP", "HTTPS", "TCP", "UDP", "IP", "DNS", "SSH", "ID", "TV",
+    )
+    private const val ENGLISH_VOWELS = "AEIOUY"
+
+    // Engineering & Physics Units
+    private val decibelsUnit = Regex("""(?<=\d)\s*dB\b""")
+    private val millisecondsUnit = Regex("""(?<=\d)\s*ms\b""")
+    private val kilohertzUnit = Regex("""(?<=\d)\s*kHz\b""")
+    private val megahertzUnit = Regex("""(?<=\d)\s*MHz\b""")
+    private val gigahertzUnit = Regex("""(?<=\d)\s*GHz\b""")
+    private val hertzUnit = Regex("""(?<=\d)\s*Hz\b""")
+
     // Markdown syntax chars and lingering brackets/escapes to strip
     private val mdDecor = Regex("""[*_~>`#|$\\{}]""")
     private val multiSpace = Regex("\\s{2,}")
@@ -122,6 +143,28 @@ object SpeechTextSanitizer {
         s = exponentCubed.replace(s, " cubed")
         s = exponentN.replace(s, " to the power of $1")
         s = greekLetters.replace(s, " $1 ")
+
+        // Stage 3b: Units to Spoken Words
+        s = decibelsUnit.replace(s, " decibels")
+        s = millisecondsUnit.replace(s, " milliseconds")
+        s = kilohertzUnit.replace(s, " kilohertz")
+        s = megahertzUnit.replace(s, " megahertz")
+        s = gigahertzUnit.replace(s, " gigahertz")
+        s = hertzUnit.replace(s, " hertz")
+
+        // Stage 3c: Acronym Letter-by-Letter Expansion
+        s = parenthesizedAcronym.replace(s) { m ->
+            " " + m.groupValues[1].toCharArray().joinToString(" ") + " "
+        }
+        s = standaloneAcronym.replace(s) { m ->
+            val word = m.groupValues[1]
+            val hasNoVowels = !word.any { it in ENGLISH_VOWELS }
+            if (hasNoVowels || word in knownAcronyms) {
+                word.toCharArray().joinToString(" ")
+            } else {
+                word
+            }
+        }
 
         // Stage 4: Flow arrows
         s = arrowEquivalent.replace(s, " is equivalent to ")

@@ -135,7 +135,7 @@ class ConversationTree(
 
             result.add(
                 DisplayMessage(
-                    node = node,
+                    node = node.copy(),
                     branchIndex = branchIdx,
                     branchTotal = branchTotal,
                     parentId = node.parentId,
