@@ -227,7 +227,6 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-01) Active implementation divergence (legacy double-hop Binder parcel forwarding via `pushAudioChunk`) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
 
 ### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.

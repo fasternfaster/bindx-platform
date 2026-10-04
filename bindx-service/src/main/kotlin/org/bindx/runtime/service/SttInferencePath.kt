@@ -150,6 +150,7 @@ internal class SttInferencePath(
             }
         }
         val crash = crashListener(done) { callback.status?.onTerminal() }
+        var supervisor: KernelPipeSupervisor? = null
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
@@ -158,16 +159,22 @@ internal class SttInferencePath(
             try {
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
                 callback.workerOwnsPipe = true
-                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
-                worker.executeInference(workerRequest, tokenWriteEnd, largeRead, workerCallback, spec.toJson())
+                val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
+                supervisor = pipeSupervisor
+                val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
+                pipeSupervisor.start(scope)
+                app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
+                worker.executeInference(workerRequest, pipeSupervisor.workerWriteEnd, largeRead, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "stt dispatch failed: $message", e)
                 callback.onError(BindXError.ERROR_INTERNAL, message)
@@ -192,6 +199,7 @@ internal class SttInferencePath(
                     app.recycleOnHardwareFault(end.code, end.message)
                 }
                 is WorkerTurnEnd.Finished -> {
+                    val bridgeResult = supervisor?.finish()
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val response = audit?.optString("responseText").orEmpty()
                     val promptTokens = if (end.promptTokens > 0) {
@@ -234,6 +242,8 @@ internal class SttInferencePath(
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
             }
+            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+            supervisor?.close()
             closeEnds()
         }
     }

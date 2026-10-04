@@ -187,6 +187,7 @@ internal class ImageInferencePath(
             }
         }
         val crash = crashListener(done) { callback.status?.onTerminal() }
+        var supervisor: KernelPipeSupervisor? = null
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
@@ -197,17 +198,23 @@ internal class ImageInferencePath(
                 app.workerResidency.mark("IMAGE")
                 worker.unloadResident("TEXT")
                 callback.workerOwnsPipe = true
-                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
-                worker.executeInference(workerRequest, tokenWriteEnd, null, workerCallback, spec.toJson())
+                val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
+                supervisor = pipeSupervisor
+                val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
+                pipeSupervisor.start(scope)
+                app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
+                worker.executeInference(workerRequest, pipeSupervisor.workerWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 app.workerResidency.clearKind("IMAGE")
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 app.workerResidency.clearKind("IMAGE")
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "image dispatch failed: $message", e)
@@ -281,6 +288,8 @@ internal class ImageInferencePath(
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
             }
+            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+            supervisor?.close()
             closeWrite()
         }
     }

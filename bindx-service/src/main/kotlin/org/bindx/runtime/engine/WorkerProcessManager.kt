@@ -135,6 +135,12 @@ class WorkerProcessManager(
         }
     }
 
+    internal fun detachTurnPipe(end: DaemonWriteEnd) {
+        synchronized(gate) {
+            turnPipes.removeAll { it.end === end }
+        }
+    }
+
     fun bind(context: Context) {
         val app = context.applicationContext
         synchronized(gate) {

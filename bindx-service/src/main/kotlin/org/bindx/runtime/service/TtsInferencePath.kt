@@ -149,6 +149,7 @@ internal class TtsInferencePath(
             }
         }
         val crash = crashListener(done) { callback.status?.onTerminal() }
+        var supervisor: KernelPipeSupervisor? = null
         try {
             try {
                 app.workerProcessManager.addTurnListener(crash)
@@ -163,16 +164,22 @@ internal class TtsInferencePath(
                     app.workerResidency.clearKind("TTS")
                 }
                 callback.workerOwnsPipe = true
-                app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
-                worker.executeInference(request, tokenWriteEnd, null, workerCallback, spec.toJson())
+                val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
+                supervisor = pipeSupervisor
+                val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
+                pipeSupervisor.start(scope)
+                app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
+                worker.executeInference(request, pipeSupervisor.workerWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 throw e
             } catch (e: Exception) {
                 callback.workerOwnsPipe = false
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 val message = e.message ?: "Inference worker dispatch failed"
                 Log.e(tag, "tts dispatch failed: $message", e)
                 callback.onError(BindXError.ERROR_INTERNAL, message)
@@ -194,6 +201,7 @@ internal class TtsInferencePath(
                         app.recycleOnHardwareFault(end.code, end.message)
                     }
                     is WorkerTurnEnd.Finished -> {
+                        val bridgeResult = supervisor?.finish()
                         val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                         val response = audit?.optString("responseText").orEmpty()
                         val promptTokens = audit?.optInt("promptTokens", end.promptTokens) ?: end.promptTokens
@@ -258,6 +266,8 @@ internal class TtsInferencePath(
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
             }
+            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+            supervisor?.close()
             closeWrite()
             ttsJobs.remove(request.requestId)
             if (activeTtsRequestId == request.requestId) activeTtsRequestId = null

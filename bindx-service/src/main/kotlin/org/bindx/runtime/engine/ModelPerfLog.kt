@@ -79,10 +79,12 @@ object ModelPerfLog {
         ttftMs: Long,
         genDurationMs: Long,
         coldLoad: Boolean,
+        splicedBytes: Long = 0L,
     ): String = "{" +
         "\"loadDurationMs\":$loadDurationMs," +
         "\"ttftMs\":$ttftMs," +
         "\"genDurationMs\":$genDurationMs," +
-        "\"coldLoad\":$coldLoad" +
+        "\"coldLoad\":$coldLoad," +
+        "\"splicedBytes\":$splicedBytes" +
         "}"
 }

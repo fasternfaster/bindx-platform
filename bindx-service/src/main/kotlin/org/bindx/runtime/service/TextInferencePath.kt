@@ -206,6 +206,7 @@ internal class TextInferencePath(
             promptPipe = null,
         )
         var handedOff = false
+        var supervisor: KernelPipeSupervisor? = null
         val done = CompletableDeferred<WorkerTurnEnd>()
         val workerCallback = object : IInferenceWorkerCallback.Stub() {
             override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
@@ -241,17 +242,24 @@ internal class TextInferencePath(
         try {
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
             callback.workerOwnsPipe = true
-            app.workerProcessManager.attachTurnPipe(tokenWriteEnd)
-            worker.executeInference(workerRequest, tokenWriteEnd, largeRead, workerCallback, spec.toJson())
+            val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
+            supervisor = pipeSupervisor
+            val supervisorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
+            pipeSupervisor.start(supervisorScope)
+            app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
+            worker.executeInference(workerRequest, pipeSupervisor.workerWriteEnd, largeRead, workerCallback, spec.toJson())
             handedOff = true
         } catch (e: CancellationException) {
             callback.workerOwnsPipe = false
-            app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+            supervisor?.close()
             closeQuietly(tokenWriteEnd)
             throw e
         } catch (e: Exception) {
             callback.workerOwnsPipe = false
-            app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+            supervisor?.close()
+            closeQuietly(tokenWriteEnd)
             val message = e.message ?: "Inference worker dispatch failed"
             Log.e(tag, "worker dispatch failed: $message", e)
             writeAudit(
@@ -316,8 +324,13 @@ internal class TextInferencePath(
                 app.recycleOnHardwareFault(end.code, end.message)
             }
             is WorkerTurnEnd.Finished -> {
+                val bridgeResult = supervisor?.finish() ?: KernelPipeSupervisor.BridgeResult(0L, isCleanEof = true)
                 val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                 val response = audit?.optString("responseText").orEmpty()
+                val responseBytes = response.toByteArray(Charsets.UTF_8).size.toLong()
+                if (bridgeResult.totalBytes > 0 && responseBytes > 0 && bridgeResult.totalBytes != responseBytes) {
+                    Log.w(tag, "Pipe verification: spliced=${bridgeResult.totalBytes} reported=$responseBytes")
+                }
                 val completionTokens = audit?.optInt("completionTokens", end.chunksWritten) ?: end.chunksWritten
                 val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                 val ttftMs = audit?.optLong("ttftMs") ?: 0L
@@ -337,6 +350,7 @@ internal class TextInferencePath(
                         ttftMs = ttftMs,
                         genDurationMs = end.durationMs,
                         coldLoad = coldLoad,
+                        splicedBytes = bridgeResult.totalBytes,
                     ),
                 )
                 try {
@@ -373,7 +387,8 @@ internal class TextInferencePath(
             } catch (_: Exception) {
             }
             if (handedOff) {
-                app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
                 closeQuietly(tokenWriteEnd)
             }
         }

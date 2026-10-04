@@ -284,8 +284,6 @@ Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed 
 * **One-Shot & Interim Cache Handling:**
 Until session KV snapshots (`ENG-15.6`) are implemented, the worker clears the KV cache and opens a fresh LiteRT conversation on every call. A Gemma 4 audio recording longer than 30 seconds is the exception in `SPOKE-07.14.1`: its segments share one turn and the cache is not cleared between those segments (not implemented). A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written.
 
-* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-01) Active implementation divergence (user-space pipe duplication and double-hop Binder audio proxying) is tracked in [`SPEC_GAP.md#gap-eng-01`](SPEC_GAP.md#gap-eng-01).
-
 ---
 
 ### 6.3 Lifecycle Status Passthrough (`ENG-15.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-3)
