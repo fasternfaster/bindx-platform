@@ -3,7 +3,7 @@
 ## 1. Engine Decoupling & Hardware Acceleration Backends (`ENG-01`, `ENG-02`)
 BindX decouples native inference runtimes across common contracts defined in `:bindx-common` (`InferenceEngine`, `EngineConfig`, `AccelerationPreference`, `HardwareAssetMatrix`):
 
-*   **Direct Virtual Memory Mapping (`ENG-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction.
+*   **Direct Virtual Memory Mapping (`ENG-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction. Descriptors provided via Storage Access Framework (SAF) trees backed by cloud storage (Google Drive/OneDrive) or non-seekable FUSE filesystems do not support POSIX `mmap(MAP_PRIVATE)`, throwing kernel `ENODEV` or `EACCES` faults. `SafModelLoader` applies a 4 KB header pre-flight probe (`AST-01.6`) to validate memory mapping compatibility before catalog registration.
 *   **llama.cpp Runtime (`ENG-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-2) Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines. Respects `InferenceRequest.applyChatTemplate`: when true, applies embedded GGUF Jinja chat template if present, or canonical architectural fallbacks (Gemma 4 `<|turn>`, Gemma 1/2 `<start_of_turn>`, Llama 3 `<|start_header_id|>`, or ChatML `<|im_start|>`) resolved deterministically from the model's vocabulary; when false, passes raw prompt untouched for code infilling and raw text completion. A non-empty system prompt passed as one string is prefixed `System: ` and a blank line, unless the prompt already starts with `System: `. Llama reads a system role only from that prefix.
 *   **Submodule Governance & CI/CD Regression Gate (`INFRA-04`):** Upstream native submodules (`llama.cpp`, `stable-diffusion.cpp`) are strictly pinned to commits verified on physical hardware. Periodic dependency upgrades are explicitly deferred until automated CI/CD build matrices and emulator/device regression suites are in place to validate native ABI, shader compilation, and memory alignment stability before bumping pointers.
 *   **LiteRT Engine (`ENG-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1) Google LiteRT-LM runtime isolated in `:engine-litert` (preventing experimental Kotlin 2.3 metadata leakage into the base app). Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`. A text request that carries a Lane 3 frame JPEG-encodes that frame and sends it as `Content.ImageBytes` with the text. The engine is created with `visionBackend` set to the same backend as the text model, so the vision encoder inside the `.litertlm` is initialized. Verified on device (Snapdragon 8 Elite / Adreno 830 GPU) with `gemma-4-E2B-it.litertlm` answering visual text prompt with attached Lane 3 frame (`TEST_LITERT_IMAGE_BYTES`). The system text is the conversation's system instruction, not a `System: ` prefix. Each call asks for thinking. The thought channel is written inside `<think>` tags, and an empty thought channel adds no tags. If thinking cannot be enabled, that call opens the conversation without it.
@@ -247,10 +247,10 @@ If execution is occurring within `:inference_worker`, initialization returns ear
 
 * **OS Priority & Foreground Binding:**
 * The daemon binds the worker using `Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT`.
-* The daemon maintains Foreground Notification ID `1001` with channel importance `IMPORTANCE_LOW` (no badge).
-* *Text during active generation:* `"Preparing your answer…"`.
-* *Text during warm residency:* `"Model resident (idle warm)"`.
-* The worker does not post independent notifications, relying on the daemon's foreground state to prevent OS task demotion. Removing that notification while weights are loaded lets Android treat the process as background.
+* **Execution-Scoped Dynamic Elevation (Android 14+ / API 34+):** The daemon elevates to `startForeground()` under `FOREGROUND_SERVICE_TYPE_DATA_SYNC` displaying Notification ID `1001` with the active calling app's icon *strictly during active generation*.
+* *Text during active generation:* `"Preparing your answer for <App>…"`.
+* **Idle Cached Process Discipline:** Upon turn completion (or cancellation), the daemon invokes `stopForeground(STOP_FOREGROUND_DETACH)`, removing the active notification. The idle daemon and `:inference_worker` sit as standard cached processes, allowing Android's memory management to discard clean pages from `mmap(MAP_PRIVATE)` without pinning foreground services.
+* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) Active implementation divergence (holding persistent notification 1001 while idle-warm vs. dynamic execution-scoped elevation) is tracked in [`SPEC_GAP.md#gap-eng-03`](SPEC_GAP.md#gap-eng-03).
 
 ---
 
@@ -265,6 +265,9 @@ The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Superv
   4. In the daemon, a kernel-level bridge forwards pages using the `splice()` / `tee()` system calls. Pages move directly between kernel page caches without entering the daemon's user-space heap.
   5. The daemon monitors descriptor boundaries, tracking real-time byte counts and detecting native EOF or crash events instantly.
   6. The native engine in the worker writes pure payload bytes (`IPC-02.3`). Out-of-band completion metrics are sent directly to the daemon via `workerFinished()`.
+
+* **Native SIGPIPE Immunity & 5-Second Write Guard (`IPC-02.3`):** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)` to prevent worker exit 141 if a client process dies mid-stream. Descriptor writes in `TokenPipeWriter` enforce non-blocking `poll()` bounded by a 5-second timeout, aborting stalled turns with `ERROR_TIMEOUT` and preventing engine deadlock.
+* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (unbounded blocking pipe write deadlock and unhandled SIGPIPE crash) is tracked in [`SPEC_GAP.md#gap-ipc-04`](SPEC_GAP.md#gap-ipc-04).
 
 * **Lane 4 Ashmem Audio Ring Buffer (`IPC-04.1`):**
   Audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, ~2 seconds of 16 kHz 16-bit mono PCM) shared between Spoke and Daemon, with a read-only descriptor forwarded to `:inference_worker`. Spoke writes PCM into the ring buffer and pings the daemon via lightweight index updates (<1 KB synchronous AIDL), eliminating double-hop Binder parcel forwarding.
@@ -375,26 +378,27 @@ The daemon receives `auditJson` (carrying response text and completion count), u
 
 ---
 
-### 6.6 Cross-Process Session State & KV Snapshots (`ENG-15.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)
+### 6.6 Cross-Process Session State & Zero-Wear Room Audit Recovery (`ENG-15.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)
 
-To prevent cold-load re-tokenization delays across turns while keeping worker memory reclaimable, conversation states are governed through persistent KV snapshots:
+To prevent cold-load re-tokenization delays across turns while completely eliminating NAND flash wear and disk I/O latency spikes (avoiding raw 400 MB–1 GB KV cache serialization to disk):
 
-* **Session Slot Key:**
-Conversations are isolated per slot: `(callingPackage, sessionId, loadedModelId)`. Two conversations in the same app are two slots. Another app cannot continue this conversation and waits while its own cache is loaded.
+* **Session Slot Key & In-Memory Isolation:**
+Conversations are isolated per slot using the canonical composite session key: `(callingUid, callingPackage, clientSessionId, loadedModelId)` (`IPC-01.8`). Two conversations in the same app are two slots. Another app cannot continue this conversation, and distinct callers sharing a package name or Linux UID remain strictly partitioned.
+* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md#gap-ipc-05`](SPEC_GAP.md#gap-ipc-05).
 
-* **Appending vs. Restoring:**
-* *Same Session:* If the loaded model and `sessionId` match the active resident context, the KV cache appends new tokens directly. llama.cpp keeps the KV cache, including image tokens from earlier frames on that session. LiteRT keeps the live conversation object.
-* *Switched Session:* The worker persists the active KV cache to disk, clears resident cache memory, and loads the target session snapshot if one exists.
-* *Completion Signal:* Turn completion reports `appended`, `restored`, or `empty`. `empty` means the client replays the transcript and feeds saved images one request at a time. If the weights plus restored cache do not fit after other resident models are unloaded, the snapshot is removed and the client replays the newest turns that fit.
+* **Warm In-Memory Cache Retention:**
+* *Active / Resident Sessions:* The raw KV cache tensors (`llama.cpp`) or live conversation states (`LiteRT`) remain warm in system RAM during active resident sessions. An ongoing conversation appends newly generated and user tokens directly without re-tokenization.
+* *Switched Session:* When switching between active conversation sessions within the same model, in-memory KV slots are rotated if memory budgets allow.
 
-* **Snapshot Storage & Eviction:**
-* Snapshots reside in the runtime private files directory: `context.filesDir/session_kv/`. Unloading weights writes the snapshot to disk before releasing weights.
-* Snapshots include a binary header carrying the source weight file length and a content hash. A hash mismatch invalidates and deletes the snapshot.
-* Snapshots are evicted **7 days** after last use or when the total directory footprint exceeds **4 GiB** (oldest last-used pruned first). Chat transcripts remain on the spoke so sessions can rebuild by replay.
-* *Current Tree State:* No llama state save format exists in the tree today; LiteRT has no snapshot format here; after the process terminates, a LiteRT session rebuilds by transcript replay.
+* **Cold Unload & Zero-Flash-Wear Discard:**
+* When a model is unloaded (due to idle timeout, modal swap, or memory trim), raw KV cache tensors are **discarded cleanly from RAM**. The engine does *not* serialize 400 MB–1 GB KV cache blobs to non-volatile flash storage (`session_kv/` is eliminated), protecting NAND flash endurance and preventing heavy I/O freezes.
+
+* **Turn Reconstruction via Room Audit Log Replay:**
+* When a previously dropped or evicted session resumes, the daemon reconstructs the prompt context deterministically by querying the persisted tokenized turn history and partial completions stored in the daemon's Room `InferenceAuditEntity` / `AuditLogDao`.
+* The client or engine replays the canonical transcript turns to re-prime the KV state, seamlessly restoring context without disk-persisted tensor cache dependencies.
 
 * **Silent Requests:**
-Requests flagged with `InferenceRequest.silent = true` (e.g. background title generation or routing probes) carry `sessionId` and read the snapshot without mutating KV cache state, appending turn history or completions, rewriting snapshots, or updating the last-used timestamp. If the engine can answer only by appending, the worker restores the cache from before the silent request before returning.
+Requests flagged with `InferenceRequest.silent = true` (e.g. background title generation or routing probes) carry `sessionId` and evaluate against the warm RAM cache without mutating session turn history, appending audit records, or displacing resident conversation states.
 
 ---
 

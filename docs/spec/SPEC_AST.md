@@ -73,6 +73,13 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `manifest.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md#gap-ast-02`](SPEC_GAP.md#gap-ast-02).
 
+### 1.5 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing (`AST-01.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-6)
+Native inference engines map `.gguf` model files into process virtual memory using POSIX `mmap(MAP_PRIVATE)` directly on detached file descriptors (`ENG-01.1`). To protect `:inference_worker` from native fatal crashes when users mount non-seekable or cloud-backed storage providers:
+*   **4 KB Header Pre-Flight Probe:** Before registering a model file or initiating native runtime loading, `SafModelLoader` executes a non-destructive pre-flight probe testing `mmap` on the first 4 KB header page of the detached descriptor (`pfd.detachFd()`).
+*   **Detection of Unsupported Storage:** File descriptors backed by cloud document providers (Google Drive, Microsoft OneDrive, Nextcloud), virtualized FUSE filesystems, or non-seekable encrypted storage throw `ENODEV` (POSIX 19: Operation not supported by device), `EACCES` (13), or `EINVAL` (22) during memory mapping attempts.
+*   **Graceful User Guidance & Diagnostic Reporting:** If the probe fails, the runtime suppresses native initialization, prevents engine worker segfaults, marks the catalog entry with `isAvailable = false`, and surfaces an actionable user-facing diagnostic warning:
+    > *"Storage location does not support direct memory mapping; please move model file to internal device storage."*
+
 ---
 
 ## 2. JSON Metadata Sidecars & Capability Manifest (`AST-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02)

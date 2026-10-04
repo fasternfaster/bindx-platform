@@ -118,6 +118,21 @@ When an active inference session is interrupted by background process terminatio
 *   **Quiet Binder Model-List Multicast (`IPC-01.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-6)  
     Hub notifies bound clients of catalog/tuning changes via `IBindXClientListener` and `RemoteCallbackList` without waking background processes or broadcasting `Intent`s. Promote only if query-time + resume pull proves insufficient.
 
+### 2.7 FIFO Multi-Client Request Dispatcher & Foreground Preemption (`IPC-01.7`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-01-7)
+To prevent native runtime context collisions and KV cache corruption across concurrent Spoke callers (e.g. Spoke Chat + Smart Notes):
+*   **Centralized FIFO Queue:** All incoming calls to `streamInference()` and auxiliary execution pathways pass through a daemon-level `InferenceDispatcher`. Only one turn occupies the active native engine execution context at any time.
+*   **Importance-Gated Priority:** The dispatcher queries calling application importance via `ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND`. Foreground applications take priority over background workers.
+*   **Clean Preemption (`ERROR_PREEMPTED`):** When an active background turn is running and a foreground app initiates an interactive turn, the dispatcher cleanly preempts the background turn by delivering `IInferenceCallback.onError(BindXError.ERROR_PREEMPTED, "Turn preempted by foreground caller")` (error code 511), terminating its coroutine, resetting native state, and immediately scheduling the foreground caller without blocking Binder threads.
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-03) Active implementation divergence (unsynchronized coroutine launches vs. importance-gated FIFO Request Dispatcher) is tracked in [`SPEC_GAP.md#gap-ipc-03`](SPEC_GAP.md#gap-ipc-03).
+
+### 2.8 Authoritative UID & Package Session Namespacing (`IPC-01.8`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-01-8)
+To prevent cross-app session hijacking, uncoordinated namespace collisions, and shared one-shot audit sinkholes:
+*   **Authoritative Composite Session Key:** The daemon mints a canonical session key at the Binder boundary:
+    $$\text{CanonicalSessionId} = \text{CallingUid} + \text{":"} + \text{CallingPackage} + \text{":"} + (\text{ClientSessionId.takeIf { isNotBlank } } \text{ or } \text{"ephemeral-" + UUID})$$
+*   **Unforgeable Identity Enforcement:** `callingUid` is resolved authoritatively from `Binder.getCallingUid()` and package identity is verified via `AppAuthenticator.authenticateCaller(callingUid)`. A client application cannot forge or spoof another application's prefix.
+*   **Elimination of the Empty Sinkhole:** Requests submitted without a `sessionId` (or null/blank) are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`) scoped strictly to that calling UID and package, preventing multiple apps or one-shot turns from pooling into a common empty string (`""`) audit record.
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md#gap-ipc-05`](SPEC_GAP.md#gap-ipc-05).
+
 ---
 
 ## 3. Lane 2: Text Streaming Lane (`IPC-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02)
@@ -156,7 +171,9 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
     *   `IInferenceCallback.onComplete(InferenceStats stats)` delivers final token counts and timing.
     *   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
-*   **Kernel Backpressure:** Enforced directly by the ~64 KB Linux pipe buffer; native generation pauses automatically if the client UI thread stalls.
+*   **Kernel Backpressure & 5-Second Write Timeout:** Enforced directly by the ~64 KB Linux pipe buffer. To prevent infinite worker hangs on stalled client UIs, descriptor writes enforce non-blocking polling (`poll()` with `POLLOUT`) with a strict 5-second timeout. If a client stalls beyond 5s, the turn cleanly aborts with `ERROR_TIMEOUT` and engine context is reclaimed.
+*   **Native SIGPIPE Immunity:** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)`. Severed pipes (e.g. client crashed or swiped away) return `-1` with `EPIPE`, enabling clean error delivery and orphaned turn reclamation without triggering process termination (exit code 141).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (blocking `write()` susceptible to 64 KB deadlock and unhandled `SIGPIPE` killing worker) is tracked in [`SPEC_GAP.md#gap-ipc-04`](SPEC_GAP.md#gap-ipc-04).
 
 ### 3.4 Verification & Stress Validation
 *   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.

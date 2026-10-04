@@ -158,7 +158,8 @@ flowchart TD
 ## 4. Session Lifecycle, Diarization, Analytics & Crash Logging (`SPOKE-05`..`SPOKE-09`)
 
 ### 4.1 Session Lineage & Model Switching (`SPOKE-05.1`, `SPOKE-05.2`)
-*   **Lifecycle Primitives (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint, continue, and omit-id operations over AIDL, propagating parent and branch IDs to audit tables.
+*   **Lifecycle Primitives & Authoritative Namespacing (`SPOKE-05.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) Exposes session mint and continue operations over AIDL, propagating parent and branch IDs to audit tables. To prevent cross-app collision or takeover, the daemon enforces authoritative session key namespacing: `CanonicalSessionId = "${callingUid}:${callingPackage}:${clientSessionId}"`. Turns submitted without a session ID are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`), deprecating un-namespaced omit-ID pooling into empty-string audit sinkholes.
+    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md#gap-ipc-05`](SPEC_GAP.md#gap-ipc-05).
 *   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
 ### 4.2 Client Preprocessing & Diarization (`SPOKE-06.1`, `SPOKE-06.2`)
