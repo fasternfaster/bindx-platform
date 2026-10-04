@@ -82,7 +82,18 @@ fun ChatMessageItem(
                                 modifier = Modifier.padding(bottom = 6.dp),
                             ) {
                                 for (att in node.attachments) {
-                                    if (att.mimeType.startsWith("image/") && !att.uriString.isNullOrBlank()) {
+                                    val isImage = att.mimeType.startsWith("image/") && !att.uriString.isNullOrBlank()
+                                    val isAvailable = if (isImage) {
+                                        val uri = android.net.Uri.parse(att.uriString)
+                                        if (uri.scheme == "file") {
+                                            uri.path?.let { java.io.File(it).exists() } ?: false
+                                        } else {
+                                            true
+                                        }
+                                    } else {
+                                        false
+                                    }
+                                    if (isImage && isAvailable) {
                                         ImagePreviewCard(
                                             alt = att.name,
                                             url = att.uriString!!,

@@ -21,7 +21,7 @@ object ImageFrameLoader {
     ): RgbaImage {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        val stream = resolver.openInputStream(uri) ?: throw IllegalArgumentException("Could not open image")
+        val stream = openStream(resolver, uri) ?: throw IllegalArgumentException("Could not open image")
         stream.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
             throw IllegalArgumentException("Not an image")
@@ -35,7 +35,7 @@ object ImageFrameLoader {
                 targetEdge,
             )
         val decoded =
-            resolver.openInputStream(uri)?.use {
+            openStream(resolver, uri)?.use {
                 BitmapFactory.decodeStream(
                     it,
                     null,
@@ -71,11 +71,18 @@ object ImageFrameLoader {
         }
     }
 
+    private fun openStream(resolver: ContentResolver, uri: Uri): java.io.InputStream? =
+        if (uri.scheme == "file") {
+            uri.path?.let { java.io.File(it) }?.takeIf { it.exists() && it.canRead() }?.let { java.io.FileInputStream(it) }
+        } else {
+            resolver.openInputStream(uri)
+        }
+
     private fun readOrientation(
         resolver: ContentResolver,
         uri: Uri,
     ): Int = try {
-        resolver.openInputStream(uri)?.use { stream ->
+        openStream(resolver, uri)?.use { stream ->
             ExifInterface(stream).getAttributeInt(
                 ExifInterface.TAG_ORIENTATION,
                 ExifInterface.ORIENTATION_NORMAL,

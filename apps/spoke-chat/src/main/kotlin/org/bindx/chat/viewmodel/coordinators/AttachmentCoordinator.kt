@@ -13,9 +13,14 @@ import org.bindx.chat.engine.ConversationEngine
 class AttachmentCoordinator(
     private val context: Context,
     private val pendingAttachments: SnapshotStateList<AttachmentItem>,
+    private val filesDir: java.io.File = context.filesDir,
 ) {
     fun handlePickedUri(uri: Uri) {
-        val mime = context.contentResolver.getType(uri).orEmpty()
+        val mime = try {
+            context.contentResolver?.getType(uri).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
         val name = displayName(uri).orEmpty()
         val extension = name.substringAfterLast('.', "").lowercase()
         if (mime.startsWith("image/") || extension in IMAGE_EXTENSIONS) {
@@ -29,7 +34,7 @@ class AttachmentCoordinator(
         try {
             var fileName: String = "document.txt"
             var fileSize: Long = 0L
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            context.contentResolver?.query(uri, null, null, null, null)?.use { cursor ->
                 val nameIdx: Int = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 val sizeIdx: Int = cursor.getColumnIndex(OpenableColumns.SIZE)
                 if (cursor.moveToFirst()) {
@@ -38,7 +43,7 @@ class AttachmentCoordinator(
                 }
             }
             val textBuilder: StringBuilder = StringBuilder()
-            context.contentResolver.openInputStream(uri)?.use { stream ->
+            context.contentResolver?.openInputStream(uri)?.use { stream ->
                 BufferedReader(InputStreamReader(stream)).use { reader ->
                     var line: String? = reader.readLine()
                     var count: Int = 0
@@ -50,7 +55,9 @@ class AttachmentCoordinator(
                 }
             }
             if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
-                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+                try {
+                    Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {}
                 return
             }
             pendingAttachments.add(
@@ -62,9 +69,13 @@ class AttachmentCoordinator(
                     sizeBytes = fileSize,
                 ),
             )
-            Toast.makeText(context, "Attached $fileName (${fileSize / 1024} KB)", Toast.LENGTH_SHORT).show()
+            try {
+                Toast.makeText(context, "Attached $fileName (${fileSize / 1024} KB)", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
         } catch (e: Exception) {
-            Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
+            try {
+                Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
         }
     }
 
@@ -73,21 +84,87 @@ class AttachmentCoordinator(
         fromCamera: Boolean = false,
     ) {
         val name = displayName(uri) ?: "Photo_${System.currentTimeMillis()}.jpg"
-        val mime = context.contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+        val mime = try {
+            context.contentResolver?.getType(uri)
+        } catch (_: Exception) {
+            null
+        }?.takeIf { it.startsWith("image/") } ?: run {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            when (ext) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+        }
         val (kind, label) = resolveImageSource(uri, fromCamera)
+        handleImageInternal(uri.toString(), name, mime, kind, label)
+    }
+
+    fun handleImageInternal(
+        uriString: String,
+        name: String,
+        mimeType: String,
+        sourceKind: String,
+        sourceLabel: String?,
+    ) {
         if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
-            Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            try {
+                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
             return
         }
+        val (finalUriString, sizeBytes) = persistImageLocally(uriString, name)
         pendingAttachments.add(
             AttachmentItem(
                 name = name,
-                mimeType = mime,
-                uriString = uri.toString(),
-                sourceKind = kind,
-                sourceLabel = label,
+                mimeType = mimeType,
+                uriString = finalUriString,
+                sizeBytes = sizeBytes,
+                sourceKind = sourceKind,
+                sourceLabel = sourceLabel,
             ),
         )
+    }
+
+    fun persistImageLocally(uriString: String, originalName: String): Pair<String, Long> {
+        val attachmentsDir = java.io.File(filesDir, "attachments").apply { mkdirs() }
+        val isFile = uriString.startsWith("file://") || uriString.startsWith("/")
+        val cleanPath = uriString.removePrefix("file://")
+        if (isFile) {
+            if (cleanPath.startsWith(attachmentsDir.absolutePath)) {
+                val f = java.io.File(cleanPath)
+                if (f.exists()) return "file://${f.absolutePath}" to f.length()
+            }
+        }
+        val ext = originalName.substringAfterLast('.', "").takeIf { it.isNotBlank() } ?: "jpg"
+        val destFile = java.io.File(attachmentsDir, "att_${System.currentTimeMillis()}_${java.util.UUID.randomUUID().toString().take(8)}.$ext")
+        return try {
+            val stream = if (isFile) {
+                val f = java.io.File(cleanPath)
+                if (f.exists() && f.canRead()) java.io.FileInputStream(f) else null
+            } else {
+                try {
+                    context.contentResolver?.openInputStream(android.net.Uri.parse(uriString))
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            stream?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            if (destFile.exists() && destFile.length() > 0L) {
+                "file://${destFile.absolutePath}" to destFile.length()
+            } else {
+                destFile.delete()
+                uriString to 0L
+            }
+        } catch (_: Exception) {
+            destFile.delete()
+            uriString to 0L
+        }
     }
 
     private fun resolveImageSource(

@@ -266,7 +266,16 @@ fun ImagePreviewCard(
                 sizeKb = (decodedBytes.size / 1024).coerceAtLeast(1)
             } else {
                 val uri = android.net.Uri.parse(url)
-                if (uri.scheme == "content" || uri.scheme == "file") {
+                if (uri.scheme == "file") {
+                    val file = uri.path?.let { java.io.File(it) } ?: java.io.File(url.removePrefix("file://"))
+                    if (file.exists() && file.canRead()) {
+                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        if (bmp != null) {
+                            rawBitmap = bmp
+                            sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                        }
+                    }
+                } else if (uri.scheme == "content") {
                     context.contentResolver.openInputStream(uri)?.use { stream ->
                         val bytes = stream.readBytes()
                         val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
@@ -278,8 +287,10 @@ fun ImagePreviewCard(
                     val file = java.io.File(cleanPath)
                     if (file.exists() && file.canRead()) {
                         val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                        rawBitmap = bmp
-                        sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                        if (bmp != null) {
+                            rawBitmap = bmp
+                            sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                        }
                     }
                 }
             }
