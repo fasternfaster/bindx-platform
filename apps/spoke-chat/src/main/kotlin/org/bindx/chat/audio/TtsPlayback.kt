@@ -285,6 +285,14 @@ internal class TtsPlayback(
             } catch (e: Exception) {
                 if (myGeneration != ttsGeneration) return@launch
                 Log.w(TAG, "BindX TTS stream failed: ${e.message}; degrading to platform TTS")
+                synchronized(host.lock) {
+                    try {
+                        mediaPlayer?.stop()
+                        mediaPlayer?.reset()
+                        mediaPlayer?.release()
+                    } catch (_: Exception) {}
+                    mediaPlayer = null
+                }
                 val fallback = lastSpeakText
                 if (!fallback.isNullOrBlank()) {
                     speakWithPlatformTts(fallback, onDone)
@@ -293,6 +301,11 @@ internal class TtsPlayback(
                 }
             }
         }
+    }
+
+    private sealed interface PlaybackItem {
+        data class Audio(val dataUri: String) : PlaybackItem
+        data class Fallback(val text: String) : PlaybackItem
     }
 
     /**
@@ -306,7 +319,7 @@ internal class TtsPlayback(
         onDone: (() -> Unit)?,
         myGeneration: Long,
     ) {
-        val wavQueue = Channel<String>(Channel.UNLIMITED)
+        val playQueue = Channel<PlaybackItem>(Channel.UNLIMITED)
         val producer = scope.launch {
             var index = 0
             try {
@@ -321,32 +334,32 @@ internal class TtsPlayback(
                         throw e
                     } catch (e: Exception) {
                         // Binder/onError used to escape as an uncaught Main coroutine crash.
-                        Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; degrading to platform TTS")
+                        Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; queueing platform TTS fallback")
                         val rest = StringBuilder(chunk)
                         while (true) {
                             val next = chunks.tryReceive().getOrNull() ?: break
                             rest.append(' ').append(next)
                         }
-                        wavQueue.close()
                         if (myGeneration == ttsGeneration) {
-                            speakWithPlatformTts(rest.toString(), onDone)
+                            playQueue.send(PlaybackItem.Fallback(rest.toString()))
                         }
+                        playQueue.close()
                         return@launch
                     }
                     if (myGeneration != ttsGeneration) return@launch
                     if (payload != null) {
-                        wavQueue.send(payload)
+                        playQueue.send(PlaybackItem.Audio(payload))
                     } else {
-                        Log.w(TAG, "No audio payload for chunk $index; degrading remainder to platform TTS")
+                        Log.w(TAG, "No audio payload for chunk $index; queueing platform TTS fallback")
                         val rest = StringBuilder(chunk)
                         while (true) {
                             val next = chunks.tryReceive().getOrNull() ?: break
                             rest.append(' ').append(next)
                         }
-                        wavQueue.close()
                         if (myGeneration == ttsGeneration) {
-                            speakWithPlatformTts(rest.toString(), onDone)
+                            playQueue.send(PlaybackItem.Fallback(rest.toString()))
                         }
+                        playQueue.close()
                         return@launch
                     }
                 }
@@ -355,22 +368,35 @@ internal class TtsPlayback(
             } catch (e: Exception) {
                 Log.w(TAG, "TTS producer failed: ${e.message}")
             } finally {
-                wavQueue.close()
+                playQueue.close()
             }
         }
         var played = 0
+        var delegatedToPlatformTts = false
         try {
-            for (payload in wavQueue) {
+            for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
                 if (myGeneration != ttsGeneration) return
-                played++
-                Log.i(TAG, "TTS play chunk $played (prefetch may already be synthing next)")
-                playWavDataUri(payload, null, myGeneration, awaitCompletion = true)
+                when (item) {
+                    is PlaybackItem.Audio -> {
+                        played++
+                        Log.i(TAG, "TTS play chunk $played (prefetch may already be synthing next)")
+                        playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
+                    }
+                    is PlaybackItem.Fallback -> {
+                        if (myGeneration == ttsGeneration) {
+                            Log.i(TAG, "TTS transitioning to platform TTS fallback (${item.text.length} chars)")
+                            delegatedToPlatformTts = true
+                            speakWithPlatformTts(item.text, onDone)
+                        }
+                        break
+                    }
+                }
             }
         } finally {
             producer.cancel()
         }
-        if (myGeneration == ttsGeneration) {
+        if (myGeneration == ttsGeneration && !delegatedToPlatformTts) {
             finishPlayback(onDone)
             if (host.isContinuousMode) host.startListeningAfterDelay()
         }
@@ -585,6 +611,15 @@ internal class TtsPlayback(
     }
 
     private fun speakWithPlatformTts(cleanText: String, onDone: (() -> Unit)?) {
+        synchronized(host.lock) {
+            try {
+                mediaPlayer?.stop()
+                mediaPlayer?.reset()
+                mediaPlayer?.release()
+            } catch (_: Exception) {}
+            mediaPlayer = null
+        }
+
         if (!isTtsInitialized || textToSpeech == null) {
             host.onError("Text-to-speech engine is not ready.")
             finishPlayback(onDone)

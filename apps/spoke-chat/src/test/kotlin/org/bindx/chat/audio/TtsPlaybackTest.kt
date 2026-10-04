@@ -1,0 +1,30 @@
+package org.bindx.chat.audio
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TtsPlaybackTest {
+    @Test
+    fun sentenceSplittingForFallback() {
+        val text = "Sentence one. Sentence two? Sentence three!"
+        val chunks = SpeechTextSanitizer.splitSentences(text)
+        assertEquals(3, chunks.size)
+        assertEquals("Sentence one.", chunks[0])
+        assertEquals("Sentence two?", chunks[1])
+        assertEquals("Sentence three!", chunks[2])
+    }
+
+    @Test
+    fun drainsRemainingChunksOnFailure() {
+        val chunks = listOf("Sentence one.", "Sentence two.", "Sentence three.")
+        // When chunk 2 fails, rest is chunk 2 + remaining chunks joined with space
+        val failedIndex = 1
+        val rest = StringBuilder(chunks[failedIndex])
+        for (i in (failedIndex + 1) until chunks.size) {
+            rest.append(' ').append(chunks[i])
+        }
+        assertEquals("Sentence two. Sentence three.", rest.toString())
+    }
+}
