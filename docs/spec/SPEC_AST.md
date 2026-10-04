@@ -173,6 +173,12 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 *   **Automated ADB Starter Ingestion (`install-and-run.bat`) (`AST-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) Option `[15]` downloads verified starter binaries via `curl`, mints JSON sidecars, and pushes them to app storage. Option `[14]` scans PC LM Studio paths (`~/.lmstudio/models/` or `C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
 *   **In-App Manager (`bindx-ui`) (`AST-03.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) 1-tap download cards for starter models, live Hugging Face marketplace browser, and background download progress notifications (`FOREGROUND_SERVICE_DATA_SYNC`).
 *   **Folder-Organized Companion Isolation (`AST-03.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4) When downloading models with companion artifacts (multimodal projectors `mmproj*.gguf`, speculative draft models `mtp*.gguf`, Piper `.onnx.json` configs, or multi-shard STT/vision components), the acquisition engine must isolate the bundle into a dedicated model subdirectory (e.g., `models/<model-id>/` or `models/<family-scale>/`) to guarantee unambiguous auto-pairing and prevent filename collisions or combinatorial pollution.
+*   **Model Manager Discovery Marketplace (`AST-03.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-5) BindX Model Manager (`bindx-ui`) provides dedicated discovery surfaces structured around **Models** and **Apps** tabs to eliminate friction in discovering and provisioning on-device neural capabilities:
+    *   *Models & Apps Discovery Tabs:* Distinct sections focused on exploring compatible neural weights and discovering ecosystem applications supporting BindX.
+    *   *Installed State Awareness:* Model Manager inspects package manager UID bindings and local model directories, marking already installed apps and resident models with distinct badges and primary actions (*"Use"* / *"Open"* vs *"Download"* / *"Install"*).
+    *   *Store & Distribution Routing:* App install cards route to Google Play Store listing when published, or link to verified external APK hosting locations.
+    *   *Atomic Bundle Provisioning:* Downloading any model bundles companion sidecar JSON, templates, and directory manifests into dedicated directories (`AST-03.4`) automatically.
+    *   *Service Navigation Links:* Quick links ("My Models", "My Apps") take the user directly back to core BindX Service local management.
 
 ---
 
@@ -298,3 +304,18 @@ flowchart TD
 
 ### 6.2 Voice Mode System Hint (`AST-06.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2)
 In interactive full-duplex voice sessions, `VOICE_MODE_SYSTEM_HINT` is appended automatically to enforce answer-first, concise spoken conversational prose without markdown formatting or think-tag coaching.
+
+---
+
+## 7. Central Metrics, Community Insights & Model Recommendation Service (`AST-07`)
+
+### 7.1 Central Community Insights & Predictive Performance Engine (`AST-07.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-1)
+Aggregates anonymized, opt-in telemetry (`SEC-06`) delivered via BindX Model Manager to drive high-utility intelligence back to the user:
+*   **Ecosystem Intelligence:** Displays which applications utilize BindX, installation prevalence, popular integrations, and trending spoke applications.
+*   **Model Relevance & Update Alerts:** Highlights popular, high-performing models tailored per app category; proactively notifies users when newer revisions or optimized quantization checkpoints for installed models become available.
+*   **Predictive Task Performance Estimation:** Calculates expected performance metrics (e.g. estimated tokens/second, TTFT, memory pressure) for any candidate model based on real-world telemetry from matching hardware (`SoC`, `phone_model`) and modality, setting clear user expectations prior to download.
+
+### 7.2 Hardened Metrics Cloud Ingestion & Cached API Endpoints (`AST-07.2`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-2)
+*   **Hardened Gateway Security:** The central metrics ingestion endpoint enforces HMAC request signing and client attestation, ensuring submissions originate strictly from authentic BindX Model Manager instances and cannot be invoked by arbitrary actors.
+*   **Exfiltration Protection:** Telemetry databases are locked behind strict role-based access control, preventing unauthorized data extraction.
+*   **Cached Discovery Endpoints:** Serves edge-cached REST/JSON feeds containing curated model rosters, trending ranks, and app directory metadata to Model Manager to guarantee sub-second catalog render times without heavy upstream load.

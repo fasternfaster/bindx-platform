@@ -99,6 +99,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03): Dynamic Modality Consent Escalation (full-width bottom-sheet dialog; Session, 24h, or Always grants; per-app revocation)[cite: [2](#cite-2), [10](#cite-10)].
 *   `SEC-04` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04): Signature Cloud Gateway Bridge (`org.bindx.manager.permission.BIND_CLOUD`, privacy badging). Web adapters (`SEC-04.1` Gemini, `SEC-04.2` OpenAI-compatible, including a LAN base URL) run in the manager. The daemon still has no `INTERNET` permission[cite: [3](#cite-3), [10](#cite-10)].
 *   `SEC-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05): Hub Modality Permission Defaults (Settings toggle for grant-all vs ask-each modality)[cite: [5](#cite-5)].
+*   `SEC-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06): Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge (anonymized device/model performance metrics and crash logs; zero prompt/response leakage; strictly sent via Model Manager; zero internet in daemon).
 
 ### Domain: IPC Transport Lanes (`IPC`)
 *   `IPC-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01): Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
@@ -130,6 +131,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `AST-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04): Declarative Recipes & Seamless Onboarding (`AiRecipe` builder in SDK, `HubClient.ensureReady(recipe)`, `FULFILL_RECIPE` modal sheet, Google Play Install Referrer)[cite: [10](#cite-10)].
 *   `AST-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05): Structured Model Assignment & Filtering (`ModelAssigned` descriptors, no silent fallback, global/per-app model toggles, NPU Ready vs GGUF catalog chips with SoC recommendations)[cite: [5](#cite-5)].
 *   `AST-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06): System Prompt Override Governance (per-model and per-spoke system prompt overrides with clear precedence)[cite: [10](#cite-10)].
+*   `AST-07` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07): Central Community Metrics & Recommendation Cloud Service (anonymized performance analytics aggregation, model/app discovery recommendations, version update alerts, and predictive performance estimation).
 
 ### Domain: Spoke UX & Observability (`SPOKE`)
 *   `SPOKE-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01): Tree-Based Conversation Branching & Transcripts (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher, multi-turn selectable transcripts with conversational copy attribution, session actions)[cite: [10](#cite-10)].
@@ -153,6 +155,9 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `INFRA-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
 *   `INFRA-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
 *   `INFRA-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04): Submodule & Upstream Dependency Governance (native engine submodules including `llama.cpp` and `stable-diffusion.cpp` are pinned to verified commits; periodic upstream upgrade cadence is strictly gated on comprehensive CI/CD builds and automated emulator/device verification tests to prevent regressions).
+
+### Domain: Distributed Remote Runtime (`REMOTE`)
+*   `REMOTE-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
 
 ---
 

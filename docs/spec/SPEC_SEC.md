@@ -62,7 +62,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 *   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
 *   **Prohibited Third-Party Cloud Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker fallback requests when explicitly configured by the user.
 *   **Keystore Credential Vault:** Third-party API keys (Gemini, Claude, OpenAI) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore.
-*   **Gemini Adapter (`SEC-04.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket.
+*   **Gemini Adapter (`SEC-04.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
 *   **OpenAI-Compatible Adapter (`SEC-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-2) The manager posts `{baseUrl}/v1/chat/completions`. `baseUrl` is the public OpenAI host or a user-entered LAN address running an OpenAI-compatible server. A key is optional when the base URL is not the public host. Streamed chunks become `onToken`. The route is recorded as cloud, with the amber privacy badge.
 *   **Subtle Privacy Badging:** Client applications must visually display source provenance:
     *   `🛡️ On-Device 100% Private`: Green chip (`#1B3828` background, `#81C784` text).
@@ -77,7 +77,22 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 
 ---
 
-## 6. Architectural Invariant: Strict Single-Hub Routing
+## 6. Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge (`SEC-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06)
+*   **First-Run Opt-In Consent:** When BindX is installed, an onboarding consent dialog explicitly asks user permission to collect anonymous performance metrics and crash logs. The default state is strictly OFF until opted in.
+*   **Zero Prompt or Response Leakage:** Under no circumstances are prompt texts, system instructions, completion texts, generated images, or audio snippets ever collected, persisted for transmission, or transmitted to any remote server.
+*   **Permitted Anonymized Metric Dimensions:**
+    *   Model identity uniquely identified by cryptographic hash (SHA-256 of weights/manifest envelope)
+    *   Device hardware attributes: phone manufacturer, model identifier, and chipset (SoC)
+    *   Runtime acceleration target: CPU, GPU, NPU
+    *   Average tokens/second segmented by modality (text-only, text+image, text+sound)
+    *   Aggregate usage counters: total prompts, total tokens, average tokens per session
+    *   Connected client applications: package names / identifiers and total count
+    *   Coarse geographic region / country and session frequency
+*   **Hardened Transmission Path:** Telemetry can ONLY be sent through BindX Model Manager (`bindx-ui`). The core daemon (`:bindx-service`) maintains its Zero-Internet boundary (`SEC-01`) and exposes an internal signature-gated metric collector (`IMetricsBridge`) exclusively to the manager. No third-party application can request, read, or exfiltrate these telemetry records.
+
+---
+
+## 7. Architectural Invariant: Strict Single-Hub Routing
 A core architectural law of the BindX platform:
 > *"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."*
 
@@ -88,7 +103,7 @@ A core architectural law of the BindX platform:
 
 ---
 
-## 7. Google Play Compliance Safeguards
+## 8. Google Play Compliance Safeguards
 To protect apps across the ecosystem from store friction and compliance penalties:
 *   **No Dynamic Code Loading (DCL):** Native shared objects (`.so`) are pre-compiled and packaged inside application APKs. Downloaded files from Hugging Face or user SAF folders are strictly static neural weights (`.gguf`, `.onnx`, `.safetensors`).
 *   **No Broad Storage Permissions:** All model discovery operates via the Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) or internal app storage (`/sdcard/Android/data/...`), completely avoiding Google Play restricted permissions such as `MANAGE_EXTERNAL_STORAGE`.
