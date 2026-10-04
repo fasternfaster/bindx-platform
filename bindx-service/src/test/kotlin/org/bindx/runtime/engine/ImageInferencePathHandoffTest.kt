@@ -1,5 +1,7 @@
 package org.bindx.runtime.engine
 
+import android.app.ActivityManager
+import android.content.Context
 import android.content.SharedPreferences
 import android.os.ParcelFileDescriptor
 import io.mockk.every
@@ -31,7 +33,7 @@ import org.junit.Test
 
 class ImageInferencePathHandoffTest {
     @Test
-    fun textUnloadPrecedesHandoffAndAuditRebuildsThePng() = runBlocking {
+    fun textUnloadPrecedesHandoffWhenEvictionDemandedAndAuditRebuildsThePng() = runBlocking {
         val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
         var dispatched = false
         var closedAfterDispatch = false
@@ -43,7 +45,7 @@ class ImageInferencePathHandoffTest {
         image.writeBytes(byteArrayOf(1, 2, 3, 4))
         image.deleteOnExit()
         val audits = mutableListOf<InferenceAuditLog>()
-        val path = path(audits) { worker ->
+        val path = path(audits, isLlmLoaded = true, lowMemory = true) { worker ->
             every { worker.unloadResident(any()) } answers { order += "unload:${invocation.args[0]}" }
             every { worker.executeInference(capture(seen), any(), any(), any(), capture(specJson)) } answers {
                 dispatched = true
@@ -122,22 +124,81 @@ class ImageInferencePathHandoffTest {
         assertTrue(closedAfterDispatch)
     }
 
+    @Test
+    fun coResidencyPreservedWhenLlmLoadedAndHeadroomPermits() = runBlocking {
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        val order = mutableListOf<String>()
+        val image = File.createTempFile("bindx-img", ".png")
+        image.writeBytes(byteArrayOf(1, 2, 3, 4))
+        image.deleteOnExit()
+        val audits = mutableListOf<InferenceAuditLog>()
+        // Flagship device: 12GB total, 4.5GB avail -> permissible footprint fits 1.2GB diffusion without evicting 2GB LLM
+        val path = path(
+            audits,
+            isLlmLoaded = true,
+            lowMemory = false,
+            availMemBytes = 4500L * 1024 * 1024,
+            totalMemBytes = 12L * 1024 * 1024 * 1024,
+        ) { worker ->
+            every { worker.unloadResident(any()) } answers { order += "unload:${invocation.args[0]}" }
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                order += "execute"
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(
+                    3,
+                    0,
+                    40L,
+                    JSONObject()
+                        .put("imageFile", image.absolutePath)
+                        .put("promptTokens", 2)
+                        .put("completionTokens", 4)
+                        .put("appliedParamsJson", """{"loadDurationMs":9,"coldLoad":true}""")
+                        .toString(),
+                )
+            }
+        }
+        path.execute(
+            request = InferenceRequest(requestId = "img3", prompt = "a cat", modality = Modality.TEXT_TO_IMAGE),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(mockk<IInferenceCallback>(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = writeEnd,
+        )
+        // Verified: zero unload:TEXT called! Co-residency preserved!
+        assertEquals(listOf("execute"), order)
+    }
+
     private fun path(
         audits: MutableList<InferenceAuditLog>,
+        isLlmLoaded: Boolean = false,
+        lowMemory: Boolean = false,
+        availMemBytes: Long = 4L * 1024 * 1024 * 1024,
+        totalMemBytes: Long = 12L * 1024 * 1024 * 1024,
         stubWorker: (IInferenceWorker) -> Unit,
     ): ImageInferencePath {
         val worker = mockk<IInferenceWorker>(relaxed = true)
         stubWorker(worker)
         val lifecycle = mockk<LifecycleManager>(relaxed = true)
-        every { lifecycle.isModelLoaded } returns AtomicBoolean(false)
-        every { lifecycle.loadedModelId } returns null
-        every { lifecycle.loadedModelModality } returns null
+        every { lifecycle.isModelLoaded } returns AtomicBoolean(isLlmLoaded)
+        every { lifecycle.loadedModelId } returns if (isLlmLoaded) "gemma" else null
+        every { lifecycle.loadedModelModality } returns if (isLlmLoaded) Modality.TEXT_LLM else null
+        every { lifecycle.loadedModelSizeBytes } returns if (isLlmLoaded) 2L * 1024 * 1024 * 1024 else 0L
+        val context = mockk<Context>(relaxed = true)
+        val am = mockk<ActivityManager>(relaxed = true)
+        every { context.getSystemService(Context.ACTIVITY_SERVICE) } returns am
+        every { am.getMemoryInfo(any()) } answers {
+            val mi = invocation.args[0] as ActivityManager.MemoryInfo
+            mi.availMem = availMemBytes
+            mi.totalMem = totalMemBytes
+            mi.lowMemory = lowMemory
+        }
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
         return ImageInferencePath(
-            context = mockk(relaxed = true),
+            context = context,
             app = app,
-            memory = InferenceMemoryStaging(mockk(relaxed = true), app),
+            memory = InferenceMemoryStaging(context, app),
             activeJobs = ConcurrentHashMap<String, Job>(),
             openWorker = { worker },
             tuningPrefs = { mockk<SharedPreferences>(relaxed = true) },

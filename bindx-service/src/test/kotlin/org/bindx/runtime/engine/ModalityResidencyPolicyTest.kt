@@ -20,6 +20,7 @@ class ModalityResidencyPolicyTest {
             ModalityResidencyPolicy.decide(
                 ModalityResidencySnapshot(
                     availMemBytes = 3L * 1024 * 1024 * 1024,
+                    totalMemBytes = 8L * 1024 * 1024 * 1024,
                     lowMemory = true,
                     bytesToLoad = 0,
                     otherResidentBytes = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
@@ -30,11 +31,13 @@ class ModalityResidencyPolicyTest {
     }
 
     @Test
-    fun warmTargetKeepsWhenAboveCoresidencyFloor() {
+    fun warmTargetKeepsWhenAboveHeadroom() {
+        // 8 GB RAM, targetHeadroom = max(1.6GB, 600MB) = 1.6GB. avail = 2GB >= 1.6GB -> KEEP
         val d =
             ModalityResidencyPolicy.decide(
                 ModalityResidencySnapshot(
                     availMemBytes = 2L * 1024 * 1024 * 1024,
+                    totalMemBytes = 8L * 1024 * 1024 * 1024,
                     bytesToLoad = 0,
                     otherResidentBytes = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
                 ),
@@ -43,11 +46,13 @@ class ModalityResidencyPolicyTest {
     }
 
     @Test
-    fun warmTargetEvictsWhenBelowCoresidencyFloor() {
+    fun warmTargetEvictsWhenBelowHeadroom() {
+        // 8 GB RAM, targetHeadroom = 1.6GB. avail = 800MB < 1.6GB -> EVICT
         val d =
             ModalityResidencyPolicy.decide(
                 ModalityResidencySnapshot(
                     availMemBytes = 800L * 1024 * 1024,
+                    totalMemBytes = 8L * 1024 * 1024 * 1024,
                     bytesToLoad = 0,
                     otherResidentBytes = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
                 ),
@@ -56,31 +61,55 @@ class ModalityResidencyPolicyTest {
     }
 
     @Test
-    fun coldLoadKeepsWhenAvailFitsNeed() {
-        val model = 900L * 1024 * 1024
+    fun coldLoadKeepsWhenPermissibleFitsNeed() {
+        // 12 GB RAM flagship, targetHeadroom = 2.4GB. avail = 4.0GB -> permissible = 1.6GB.
+        // candidate model = 1.2GB <= 1.6GB -> KEEP!
+        val model = 1200L * 1024 * 1024
         val d =
             ModalityResidencyPolicy.decide(
                 ModalityResidencySnapshot(
-                    availMemBytes = 2L * 1024 * 1024 * 1024,
+                    availMemBytes = 4L * 1024 * 1024 * 1024,
+                    totalMemBytes = 12L * 1024 * 1024 * 1024,
                     bytesToLoad = model,
-                    otherResidentBytes = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
+                    otherResidentBytes = 2000L * 1024 * 1024, // resident 2GB LLM
                 ),
             )
         assertEquals(ModalityEvictAction.KEEP, d.action)
+        assertTrue(d.reason.contains("fits candidate"))
     }
 
     @Test
-    fun coldLoadEvictsWhenNeedExceedsAvailButFitsAfterEvict() {
-        val model = 1600L * 1024 * 1024 // need=2.0GB; avail+other=2.1GB → EVICT to fit
+    fun coldLoadEvictsWhenNeedExceedsPermissibleButFitsAfterEvict() {
+        // 8 GB RAM, targetHeadroom = 1.6GB. avail = 2.0GB -> permissible = 400MB.
+        // candidate model = 1.2GB > 400MB. evicting other (1.5GB): 400MB + 1.5GB = 1.9GB >= 1.2GB -> EVICT to fit
+        val model = 1200L * 1024 * 1024
         val d =
             ModalityResidencyPolicy.decide(
                 ModalityResidencySnapshot(
-                    availMemBytes = 900L * 1024 * 1024,
+                    availMemBytes = 2000L * 1024 * 1024,
+                    totalMemBytes = 8L * 1024 * 1024 * 1024,
                     bytesToLoad = model,
-                    otherResidentBytes = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
+                    otherResidentBytes = 1500L * 1024 * 1024,
                 ),
             )
         assertEquals(ModalityEvictAction.EVICT, d.action)
         assertTrue(d.reason.contains("evict other"))
+    }
+
+    @Test
+    fun coldLoadEvictsWhenStillTightAfterEvict() {
+        // 6 GB RAM, targetHeadroom = 1.2GB. avail = 1.3GB -> permissible = 100MB.
+        // candidate model = 2.0GB. other = 500MB -> permissible + other = 600MB < 2.0GB -> EVICT
+        val d =
+            ModalityResidencyPolicy.decide(
+                ModalityResidencySnapshot(
+                    availMemBytes = 1300L * 1024 * 1024,
+                    totalMemBytes = 6L * 1024 * 1024 * 1024,
+                    bytesToLoad = 2000L * 1024 * 1024,
+                    otherResidentBytes = 500L * 1024 * 1024,
+                ),
+            )
+        assertEquals(ModalityEvictAction.EVICT, d.action)
+        assertTrue(d.reason.contains("still tight"))
     }
 }

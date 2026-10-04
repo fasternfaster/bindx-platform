@@ -37,17 +37,19 @@ data class StreamingTtsDecision(
 object StreamingTtsBudget {
     const val TAG = "StreamingTtsBudget"
 
-    /** availMem must be above this AND LLM ≤ max to auto-overlap. */
-    const val OVERLAP_MIN_AVAIL_BYTES: Long = 1200L * 1024 * 1024
-
-    /** Gemma-class ~3 GB GGUFs always miss this → SERIAL. */
-    const val OVERLAP_MAX_LLM_BYTES: Long = 800L * 1024 * 1024
-
-    /** Below this, DEGRADED (no overlap attempt). */
-    const val SERIAL_MIN_AVAIL_BYTES: Long = 400L * 1024 * 1024
+    const val TARGET_HEADROOM_RATIO: Double = 0.20
+    const val MIN_TARGET_HEADROOM_BYTES: Long = 600L * 1024 * 1024
 
     /** Piper ONNX + ORT workspace heuristic. */
     const val PIPER_FOOTPRINT_BYTES: Long = 80L * 1024 * 1024
+
+    fun targetHeadroom(totalMemBytes: Long): Long {
+        return maxOf((totalMemBytes * TARGET_HEADROOM_RATIO).toLong(), MIN_TARGET_HEADROOM_BYTES)
+    }
+
+    fun permissibleFootprint(availMemBytes: Long, totalMemBytes: Long): Long {
+        return availMemBytes - targetHeadroom(totalMemBytes)
+    }
 
     fun decide(snap: StreamingTtsSnapshot): StreamingTtsDecision {
         when (snap.override?.trim()?.lowercase()) {
@@ -69,24 +71,23 @@ object StreamingTtsBudget {
         if (snap.lowMemory) {
             return StreamingTtsDecision(StreamingTtsMode.SERIAL, "lowMemory=true")
         }
-        if (snap.availMemBytes in 1 until SERIAL_MIN_AVAIL_BYTES) {
+        val targetHeadroom = targetHeadroom(snap.totalMemBytes)
+        val permissibleFootprint = snap.availMemBytes - targetHeadroom
+        if (snap.availMemBytes < targetHeadroom) {
             return StreamingTtsDecision(
                 StreamingTtsMode.DEGRADED,
-                "availMem ${snap.availMemBytes} below serial floor $SERIAL_MIN_AVAIL_BYTES",
+                "availMem ${snap.availMemBytes} below target headroom $targetHeadroom",
             )
         }
-        val llmOk = snap.loadedLlmSizeBytes in 1..OVERLAP_MAX_LLM_BYTES
-        val memOk = snap.availMemBytes >= OVERLAP_MIN_AVAIL_BYTES
-        if (llmOk && memOk) {
+        if (permissibleFootprint >= PIPER_FOOTPRINT_BYTES) {
             return StreamingTtsDecision(
                 StreamingTtsMode.OVERLAP,
-                "availMem=${snap.availMemBytes} llm=${snap.loadedLlmSizeBytes} under overlap thresholds",
+                "permissibleFootprint=$permissibleFootprint >= piper footprint $PIPER_FOOTPRINT_BYTES (targetHeadroom=$targetHeadroom)",
             )
         }
         return StreamingTtsDecision(
             StreamingTtsMode.SERIAL,
-            "conservative default (avail=${snap.availMemBytes} llm=${snap.loadedLlmSizeBytes} " +
-                "need avail>=$OVERLAP_MIN_AVAIL_BYTES and 0<llm<=$OVERLAP_MAX_LLM_BYTES)",
+            "conservative default: permissibleFootprint=$permissibleFootprint < piper footprint $PIPER_FOOTPRINT_BYTES (avail=${snap.availMemBytes} targetHeadroom=$targetHeadroom)",
         )
     }
 }

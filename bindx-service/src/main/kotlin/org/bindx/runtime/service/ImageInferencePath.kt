@@ -17,6 +17,7 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.ModalityEvictAction
 import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
@@ -70,9 +71,10 @@ internal class ImageInferencePath(
         callback.onRoutingDecided(route)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
-        memory.releaseLlmMemoryIfNeeded(
+        val candidateDiffusionBytes = selectedModel.sizeBytes.takeIf { it > 0 } ?: ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
+        val evictAction = memory.releaseLlmMemoryIfNeeded(
             "before TEXT_TO_IMAGE",
-            bytesToLoad = ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
+            bytesToLoad = candidateDiffusionBytes,
         )
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
         val askedImage = request.imageParams
@@ -196,7 +198,9 @@ internal class ImageInferencePath(
             try {
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
                 app.workerResidency.mark("IMAGE")
-                worker.unloadResident("TEXT")
+                if (evictAction == ModalityEvictAction.EVICT) {
+                    worker.unloadResident("TEXT")
+                }
                 callback.workerOwnsPipe = true
                 val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
                 supervisor = pipeSupervisor

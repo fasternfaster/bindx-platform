@@ -368,6 +368,7 @@ internal class TextInferencePath(
                     selectedModel.modality,
                     selectedModel.tier,
                     accelPref,
+                    sizeBytes = selectedModel.sizeBytes,
                 )
                 activeJobs.remove(request.requestId)
                 callback.onComplete(

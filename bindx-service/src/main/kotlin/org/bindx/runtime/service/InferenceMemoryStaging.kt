@@ -27,6 +27,7 @@ internal class InferenceMemoryStaging(
         activityManager?.getMemoryInfo(memInfo)
         return ModalityResidencySnapshot(
             availMemBytes = memInfo.availMem,
+            totalMemBytes = memInfo.totalMem,
             lowMemory = memInfo.lowMemory,
             bytesToLoad = bytesToLoad,
             otherResidentBytes = otherResidentBytes,
@@ -43,35 +44,35 @@ internal class InferenceMemoryStaging(
 
     /**
      * ENG-07.2: unload QNN diffusion / sd.cpp only when free RAM cannot fit the next load.
-     * Prefer co-residency when [ModalityResidencyPolicy] says KEEP.
+     * Preserves co-residency when [ModalityResidencyPolicy] returns KEEP.
      */
-    fun releaseDiffusionMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L) {
+    fun releaseDiffusionMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L): org.bindx.runtime.engine.ModalityEvictAction {
         val other = diffusionResidentBytes()
         if (other <= 0L) {
             Log.i(TAG, "Sequential staging: no diffusion resident ($reason)")
-            return
+            return org.bindx.runtime.engine.ModalityEvictAction.KEEP
         }
         val decision = ModalityResidencyPolicy.decide(
             memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = other),
         )
-        // Safe fallback: always unload-before-load. availMem-based KEEP co-residency
-        // under-counted peak LiteRT/GGUF load and LMKD-killed Hub+Spoke (adj 0).
         Log.i(
             TAG,
-            "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}; " +
-                "forcing EVICT (safe unload-before-load)",
+            "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}",
         )
-        try {
-            Log.i(TAG, "Sequential staging: unloading diffusion ($reason)")
-            app.workerProcessManager.getWorker()?.unloadResident("IMAGE")
-        } catch (e: Exception) {
-            Log.w(TAG, "diffusion unload skipped ($reason): ${e.message}")
+        if (decision.action == org.bindx.runtime.engine.ModalityEvictAction.EVICT) {
+            try {
+                Log.i(TAG, "Sequential staging: unloading diffusion ($reason)")
+                app.workerProcessManager.getWorker()?.unloadResident("IMAGE")
+            } catch (e: Exception) {
+                Log.w(TAG, "diffusion unload skipped ($reason): ${e.message}")
+            }
+            app.workerResidency.clearKind("IMAGE")
         }
-        app.workerResidency.clearKind("IMAGE")
+        return decision.action
     }
 
     /** ENG-07.2: unload resident LLM only when needed before TEXT_TO_IMAGE. */
-    fun releaseLlmMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L) {
+    fun releaseLlmMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L): org.bindx.runtime.engine.ModalityEvictAction {
         val llmResident = try {
             app.lifecycleManager.isModelLoaded.get()
         } catch (_: Exception) {
@@ -79,24 +80,25 @@ internal class InferenceMemoryStaging(
         }
         if (!llmResident) {
             Log.i(TAG, "Sequential staging: no LLM resident ($reason)")
-            return
+            return org.bindx.runtime.engine.ModalityEvictAction.KEEP
         }
-        val llmBytes = 1500L * 1024 * 1024
+        val llmBytes = app.lifecycleManager.loadedModelSizeBytes.takeIf { it > 0 } ?: (1500L * 1024 * 1024)
         val decision = ModalityResidencyPolicy.decide(
             memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = llmBytes),
         )
-        // Safe fallback: always unload LLM before TEXT_TO_IMAGE (same LMKD rationale).
         Log.i(
             TAG,
-            "Sequential staging: LLM decision=${decision.action} ($reason) ${decision.reason}; " +
-                "forcing EVICT (safe unload-before-load)",
+            "Sequential staging: LLM decision=${decision.action} ($reason) ${decision.reason}",
         )
-        try {
-            Log.i(TAG, "Sequential staging: unloading LLM ($reason)")
-            app.workerProcessManager.getWorker()?.unloadResident("TEXT")
-            app.lifecycleManager.evictModel()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error evicting LLM ($reason): ${e.message}")
+        if (decision.action == org.bindx.runtime.engine.ModalityEvictAction.EVICT) {
+            try {
+                Log.i(TAG, "Sequential staging: unloading LLM ($reason)")
+                app.workerProcessManager.getWorker()?.unloadResident("TEXT")
+                app.lifecycleManager.evictModel()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error evicting LLM ($reason): ${e.message}")
+            }
         }
+        return decision.action
     }
 }
