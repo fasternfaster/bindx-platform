@@ -351,8 +351,6 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL size %dx%d", (int)width, (int)height);
         return empty;
     }
-    const size_t pixels = (size_t)width * (size_t)height;
-    const size_t need = pixels * 4;
     void* address = env->GetDirectBufferAddress(jframe);
     if (address == nullptr) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_ENG_12_3_FAIL frame is not a direct buffer");
