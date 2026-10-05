@@ -48,16 +48,21 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 ---
 
 ## 2. Specification Directory Structure
-The architecture is formally organized into 7 modular specifications and 3 companion operational guides:
+The architecture is formally organized into 12 modular domain specifications and 3 companion operational guides:
 
 | Domain | Specification Document | Core Focus Areas |
 | :--- | :--- | :--- |
 | **Security & Isolation** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet kernel sandbox, cryptographic auth, dynamic modality consent, cloud bridge, Google Play safeguards. |
 | **IPC Transport** | [`SPEC_IPC.md`](SPEC_IPC.md) | 1MB Binder ceiling bypass, POSIX pipes, SharedMemory ashmem frames, sliding audio chunks. |
-| **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, Sherpa-ONNX STT, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming TTS memory budget, 16KB alignment. |
-| **Neural Speech Synthesis** | [`SPEC_TTS.md`](SPEC_TTS.md) | Piper ONNX runtime, streaming sentence budget, OOV linguistic safeguards, G2P phonotactics, configurable voice personas (Casual, Dev, Accessibility). |
+| **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming memory budgets, 16KB alignment. |
 | **Model Assets** | [`SPEC_AST.md`](SPEC_AST.md) | SAF indexing, JSON sidecars, curated suite, declarative recipes & onboarding, structured model filtering, system prompt overrides. |
-| **Spoke UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Branching trees, context anchors, 3-level Inspector audit, full-duplex VoIP AEC barge-in, Spoke vs Hub data ownership. |
+| **Neural Speech Synthesis** | [`SPEC_TTS.md`](SPEC_TTS.md) | Piper ONNX runtime, streaming sentence budget, OOV linguistic safeguards, G2P phonotactics, configurable voice personas (Casual, Dev, Accessibility). |
+| **Speech-to-Text Recognition** | [`SPEC_STT.md`](SPEC_STT.md) *(Draft Skeleton)* | On-device streaming Sherpa-ONNX (Zipformer/RNN-T), pack contracts, latency budgets, batch scrubber, tokenizer constraints. |
+| **Full-Duplex Voice Loop** | [`SPEC_VOICE.md`](SPEC_VOICE.md) *(Draft Skeleton)* | Client `:audio-duplex` HAL pairing, hardware/software AEC, Silero VAD barge-in gating, turn state machine, waveform canvas. |
+| **Conversation Inspector** | [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md) *(Draft Skeleton)* | 3-Level audit hierarchy (App Rollup, Session Browser, Turn Audit), performance profiling, markdown parity, retention lifecycle. |
+| **Image Generation** | [`SPEC_IMAGE.md`](SPEC_IMAGE.md) *(Draft Skeleton)* | On-device Hexagon NPU QNN diffusion, memory staging & unload discipline, `/image` slash commands, PNG delivery. |
+| **Vision Understanding** | [`SPEC_VISION.md`](SPEC_VISION.md) *(Draft Skeleton)* | Multimodal vision projectors (`mmproj`), Lane 3 SharedMemory frame streaming, linked vs decoupled tool routing, session image cache. |
+| **Spoke Chat UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Non-linear tree branching, markdown/LaTeX math formatting, context anchors & speedometer, document reader skills, pipeline panel. |
 | **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
 | **Deployment & Sideloading** | [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical device deployment, 16 KB ELF alignment verification, shared debug signing, ADB model staging, troubleshooting. |
 | **Model Acquisition** | [`MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Direct 1-click mobile starter pack downloads, installation methods A-D, sidecar JSON schemas. |
