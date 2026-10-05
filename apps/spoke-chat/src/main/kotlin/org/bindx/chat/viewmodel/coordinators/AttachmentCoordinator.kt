@@ -83,7 +83,8 @@ class AttachmentCoordinator(
         uri: Uri,
         fromCamera: Boolean = false,
     ) {
-        val name = displayName(uri) ?: "Photo_${System.currentTimeMillis()}.jpg"
+        val name = displayName(uri)?.let(::cleanDisplayName)?.takeIf { it.isNotBlank() && !isGuidName(it) }
+            ?: "Photo_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.jpg"
         val mime = try {
             context.contentResolver?.getType(uri)
         } catch (_: Exception) {
@@ -156,6 +157,7 @@ class AttachmentCoordinator(
                 }
             }
             if (destFile.exists() && destFile.length() > 0L) {
+                applyExifOrientation(destFile)
                 "file://${destFile.absolutePath}" to destFile.length()
             } else {
                 destFile.delete()
@@ -164,6 +166,32 @@ class AttachmentCoordinator(
         } catch (_: Exception) {
             destFile.delete()
             uriString to 0L
+        }
+    }
+
+    /** Bakes EXIF rotation into the pixels so every renderer shows the photo upright. */
+    private fun applyExifOrientation(file: java.io.File) {
+        try {
+            val orientation = android.media.ExifInterface(file.absolutePath).getAttributeInt(
+                android.media.ExifInterface.TAG_ORIENTATION,
+                android.media.ExifInterface.ORIENTATION_NORMAL,
+            )
+            val matrix = android.graphics.Matrix()
+            when (orientation) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { matrix.postRotate(90f); matrix.postScale(-1f, 1f) }
+                android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { matrix.postRotate(270f); matrix.postScale(-1f, 1f) }
+                else -> return
+            }
+            val src = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return
+            val rotated = android.graphics.Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+            file.outputStream().use { rotated.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        } catch (_: Throwable) {
+            // Non-image bytes or unavailable platform stubs: keep the copied file as-is.
         }
     }
 
@@ -197,15 +225,24 @@ class AttachmentCoordinator(
 
     private fun displayName(uri: Uri): String? {
         context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (cursor.moveToFirst() && nameIdx >= 0) {
-                return cursor.getString(nameIdx)
-            }
+            if (!cursor.moveToFirst()) return null
+            val candidates = listOf(OpenableColumns.DISPLAY_NAME, "_display_name", "document_display_name", "orig_display_name", "title")
+                .mapNotNull { col -> cursor.getColumnIndex(col).takeIf { it >= 0 }?.let { runCatching { cursor.getString(it) }.getOrNull() } }
+                .filter { it.isNotBlank() }
+            return candidates.firstOrNull { !isGuidName(cleanDisplayName(it)) } ?: candidates.firstOrNull()
         }
         return null
     }
 
     companion object {
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
+        private val GUID_PREFIX = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}_")
+
+        /** Strips a cache-style `<uuid>_` prefix so users see the original file name. */
+        fun cleanDisplayName(name: String): String = name.replaceFirst(GUID_PREFIX, "")
+
+        /** True when the base name (sans extension) is only a UUID, i.e. not a user-meaningful name. */
+        fun isGuidName(name: String): Boolean = GUID_ONLY.matches(name.substringBeforeLast('.'))
+        private val GUID_ONLY = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
     }
 }

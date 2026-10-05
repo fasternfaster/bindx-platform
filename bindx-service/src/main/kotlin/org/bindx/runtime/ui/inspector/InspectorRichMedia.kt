@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -122,7 +121,7 @@ fun InspectorRichMediaContent(
                     } catch (_: Exception) {}
                 } else {
                     try {
-                        val file = File(imageUrl)
+                        val file = File(imageUrl.removePrefix("file://"))
                         if (file.exists()) {
                             val bmp = BitmapFactory.decodeFile(file.absolutePath)
                             bitmap = bmp
@@ -185,8 +184,6 @@ fun InspectorRichMediaContent(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = Color(0xFFB0BEC5),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 

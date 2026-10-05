@@ -20,11 +20,38 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.AttachmentItem
+
+@Composable
+private fun rememberDraftThumbnail(item: AttachmentItem): androidx.compose.ui.graphics.ImageBitmap? {
+    val uriString = item.uriString
+    var thumb by remember(item.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    if (item.mimeType.startsWith("image/") && !uriString.isNullOrBlank()) {
+        LaunchedEffect(item.id) {
+            thumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val path = uriString.removePrefix("file://")
+                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(path, opts)
+                    var sample = 1
+                    while (opts.outWidth / (sample * 2) >= 128 && opts.outHeight / (sample * 2) >= 128) sample *= 2
+                    android.graphics.BitmapFactory.decodeFile(
+                        path,
+                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+                    )?.asImageBitmap()
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+    return thumb
+}
 
 @Composable
 fun ChatInputDock(
@@ -68,18 +95,30 @@ fun ChatInputDock(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                if (item.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
-                                contentDescription = null,
-                                tint = Color(0xFF64B5F6),
-                                modifier = Modifier.size(16.dp),
-                            )
+                            val thumb = rememberDraftThumbnail(item)
+                            if (thumb != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = thumb,
+                                    contentDescription = item.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                                )
+                            } else {
+                                Icon(
+                                    if (item.mimeType.startsWith("image/")) Icons.Default.Image else Icons.Default.Description,
+                                    contentDescription = null,
+                                    tint = Color(0xFF64B5F6),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = item.name,
                                 fontSize = 12.sp,
                                 color = Color.White,
                                 maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 140.dp),
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
