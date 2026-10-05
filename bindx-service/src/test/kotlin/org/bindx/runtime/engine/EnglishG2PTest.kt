@@ -104,7 +104,7 @@ class EnglishG2PTest {
         assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", phoneTollFree)
 
         val ipv4 = EnglishG2P.normalizeNumbers("Server is 192.168.1.1.")
-        assertEquals("Server is one nine two dot one six eight dot one dot one.", ipv4)
+        assertEquals("Server is one nine two, dot one six eight, dot one, dot one.", ipv4)
     }
 
     @Test
@@ -154,5 +154,37 @@ class EnglishG2PTest {
     fun ruleBasedG2PNeverDropsDigits() {
         val phonemes = EnglishG2P.ruleBasedG2P("42")
         assertEquals("fˈɔɹtˈuː", phonemes)
+    }
+
+    @Test
+    fun spellsOutAlphanumericAcronymsLetterByLetterAndDigit() {
+        assertEquals("ˈaɪ pˈiː vˈiː fˈɔɹ", EnglishG2P.wordToIpa("IPv4"))
+        assertEquals("ˈaɪ pˈiː vˈiː sˈɪks", EnglishG2P.wordToIpa("IPv6"))
+        assertEquals("ˈɛm pˈiː θɹˈiː", EnglishG2P.wordToIpa("MP3"))
+        assertEquals("fˈɔɹ kˈeɪ", EnglishG2P.wordToIpa("4K"))
+        assertEquals("θɹˈiː dˈiː", EnglishG2P.wordToIpa("3D"))
+    }
+
+    @Test
+    fun textToIpaPronouncesAlphanumericAcronymsInSentences() {
+        EnglishG2P.setWordForTesting("configure", "kənfˈɪɡjɚ")
+        EnglishG2P.setWordForTesting("and", "ænd")
+        val ipa = EnglishG2P.textToIpa("Configure IPv4 and MP3")
+        assertEquals("kənfˈɪɡjɚ ˈaɪ pˈiː vˈiː fˈɔɹ ænd ˈɛm pˈiː θɹˈiː", ipa)
+    }
+
+    @Test
+    fun ipAddressEmitsPauseTokensBetweenOctets() {
+        val idMap = mapOf(
+            "^" to longArrayOf(1L),
+            "$" to longArrayOf(2L),
+            "_" to longArrayOf(0L),
+            " " to longArrayOf(3L),
+            "," to longArrayOf(18L),
+            "." to longArrayOf(19L),
+        )
+        val tokens = EnglishG2P.textToPhonemeIds("192.168.1.1", idMap)
+        val commaCount = tokens.count { it == 18L }
+        assertEquals("IPv4 must emit comma tokens for 3 octet boundaries", 3, commaCount)
     }
 }

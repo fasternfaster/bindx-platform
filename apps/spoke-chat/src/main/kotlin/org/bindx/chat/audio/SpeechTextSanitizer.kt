@@ -96,8 +96,8 @@ object SpeechTextSanitizer {
     private val arrowTo = Regex("""\s*(?:->|-->|→)\s*""")
     private val arrowFrom = Regex("""\s*(?:<-|<--|←)\s*""")
 
-    // Acronyms (unwrap parentheses so G2P can process the all-caps token cleanly)
-    private val parenthesizedAcronym = Regex("""\(([A-Z]{2,6})\)""")
+    // Acronyms (unwrap parentheses so G2P can process all-caps and alphanumeric tokens cleanly)
+    private val parenthesizedAcronym = Regex("""\(([A-Za-z0-9]{2,8})\)""")
 
     // Engineering & Physics Units
     private val decibelsUnit = Regex("""(?<=\d)\s*dB\b""")
@@ -227,7 +227,7 @@ object SpeechTextSanitizer {
         s = ipv4Address.replace(s) { m ->
             val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
             if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
-                octets.joinToString(" dot ") { octet ->
+                octets.joinToString(", dot ") { octet ->
                     octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
                 }
             } else {
@@ -273,7 +273,10 @@ object SpeechTextSanitizer {
         s = hertzUnit.replace(s, " hertz")
 
         // Stage 3c: Acronym Parentheses Unwrapping (G2P engine handles pronunciation)
-        s = parenthesizedAcronym.replace(s, " $1 ")
+        s = parenthesizedAcronym.replace(s) { m ->
+            val inner = m.groupValues[1]
+            if (isAcronym(inner)) " $inner " else m.value
+        }
 
         // Stage 4: Flow arrows
         s = arrowEquivalent.replace(s, " is equivalent to ")
@@ -312,6 +315,29 @@ object SpeechTextSanitizer {
         if (clean.isEmpty()) return emptyList()
         val parts = sentenceSplit.split(clean).map { it.trim() }.filter { it.isNotBlank() }
         return if (parts.isEmpty()) listOf(clean) else parts
+    }
+
+    internal fun isAcronym(token: String): Boolean {
+        if (token.length < 2) return false
+        if (token.matches(Regex("""^\d+(?:st|nd|rd|th)$""", RegexOption.IGNORE_CASE))) return false
+
+        val hasLetters = token.any { it.isLetter() }
+        val hasDigits = token.any { it.isDigit() }
+        val isAlphaNumeric = token.all { it.isLetterOrDigit() }
+
+        // 1. Mixed alphanumeric tokens: e.g. IPv4, IPv6, MP3, 4K, 3D
+        if (isAlphaNumeric && hasLetters && hasDigits) {
+            return true
+        }
+        // 2. All-caps letter acronyms: e.g. CPP, QFT, GR, VAD
+        if (token.all { it.isLetter() && it.isUpperCase() }) {
+            return true
+        }
+        // 3. Mixed-case letter acronyms: e.g. IPv, QoS, PoC
+        if (token.length in 2..5 && token.all { it.isLetter() } && token.count { it.isUpperCase() } >= 2) {
+            return true
+        }
+        return false
     }
 
     enum class ScriptGroup {

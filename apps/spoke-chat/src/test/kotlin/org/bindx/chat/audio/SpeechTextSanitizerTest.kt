@@ -127,6 +127,13 @@ class SpeechTextSanitizerTest {
     }
 
     @Test
+    fun expandsParenthesizedAlphanumericAcronyms() {
+        val raw = "Protocols include Internet Protocol version 4 (IPv4) and version 6 (IPv6) with audio (MP3) in (4K) and (3D)."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("Protocols include Internet Protocol version 4 IPv4 and version 6 IPv6 with audio MP3 in 4K and 3D.", clean)
+    }
+
+    @Test
     fun expandsKnownTechAcronymsAndUnits() {
         val raw = "LLM with 15dB isolation and 200ms latency on NPU using AI."
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
@@ -202,7 +209,7 @@ class SpeechTextSanitizerTest {
         assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", SpeechTextSanitizer.sanitizeForSpeech(phoneTollFree))
 
         val ipv4 = "Server is 192.168.1.1."
-        assertEquals("Server is one nine two dot one six eight dot one dot one.", SpeechTextSanitizer.sanitizeForSpeech(ipv4))
+        assertEquals("Server is one nine two, dot one six eight, dot one, dot one.", SpeechTextSanitizer.sanitizeForSpeech(ipv4))
 
         val version = "Release 2.4.1."
         assertEquals("Release two dot four dot one.", SpeechTextSanitizer.sanitizeForSpeech(version))

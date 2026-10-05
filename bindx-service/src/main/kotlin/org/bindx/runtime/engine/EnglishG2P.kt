@@ -88,6 +88,52 @@ object EnglishG2P {
             'z' to "zˈiː",
         )
 
+    private val DIGIT_IPA =
+        mapOf(
+            '0' to "zˈɪɹoʊ",
+            '1' to "wˈʌn",
+            '2' to "tˈuː",
+            '3' to "θɹˈiː",
+            '4' to "fˈɔɹ",
+            '5' to "fˈaɪv",
+            '6' to "sˈɪks",
+            '7' to "sˈɛvən",
+            '8' to "ˈeɪt",
+            '9' to "nˈaɪn",
+        )
+
+    private fun charToAcronymIpa(ch: Char): String {
+        return if (ch.isDigit()) {
+            DIGIT_IPA[ch] ?: ch.toString()
+        } else {
+            val lowerCh = ch.lowercaseChar()
+            dictionary[lowerCh.toString()] ?: LETTER_IPA[lowerCh] ?: lowerCh.toString()
+        }
+    }
+
+    internal fun isAcronym(baseWord: String): Boolean {
+        if (baseWord.length < 2) return false
+        if (baseWord.matches(Regex("""^\d+(?:st|nd|rd|th)$""", RegexOption.IGNORE_CASE))) return false
+
+        val hasLetters = baseWord.any { it.isLetter() }
+        val hasDigits = baseWord.any { it.isDigit() }
+        val isAlphaNumeric = baseWord.all { it.isLetterOrDigit() }
+
+        // 1. Mixed alphanumeric tokens: e.g. IPv4, IPv6, MP3, 4K, 3D
+        if (isAlphaNumeric && hasLetters && hasDigits) {
+            return true
+        }
+        // 2. All-caps letter acronyms: e.g. CPP, QFT, GR, VAD
+        if (baseWord.all { it.isLetter() && it.isUpperCase() }) {
+            return true
+        }
+        // 3. Mixed-case letter acronyms: e.g. IPv, QoS, PoC
+        if (baseWord.length in 2..5 && baseWord.all { it.isLetter() } && baseWord.count { it.isUpperCase() } >= 2) {
+            return true
+        }
+        return false
+    }
+
     fun initialize(context: Context) {
         if (isLoaded) return
         synchronized(loadLock) {
@@ -258,18 +304,18 @@ object EnglishG2P {
         // 3. Compound word decomposition fallback (e.g. spacetime -> space-time or space + time)
         findCompoundIpa(lower)?.let { return it }
 
-        // 4. All-caps non-dictionary acronym check:
-        // If word is all-caps and not in the pronunciation dictionary (e.g. "CPP", "QFT", "GR"),
-        // spell it out letter-by-letter. Real words in all-caps (e.g. "ROADMAP", "RAM") are resolved in step 2.
+        // 4. Acronym check (all-caps non-dictionary acronyms and alphanumeric acronyms):
+        // Spells out letter-by-letter and digit-by-digit (e.g. "CPP", "IPv4", "IPv6", "MP3", "4K", "3D").
+        // Real words in all-caps (e.g. "ROADMAP", "RAM") are resolved in step 2.
         val hasPossessive = trimmed.endsWith("'s", ignoreCase = true) || trimmed.endsWith("’s", ignoreCase = true)
         val baseWord = if (hasPossessive) trimmed.dropLast(2) else trimmed
-        val isAllCaps = baseWord.length >= 2 && baseWord.all { it.isLetter() && it.isUpperCase() }
-        if (isAllCaps) {
-            val lettersIpa = baseWord.map { ch ->
-                val lowerCh = ch.lowercaseChar()
-                dictionary[lowerCh.toString()] ?: LETTER_IPA[lowerCh] ?: lowerCh.toString()
-            }.joinToString(" ")
-            return if (hasPossessive) "$lettersIpa s" else lettersIpa
+        if (isAcronym(baseWord)) {
+            val acronymIpa = baseWord.map { charToAcronymIpa(it) }.joinToString(" ")
+            return if (hasPossessive) "$acronymIpa s" else acronymIpa
+        }
+        if (baseWord.length == 1 && baseWord[0].isLetter() && baseWord[0].isUpperCase()) {
+            val letterIpa = charToAcronymIpa(baseWord[0])
+            return if (hasPossessive) "$letterIpa s" else letterIpa
         }
 
         // 5. Fallback to rule-based English G2P
@@ -714,11 +760,11 @@ object EnglishG2P {
             "${g1Words}, ${g2Words}"
         }
 
-        // 2. IPv4 addresses: 192.168.1.1
+        // 2. IPv4 addresses: 192.168.1.1 -> format with comma pauses between octets
         s = ipv4Address.replace(s) { m ->
             val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
             if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
-                octets.joinToString(" dot ") { octet ->
+                octets.joinToString(", dot ") { octet ->
                     octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
                 }
             } else {
@@ -753,8 +799,15 @@ object EnglishG2P {
             "${prefix}${intPart} point $fracWords"
         }
 
-        // 6. Split letter-digit and digit-letter boundaries (e.g. S25 -> S 25)
-        val separated = s.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
+        // 6. Split letter-digit and digit-letter boundaries for non-acronym words, keeping alphanumeric acronyms intact
+        val separated = Regex("""\b[A-Za-z0-9]+\b""").replace(s) { m ->
+            val token = m.value
+            if (isAcronym(token)) {
+                token
+            } else {
+                token.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
+            }
+        }
 
         // 7. Plain integers: < 1 billion (1..9 digits) -> scale words; >= 1 billion (10+ digits) -> digit-by-digit
         return plainInteger.replace(separated) { matchResult ->
