@@ -132,5 +132,38 @@ class SpeechTextSanitizerTest {
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
         assertEquals("L L M with 15 decibels isolation and 200 milliseconds latency on N P U using A I.", clean)
     }
+
+    @Test
+    fun normalizesScientificNotationWithNegativeExponentsAndSuperscripts() {
+        val latex = "The Planck length is approx \$10^{-35}\$ meters."
+        val cleanLatex = SpeechTextSanitizer.sanitizeForSpeech(latex)
+        assertEquals("The Planck length is approx ten to the negative thirty-five meters.", cleanLatex)
+
+        val unicodeSuperscript = "The scale is 10⁻³⁵ meters."
+        val cleanUnicode = SpeechTextSanitizer.sanitizeForSpeech(unicodeSuperscript)
+        assertEquals("The scale is ten to the negative thirty-five meters.", cleanUnicode)
+
+        val coefficient = "Charge is 1.6 \\times 10^{-19} C."
+        val cleanCoeff = SpeechTextSanitizer.sanitizeForSpeech(coefficient)
+        assertEquals("Charge is 1.6 times ten to the negative nineteen C.", cleanCoeff)
+    }
+
+    @Test
+    fun normalizesGeneralNegativePowers() {
+        val raw = "The decay rate is x^{-2} and temperature factor is e^{-5}."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("The decay rate is x to the power of negative two and temperature factor is e to the power of negative five.", clean)
+    }
+
+    @Test
+    fun convertsNumbersToWordsCorrectly() {
+        assertEquals("zero", SpeechTextSanitizer.numberToWords(0))
+        assertEquals("five", SpeechTextSanitizer.numberToWords(5))
+        assertEquals("nineteen", SpeechTextSanitizer.numberToWords(19))
+        assertEquals("thirty-five", SpeechTextSanitizer.numberToWords(35))
+        assertEquals("negative thirty-five", SpeechTextSanitizer.numberToWords(-35))
+        assertEquals("one hundred twenty-three", SpeechTextSanitizer.numberToWords(123))
+    }
 }
+
 

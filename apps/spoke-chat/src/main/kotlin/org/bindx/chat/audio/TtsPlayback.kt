@@ -54,6 +54,10 @@ internal class TtsPlayback(
 
     private val TAG = "SpokeAudioAssistant"
 
+    companion object {
+        internal const val INTER_SENTENCE_PAUSE_MS = 300L
+    }
+
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
     var playbackState: TtsPlaybackState = TtsPlaybackState.IDLE
         private set
@@ -357,6 +361,10 @@ internal class TtsPlayback(
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
                 if (myGeneration != ttsGeneration) return
+                if (played > 0) {
+                    kotlinx.coroutines.delay(INTER_SENTENCE_PAUSE_MS)
+                    if (myGeneration != ttsGeneration) return
+                }
                 when (item) {
                     is PlaybackItem.Audio -> {
                         played++

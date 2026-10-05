@@ -202,8 +202,51 @@ object EnglishG2P {
         // 2. Dictionary lookup
         dictionary[lower]?.let { return it }
 
-        // 3. Fallback to rule-based English G2P
+        // 3. Compound word decomposition fallback (e.g. spacetime -> space-time or space + time)
+        findCompoundIpa(lower)?.let { return it }
+
+        // 4. Fallback to rule-based English G2P
         return ruleBasedG2P(lower)
+    }
+
+    /**
+     * Recursively decomposes compound words (e.g. "spacetime", "wormhole", "timescale")
+     * into dictionary subwords. Supports hyphenated dictionary match, 2-word, and 3+ word compounds.
+     */
+    internal fun findCompoundIpa(word: String, depth: Int = 1, maxDepth: Int = 3): String? {
+        if (word.length < 6 || depth > maxDepth) return null
+
+        for (i in 3..(word.length - 3)) {
+            val head = word.substring(0, i)
+            val tail = word.substring(i)
+
+            // Direct hyphenated match in dictionary (e.g. "space-time")
+            dictionary["$head-$tail"]?.let { return it }
+
+            // If head is a valid word, check tail
+            val headIpa = dictionary[head]
+            if (headIpa != null) {
+                // (a) Tail is a single valid word
+                val tailIpa = dictionary[tail]
+                if (tailIpa != null) {
+                    return "$headIpa ${tailIpa.replace('ˈ', 'ˌ')}"
+                }
+                // (b) Tail decomposes further (3+ word compound: head + mid + end)
+                val tailCompoundIpa = findCompoundIpa(tail, depth + 1, maxDepth)
+                if (tailCompoundIpa != null) {
+                    return "$headIpa ${tailCompoundIpa.replace('ˈ', 'ˌ')}"
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun setWordForTesting(word: String, ipa: String) {
+        dictionary[word] = ipa
+    }
+
+    internal fun clearDictionaryForTesting() {
+        dictionary.clear()
     }
 
     /**

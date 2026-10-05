@@ -53,7 +53,17 @@ object SpeechTextSanitizer {
     private val percent = Regex("""(?<=\d)\s*%""")
     private val ampersand = Regex("""\s*&\s*""")
 
-    // Exponents / Powers
+    // Unicode superscripts
+    private val unicodeSuperscriptMap = mapOf(
+        '⁰' to '0', '¹' to '1', '²' to '2', '³' to '3', '⁴' to '4',
+        '⁵' to '5', '⁶' to '6', '⁷' to '7', '⁸' to '8', '⁹' to '9',
+        '⁺' to '+', '⁻' to '-', '⁽' to '(', '⁾' to ')', 'ⁿ' to 'n', 'ⁱ' to 'i'
+    )
+    private val unicodeSuperscripts = Regex("""[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿⁱ]+""")
+
+    // Exponents / Powers & Scientific Notation
+    private val scientificNotationNegative = Regex("""\b10\s*\^\{?-(\d+)\}?""")
+    private val exponentNegative = Regex("""\^\{?-(\d+)\}?""")
     private val exponentSquared = Regex("""\^\{?2\}?""")
     private val exponentCubed = Regex("""\^\{?3\}?""")
     private val exponentN = Regex("""\^\{?(\d+)\}?""")
@@ -118,6 +128,12 @@ object SpeechTextSanitizer {
         s = bullet.replace(s, "")
         s = numbered.replace(s, "")
 
+        // Stage 1b: Normalize Unicode superscripts to caret notation
+        s = unicodeSuperscripts.replace(s) { m ->
+            val converted = m.value.map { unicodeSuperscriptMap[it] ?: it }.joinToString("")
+            "^{$converted}"
+        }
+
         // Stage 2: Semantic LaTeX unwrapping
         var prev: String
         do {
@@ -139,6 +155,17 @@ object SpeechTextSanitizer {
         s = degree.replace(s, " degrees ")
         s = percent.replace(s, " percent")
         s = ampersand.replace(s, " and ")
+
+        // Scientific notation: 10^{-35} or 10^-35 -> "ten to the negative thirty-five"
+        s = scientificNotationNegative.replace(s) { m ->
+            val exp = m.groupValues[1].toLongOrNull()
+            if (exp != null) " ten to the negative ${numberToWords(exp)} " else m.value
+        }
+        // General negative powers: x^{-2} -> "x to the power of negative two"
+        s = exponentNegative.replace(s) { m ->
+            val exp = m.groupValues[1].toLongOrNull()
+            if (exp != null) " to the power of negative ${numberToWords(exp)} " else m.value
+        }
         s = exponentSquared.replace(s, " squared")
         s = exponentCubed.replace(s, " cubed")
         s = exponentN.replace(s, " to the power of $1")
@@ -199,5 +226,21 @@ object SpeechTextSanitizer {
         if (clean.isEmpty()) return emptyList()
         val parts = sentenceSplit.split(clean).map { it.trim() }.filter { it.isNotBlank() }
         return if (parts.isEmpty()) listOf(clean) else parts
+    }
+
+    internal fun numberToWords(n: Long): String {
+        if (n < 0) return "negative " + numberToWords(-n)
+        val units = arrayOf(
+            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"
+        )
+        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+        return when {
+            n < 20 -> units[n.toInt()]
+            n < 100 -> tens[(n / 10).toInt()] + (if (n % 10 != 0L) "-" + units[(n % 10).toInt()] else "")
+            n < 1000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
+            n < 1000000 -> numberToWords(n / 1000) + " thousand" + (if (n % 1000 != 0L) " " + numberToWords(n % 1000) else "")
+            else -> n.toString()
+        }
     }
 }

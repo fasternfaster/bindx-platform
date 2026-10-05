@@ -27,4 +27,10 @@ class TtsPlaybackTest {
         }
         assertEquals("Sentence two. Sentence three.", rest.toString())
     }
+
+    @Test
+    fun interSentencePauseWithinTargetRange() {
+        assertTrue(TtsPlayback.INTER_SENTENCE_PAUSE_MS in 250L..350L)
+        assertEquals(300L, TtsPlayback.INTER_SENTENCE_PAUSE_MS)
+    }
 }
