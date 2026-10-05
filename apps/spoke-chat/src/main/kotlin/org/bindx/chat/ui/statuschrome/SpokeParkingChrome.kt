@@ -66,9 +66,10 @@ fun resolveSpokeParkingTarget(
         isListening -> SpokeParkingTarget(ParkingModality.STT, ModelChromeStatus.GENERATING)
         ttsPlaybackState == TtsPlaybackState.LOADING ->
             SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.LOADING_WEIGHTS)
-        ttsPlaybackState == TtsPlaybackState.PLAYING ||
-            ttsPlaybackState == TtsPlaybackState.PAUSED ->
+        ttsPlaybackState == TtsPlaybackState.PLAYING ->
             SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.GENERATING)
+        ttsPlaybackState == TtsPlaybackState.PAUSED ->
+            SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.IDLE)
         isLoadingModels ->
             SpokeParkingTarget(
                 ParkingModality.TEXT,

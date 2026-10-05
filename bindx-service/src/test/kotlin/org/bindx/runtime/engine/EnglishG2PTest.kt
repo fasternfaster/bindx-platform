@@ -59,4 +59,37 @@ class EnglishG2PTest {
         val result = EnglishG2P.findCompoundIpa("xyznonexistent")
         assertNull(result)
     }
+
+    @Test
+    fun colonEmitsPauseTokensInTextToPhonemeIds() {
+        val idMap = mapOf(
+            "^" to longArrayOf(1L),
+            "$" to longArrayOf(2L),
+            "_" to longArrayOf(0L),
+            " " to longArrayOf(3L),
+            ":" to longArrayOf(17L),
+            "a" to longArrayOf(10L),
+        )
+        // ":" should emit the colon token (if in idMap) AND 2 pause tokens (spaceId + padId)
+        val tokens = EnglishG2P.textToPhonemeIds("a:", idMap)
+        // Check that spaceId (3L) is emitted for pause
+        val spaceCount = tokens.count { it == 3L }
+        org.junit.Assert.assertTrue("Colon must emit pause spaces", spaceCount >= 2)
+    }
+
+    @Test
+    fun normalizesLargeNumbersToScaleWords() {
+        val result = EnglishG2P.normalizeNumbers("100,000,000,000,000")
+        assertEquals("one hundred trillion", result)
+
+        val uncomma = EnglishG2P.normalizeNumbers("5000000000")
+        assertEquals("five billion", uncomma)
+    }
+
+    @Test
+    fun normalizesDecimalsToSpokenWords() {
+        assertEquals("five point three", EnglishG2P.normalizeNumbers("5.3"))
+        assertEquals("zero point zero five", EnglishG2P.normalizeNumbers("0.05"))
+        assertEquals("negative five point three", EnglishG2P.normalizeNumbers("-5.3"))
+    }
 }

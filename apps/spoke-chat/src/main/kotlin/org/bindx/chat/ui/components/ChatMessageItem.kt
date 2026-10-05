@@ -356,7 +356,8 @@ fun ChatMessageItem(
                         val answer = speakableTranscriptText(node.text)
                         if (isThinkingExpanded && !node.thinkingText.isNullOrBlank()) {
                             val thinking = speakableTranscriptText(node.thinkingText!!)
-                            if (thinking.isNotBlank()) "Thinking process. $thinking. Answer. $answer" else answer
+                            val cleanThinking = thinking.replace(Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*"""), "").trim()
+                            if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
                         } else {
                             answer
                         }

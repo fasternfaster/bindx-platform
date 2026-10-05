@@ -145,7 +145,55 @@ class SpeechTextSanitizerTest {
 
         val coefficient = "Charge is 1.6 \\times 10^{-19} C."
         val cleanCoeff = SpeechTextSanitizer.sanitizeForSpeech(coefficient)
-        assertEquals("Charge is 1.6 times ten to the negative nineteen C.", cleanCoeff)
+        assertEquals("Charge is one point six times ten to the negative nineteen C.", cleanCoeff)
+    }
+
+    @Test
+    fun normalizesScientificNotationMultiplicationAndPowersWithoutSquaredCollision() {
+        // "5.3 x10^22" and "5.3 x 10^-22"
+        val raw1 = "5.3 x10^22"
+        val clean1 = SpeechTextSanitizer.sanitizeForSpeech(raw1)
+        assertEquals("five point three times ten to the twenty-two", clean1)
+        assertFalse(clean1.contains("squared 2"))
+        assertFalse(clean1.contains("squared"))
+
+        val raw2 = "5.3 x 10^-22"
+        val clean2 = SpeechTextSanitizer.sanitizeForSpeech(raw2)
+        assertEquals("five point three times ten to the negative twenty-two", clean2)
+
+        val raw3 = "The value is 10^22 meters."
+        val clean3 = SpeechTextSanitizer.sanitizeForSpeech(raw3)
+        assertEquals("The value is ten to the twenty-two meters.", clean3)
+        assertFalse(clean3.contains("squared"))
+    }
+
+    @Test
+    fun normalizesLargeNumbersWithScaleWords() {
+        val withCommas = "100,000,000,000,000"
+        assertEquals("one hundred trillion", SpeechTextSanitizer.sanitizeForSpeech(withCommas))
+
+        val withoutCommas = "100000000000000"
+        assertEquals("one hundred trillion", SpeechTextSanitizer.sanitizeForSpeech(withoutCommas))
+
+        val billion = "5,000,000,000"
+        assertEquals("five billion", SpeechTextSanitizer.sanitizeForSpeech(billion))
+    }
+
+    @Test
+    fun normalizesDecimalsToSpokenWords() {
+        assertEquals("five point three", SpeechTextSanitizer.sanitizeForSpeech("5.3"))
+        assertEquals("zero point zero five", SpeechTextSanitizer.sanitizeForSpeech("0.05"))
+        assertEquals("negative five point three", SpeechTextSanitizer.sanitizeForSpeech("-5.3"))
+    }
+
+    @Test
+    fun treatsLinebreaksAsPauseBoundariesSoSequentialLinesDoNotCollide() {
+        val multiline = "5.3 x10^22\n5.3 x 10^-22"
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(multiline)
+        val sentences = SpeechTextSanitizer.splitSentences(clean)
+        assertEquals(2, sentences.size)
+        assertEquals("five point three times ten to the twenty-two.", sentences[0])
+        assertEquals("five point three times ten to the negative twenty-two", sentences[1])
     }
 
     @Test

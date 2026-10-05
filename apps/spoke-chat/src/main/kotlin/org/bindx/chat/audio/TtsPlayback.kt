@@ -409,7 +409,7 @@ internal class TtsPlayback(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
         val last = trimmed.last()
-        return last == '.' || last == '?' || last == '!' || last == '…' || last == '。' || last == '！' || last == '？'
+        return last == '.' || last == '?' || last == '!' || last == '…' || last == '。' || last == '！' || last == '？' || last == ':' || last == ';'
     }
 
     private suspend fun speakChunkWithPlatformTtsAndAwait(text: String, generation: Long) {

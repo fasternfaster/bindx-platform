@@ -124,12 +124,30 @@ object EnglishG2P {
         for (ch in ipaString) {
             val key = ch.toString()
             when {
-                idMap.containsKey(key) -> {
-                    emitIds(idMap.getValue(key))
-                }
-
                 ch == ' ' -> {
                     emitPause(1)
+                }
+
+                // Intra-WAV pauses only. Inter-sentence dead air must not come from OrtSession reload.
+                // Tuned ~400–600ms period / ~150–300ms comma (see docs/STREAMING_TTS.md).
+                ch == '.' || ch == '?' || ch == '!' -> {
+                    idMap[key]?.let { emitIds(it) }
+                    emitPause(3)
+                }
+
+                ch == ';' || ch == ':' -> {
+                    idMap[key]?.let { emitIds(it) }
+                    emitPause(2)
+                }
+
+                ch == ',' -> {
+                    idMap[key]?.let { emitIds(it) }
+                    emitPause(2)
+                }
+
+                ch == '\u2026' || ch == '\u2014' || ch == '-' -> {
+                    idMap[key]?.let { emitIds(it) }
+                    emitPause(2)
                 }
 
                 // Stress marks: use map entry if present; otherwise drop (phonemes already chosen)
@@ -137,22 +155,8 @@ object EnglishG2P {
                     idMap[key]?.let { emitIds(it) }
                 }
 
-                // Intra-WAV pauses only. Inter-sentence dead air must not come from OrtSession reload.
-                // Tuned ~400–600ms period / ~150–300ms comma (see docs/STREAMING_TTS.md).
-                ch == '.' || ch == '?' || ch == '!' -> {
-                    emitPause(3)
-                }
-
-                ch == ';' || ch == ':' -> {
-                    emitPause(2)
-                }
-
-                ch == ',' -> {
-                    emitPause(2)
-                }
-
-                ch == '\u2026' || ch == '\u2014' || ch == '-' -> {
-                    emitPause(2)
+                idMap.containsKey(key) -> {
+                    emitIds(idMap.getValue(key))
                 }
 
                 else -> {
@@ -514,18 +518,40 @@ object EnglishG2P {
 
     private fun isPunctuation(str: String): Boolean = str.length == 1 && str[0] in listOf('.', ',', '!', '?', ';', ':')
 
-    private fun normalizeNumbers(text: String): String {
-        // First split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
-        val separated = text.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
+    private val decimalDigitWords = arrayOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
+    )
+
+    internal fun normalizeNumbers(text: String): String {
+        // Strip commas in formatted numbers: 100,000,000,000,000 -> 100000000000000
+        var s = text.replace(Regex("""(?<=\d),(?=\d)"""), "")
+        // Normalize decimals: 5.3 -> "five point three", -5.3 -> "negative five point three"
+        s = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""").replace(s) { m ->
+            val isNegative = m.value.startsWith("-") || m.value.startsWith("−")
+            val cleanVal = m.value.removePrefix("-").removePrefix("−")
+            val parts = cleanVal.split('.')
+            if (parts.size != 2) return@replace m.value
+            val intPart = parts[0].toLongOrNull() ?: return@replace m.value
+            val fracWords = parts[1].map { ch ->
+                if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
+            }.joinToString(" ")
+            val prefix = if (isNegative) "negative " else ""
+            "${prefix}${numberToWords(intPart)} point $fracWords"
+        }
+        // Split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
+        val separated = s.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
         return separated.replace(Regex("\\b(\\d+)\\b")) { matchResult ->
             val num = matchResult.value.toLongOrNull() ?: return@replace matchResult.value
             numberToWords(num)
         }
     }
 
-    private fun numberToWords(n: Long): String {
+    internal fun numberToWords(n: Long): String {
         if (n == 0L) return "zero"
-        if (n < 0L) return "minus " + numberToWords(-n)
+        if (n < 0L) {
+            if (n == Long.MIN_VALUE) return "negative nine quintillion"
+            return "negative " + numberToWords(-n)
+        }
 
         val units =
             arrayOf(
@@ -558,7 +584,10 @@ object EnglishG2P {
             n < 1000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
             n < 1000000 -> numberToWords(n / 1000) + " thousand" + (if (n % 1000 != 0L) " " + numberToWords(n % 1000) else "")
             n < 1000000000 -> numberToWords(n / 1000000) + " million" + (if (n % 1000000 != 0L) " " + numberToWords(n % 1000000) else "")
-            else -> n.toString()
+            n < 1000000000000L -> numberToWords(n / 1000000000L) + " billion" + (if (n % 1000000000L != 0L) " " + numberToWords(n % 1000000000L) else "")
+            n < 1000000000000000L -> numberToWords(n / 1000000000000L) + " trillion" + (if (n % 1000000000000L != 0L) " " + numberToWords(n % 1000000000000L) else "")
+            n < 1000000000000000000L -> numberToWords(n / 1000000000000000L) + " quadrillion" + (if (n % 1000000000000000L != 0L) " " + numberToWords(n % 1000000000000000L) else "")
+            else -> numberToWords(n / 1000000000000000000L) + " quintillion" + (if (n % 1000000000000000000L != 0L) " " + numberToWords(n % 1000000000000000000L) else "")
         }
     }
 }

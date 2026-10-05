@@ -48,7 +48,9 @@ object SpeechTextSanitizer {
     private val lessOrEqual = Regex("""(?:\s*\\leq\b|\s*\\le\b|\s*≤|\s*<=)""")
     private val greaterOrEqual = Regex("""(?:\s*\\geq\b|\s*\\ge\b|\s*≥|\s*>=)""")
     private val plusMinus = Regex("""(?:\s*\\pm\b|\s*\\mp\b|\s*±)""")
-    private val times = Regex("""(?:\s*\\times\b|\s*\\cdot\b|\s*×|\s*·)""")
+    private val times = Regex("""(?:\s*\\times\b|\s*\\cdot\b|\s*×|\s*·|(?<=\d)\s+[xX]\s+(?=\d))""")
+    private val timesBeforePower =
+        Regex("""(?<=\d)\s*(?:[xX]|\*|\\times\b|\\cdot\b|[×·])\s*(?=10\s*\^)""")
     private val degree = Regex("""(?:\s*\\degree\b|\s*\^\\circ\b|°)""")
     private val percent = Regex("""(?<=\d)\s*%""")
     private val ampersand = Regex("""\s*&\s*""")
@@ -62,11 +64,19 @@ object SpeechTextSanitizer {
     private val unicodeSuperscripts = Regex("""[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿⁱ]+""")
 
     // Exponents / Powers & Scientific Notation
-    private val scientificNotationNegative = Regex("""\b10\s*\^\{?-(\d+)\}?""")
+    private val scientificNotationPower = Regex("""\b10\s*\^\{?([+-]?\d+)\}?""")
     private val exponentNegative = Regex("""\^\{?-(\d+)\}?""")
-    private val exponentSquared = Regex("""\^\{?2\}?""")
-    private val exponentCubed = Regex("""\^\{?3\}?""")
+    private val exponentSquared = Regex("""\^\{?2\}?(?!\d)""")
+    private val exponentCubed = Regex("""\^\{?3\}?(?!\d)""")
     private val exponentN = Regex("""\^\{?(\d+)\}?""")
+
+    // Decimals & Large Numbers
+    private val commaNumber = Regex("""\b\d{1,3}(?:,\d{3})+\b""")
+    private val largeInteger = Regex("""\b\d{7,19}\b""")
+    private val decimalNumber = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""")
+    private val decimalDigitWords = arrayOf(
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
+    )
 
     // Greek letters
     private val greekLetters =
@@ -102,7 +112,7 @@ object SpeechTextSanitizer {
     // Markdown syntax chars and lingering brackets/escapes to strip
     private val mdDecor = Regex("""[*_~>`#|$\\{}]""")
     private val multiSpace = Regex("\\s{2,}")
-    private val sentenceSplit = Regex("(?<=[.!?])\\s+")
+    private val sentenceSplit = Regex("(?<=[.!?])\\s+|\\r?\\n+")
 
     /** Model echo / chat-template role labels that must never be spoken. */
     private val rolePrefix =
@@ -151,15 +161,23 @@ object SpeechTextSanitizer {
         s = lessOrEqual.replace(s, " is less than or equal to ")
         s = greaterOrEqual.replace(s, " is greater than or equal to ")
         s = plusMinus.replace(s, " plus or minus ")
+        s = timesBeforePower.replace(s, " times ")
         s = times.replace(s, " times ")
         s = degree.replace(s, " degrees ")
         s = percent.replace(s, " percent")
         s = ampersand.replace(s, " and ")
 
-        // Scientific notation: 10^{-35} or 10^-35 -> "ten to the negative thirty-five"
-        s = scientificNotationNegative.replace(s) { m ->
+        // Base-10 scientific notation powers: 10^{22} -> "ten to the twenty-two", 10^{-35} -> "ten to the negative thirty-five"
+        s = scientificNotationPower.replace(s) { m ->
             val exp = m.groupValues[1].toLongOrNull()
-            if (exp != null) " ten to the negative ${numberToWords(exp)} " else m.value
+            if (exp == null) {
+                m.value
+            } else when {
+                exp < 0 -> " ten to the negative ${numberToWords(-exp)} "
+                exp == 2L -> " ten squared "
+                exp == 3L -> " ten cubed "
+                else -> " ten to the ${numberToWords(exp)} "
+            }
         }
         // General negative powers: x^{-2} -> "x to the power of negative two"
         s = exponentNegative.replace(s) { m ->
@@ -168,8 +186,35 @@ object SpeechTextSanitizer {
         }
         s = exponentSquared.replace(s, " squared")
         s = exponentCubed.replace(s, " cubed")
-        s = exponentN.replace(s, " to the power of $1")
+        s = exponentN.replace(s) { m ->
+            val exp = m.groupValues[1].toLongOrNull()
+            if (exp != null) " to the power of ${numberToWords(exp)}" else " to the power of ${m.groupValues[1]}"
+        }
         s = greekLetters.replace(s, " $1 ")
+
+        // Stage 3a: Large Numbers & Decimals to Spoken Words
+        s = commaNumber.replace(s) { m ->
+            val uncomma = m.value.replace(",", "")
+            val num = uncomma.toLongOrNull()
+            if (num != null) numberToWords(num) else m.value
+        }
+        s = largeInteger.replace(s) { m ->
+            val num = m.value.toLongOrNull()
+            if (num != null) numberToWords(num) else m.value
+        }
+        s = decimalNumber.replace(s) { m ->
+            val isNegative = m.value.startsWith("-") || m.value.startsWith("−")
+            val cleanVal = m.value.removePrefix("-").removePrefix("−")
+            val parts = cleanVal.split('.')
+            if (parts.size != 2) return@replace m.value
+            val intPart = parts[0].toLongOrNull() ?: return@replace m.value
+            val fracPart = parts[1]
+            val fracWords = fracPart.map { ch ->
+                if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
+            }.joinToString(" ")
+            val prefix = if (isNegative) "negative " else ""
+            "${prefix}${numberToWords(intPart)} point $fracWords"
+        }
 
         // Stage 3b: Units to Spoken Words
         s = decibelsUnit.replace(s, " decibels")
@@ -206,7 +251,11 @@ object SpeechTextSanitizer {
         s = mdDecor.replace(s, "")
 
         // Stage 6: Spoken prose normalization
-        s = s.replace('\r', ' ').replace('\n', ' ')
+        // Treat linebreaks as pause boundaries so sequential lines pause naturally without colliding numbers
+        s = s.replace("\r\n", "\n").replace('\r', '\n')
+        s = Regex("""[ \t]+\n""").replace(s, "\n")
+        s = Regex("""(?<=[^.!?…:;,])\n+""").replace(s, ".\n")
+        s = s.replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
         s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")
 
@@ -403,18 +452,26 @@ object SpeechTextSanitizer {
     }
 
     internal fun numberToWords(n: Long): String {
-        if (n < 0) return "negative " + numberToWords(-n)
+        if (n == 0L) return "zero"
+        if (n < 0L) {
+            if (n == Long.MIN_VALUE) return "negative nine quintillion"
+            return "negative " + numberToWords(-n)
+        }
         val units = arrayOf(
-            "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+            "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
             "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"
         )
         val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
         return when {
             n < 20 -> units[n.toInt()]
             n < 100 -> tens[(n / 10).toInt()] + (if (n % 10 != 0L) "-" + units[(n % 10).toInt()] else "")
-            n < 1000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
-            n < 1000000 -> numberToWords(n / 1000) + " thousand" + (if (n % 1000 != 0L) " " + numberToWords(n % 1000) else "")
-            else -> n.toString()
+            n < 1_000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
+            n < 1_000_000 -> numberToWords(n / 1_000) + " thousand" + (if (n % 1_000 != 0L) " " + numberToWords(n % 1_000) else "")
+            n < 1_000_000_000 -> numberToWords(n / 1_000_000) + " million" + (if (n % 1_000_000 != 0L) " " + numberToWords(n % 1_000_000) else "")
+            n < 1_000_000_000_000L -> numberToWords(n / 1_000_000_000L) + " billion" + (if (n % 1_000_000_000L != 0L) " " + numberToWords(n % 1_000_000_000L) else "")
+            n < 1_000_000_000_000_000L -> numberToWords(n / 1_000_000_000_000L) + " trillion" + (if (n % 1_000_000_000_000L != 0L) " " + numberToWords(n % 1_000_000_000_000L) else "")
+            n < 1_000_000_000_000_000_000L -> numberToWords(n / 1_000_000_000_000_000L) + " quadrillion" + (if (n % 1_000_000_000_000_000L != 0L) " " + numberToWords(n % 1_000_000_000_000_000L) else "")
+            else -> numberToWords(n / 1_000_000_000_000_000_000L) + " quintillion" + (if (n % 1_000_000_000_000_000_000L != 0L) " " + numberToWords(n % 1_000_000_000_000_000_000L) else "")
         }
     }
 }

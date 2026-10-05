@@ -96,6 +96,33 @@ class HubParkingStatusTest {
         )
     }
 
+    @Test
+    fun ttsPaused_setsStatusToIdle() {
+        val targetPaused = resolveSpokeParkingTarget(
+            hubConnected = true,
+            currentModelName = "Qwen",
+            selectedTextModel = null,
+            isGenerating = false,
+            isLoadingModels = false,
+            isListening = false,
+            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.PAUSED,
+        )
+        assertEquals(ParkingModality.TTS, targetPaused?.modality)
+        assertEquals(ModelChromeStatus.IDLE, targetPaused?.status)
+
+        val targetPlaying = resolveSpokeParkingTarget(
+            hubConnected = true,
+            currentModelName = "Qwen",
+            selectedTextModel = null,
+            isGenerating = false,
+            isLoadingModels = false,
+            isListening = false,
+            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.PLAYING,
+        )
+        assertEquals(ParkingModality.TTS, targetPlaying?.modality)
+        assertEquals(ModelChromeStatus.GENERATING, targetPlaying?.status)
+    }
+
     private fun hub(code: Int, modality: String, from: String, to: String) = HubParkingStatus(
         code = code,
         modality = modality,
