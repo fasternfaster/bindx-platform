@@ -102,5 +102,19 @@ class PiperTtsEngineConfigTest {
         assertFalse(clean.contains("#"))
         assertTrue(clean.contains("Hello"))
         assertTrue(clean.contains("world"))
+        assertTrue(clean.contains("a, b."))
+        assertTrue(clean.contains("1, 2."))
+    }
+
+    @Test
+    fun sanitizeForSpeech_formatsMarkdownTableRowsRowByRow() {
+        val raw =
+            """
+            | Col A | Col B |
+            |---|---|
+            | Row 1 Val A | Row 1 Val B |
+            """.trimIndent()
+        val clean = PiperTtsEngine.sanitizeForSpeech(raw)
+        assertEquals("Col A, Col B. Row 1 Val A, Row 1 Val B.", clean)
     }
 }

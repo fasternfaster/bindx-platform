@@ -130,8 +130,23 @@ object SpeechTextSanitizer {
         s = dataUri.replace(s, " ")
         s = codeFence.replace(s, " ")
         s = imageMd.replace(s, " ")
-        s = tableRow.replace(s, " ")
-        s = tableSep.replace(s, " ")
+        // Format markdown tables row-by-row into comma-separated cells with period row endings
+        s = tableRow.replace(s) { m ->
+            val line = m.value.trim()
+            val rawCells = line.removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|"""))
+            val cells = rawCells.map { it.trim().replace("\\|", "|") }.filter { it.isNotEmpty() }
+            if (cells.isEmpty() || cells.all { cell -> cell.all { it == '-' || it == ':' } }) {
+                ""
+            } else {
+                val rowText = cells.joinToString(", ").trimEnd(',', ';')
+                if (rowText.endsWith(".") || rowText.endsWith("!") || rowText.endsWith("?")) {
+                    rowText
+                } else {
+                    "$rowText."
+                }
+            }
+        }
+        s = tableSep.replace(s, "")
         s = heading.replace(s, "")
         s = bullet.replace(s, "")
         s = numbered.replace(s, "")
@@ -276,7 +291,7 @@ object SpeechTextSanitizer {
         // Treat linebreaks as pause boundaries so sequential lines pause naturally without colliding numbers
         s = s.replace("\r\n", "\n").replace('\r', '\n')
         s = Regex("""[ \t]+\n""").replace(s, "\n")
-        s = Regex("""(?<=[^.!?…:;,])\n+""").replace(s, ".\n")
+        s = Regex("""(?<=[^.!?…:;,\s])\n+""").replace(s, ".\n")
         s = s.replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
         s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")

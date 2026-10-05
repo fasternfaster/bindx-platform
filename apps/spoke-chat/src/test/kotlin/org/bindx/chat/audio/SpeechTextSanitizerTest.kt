@@ -315,6 +315,42 @@ class SpeechTextSanitizerTest {
         assertEquals("which means world.", chunks[3])
         assertEquals("Спасибо.", chunks[4])
     }
+
+    @Test
+    fun formatsMarkdownTableRowsRowByRowWithCommasAndPeriods() {
+        val raw =
+            """
+            | Col A | Col B |
+            |---|---|
+            | Row 1 Val A | Row 1 Val B |
+            """.trimIndent()
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("Col A, Col B. Row 1 Val A, Row 1 Val B.", clean)
+
+        val sentences = SpeechTextSanitizer.splitSentences(clean)
+        assertEquals(2, sentences.size)
+        assertEquals("Col A, Col B.", sentences[0])
+        assertEquals("Row 1 Val A, Row 1 Val B.", sentences[1])
+    }
+
+    @Test
+    fun handlesTablesWithAlignedDelimitersFormattingAndEscapedPipes() {
+        val raw =
+            """
+            Here is the comparison:
+            | Feature | **Status** | Formula |
+            | :--- | :---: | ---: |
+            | Audio | Supported | a \| b |
+            | Video | In Progress | $10^{22}$ |
+            """.trimIndent()
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertTrue(clean.startsWith("Here is the comparison:"))
+        assertTrue(clean.contains("Feature, Status, Formula."))
+        assertTrue(clean.contains("Audio, Supported, a b."))
+        assertTrue(clean.contains("Video, In Progress, ten to the twenty-two."))
+        assertFalse(clean.contains("---"))
+        assertFalse(clean.contains(":---"))
+    }
 }
 
 

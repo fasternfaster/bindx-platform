@@ -55,7 +55,21 @@ class PiperTtsEngine(
             s = s.replace(Regex("`([^`]+)`"), " $1 ")
             s = s.replace(Regex("!\\[[^\\]]*\\]\\([^)]*\\)"), " ")
             s = s.replace(Regex("\\[([^\\]]+)\\]\\([^)]*\\)"), " $1 ")
-            s = s.replace(Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE), " ")
+            s = s.replace(Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE)) { m ->
+                val line = m.value.trim()
+                val rawCells = line.removePrefix("|").removeSuffix("|").split(Regex("""(?<!\\)\|"""))
+                val cells = rawCells.map { it.trim().replace("\\|", "|") }.filter { it.isNotEmpty() }
+                if (cells.isEmpty() || cells.all { cell -> cell.all { it == '-' || it == ':' } }) {
+                    ""
+                } else {
+                    val rowText = cells.joinToString(", ").trimEnd(',', ';')
+                    if (rowText.endsWith(".") || rowText.endsWith("!") || rowText.endsWith("?")) {
+                        rowText
+                    } else {
+                        "$rowText."
+                    }
+                }
+            }
             s = s.replace(Regex("^\\s*[-|:\\s]{3,}\\s*$", RegexOption.MULTILINE), " ")
             s = s.replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
             s = s.replace(Regex("^\\s*[-*+]\\s+", RegexOption.MULTILINE), "")
