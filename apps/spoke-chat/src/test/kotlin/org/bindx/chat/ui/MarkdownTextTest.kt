@@ -66,4 +66,27 @@ class MarkdownTextTest {
         assertEquals(14.5.sp, h3Size)
         assertEquals(Color(0xFFECEFF1), h3Color)
     }
+
+    @Test
+    fun parseMarkdownBlocksParsesTable() {
+        val blocks = parseMarkdownBlocks("| A | B |\n|:--- |:--- |\n| 1 | **x** |\n| 2 | y |\nafter")
+        val t = blocks[0] as MarkdownBlock.Table
+        assertEquals(listOf("A", "B"), t.header)
+        assertEquals(listOf(listOf("1", "**x**"), listOf("2", "y")), t.rows)
+        assertTrue(blocks[1] is MarkdownBlock.Paragraph)
+    }
+
+    @Test
+    fun formatSymbolsUnwrapsBracesAndSubscripts() {
+        assertEquals("eⁱπ", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("e^{i\\pi}", math = true))
+        assertEquals("H₂O", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("H_2O", math = true))
+        assertEquals("snake_case", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("snake_case"))
+    }
+
+    @Test
+    fun inlineMathInsideBoldHasNoDollarSigns() {
+        val s = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("**\$5.3\$** and **\$\\times 10\$:**", Color.White)
+        assertEquals("5.3 and × 10:", s.text)
+    }
 }
+

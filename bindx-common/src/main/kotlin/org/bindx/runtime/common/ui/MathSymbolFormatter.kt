@@ -21,6 +21,15 @@ object MathSymbolFormatter {
         '+' to '⁺', '-' to '⁻', '(' to '⁽', ')' to '⁾', 'n' to 'ⁿ', 'i' to 'ⁱ'
     )
 
+    private val subscriptMap = mapOf(
+        '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+        '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+        '+' to '₊', '-' to '₋', '(' to '₍', ')' to '₎',
+        'a' to 'ₐ', 'e' to 'ₑ', 'h' to 'ₕ', 'i' to 'ᵢ', 'j' to 'ⱼ', 'k' to 'ₖ', 'l' to 'ₗ',
+        'm' to 'ₘ', 'n' to 'ₙ', 'o' to 'ₒ', 'p' to 'ₚ', 'r' to 'ᵣ', 's' to 'ₛ', 't' to 'ₜ',
+        'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ'
+    )
+
     private val symbolReplacements = listOf(
         Regex("""\\times\b""") to "×",
         Regex("""\\cdot\b""") to "·",
@@ -57,23 +66,66 @@ object MathSymbolFormatter {
         Regex("""\\phi\b""") to "φ",
         Regex("""\\omega\b""") to "ω",
         Regex("""\\Omega\b""") to "Ω",
+        // Additional operators and logic glyphs
+        Regex("""\\div\b""") to "÷",
+        Regex("""\\equiv\b""") to "≡",
+        Regex("""\\sim\b""") to "∼",
+        Regex("""\\propto\b""") to "∝",
+        Regex("""\\ll\b""") to "≪",
+        Regex("""\\gg\b""") to "≫",
+        Regex("""\\sum\b""") to "∑",
+        Regex("""\\prod\b""") to "∏",
+        Regex("""\\int\b""") to "∫",
+        Regex("""\\partial\b""") to "∂",
+        Regex("""\\nabla\b""") to "∇",
+        Regex("""\\in\b""") to "∈",
+        Regex("""\\notin\b""") to "∉",
+        Regex("""\\subset\b""") to "⊂",
+        Regex("""\\cup\b""") to "∪",
+        Regex("""\\cap\b""") to "∩",
+        Regex("""\\forall\b""") to "∀",
+        Regex("""\\exists\b""") to "∃",
+        Regex("""\\neg\b|\\lnot\b""") to "¬",
+        Regex("""\\land\b|\\wedge\b""") to "∧",
+        Regex("""\\lor\b|\\vee\b""") to "∨",
+        Regex("""\\hbar\b""") to "ℏ",
+        Regex("""\\rho\b""") to "ρ",
+        Regex("""\\psi\b""") to "ψ",
+        Regex("""\\Sigma\b""") to "Σ",
+        Regex("""\\Phi\b""") to "Φ",
+        Regex("""\\Psi\b""") to "Ψ",
+        Regex("""\\left\b|\\right\b""") to "",
         // LaTeX text styling wrappers inside math
         Regex("""\\(?:text|mathrm|mathbf|mathit|textbf|textit)\{([^{}]+)\}""") to "$1",
     )
 
-    private val exponentRegex = Regex("""\^\{?([0-9+\-()ni]+)\}?""")
+    private val bracedExponentRegex = Regex("""\^\{([^{}]*)\}""")
+    private val exponentRegex = Regex("""\^([0-9+\-()ni]+)""")
+    private val bracedSubscriptRegex = Regex("""_\{([^{}]*)\}""")
+    private val subscriptRegex = Regex("""(?<=[A-Za-z0-9\])}])_([0-9a-z])""")
 
     /**
-     * Converts common LaTeX symbols and superscripts in [raw] to clean Unicode characters.
+     * Converts common LaTeX symbols, superscripts and (when [math] is true) subscripts in [raw]
+     * to clean Unicode characters. Subscripts are math-only so snake_case prose is untouched.
      */
-    fun formatSymbols(raw: String): String {
+    fun formatSymbols(raw: String, math: Boolean = false): String {
         var s = raw
         for ((regex, rep) in symbolReplacements) {
             s = regex.replace(s, rep)
         }
+        s = bracedExponentRegex.replace(s) { match ->
+            match.groupValues[1].map { superscriptMap[it] ?: it }.joinToString("")
+        }
         s = exponentRegex.replace(s) { match ->
-            val content = match.groupValues[1]
-            content.map { superscriptMap[it] ?: it }.joinToString("")
+            match.groupValues[1].map { superscriptMap[it] ?: it }.joinToString("")
+        }
+        if (math) {
+            s = bracedSubscriptRegex.replace(s) { match ->
+                match.groupValues[1].map { subscriptMap[it] ?: it }.joinToString("")
+            }
+            s = subscriptRegex.replace(s) { match ->
+                (subscriptMap[match.groupValues[1][0]] ?: match.groupValues[1][0]).toString()
+            }
         }
         return s
     }
@@ -106,7 +158,7 @@ object MathSymbolFormatter {
             when {
                 // $$block math$$
                 v.startsWith("$$") && v.endsWith("$$") && v.length > 4 -> {
-                    val inner = formatSymbols(match.groupValues[2])
+                    val inner = formatSymbols(match.groupValues[2], math = true)
                     pushStyle(
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
@@ -121,7 +173,7 @@ object MathSymbolFormatter {
 
                 // $inline math$
                 v.startsWith("$") && v.endsWith("$") && v.length > 2 && !v.startsWith("$$") -> {
-                    val inner = formatSymbols(match.groupValues[4])
+                    val inner = formatSymbols(match.groupValues[4], math = true)
                     pushStyle(
                         SpanStyle(
                             fontStyle = FontStyle.Italic,
@@ -136,7 +188,7 @@ object MathSymbolFormatter {
 
                 // **bold**
                 v.startsWith("**") && v.endsWith("**") -> {
-                    val inner = formatSymbols(match.groupValues[6])
+                    val inner = parseInlineMarkdownWithMath(match.groupValues[6], defaultColor)
                     pushStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Color.White))
                     append(inner)
                     pop()
@@ -144,7 +196,7 @@ object MathSymbolFormatter {
 
                 // *italic*
                 v.startsWith("*") && v.endsWith("*") -> {
-                    val inner = formatSymbols(match.groupValues[8])
+                    val inner = parseInlineMarkdownWithMath(match.groupValues[8], defaultColor)
                     pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
                     append(inner)
                     pop()

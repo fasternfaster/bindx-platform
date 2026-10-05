@@ -46,6 +46,7 @@ sealed class MarkdownBlock {
     data class ImageBlock(val alt: String, val url: String) : MarkdownBlock()
     data class BulletItem(val bullet: String, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
     data class Paragraph(val text: String) : MarkdownBlock()
+    data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock()
 }
 
 fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> {
@@ -153,6 +154,15 @@ fun MarkdownText(
                     )
                 }
 
+                is MarkdownBlock.Table -> {
+                    MarkdownTable(
+                        block = block,
+                        baseTextColor = baseTextColor,
+                        fontSize = fontSize,
+                        tagText = ::tagText,
+                    )
+                }
+
                 is MarkdownBlock.ImageBlock -> {
                     DisableSelection {
                         ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics, detailLines = detailLines)
@@ -162,6 +172,54 @@ fun MarkdownText(
         }
     }
 }
+
+@Composable
+private fun MarkdownTable(
+    block: MarkdownBlock.Table,
+    baseTextColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    tagText: (AnnotatedString) -> AnnotatedString,
+) {
+    val border = Color(0xFF2C2C2C)
+    val columns = block.header.size
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .border(1.dp, border, RoundedCornerShape(8.dp))
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        val allRows = listOf(block.header) + block.rows
+        allRows.forEachIndexed { rowIndex, cells ->
+            val isHeader = rowIndex == 0
+            Row(
+                modifier = Modifier
+                    .background(if (isHeader) Color(0xFF1F1F1F) else Color.Transparent)
+                    .height(IntrinsicSize.Min),
+            ) {
+                for (c in 0 until columns) {
+                    val cell = cells.getOrElse(c) { "" }
+                    Text(
+                        text = tagText(parseInlineMarkdown(cell, baseTextColor)),
+                        color = if (isHeader) Color(0xFF80D8FF) else baseTextColor,
+                        fontSize = (fontSize.value - 1f).sp,
+                        fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
+                        modifier = Modifier
+                            .width(130.dp)
+                            .fillMaxHeight()
+                            .border(0.5.dp, border)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val tableSeparatorRegex = Regex("^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$")
+
+private fun splitTableRow(line: String): List<String> =
+    line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
 @Composable
 fun CodeBlockCard(
@@ -488,6 +546,19 @@ fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
             }
             blocks.add(MarkdownBlock.CodeBlock(language, codeBuilder.toString().trimEnd()))
             i++
+            continue
+        }
+
+        // 1b. Table: header row, separator row (|:--- |:---), then body rows
+        if (trimmed.startsWith("|") && i + 1 < lines.size && lines[i + 1].trim().let { it.contains("-") && tableSeparatorRegex.matches(it) }) {
+            val header = splitTableRow(trimmed)
+            val rows = mutableListOf<List<String>>()
+            i += 2
+            while (i < lines.size && lines[i].trim().startsWith("|")) {
+                rows.add(splitTableRow(lines[i]))
+                i++
+            }
+            blocks.add(MarkdownBlock.Table(header, rows))
             continue
         }
 
