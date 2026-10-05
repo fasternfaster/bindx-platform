@@ -172,6 +172,141 @@ class MarkdownTextTest {
         assertEquals("eπ, eiπ, and eiπ", sSup.text)
         assertTrue(sSup.spanStyles.any { it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript })
     }
+
+    @Test
+    fun formatSymbolsQuadraticFormulaAndNestedFractions() {
+        // Quadratic formula (Sprint 8 Task 27 / Exit criteria)
+        val quad = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}")
+        assertEquals("(-b ± √(b² - 4ac)) / 2a", quad)
+
+        // Standard fractions
+        assertEquals("(a / b)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\frac{a}{b}"))
+        assertEquals("(1 / 2)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\frac{1}{2}"))
+        assertEquals("(a + b) / (c + d)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\frac{a + b}{c + d}"))
+
+        // Nested fractions
+        val nested = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\frac{1}{1 + \\frac{1}{x}}")
+        assertEquals("(1 / (1 + (1 / x)))", nested)
+    }
+
+    @Test
+    fun formatSymbolsSquareRootsAndIndices() {
+        assertEquals("√(x)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sqrt{x}"))
+        assertEquals("∛(8)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sqrt[3]{8}"))
+        assertEquals("ⁿ√(x)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sqrt[n]{x}"))
+        assertEquals("√(b² - 4ac)", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sqrt{b^2 - 4ac}"))
+        assertEquals("√2", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sqrt 2"))
+    }
+
+    @Test
+    fun formatSymbolsMatricesAndCases() {
+        val pmatrix = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols(
+            """
+            \begin{pmatrix}
+            1 & 2 \\
+            3 & 4
+            \end{pmatrix}
+            """.trimIndent(),
+            math = true
+        )
+        assertTrue(pmatrix.contains("( 1  2 )"))
+        assertTrue(pmatrix.contains("( 3  4 )"))
+
+        val bmatrix = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols(
+            """
+            \begin{bmatrix}
+            a & b \\
+            c & d
+            \end{bmatrix}
+            """.trimIndent(),
+            math = true
+        )
+        assertTrue(bmatrix.contains("[ a  b ]"))
+        assertTrue(bmatrix.contains("[ c  d ]"))
+
+        val cases = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols(
+            """
+            \begin{cases}
+            x & \text{if } x \ge 0 \\
+            -x & \text{otherwise}
+            \end{cases}
+            """.trimIndent(),
+            math = true
+        )
+        assertTrue(cases.contains("{ x, if x ≥ 0"))
+        assertTrue(cases.contains("{ -x, otherwise"))
+    }
+
+    @Test
+    fun formatSymbolsSummationsIntegralsAndBlackboard() {
+        val sum = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\sum_{i=1}^n x_i", math = true)
+        assertEquals("∑ᵢ₌₁ⁿ xᵢ", sum)
+
+        val integral = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\int_{0}^{1} x^2 dx", math = true)
+        assertEquals("∫₀¹ x² dx", integral)
+
+        val bb = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("\\forall x \\in \\mathbb{R}, \\mathbb{C}, \\mathbb{Z}, \\mathbb{N}")
+        assertEquals("∀ x ∈ ℝ, ℂ, ℤ, ℕ", bb)
+    }
+
+    @Test
+    fun parseInlineMarkdownWithAllMathDelimiters() {
+        // Block delimiter \[...\]
+        val blockBracket = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("\\[ x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a} \\]", Color.White)
+        assertEquals(" x = (-b ± √(b² - 4ac)) / 2a ", blockBracket.text)
+
+        // Block delimiter $$...$$
+        val blockDollar = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("\$\$ x = \\frac{a}{b} \$\$", Color.White)
+        assertEquals(" x = (a / b) ", blockDollar.text)
+
+        // Inline delimiter \(...\)
+        val inlineParen = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("The variable \\( x = 5 \\) is set.", Color.White)
+        assertEquals("The variable x = 5 is set.", inlineParen.text)
+
+        // Inline delimiter $...$
+        val inlineDollar = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("The variable \$x = 5\$ is set.", Color.White)
+        assertEquals("The variable x = 5 is set.", inlineDollar.text)
+    }
+
+    @Test
+    fun parseMarkdownBlocksParsesMathBlockProperly() {
+        val markdown =
+            """
+            # Quadratic Formula
+            Here is the formula:
+            $$
+            x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}
+            $$
+            And via LaTeX brackets:
+            \[
+            E = mc^2
+            \]
+            Done.
+            """.trimIndent()
+
+        val blocks = parseMarkdownBlocks(markdown)
+        assertEquals(6, blocks.size)
+        assertTrue(blocks[0] is MarkdownBlock.Header)
+        assertTrue(blocks[1] is MarkdownBlock.Paragraph)
+        assertTrue(blocks[2] is MarkdownBlock.MathBlock)
+        assertEquals("x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}", (blocks[2] as MarkdownBlock.MathBlock).formula)
+        assertTrue(blocks[3] is MarkdownBlock.Paragraph)
+        assertTrue(blocks[4] is MarkdownBlock.MathBlock)
+        assertEquals("E = mc^2", (blocks[4] as MarkdownBlock.MathBlock).formula)
+        assertTrue(blocks[5] is MarkdownBlock.Paragraph)
+    }
+
+    @Test
+    fun sprint8Task27ExitCriteriaChecklistVerification() {
+        // Prompt to test: "Write the quadratic formula, chemical formula for water and carbon dioxide, and 10^22 with LaTeX fractions \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"
+        val promptResponse = "Quadratic formula: \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}, water: H_2O, carbon dioxide: CO_2, power: 10^22, and b^2."
+        val formatted = org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols(promptResponse, math = true)
+
+        assertEquals("Quadratic formula: (-b ± √(b² - 4ac)) / 2a, water: H₂O, carbon dioxide: CO₂, power: 10²², and b².", formatted)
+        assertFalse(formatted.contains("\\frac"))
+        assertFalse(formatted.contains("\\sqrt"))
+        assertFalse(formatted.contains("\\pm"))
+    }
 }
 
 

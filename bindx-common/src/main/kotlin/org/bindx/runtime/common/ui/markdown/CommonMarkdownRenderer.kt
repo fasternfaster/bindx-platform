@@ -223,6 +223,37 @@ fun CommonMarkdownRenderer(
                 is MarkdownBlock.ImageBlock -> {
                     renderImageBlock?.invoke(block.alt, block.url)
                 }
+
+                is MarkdownBlock.MathBlock -> {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF161B22),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, Color(0xFF30363D), RoundedCornerShape(8.dp)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .horizontalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val formatted = remember(block.formula) {
+                                MathSymbolFormatter.formatMathBlock(block.formula)
+                            }
+                            Text(
+                                text = tag(formatted),
+                                fontStyle = FontStyle.Italic,
+                                fontFamily = FontFamily.Serif,
+                                fontSize = (fontSize.value + 1f).sp,
+                                color = Color(0xFF80D8FF),
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = ((fontSize.value + 1f) * 1.5f).sp,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

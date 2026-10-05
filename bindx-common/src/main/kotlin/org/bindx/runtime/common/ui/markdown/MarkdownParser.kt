@@ -7,6 +7,7 @@ sealed class MarkdownBlock {
     data class BulletItem(val bullet: String, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
     data class Paragraph(val text: String) : MarkdownBlock()
     data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock()
+    data class MathBlock(val formula: String) : MarkdownBlock()
 }
 
 object MarkdownParser {
@@ -63,6 +64,57 @@ object MarkdownParser {
                     i++
                 }
                 blocks.add(MarkdownBlock.Table(header, rows))
+                continue
+            }
+
+            // 1c. Math block: $$...$$ or \[...\] or \begin{equation}...\end{equation}
+            if (trimmed.startsWith("$$") || trimmed.startsWith("\\[")) {
+                val isDoubleDollar = trimmed.startsWith("$$")
+                val startDelim = if (isDoubleDollar) "$$" else "\\["
+                val endDelim = if (isDoubleDollar) "$$" else "\\]"
+                val mathBuilder = StringBuilder()
+
+                val withoutStart = trimmed.removePrefix(startDelim).trim()
+                if (withoutStart.endsWith(endDelim) && withoutStart.length >= endDelim.length) {
+                    val formula = withoutStart.removeSuffix(endDelim).trim()
+                    blocks.add(MarkdownBlock.MathBlock(formula))
+                    i++
+                    continue
+                } else {
+                    if (withoutStart.isNotEmpty()) {
+                        mathBuilder.append(withoutStart).append("\n")
+                    }
+                    i++
+                    while (i < lines.size && !lines[i].trim().endsWith(endDelim)) {
+                        mathBuilder.append(lines[i]).append("\n")
+                        i++
+                    }
+                    if (i < lines.size) {
+                        val endLine = lines[i].trim().removeSuffix(endDelim).trim()
+                        if (endLine.isNotEmpty()) {
+                            mathBuilder.append(endLine)
+                        }
+                        i++
+                    }
+                    blocks.add(MarkdownBlock.MathBlock(mathBuilder.toString().trim()))
+                    continue
+                }
+            }
+
+            if (trimmed.startsWith("\\begin{equation}") || trimmed.startsWith("\\begin{equation*}") ||
+                trimmed.startsWith("\\begin{align}") || trimmed.startsWith("\\begin{align*}") ||
+                trimmed.startsWith("\\begin{gather}") || trimmed.startsWith("\\begin{gather*}")) {
+                val endTag = "\\end{" + trimmed.substringAfter("\\begin{").substringBefore("}") + "}"
+                val mathBuilder = StringBuilder()
+                while (i < lines.size && !lines[i].contains(endTag)) {
+                    mathBuilder.append(lines[i]).append("\n")
+                    i++
+                }
+                if (i < lines.size) {
+                    mathBuilder.append(lines[i])
+                    i++
+                }
+                blocks.add(MarkdownBlock.MathBlock(mathBuilder.toString().trim()))
                 continue
             }
 
