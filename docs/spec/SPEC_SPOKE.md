@@ -42,60 +42,24 @@ graph TD
 *   **Badge Pruning & Decluttering (`SPOKE-02.7`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-7) Chips above the message composer retain only primary session state (active model chip and voice status); secondary runtime metadata moves into an expandable drawer/info row.
 *   **Continuous Voice Waveform Canvas (`SPOKE-02.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-8) Full-screen dynamic sinusoidal multi-layer waveform rendered in Compose `Canvas` reacting in real-time to microphone RMS amplitude.
 *   **Inline Math & LaTeX Symbol Glyph Rendering (`SPOKE-02.9`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-9) `MarkdownText` inline parser unwraps inline math expressions bounded by `$...$`, converts common LaTeX mathematical operators (`\times` -> `×`, `\approx` -> `≈`, `\cdot` -> `·`, `\le` / `\leq` -> `≤`, `\ge` / `\geq` -> `≥`, `\pm` -> `±`, `\degree` -> `°`, and Greek letters) into Unicode glyph symbols, ensuring consistent mathematical readability across chat bubbles. Markdown tables (`|:--- |:---`) render as bordered, horizontally scrollable grids; `_`/`_{}` subscripts (math-only) and `^{}` superscripts convert to Unicode without stray braces; extended operator/logic glyphs are mapped; and math nested inside `**bold**` / `*italic*` is parsed so no literal `$` appears.
+*   **Composer Long-Press Paste Support (`SPOKE-03.7`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-7) Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
 
 ---
 
-## 2. 3-Level Conversation Inspector (`SPOKE-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03)
+## 2. 3-Level Conversation Inspector (`SPOKE-03`)
 
-BindX provides a chat-first 3-level audit inspection interface to inspect privacy, latency, and tokens:
+The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`), giving complete transparency into on-device inference latency, tokens, memory, and privacy across all connected spoke applications.
 
-```
-┌────────────────────────────────────────────────────────┐
-│ Level 1: App Rollup Table                              │
-│ Connected apps, permissions, session counts, icons     │
-├────────────────────────────────────────────────────────┤
-│ Level 2: Session Browser                               │
-│ Collapsible sessions, timestamps, IDs, turn counts     │
-├────────────────────────────────────────────────────────┤
-│ Level 3: Turn Audit & Chat-First Transcript            │
-│ LLM Spine, TTFT/TPS metrics, Think tags, Audio links   │
-└────────────────────────────────────────────────────────┘
-```
+> [!NOTE]
+> Detailed specifications for the 3-Level Conversation Inspector and audit observability are canonically defined in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md):
+> *   **Level 1 App Rollup Table & Permission Visibility (`SPOKE-03.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-rollup-table--permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-rollup-table--permission-visibility-spoke-031)
+> *   **Level 2 Session Browser & Hierarchical Navigation (`SPOKE-03.1.1`, `SPOKE-03.1.2`):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312)
+> *   **Level 3 Turn Audit Transcript Spine & Filter Chips (`SPOKE-03.2`, `SPOKE-03.2.1`, `SPOKE-03.2.2`):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322)
+> *   **Transcript Typography, Markdown Engine & Disclosure UI (`SPOKE-03.2.3` - `SPOKE-03.2.6`):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326)
+> *   **Latency Telemetry, TTFT & Performance Profiling (`SPOKE-03.3`, `SPOKE-03.3.1`):** [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331)
+> *   **Transcript Selection, Speaker Attribution & Audio Replay (`SPOKE-03.4`, `SPOKE-03.4.1`, `SPOKE-03.5`, `SPOKE-03.6`):** [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036)
+> *   **Image Parameter Disclosure & Attachment Previews (`SPOKE-03.8`, `SPOKE-03.9`):** [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821)
 
-### 2.1 Level 1 & 2: App Rollup Table & Session Browser (`SPOKE-03.1`)
-*   **App Rollup Table (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Displays connected applications sorted by activity, surfacing launcher icons, message counts, session counts, granted modalities, and last-used timestamps.
-*   **Session Identification (`SPOKE-03.1.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) Header reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying name, start time, ID, and turn counts. In the collapsed state, the title is displayed as a single-line truncated preview; when expanded, it renders the full untruncated session title across multiple lines without displacing badges or action controls.
-*   **Sticky Header & System Back Navigation (`SPOKE-03.1.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-1-2) Solves deep-drill navigation friction in Conversation Inspector. The app/session navigation header remains sticky or dynamically animates (hides on downward scroll to optimize reading viewport, immediately reappears on upward scroll) with a visible Back button. Hooks Android `BackHandler` so system back gestures navigate up the hierarchy (Turn Audit -> Sessions List -> Apps Rollup) instead of exiting the dashboard.
-
-### 2.2 Level 3: Turn Audit Transcript & Filtering (`SPOKE-03.2`)
-*   **Primary Spine (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) `TEXT_LLM` bubbles form the transcript spine. Consecutive TTS audio chunks attach directly to the related assistant bubble (`sessionId`); STT attaches as preceding voice metadata on user turns.
-*   **Layer Filter Chips:**
-    *   **Think Chip (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
-    *   **System Chip (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
-    *   **Voice Chip (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
-    *   **Images Chip (`#CE93D8`):** (`SPOKE-03.2.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-2-2)) Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.
-*   **Permanent Playback Controls:** Play, pause, and restart controls for attached audio are never hidden by filter chips.
-*   **Session System Prompt Deduplication (`SPOKE-03.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) When consecutive turns within an audited session share an unchanged system prompt, the system instructions chip is suppressed on subsequent turns to reduce visual clutter.
-*   **Inspector Markdown Transcript Rendering (`SPOKE-03.2.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-3) Message text and thinking traces in Inspector Level 3 Turn Audit render markdown and inline math via shared `:bindx-common` [`CommonMarkdownRenderer`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/CommonMarkdownRenderer.kt) and [`MarkdownParser`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/MarkdownParser.kt), guaranteeing visual parity, heading typography, scrollable tables, copyable code cards, and LaTeX math glyphs with Spoke Chat.
-*   **Unified Inspector Collapsible Disclosure UI (`SPOKE-03.2.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-4) Standardizes all collapsible disclosure sections in `InspectorTurnItem` (System Instructions, Previous Context, Thinking Process) to use a unified header row design with modality icons, item/character count badges, and expand/collapse chevrons (`ExpandMore` / `ExpandLess`), deprecating mismatched text-only buttons.
-*   **Flattened Inspector Image Container & Header Cleanliness (`SPOKE-03.2.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-5) Flattens the 4-level deep container nesting around image thumbnails in the Inspector to reclaim horizontal width on mobile viewports. Removes redundant `Icons.Default.Image` preceding the clock emoji in image specifications headers.
-    *   *Media Specs Layout:* Text directly beneath the thumbnail card (e.g. `"15.2s • 512x512 px PNG • ..."`) wraps responsively across lines without horizontal ellipsis truncation (awaiting verification via Task 20).
-*   **Raw / Unformatted Response Inspection Toggle (`SPOKE-03.2.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6) Inspector Level 3 Turn Audit provides a formatting toggle button on the bottom right of the assistant card's tokens row (`Tokens: # in / # out`), allowing users to switch between formatted markdown and raw unformatted token responses. Formatting is enabled **ON by default** (rendering headers, code blocks, tables, and math glyphs via shared `CommonMarkdownRenderer`, while stripping redundant model-generated "Thinking Process:" headings). When toggled to raw mode, the card renders the exact unformatted string returned from inference in a monospaced view, preserving all delimiters and token fragments for verification and audit.
-*   **Model Loading vs. Generation Latency (`SPOKE-03.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-3) Displays cold model load duration separately from generation (e.g., `Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). Generation tok/s excludes load duration. TTFT is generation-relative.
-    *   **Typed Envelope Delivery:** Latency and timing breakdowns (`loadMs`, `generationMs`, `ttftMs`, `isColdLoad`) are delivered exclusively out-of-band via typed fields in `InferenceStats` over `IInferenceCallback.onComplete(stats)`, maintaining a clean token pipe.
-    *   **Bubble Latency Presentation:** Spoke chat bubbles render separate cold-load duration (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`) whenever `loadDurationMs > 0`.
-    *   **Responsive Performance Stats Layout (`SPOKE-03.3.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-3-1) Refactors inspector performance statistics (load duration, generation latency, tokens per second, prompt and completion token counts) into a responsive, wrapped or stacked layout that fits cleanly on mobile screens without truncation or horizontal clipping.
-    *   **Room Time-Series Performance Graphs (`SPOKE-08.1`, `ENG-13`):** Persists historical `ModelPerfSample` records in Room storage for interactive latency and tok/s trend analytics in BindX Manager and Inspector.
-*   **Transcript Container Selection (`SPOKE-03.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4) Raw prompts, token breakdowns, and debug JSON are selectable in `SelectionContainer`. Expanded thinking and voice details participate in selection, while collapsed chips are excluded via `DisableSelection`. Multi-turn selection applies conversational speaker attribution headers upon clipboard copy.
-*   **Cross-Session Selection Attribution & Single Copy Button (`SPOKE-03.4.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4-1) Single-session copy retains conversational speaker attribution (`User:\n...\n\n<Model Name>:\n...`). Copying across session boundaries injects headers with the full session title: `Session: <name> (ID: <id>, <timestamp>)`. Duplicate card-level copy buttons are removed in favor of a single copy button per session.
-*   **Audio Hint Path Extraction (`SPOKE-03.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-5) In the target architecture, audio playback and replay controls bind directly to typed URI and size fields in `InferenceAuditEntity` or turn metadata models, eliminating fragile client regex parsing over conversational transcripts.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) Active implementation divergence (regex parsing over `[WAV Audio: N bytes, file: ...]` strings vs. structured entity fields) is tracked in [`SPEC_GAP.md#gap-eng-02`](SPEC_GAP.md#gap-eng-02).
-*   **Mic Exclusivity Rule (`SPOKE-03.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-6) Client applications must never open an `AudioRecord` instance while Android's `SpeechRecognizer` is active (competing capture steals hardware mic). Platform turns log transcripts via `HubClient.recordSpokeAudit()`.
-*   **Composer Long-Press Paste Support (`SPOKE-03.7`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-7) Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
-
-### 2.3 Image Parameter Disclosure & Chevron Panels (`SPOKE-03.8`, `SPOKE-03.9`)
-*   **Applied Diffusion Settings Disclosure (`SPOKE-03.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8) For `TEXT_TO_IMAGE` turns, the Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (fixed 512×512 on current QNN/SD), reflecting post-Hub governance values (not raw ask).
-*   **Image Panel Details Chevron (`SPOKE-03.9`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9) Generated and user-uploaded image panels in Spoke Chat and BindX Inspector expose a details chevron. Generated panels show applied diffusion parameters. User-uploaded panels show image source (Camera vs. Gallery) and folder/filename. Loading preview placeholders use fixed bounding boxes to prevent layout shifts.
 
 ---
 
@@ -254,9 +218,9 @@ flowchart TD
     *   *Architectural Boundary (Spoke App vs. BindX Service):* Skill definition, tool schema registration, and skill execution are managed **client-side within Spoke Chat**, not inside `:bindx-service`. This preserves the daemon's Zero-Internet boundary (`SEC-01`), avoids bloat and complex IPC proxying for custom app skills, and allows spoke apps to implement custom domain-specific tools (calculators, local file readers, authenticated web APIs) without platform privileges.
 
 ### 4.5 Retention, Attachments & Crash Diagnostics (`SPOKE-08`, `SPOKE-09`)
-*   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) Inspector exposes date range filters, scheduled purge policies, aggregate token/latency graphs, and JSON audit export/import.
-*   **Request Attachment Cache & Thumbnails (`SPOKE-08.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2) Request attachments (Lane 3 frames, documents) are stored in the Runtime cache (`attachment_cache/`) and pruned according to `audit_retention_days` (default 14 days, 0 = keep forever). Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails (`SPOKE-08.2.1`).
-*   **Inspector Cached Photo Thumbnail Preview (`SPOKE-08.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2-1) Inline thumbnail previews in Inspector Level 3 Turn Audit with tap-to-expand while the cached attachment exists on disk.
+*   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331).
+*   **Request Attachment Cache & Thumbnails (`SPOKE-08.2`):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063).
+*   **Inspector Cached Photo Thumbnail Preview (`SPOKE-08.2.1`):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821).
 *   **Automatic Crash Logging (`SPOKE-09.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Captures uncaught Kotlin/Java exceptions and native crashes for Runtime and Spoke Chat into an on-device ring buffer under private storage, with optional Inspector export and zero automatic network uploads.
 
 ---
@@ -265,44 +229,12 @@ flowchart TD
 
 ### 5.1 Data Partitioning & Ownership Boundaries
 
-```mermaid
-flowchart LR
-    subgraph SpokeApp["Spoke Chat App (org.bindx.chat)"]
-        Transcripts["Conversation Trees & Message History"]
-        LiveTTS["On-Demand TTS Playback (No WAV archiving)"]
-        MicDiscard["Immediate Mic PCM Discard (Zero prompt audio saved)"]
-    end
-
-    subgraph HubRuntime["BindX Daemon (org.bindx.runtime)"]
-        AuditLog["Audit Database (Room AuditLogEntity)"]
-        TTSRetention["TTS Output Artifacts (tts_audio/)"]
-        STTRetention["stt_audio/ (Retained ONLY if Keep User Voice is ON)"]
-        AttachmentCache["Request File Cache (attachment_cache/)"]
-    end
-
-    Transcripts -->|"Audit metadata via AIDL"| AuditLog
-```
-
-### 5.2 Automated Retention & Pruning Lifecycle
-
-```mermaid
-flowchart TD
-    subgraph RetentionSources["Daemon Artifacts Subject to Retention Policy"]
-        DB["Room Audit Database Records"]
-        TTS["TTS Output Artifacts (tts_audio/)"]
-        STT["STT Audio (stt_audio/ - Opt-In)"]
-        Attach["Request File Cache (attachment_cache/)"]
-    end
-
-    RetentionSources -->|"audit_retention_days (Default 14 days, 0 = Keep Forever)"| PruneCycle["Prune Expired DB Rows,<br/>Audio WAVs & Cached Images"]
-```
-
 *   **Spoke Chat Ownership:**
     *   Owns conversation trees, edits, message text, and transcripts.
     *   Regenerates TTS speech on-demand; never archives synthesized audio files.
     *   **Never stores user voice prompts:** Microphone PCM is discarded immediately after transcription; utterances exist solely as text nodes.
-*   **BindX Daemon Ownership:**
-    *   Owns system audit records: prompt tokens, completion tokens, latency, routes, and TTS audio artifacts under `tts_audio/`.
-*   **Configurable Retention Window:** Configurable retention (`audit_retention_days`, default 14 days, 0 = forever) automatically prunes Room audit records, audio artifacts, and cached attachments.
-*   **Keep User Voice (Opt-In):** Explicit setting (default **OFF**). When disabled, the daemon redacts mic/STT audio from disk. When enabled, recordings are kept in `stt_audio/` for debugging replay.
+*   **BindX Daemon Ownership & Pruning:**
+    *   Owns system audit records (`inference_audit_logs`), TTS audio artifacts (`tts_audio/`), optional retained voice audio (`stt_audio/`), and request attachment caches (`attachment_cache/`).
+    *   Daemon audit logging, configurable retention windows (`audit_retention_days`), and Keep User Voice privacy settings are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063).
 *   **Platform Speech Privacy Warnings:** When using platform speech engines, Spoke Chat surfaces dialogs and persistent badges warning that audio or transcripts may leave the device.
+
