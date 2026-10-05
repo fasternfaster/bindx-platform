@@ -53,7 +53,7 @@ flowchart TD
 *   **Granular UI Controls:** The Model Tuning sheet surfaces discrete per-backend cache breakdowns (e.g., `GPU Cache: 776 MB`, `CPU Cache: 788 MB`) with individual manual purge buttons and warnings prior to mode switching alerting the user that a new large cache artifact will be generated while leaving the previous artifact on disk.
 
 ### 1.4 Sherpa-ONNX STT Multi-File Bundle Indexing (`AST-01.5`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
-Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics.
+Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics. Canonical STT runtime contracts and bundle layouts are defined in [`SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223`](SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223).
 
 > **[Canonical Bundle Directory Layout Callout]**  
 > `models/sherpa-zipformer-en-2023-06-26/`  

@@ -238,7 +238,7 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
     *   The ring buffer is created by the daemon and shared with the calling Spoke app (read/write) and `:inference_worker` (read-only).
     *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL) to the daemon.
     *   **Strict Custody & Audit Oversight:** The daemon maintains full custody of the stream, evaluating VAD, persisting voice retention WAV files (`stt_audio/session_*.wav` when enabled), and signaling `:inference_worker` to ingest frames.
-    *   **Worker Execution (`ENG-15.7`, `ENG-03`):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
+    *   **Worker Execution (`ENG-15.7`, `ENG-03`):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon (see [`SPEC_STT.md`](SPEC_STT.md)).
 *   **Control Handshake:**
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.

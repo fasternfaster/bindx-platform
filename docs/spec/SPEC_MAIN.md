@@ -57,7 +57,7 @@ The architecture is formally organized into 12 modular domain specifications and
 | **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming memory budgets, 16KB alignment. |
 | **Model Assets** | [`SPEC_AST.md`](SPEC_AST.md) | SAF indexing, JSON sidecars, curated suite, declarative recipes & onboarding, structured model filtering, system prompt overrides. |
 | **Neural Speech Synthesis** | [`SPEC_TTS.md`](SPEC_TTS.md) | Piper ONNX runtime, streaming sentence budget, OOV linguistic safeguards, G2P phonotactics, configurable voice personas (Casual, Dev, Accessibility). |
-| **Speech-to-Text Recognition** | [`SPEC_STT.md`](SPEC_STT.md) *(Draft Skeleton)* | On-device streaming Sherpa-ONNX (Zipformer/RNN-T), pack contracts, latency budgets, batch scrubber, tokenizer constraints. |
+| **Speech-to-Text Recognition** | [`SPEC_STT.md`](SPEC_STT.md) | On-device streaming Sherpa-ONNX (Zipformer/RNN-T), pack contracts, latency budgets, batch scrubber, tokenizer constraints. |
 | **Full-Duplex Voice Loop** | [`SPEC_VOICE.md`](SPEC_VOICE.md) *(Draft Skeleton)* | Client `:audio-duplex` HAL pairing, hardware/software AEC, Silero VAD barge-in gating, turn state machine, waveform canvas. |
 | **Conversation Inspector** | [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md) *(Draft Skeleton)* | 3-Level audit hierarchy (App Rollup, Session Browser, Turn Audit), performance profiling, markdown parity, retention lifecycle. |
 | **Image Generation** | [`SPEC_IMAGE.md`](SPEC_IMAGE.md) *(Draft Skeleton)* | On-device Hexagon NPU QNN diffusion, memory staging & unload discipline, `/image` slash commands, PNG delivery. |
@@ -116,7 +116,6 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: Native Engine & Lifecycle (`ENG`)
 *   `ENG-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01): Direct Virtual Memory Mapping (`mmap(MAP_PRIVATE)` from uncompressed GGUF file descriptors)[cite: [2](#cite-2), [10](#cite-10)].
 *   `ENG-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02): Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
-*   `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   `ENG-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
 *   `ENG-05` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05): On-Device Image Diffusion. Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on Galaxy S25 Ultra via `TC-ENG-005` (latency 4.4s, peak RSS 1220 MB < 2.5 GB ceiling). Delivers valid PNG markdown data URI over AIDL token callback[cite: [10](#cite-10)].
 *   `ENG-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
@@ -128,6 +127,10 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   `ENG-14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
 *   `ENG-15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
+
+### Domain: Speech-to-Text Recognition (`STT`)
+*   `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
+*   `STT-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01): Acoustic Tokenization Standards & Linguistic Normalization (Vocabulary mapping, blank token decoding, Inverse Text Normalization, OOV subword decomposition).
 
 ### Domain: Neural Speech Synthesis (`TTS`)
 *   `ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].

@@ -47,14 +47,10 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 
 ---
 
-## 2. Audio Pipeline Runtime: On-Device Streaming STT (`ENG-03`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
+## 2. Audio Pipeline Runtime: On-Device Streaming STT (`ENG-03`)
 
-### On-Device Streaming STT (`ENG-03`)
-*   **Batch Whisper Deprecation (`ENG-03.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion. Interactive live voice stays on a selected streaming Sherpa pack. Batch STT is a separate picker row. Its recorder is a player scrubber that shows elapsed length and seconds remaining, and it stops at 30 seconds. While hold-for-review is on, that text stays in the composer until Send (`SPOKE-07.14`).
-*   **Streaming STT Architecture (`ENG-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-1) Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer (`IPC-04.1`), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on SM-S938U on 2026-10-02.
-*   **Latency Budget & Endpointing (`ENG-03.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Integrates streaming endpoint detection to finalize utterances promptly upon speech termination. Tapping mic-stop or barge-in interruption immediately cancels and resets the recognition stream without background hangs.
-*   **Sherpa Bundle Directory Load Contract (`ENG-03.4`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
-*   **Spoke Routing:** The platform recognizer stays a speech-in row even when BindX STT models are installed (`SPOKE-07.15`). That row says it is not from BindX and cannot guarantee privacy. Selecting a BindX STT model sets `usesHubStt=true`. Selecting the platform row uses `SpeechRecognizer`.
+> [!NOTE]
+> All speech-to-text recognition specifications, on-device streaming Sherpa-ONNX runtime (`ENG-03.1`), latency budgets & endpointing (`ENG-03.2`), batch Whisper deprecation (`ENG-03.3`), Sherpa bundle packaging contracts (`ENG-03.4`), and acoustic tokenization standards have been consolidated into the dedicated modality specification: [`SPEC_STT.md`](SPEC_STT.md).
 
 ### Neural Speech Synthesis (TTS) (`ENG-06`)
 
@@ -404,7 +400,7 @@ Requests flagged with `InferenceRequest.silent = true` (e.g. background title ge
 
 ---
 
-### 6.7 Auxiliary Modalities in Worker (`ENG-15.7`)
+### 6.7 Auxiliary Modalities in Worker (`ENG-15.7`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)
 
 All native auxiliary runtimes are instantiated strictly inside `:inference_worker`:
 
