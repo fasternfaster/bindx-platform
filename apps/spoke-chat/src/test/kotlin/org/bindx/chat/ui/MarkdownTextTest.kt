@@ -6,6 +6,7 @@ import org.bindx.runtime.common.ui.markdown.MarkdownBlock
 import org.bindx.chat.ui.components.getHeaderStyle
 import org.bindx.chat.ui.components.parseMarkdownBlocks
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,9 +79,40 @@ class MarkdownTextTest {
 
     @Test
     fun formatSymbolsUnwrapsBracesAndSubscripts() {
-        assertEquals("eⁱπ", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("e^{i\\pi}", math = true))
+        assertEquals("e<sup>iπ</sup>", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("e^{i\\pi}", math = true))
+        assertEquals("e<sup>iπ</sup>", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("e^{i \\pi}", math = true))
+        assertEquals("e<sup>π</sup>", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("e^{\\pi}", math = true))
         assertEquals("H₂O", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("H_2O", math = true))
         assertEquals("snake_case", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("snake_case"))
+    }
+
+    @Test
+    fun formatSymbolsMultiCharacterSubscriptsAndPowers() {
+        // Multi-digit and multi-character subscripts (SPOKE-02.9, SPOKE-03.2.3, Sprint 8 Task 26)
+        assertEquals("x₁₂", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_{12}", math = true))
+        assertEquals("x₁₂", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_12", math = true))
+        assertEquals("xᵢⱼ", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_ij", math = true))
+        assertEquals("a₁₂₃", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("a_123", math = true))
+        assertEquals("xᵢ₊₁", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_{i+1}", math = true))
+
+        // Chemical formulas
+        assertEquals("H₂O", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("H_2O"))
+        assertEquals("CO₂", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("CO_2"))
+        assertEquals("H₂SO₄", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("H_2SO_4"))
+        assertEquals("C₆H₁₂O₆", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("C_6H_12O_6"))
+        assertEquals("C₆H₁₂O₆", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("C_{6}H_{12}O_{6}"))
+
+        // Multi-digit powers and superscripts
+        assertEquals("10²²", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("10^{22}"))
+        assertEquals("10²²", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("10^22"))
+        assertEquals("10⁻²²", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("10^{-22}"))
+        assertEquals("10⁻²²", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("10^-22"))
+        assertEquals("b²", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("b^2"))
+        assertEquals("xⁿ⁺¹", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x^{n+1}"))
+        assertEquals("x²ᵏ", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x^2k"))
+
+        // Prose preservation of identifiers
+        assertEquals("snake_case_variable", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("snake_case_variable"))
     }
 
     @Test
@@ -88,5 +120,58 @@ class MarkdownTextTest {
         val s = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("**\$5.3\$** and **\$\\times 10\$:**", Color.White)
         assertEquals("5.3 and × 10:", s.text)
     }
+
+    @Test
+    fun parseInlineMarkdownWithMultiCharacterMathExpressions() {
+        val s1 = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("\$H_2O\$, \$CO_2\$, \$10^{22}\$, and \$x_{12}\$", Color.White)
+        assertEquals("H₂O, CO₂, 10²², and x₁₂", s1.text)
+
+        val s2 = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("\$H_2O\$, \$CO_2\$, \$10^22\$, and \$x_12\$", Color.White)
+        assertEquals("H₂O, CO₂, 10²², and x₁₂", s2.text)
+
+        val s3 = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("Water is H_2O, carbon dioxide is CO_2, and 10^22 is huge.", Color.White)
+        assertEquals("Water is H₂O, carbon dioxide is CO₂, and 10²² is huge.", s3.text)
+
+        val s4 = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("**\$H_2O\$** and **\$10^{22}\$**", Color.White)
+        assertEquals("H₂O and 10²²", s4.text)
+    }
+
+    @Test
+    fun printAllSuperscriptsAndSubscriptsForVisualInspection() {
+        println("================== ALL SUPERSCRIPTS (x^char) ==================")
+        val supEntries = org.bindx.runtime.common.ui.MathSymbolFormatter.superscriptMap.entries.chunked(10)
+        for (chunk in supEntries) {
+            println(chunk.joinToString("  ") { (orig, sup) -> "x$sup ($orig)" })
+        }
+
+        println("\nContinuous baseline test (superscripts):")
+        val allSup = org.bindx.runtime.common.ui.MathSymbolFormatter.superscriptMap.values.joinToString("")
+        println("x$allSup")
+
+        println("\n================== ALL SUBSCRIPTS (x_char) ==================")
+        val subEntries = org.bindx.runtime.common.ui.MathSymbolFormatter.subscriptMap.entries.chunked(10)
+        for (chunk in subEntries) {
+            println(chunk.joinToString("  ") { (orig, sub) -> "x$sub ($orig)" })
+        }
+
+        println("\nContinuous baseline test (subscripts):")
+        val allSub = org.bindx.runtime.common.ui.MathSymbolFormatter.subscriptMap.values.joinToString("")
+        println("x$allSub")
+
+        println("\n================== HTML <sup> AND <sub> UI RENDERING ==================")
+        val sSup = org.bindx.runtime.common.ui.MathSymbolFormatter.parseInlineMarkdownWithMath("e<sup>π</sup>, e<sup>iπ</sup>, and \$e^{i\\pi}\$", Color.White)
+        println("Rendered text (tags stripped): \"${sSup.text}\"")
+        println("Total style spans: ${sSup.spanStyles.size}")
+        for (span in sSup.spanStyles) {
+            println("  Span [${span.start}..${span.end}] ('${sSup.text.substring(span.start, span.end)}'): baselineShift=${span.item.baselineShift}, fontSize=${span.item.fontSize}")
+        }
+        println("================================================================")
+
+        assertFalse(sSup.text.contains("<sup>"))
+        assertFalse(sSup.text.contains("</sup>"))
+        assertEquals("eπ, eiπ, and eiπ", sSup.text)
+        assertTrue(sSup.spanStyles.any { it.item.baselineShift == androidx.compose.ui.text.style.BaselineShift.Superscript })
+    }
 }
+
 

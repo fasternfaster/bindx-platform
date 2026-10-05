@@ -7,6 +7,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.unit.em
 
 /**
  * Shared mathematical symbol formatter and inline rich markdown renderer (SPOKE-02.9, SPOKE-03.2.3).
@@ -15,19 +17,28 @@ import androidx.compose.ui.text.font.FontWeight
  */
 object MathSymbolFormatter {
 
-    private val superscriptMap = mapOf(
+    val superscriptMap = mapOf(
         '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
         '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
-        '+' to '⁺', '-' to '⁻', '(' to '⁽', ')' to '⁾', 'n' to 'ⁿ', 'i' to 'ⁱ'
+        '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+        'a' to 'ᵃ', 'b' to 'ᵇ', 'c' to 'ᶜ', 'd' to 'ᵈ', 'e' to 'ᵉ', 'f' to 'ᶠ', 'g' to 'ᵍ',
+        'h' to 'ʰ', 'i' to 'ⁱ', 'j' to 'ʲ', 'k' to 'ᵏ', 'l' to 'ˡ', 'm' to 'ᵐ', 'n' to 'ⁿ',
+        'o' to 'ᵒ', 'p' to 'ᵖ', 'r' to 'ʳ', 's' to 'ˢ', 't' to 'ᵗ', 'u' to 'ᵘ', 'v' to 'ᵛ',
+        'w' to 'ʷ', 'x' to 'ˣ', 'y' to 'ʸ', 'z' to 'ᶻ',
+        'A' to 'ᴬ', 'B' to 'ᴮ', 'D' to 'ᴰ', 'E' to 'ᴱ', 'G' to 'ᴳ', 'H' to 'ᴴ', 'I' to 'ᴵ',
+        'J' to 'ᴶ', 'K' to 'ᴷ', 'L' to 'ᴸ', 'M' to 'ᴹ', 'N' to 'ᴺ', 'O' to 'ᴼ', 'P' to 'ᴾ',
+        'R' to 'ᴿ', 'T' to 'ᵀ', 'U' to 'ᵁ', 'V' to 'ⱽ', 'W' to 'ᵂ',
+        'α' to 'ᵅ', 'β' to 'ᵝ', 'γ' to 'ᵞ', 'δ' to 'ᵟ', 'θ' to 'ᶿ', 'φ' to 'ᵠ', 'χ' to 'ᵡ'
     )
 
-    private val subscriptMap = mapOf(
+    val subscriptMap = mapOf(
         '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
         '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
-        '+' to '₊', '-' to '₋', '(' to '₍', ')' to '₎',
+        '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
         'a' to 'ₐ', 'e' to 'ₑ', 'h' to 'ₕ', 'i' to 'ᵢ', 'j' to 'ⱼ', 'k' to 'ₖ', 'l' to 'ₗ',
         'm' to 'ₘ', 'n' to 'ₙ', 'o' to 'ₒ', 'p' to 'ₚ', 'r' to 'ᵣ', 's' to 'ₛ', 't' to 'ₜ',
-        'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ'
+        'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ',
+        'β' to 'ᵦ', 'γ' to 'ᵧ', 'ρ' to 'ᵨ', 'φ' to 'ᵩ', 'χ' to 'ᵪ'
     )
 
     private val symbolReplacements = listOf(
@@ -100,13 +111,15 @@ object MathSymbolFormatter {
     )
 
     private val bracedExponentRegex = Regex("""\^\{([^{}]*)\}""")
-    private val exponentRegex = Regex("""\^([0-9+\-()ni]+)""")
+    private val exponentRegex = Regex("""\^([0-9a-zA-Zα-ωΑ-Ω+\-()=]+)""")
     private val bracedSubscriptRegex = Regex("""_\{([^{}]*)\}""")
-    private val subscriptRegex = Regex("""(?<=[A-Za-z0-9\])}])_([0-9a-z])""")
+    private val subscriptRegex = Regex("""(?<=[A-Za-z0-9\])}])_([0-9a-zα-ω+\-()=]+)""")
+    private val chemicalSubscriptRegex = Regex("""(?<=[A-Z][a-z]?)_([0-9]+)""")
 
     /**
-     * Converts common LaTeX symbols, superscripts and (when [math] is true) subscripts in [raw]
-     * to clean Unicode characters. Subscripts are math-only so snake_case prose is untouched.
+     * Converts common LaTeX symbols, superscripts, subscripts, and chemical formulas in [raw]
+     * to clean Unicode characters or <sup>/<sub> tags when Unicode lacks dedicated glyphs (e.g. π).
+     * Snake_case prose is untouched when [math] is false.
      */
     fun formatSymbols(raw: String, math: Boolean = false): String {
         var s = raw
@@ -114,24 +127,74 @@ object MathSymbolFormatter {
             s = regex.replace(s, rep)
         }
         s = bracedExponentRegex.replace(s) { match ->
-            match.groupValues[1].map { superscriptMap[it] ?: it }.joinToString("")
+            val inner = match.groupValues[1].filter { it != ' ' }
+            val mapped = inner.map { superscriptMap[it] }
+            if (mapped.all { it != null }) {
+                mapped.filterNotNull().joinToString("")
+            } else {
+                "<sup>$inner</sup>"
+            }
         }
         s = exponentRegex.replace(s) { match ->
-            match.groupValues[1].map { superscriptMap[it] ?: it }.joinToString("")
+            val inner = match.groupValues[1]
+            val mapped = inner.map { superscriptMap[it] }
+            if (mapped.all { it != null }) {
+                mapped.filterNotNull().joinToString("")
+            } else {
+                "<sup>$inner</sup>"
+            }
+        }
+        s = bracedSubscriptRegex.replace(s) { match ->
+            val inner = match.groupValues[1].filter { it != ' ' }
+            val mapped = inner.map { subscriptMap[it] }
+            if (mapped.all { it != null }) {
+                mapped.filterNotNull().joinToString("")
+            } else {
+                "<sub>$inner</sub>"
+            }
+        }
+        s = chemicalSubscriptRegex.replace(s) { match ->
+            match.groupValues[1].map { subscriptMap[it] ?: it }.joinToString("")
         }
         if (math) {
-            s = bracedSubscriptRegex.replace(s) { match ->
-                match.groupValues[1].map { subscriptMap[it] ?: it }.joinToString("")
-            }
             s = subscriptRegex.replace(s) { match ->
-                (subscriptMap[match.groupValues[1][0]] ?: match.groupValues[1][0]).toString()
+                val inner = match.groupValues[1]
+                val mapped = inner.map { subscriptMap[it] }
+                if (mapped.all { it != null }) {
+                    mapped.filterNotNull().joinToString("")
+                } else {
+                    "<sub>$inner</sub>"
+                }
             }
         }
         return s
     }
 
+    private fun AnnotatedString.Builder.appendFormattedWithSubSuper(content: String) {
+        val tagRegex = Regex("""(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)""")
+        var cursor = 0
+        for (m in tagRegex.findAll(content)) {
+            if (m.range.first > cursor) {
+                append(content.substring(cursor, m.range.first))
+            }
+            if (m.value.startsWith("<sup>")) {
+                pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
+                append(formatSymbols(m.groupValues[2]))
+                pop()
+            } else if (m.value.startsWith("<sub>")) {
+                pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
+                append(formatSymbols(m.groupValues[4]))
+                pop()
+            }
+            cursor = m.range.last + 1
+        }
+        if (cursor < content.length) {
+            append(content.substring(cursor))
+        }
+    }
+
     /**
-     * Parses inline markdown and math delimiters ($...$, $$...$$, **bold**, *italic*, `code`)
+     * Parses inline markdown and math delimiters ($...$, $$...$$, **bold**, *italic*, `code`, <sup>...</sup>, <sub>...</sub>)
      * into an [AnnotatedString] styled for dark UI.
      */
     fun parseInlineMarkdownWithMath(text: String, defaultColor: Color): AnnotatedString = buildAnnotatedString {
@@ -142,8 +205,11 @@ object MathSymbolFormatter {
         // 3. **bold**
         // 4. *italic*
         // 5. `code`
+        // 6. <sup>superscript</sup>
+        // 7. <sub>subscript</sub>
+        // 8. Lone symbol macros
         val regex = Regex(
-            """(\$\$([^\$]+)\$\$)|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(\\times\b|\\approx\b|\\cdot\b|\\neq\b|\\leq\b|\\geq\b|\\pm\b)"""
+            """(\$\$([^\$]+)\$\$)|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times\b|\\approx\b|\\cdot\b|\\neq\b|\\leq\b|\\geq\b|\\pm\b)"""
         )
         val matches = regex.findAll(text)
 
@@ -151,7 +217,7 @@ object MathSymbolFormatter {
             val range = match.range
             if (range.first > cursor) {
                 val plainChunk = text.substring(cursor, range.first)
-                append(formatSymbols(plainChunk))
+                appendFormattedWithSubSuper(formatSymbols(plainChunk))
             }
 
             val v = match.value
@@ -167,7 +233,9 @@ object MathSymbolFormatter {
                             fontWeight = FontWeight.Medium,
                         )
                     )
-                    append(" $inner ")
+                    append(" ")
+                    appendFormattedWithSubSuper(inner)
+                    append(" ")
                     pop()
                 }
 
@@ -182,7 +250,7 @@ object MathSymbolFormatter {
                             fontWeight = FontWeight.Medium,
                         )
                     )
-                    append(inner)
+                    appendFormattedWithSubSuper(inner)
                     pop()
                 }
 
@@ -217,9 +285,25 @@ object MathSymbolFormatter {
                     pop()
                 }
 
+                // <sup>superscript</sup>
+                v.startsWith("<sup>") && v.endsWith("</sup>") -> {
+                    val inner = match.groupValues[12]
+                    pushStyle(SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = 0.75.em))
+                    append(formatSymbols(inner))
+                    pop()
+                }
+
+                // <sub>subscript</sub>
+                v.startsWith("<sub>") && v.endsWith("</sub>") -> {
+                    val inner = match.groupValues[14]
+                    pushStyle(SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em))
+                    append(formatSymbols(inner))
+                    pop()
+                }
+
                 // Lone symbol macro matched
                 else -> {
-                    append(formatSymbols(v))
+                    appendFormattedWithSubSuper(formatSymbols(v))
                 }
             }
             cursor = range.last + 1
@@ -227,7 +311,7 @@ object MathSymbolFormatter {
 
         if (cursor < text.length) {
             val remaining = text.substring(cursor)
-            append(formatSymbols(remaining))
+            appendFormattedWithSubSuper(formatSymbols(remaining))
         }
     }
 }
