@@ -52,6 +52,8 @@ internal fun ConversationInspectorSessionsPane(
     onHideVoiceModalitiesChange: (Boolean) -> Unit,
     hideNonTurnStt: Boolean,
     onHideNonTurnSttChange: (Boolean) -> Unit,
+    showRawTokens: Boolean = false,
+    onShowRawTokensChange: (Boolean) -> Unit = {},
     onBackToApps: () -> Unit,
 ) {
     // LEVEL 2: List of Sessions for Selected App (Individually Collapsible)
@@ -107,6 +109,8 @@ internal fun ConversationInspectorSessionsPane(
         onHideVoiceModalitiesChange = onHideVoiceModalitiesChange,
         hideNonTurnStt = hideNonTurnStt,
         onHideNonTurnSttChange = onHideNonTurnSttChange,
+        showRawTokens = showRawTokens,
+        onShowRawTokensChange = onShowRawTokensChange,
     )
 
     Spacer(modifier = Modifier.height(10.dp))
@@ -224,6 +228,7 @@ internal fun ConversationInspectorSessionsPane(
                                     hideSystemPrompts = hideSystemPrompts,
                                     hideVoiceModalities = hideVoiceModalities,
                                     hideNonTurnStt = hideNonTurnStt,
+                                    showRawTokens = showRawTokens,
                                     spacedBy = 10.dp,
                                 )
                             }

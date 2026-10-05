@@ -282,6 +282,7 @@ fun formatInspectorTranscript(
     sessionTitle: String? = null,
     sessionId: String? = null,
     startTimestamp: Long? = null,
+    rawTokens: Boolean = false,
 ): String {
     if (logs.isEmpty()) return ""
     val turns = coalesceSessionLogsForChat(logs, hideVoiceChrome = false)
@@ -319,8 +320,12 @@ fun formatInspectorTranscript(
                     val prompt = currentPrompt.trim()
 
                     val rawResponse = turn.log.responseText.orEmpty()
-                    val (_, cleanResponse) = splitThinkingTrace(rawResponse)
-                    val response = cleanResponse.trim()
+                    val response = if (rawTokens) {
+                        rawResponse
+                    } else {
+                        val (_, cleanResponse) = splitThinkingTrace(rawResponse)
+                        cleanResponse.trim()
+                    }
 
                     val modelSpeaker =
                         turn.log.routeUsed
@@ -505,3 +510,26 @@ private fun salvageAnswerFromThinking(thinking: String): Pair<String, String>? {
     val trimmed = thinking.trim()
     return if (trimmed.length >= 8) "" to trimmed else null
 }
+
+/**
+ * Strips redundant leading "Thinking Process:" headings and subsequent blank lines
+ * from model CoT output when formatting the thinking bubble, while preserving them
+ * in raw response token mode.
+ */
+fun stripLeadingThinkingHeader(text: String): String {
+    if (text.isBlank()) return text
+    // Matches "Thinking Process:" line (with optional markdown/hashes) followed by newlines
+    val lineRegex = Regex("""^\s*(?:#+\s*|\*+|_*)?Thinking\s+Process[:\-–—]?\s*(?:\*+|_*)?\s*(?:\r?\n)+""", RegexOption.IGNORE_CASE)
+    val match = lineRegex.find(text)
+    if (match != null) {
+        return text.substring(match.range.last + 1).trimStart()
+    }
+    // Also handle inline prefix like "Thinking Process: " at the very beginning
+    val inlineRegex = Regex("""^\s*(?:#+\s*|\*+|_*)?Thinking\s+Process[:\-–—]\s*(?:\*+|_*)?\s*""", RegexOption.IGNORE_CASE)
+    val inlineMatch = inlineRegex.find(text)
+    if (inlineMatch != null) {
+        return text.substring(inlineMatch.range.last + 1).trimStart()
+    }
+    return text
+}
+

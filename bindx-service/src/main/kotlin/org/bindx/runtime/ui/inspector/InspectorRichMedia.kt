@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -95,11 +96,11 @@ fun InspectorRichMediaContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (textWithoutImage.isNotBlank()) {
-                Text(
-                    text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(textWithoutImage, baseTextColor)),
+                CommonMarkdownRenderer(
+                    markdown = textWithoutImage,
+                    baseTextColor = baseTextColor,
                     fontSize = 12.sp,
-                    color = baseTextColor,
-                    lineHeight = 17.sp,
+                    tagText = ::tagContent,
                 )
             }
 
@@ -278,11 +279,11 @@ fun InspectorRichMediaContent(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val displayText = if (text.startsWith("data:audio/")) "(Synthesized audio payload)" else text
             if (displayText.isNotBlank() && !displayText.startsWith("data:audio/")) {
-                Text(
-                    text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(displayText, baseTextColor)),
+                CommonMarkdownRenderer(
+                    markdown = displayText,
+                    baseTextColor = baseTextColor,
                     fontSize = 12.sp,
-                    color = baseTextColor,
-                    lineHeight = 17.sp,
+                    tagText = ::tagContent,
                 )
             }
             DisableSelection {
@@ -293,10 +294,10 @@ fun InspectorRichMediaContent(
     }
 
     // Default: Rich markdown and math formatting
-    Text(
-        text = tagContent(MathSymbolFormatter.parseInlineMarkdownWithMath(text, baseTextColor)),
+    CommonMarkdownRenderer(
+        markdown = text,
+        baseTextColor = baseTextColor,
         fontSize = 12.sp,
-        color = baseTextColor,
-        lineHeight = 17.sp,
+        tagText = ::tagContent,
     )
 }

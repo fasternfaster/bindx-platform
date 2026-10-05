@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -40,9 +41,11 @@ internal fun InspectorReadabilityFilters(
     onHideVoiceModalitiesChange: (Boolean) -> Unit,
     hideNonTurnStt: Boolean,
     onHideNonTurnSttChange: (Boolean) -> Unit,
+    showRawTokens: Boolean = false,
+    onShowRawTokensChange: (Boolean) -> Unit = {},
 ) {
     Text(
-        text = "Filters — colorful = shown; tap to hide Think, System, Voice details, or Silence/test",
+        text = "Filters — colorful = shown; tap to toggle Think, System, Voice, Raw tokens, or Silence",
         fontSize = 10.sp,
         color = Color(0xFF78909C),
         modifier = Modifier.padding(bottom = 4.dp),
@@ -134,6 +137,26 @@ internal fun InspectorReadabilityFilters(
                 selectedLeadingIconColor = Color(0xFFFFB74D),
             ),
         )
+        FilterChip(
+            selected = showRawTokens,
+            onClick = { onShowRawTokensChange(!showRawTokens) },
+            label = { Text("Raw", fontSize = 10.sp, maxLines = 1) },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Code,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color(0xFF121922),
+                labelColor = Color(0xFF90A4AE),
+                iconColor = Color(0xFF90A4AE),
+                selectedContainerColor = Color(0xFF2A2012),
+                selectedLabelColor = Color(0xFFFFB74D),
+                selectedLeadingIconColor = Color(0xFFFFB74D),
+            ),
+        )
     }
 }
 
@@ -161,6 +184,7 @@ internal fun InspectorSessionTurnList(
     hideSystemPrompts: Boolean,
     hideVoiceModalities: Boolean,
     hideNonTurnStt: Boolean,
+    showRawTokens: Boolean = false,
     spacedBy: Dp = 10.dp,
 ) {
     // Always coalesce with voice attachment; Voice chip toggles details only.
@@ -195,6 +219,7 @@ internal fun InspectorSessionTurnList(
                             sessionId = sessionId,
                             sessionHeader = sessionHeader,
                             isSystemPromptSameAsPrevious = isSameSystem,
+                            showRawTokens = showRawTokens,
                         )
                     }
 

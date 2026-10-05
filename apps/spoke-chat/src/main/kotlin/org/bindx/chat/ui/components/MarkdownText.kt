@@ -39,24 +39,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.markdown.MarkdownParser
 
-sealed class MarkdownBlock {
-    data class Header(val level: Int, val text: String) : MarkdownBlock()
-    data class CodeBlock(val language: String, val code: String) : MarkdownBlock()
-    data class ImageBlock(val alt: String, val url: String) : MarkdownBlock()
-    data class BulletItem(val bullet: String, val text: String, val indentLevel: Int = 0) : MarkdownBlock()
-    data class Paragraph(val text: String) : MarkdownBlock()
-    data class Table(val header: List<String>, val rows: List<List<String>>) : MarkdownBlock()
-}
+typealias MarkdownBlock = org.bindx.runtime.common.ui.markdown.MarkdownBlock
 
-fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> {
-    val headingBase = if (onSurface != Color.Unspecified) onSurface else Color(0xFFECEFF1)
-    return when (level) {
-        1 -> 19.sp to headingBase
-        2 -> 16.sp to Color(0xFF80D8FF)
-        else -> 14.5.sp to headingBase
-    }
-}
+fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> =
+    org.bindx.runtime.common.ui.markdown.getHeaderStyle(level, onSurface)
 
 @Composable
 fun MarkdownText(
@@ -70,156 +59,37 @@ fun MarkdownText(
     latencyMs: Long = 0L,
     showMetrics: Boolean = false,
 ) {
-    val context = LocalContext.current
     val detailLines = remember(markdown) { ImagePanelDetails.toDisplayLines(markdown) }
     val visibleMarkdown = remember(markdown) { ImagePanelDetails.stripMarkers(markdown) }
-    val blocks = remember(visibleMarkdown) { parseMarkdownBlocks(visibleMarkdown) }
 
-    fun tagText(annotated: AnnotatedString): AnnotatedString = if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-        ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
-    } else {
-        annotated
-    }
-
-    Column(
+    CommonMarkdownRenderer(
+        markdown = visibleMarkdown,
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (block in blocks) {
-            when (block) {
-                is MarkdownBlock.Header -> {
-                    val onSurface = MaterialTheme.colorScheme.onSurface
-                    val effectiveSurface = if (baseTextColor != Color(0xFFECEFF1) && baseTextColor != Color.Unspecified) {
-                        baseTextColor
-                    } else {
-                        onSurface
-                    }
-                    val (headerSize, headerColor) = getHeaderStyle(block.level, effectiveSurface)
-                    Text(
-                        text = tagText(parseInlineMarkdown(block.text, headerColor)),
-                        color = headerColor,
-                        fontSize = headerSize,
-                        fontWeight = FontWeight.Bold,
-                        fontStyle = fontStyle,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
-                    )
-                }
-
-                is MarkdownBlock.CodeBlock -> {
-                    CodeBlockCard(
-                        language = block.language,
-                        code = block.code,
-                        onCopy = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
-                            clipboard?.setPrimaryClip(clip)
-                            Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
-                        },
-                        bubbleId = bubbleId,
-                        speakerLabel = speakerLabel,
-                    )
-                }
-
-                is MarkdownBlock.BulletItem -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = (block.indentLevel * 12).dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            text = tagText(AnnotatedString(block.bullet)),
-                            color = Color(0xFF80D8FF),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = fontSize,
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                        Text(
-                            text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
-                            color = baseTextColor,
-                            fontSize = fontSize,
-                            fontStyle = fontStyle,
-                            lineHeight = (fontSize.value * 1.45f).sp,
-                        )
-                    }
-                }
-
-                is MarkdownBlock.Paragraph -> {
-                    Text(
-                        text = tagText(parseInlineMarkdown(block.text, baseTextColor)),
-                        color = baseTextColor,
-                        fontSize = fontSize,
-                        fontStyle = fontStyle,
-                        lineHeight = (fontSize.value * 1.45f).sp,
-                    )
-                }
-
-                is MarkdownBlock.Table -> {
-                    MarkdownTable(
-                        block = block,
-                        baseTextColor = baseTextColor,
-                        fontSize = fontSize,
-                        tagText = ::tagText,
-                    )
-                }
-
-                is MarkdownBlock.ImageBlock -> {
-                    DisableSelection {
-                        ImagePreviewCard(alt = block.alt, url = block.url, latencyMs = latencyMs, showMetrics = showMetrics, detailLines = detailLines)
-                    }
-                }
+        baseTextColor = baseTextColor,
+        fontSize = fontSize,
+        fontStyle = fontStyle,
+        tagText = { annotated ->
+            if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+                ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, annotated)
+            } else {
+                annotated
             }
-        }
-    }
+        },
+        highlightCode = { code, lang -> SyntaxHighlighter.highlight(code, lang) },
+        renderImageBlock = { alt, url ->
+            DisableSelection {
+                ImagePreviewCard(
+                    alt = alt,
+                    url = url,
+                    latencyMs = latencyMs,
+                    showMetrics = showMetrics,
+                    detailLines = detailLines,
+                )
+            }
+        },
+    )
 }
 
-@Composable
-private fun MarkdownTable(
-    block: MarkdownBlock.Table,
-    baseTextColor: Color,
-    fontSize: androidx.compose.ui.unit.TextUnit,
-    tagText: (AnnotatedString) -> AnnotatedString,
-) {
-    val border = Color(0xFF2C2C2C)
-    val columns = block.header.size
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, border, RoundedCornerShape(8.dp))
-            .horizontalScroll(rememberScrollState()),
-    ) {
-        val allRows = listOf(block.header) + block.rows
-        allRows.forEachIndexed { rowIndex, cells ->
-            val isHeader = rowIndex == 0
-            Row(
-                modifier = Modifier
-                    .background(if (isHeader) Color(0xFF1F1F1F) else Color.Transparent)
-                    .height(IntrinsicSize.Min),
-            ) {
-                for (c in 0 until columns) {
-                    val cell = cells.getOrElse(c) { "" }
-                    Text(
-                        text = tagText(parseInlineMarkdown(cell, baseTextColor)),
-                        color = if (isHeader) Color(0xFF80D8FF) else baseTextColor,
-                        fontSize = (fontSize.value - 1f).sp,
-                        fontWeight = if (isHeader) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier
-                            .width(130.dp)
-                            .fillMaxHeight()
-                            .border(0.5.dp, border)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private val tableSeparatorRegex = Regex("^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$")
-
-private fun splitTableRow(line: String): List<String> =
-    line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
 @Composable
 fun CodeBlockCard(
@@ -511,104 +381,13 @@ fun ImagePreviewCard(
     }
 }
 
-fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
-    val blocks = mutableListOf<MarkdownBlock>()
-    val lines = input.lines()
-    var i = 0
-
-    while (i < lines.size) {
-        val line = lines[i]
-        val trimmed = line.trim()
-
-        if (trimmed.startsWith("<!--") && trimmed.endsWith("-->")) {
-            i++
-            continue
-        }
-
-        // 0. Image block: ![alt](url)
-        val imageMatch = Regex("^!\\[(.*?)\\]\\((.*?)\\)$").find(trimmed)
-        if (imageMatch != null) {
-            val alt = imageMatch.groupValues[1]
-            val url = imageMatch.groupValues[2]
-            blocks.add(MarkdownBlock.ImageBlock(alt, url))
-            i++
-            continue
-        }
-
-        // 1. Code block
-        if (trimmed.startsWith("```")) {
-            val language = trimmed.removePrefix("```").trim()
-            val codeBuilder = StringBuilder()
-            i++
-            while (i < lines.size && !lines[i].trim().startsWith("```")) {
-                codeBuilder.append(lines[i]).append("\n")
-                i++
-            }
-            blocks.add(MarkdownBlock.CodeBlock(language, codeBuilder.toString().trimEnd()))
-            i++
-            continue
-        }
-
-        // 1b. Table: header row, separator row (|:--- |:---), then body rows
-        if (trimmed.startsWith("|") && i + 1 < lines.size && lines[i + 1].trim().let { it.contains("-") && tableSeparatorRegex.matches(it) }) {
-            val header = splitTableRow(trimmed)
-            val rows = mutableListOf<List<String>>()
-            i += 2
-            while (i < lines.size && lines[i].trim().startsWith("|")) {
-                rows.add(splitTableRow(lines[i]))
-                i++
-            }
-            blocks.add(MarkdownBlock.Table(header, rows))
-            continue
-        }
-
-        // 2. Headers
-        if (trimmed.startsWith("#")) {
-            val hashCount = trimmed.takeWhile { it == '#' }.length
-            val content = trimmed.substring(hashCount).trim()
-            blocks.add(MarkdownBlock.Header(hashCount, content))
-            i++
-            continue
-        }
-
-        // 3. Bullet points or numbered lists or sub-bullets
-        val isBullet = trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ") || trimmed.startsWith("↳ ")
-        val isNumbered = Regex("^\\d+\\.\\s+").containsMatchIn(trimmed)
-
-        if (isBullet || isNumbered) {
-            val indent = (line.length - line.trimStart().length) / 2
-            val bulletPrefix: String
-            val content: String
-            if (isNumbered) {
-                val match = Regex("^(\\d+\\.)\\s+(.*)").find(trimmed)
-                bulletPrefix = match?.groupValues?.get(1) ?: "•"
-                content = match?.groupValues?.get(2) ?: trimmed
-            } else if (trimmed.startsWith("↳ ")) {
-                bulletPrefix = "↳"
-                content = trimmed.removePrefix("↳ ").trim()
-            } else {
-                bulletPrefix = "•"
-                content = trimmed.replace(Regex("^[-*?]\\s+"), "")
-            }
-            blocks.add(MarkdownBlock.BulletItem(bulletPrefix, content, indentLevel = indent))
-            i++
-            continue
-        }
-
-        // 4. Regular paragraph (if not blank)
-        if (trimmed.isNotBlank()) {
-            blocks.add(MarkdownBlock.Paragraph(line))
-        }
-
-        i++
-    }
-
-    return blocks
-}
+fun parseMarkdownBlocks(input: String): List<MarkdownBlock> =
+    MarkdownParser.parseMarkdownBlocks(input)
 
 /**
  * Parses inline markdown: math symbols, exponents, $...$, **bold**, *italic*, and `inline code`.
  */
 fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString =
     MathSymbolFormatter.parseInlineMarkdownWithMath(text, defaultColor)
+
 

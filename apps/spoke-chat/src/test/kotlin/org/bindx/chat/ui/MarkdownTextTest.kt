@@ -2,7 +2,7 @@ package org.bindx.chat.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import org.bindx.chat.ui.components.MarkdownBlock
+import org.bindx.runtime.common.ui.markdown.MarkdownBlock
 import org.bindx.chat.ui.components.getHeaderStyle
 import org.bindx.chat.ui.components.parseMarkdownBlocks
 import org.junit.Assert.assertEquals

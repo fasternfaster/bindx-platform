@@ -76,4 +76,99 @@ class InspectorUtilsTest {
         val transcript = formatInspectorTranscript(listOf(ttsLog), sessionId = "session-tts-2")
         assertTrue(transcript.contains("Piper:\nStandalone audio response."))
     }
+
+    @Test
+    fun `formatInspectorTranscript with rawTokens false cleans thinking tags`() {
+        val chatLog = org.bindx.runtime.data.db.InferenceAuditLog(
+            requestId = "req-raw-1",
+            sessionId = "session-raw-1",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TEXT_LLM",
+            promptText = "Calculate 2+2",
+            responseText = "<think>Calculating 2 plus 2 equals 4.</think>\n\nThe answer is **4**.",
+            promptTokens = 10,
+            completionTokens = 20,
+            routeUsed = "Local Qwen-2.5-Coder",
+            durationMs = 500L,
+            timestamp = 3000L,
+        )
+
+        val formattedTranscript = formatInspectorTranscript(listOf(chatLog), rawTokens = false)
+        assertTrue(formattedTranscript.contains("The answer is **4**."))
+        org.junit.Assert.assertFalse(formattedTranscript.contains("<think>"))
+        org.junit.Assert.assertFalse(formattedTranscript.contains("Calculating 2 plus 2"))
+    }
+
+    @Test
+    fun `formatInspectorTranscript with rawTokens true retains verbatim token stream`() {
+        val rawResponseString = "<thought>Deep thinking with *syntax* & \$\$ math</thought>\n\nRaw answer with **markdown** and \$c=299792458\$."
+        val chatLog = org.bindx.runtime.data.db.InferenceAuditLog(
+            requestId = "req-raw-2",
+            sessionId = "session-raw-2",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TEXT_LLM",
+            promptText = "What is the speed of light?",
+            responseText = rawResponseString,
+            promptTokens = 15,
+            completionTokens = 35,
+            routeUsed = "Local Qwen-2.5-Coder",
+            durationMs = 600L,
+            timestamp = 4000L,
+        )
+
+        val rawTranscript = formatInspectorTranscript(listOf(chatLog), rawTokens = true)
+        assertTrue(rawTranscript.contains(rawResponseString))
+        assertTrue(rawTranscript.contains("<thought>Deep thinking with *syntax* & \$\$ math</thought>"))
+        assertTrue(rawTranscript.contains("\$c=299792458\$"))
+    }
+
+    @Test
+    fun `stripLeadingThinkingHeader strips redundant thinking process header and blank lines`() {
+        val inputWithBlank = "Thinking Process:\n\n1. Analyze user request.\n2. Formulate response."
+        assertEquals("1. Analyze user request.\n2. Formulate response.", stripLeadingThinkingHeader(inputWithBlank))
+
+        val inputWithBold = "**Thinking Process:**\n\nLet's understand the problem first."
+        assertEquals("Let's understand the problem first.", stripLeadingThinkingHeader(inputWithBold))
+
+        val inputSingleNewline = "Thinking Process:\nFirst step."
+        assertEquals("First step.", stripLeadingThinkingHeader(inputSingleNewline))
+
+        val inputHashHeader = "## Thinking Process\n\nStep by step solution."
+        assertEquals("Step by step solution.", stripLeadingThinkingHeader(inputHashHeader))
+
+        val inputInline = "Thinking Process: The user is asking about gravity."
+        assertEquals("The user is asking about gravity.", stripLeadingThinkingHeader(inputInline))
+
+        val inputNormal = "Direct reasoning without redundant header."
+        assertEquals(inputNormal, stripLeadingThinkingHeader(inputNormal))
+    }
+
+    @Test
+    fun `MarkdownParser parses thinking trace blocks and bullet points`() {
+        val thinking = """
+            Thinking Process:
+            
+            1. First step in reasoning.
+            2. Second step with `inline code`.
+            
+            ```python
+            def compute():
+                return 42
+            ```
+        """.trimIndent()
+
+        val cleanThinking = stripLeadingThinkingHeader(thinking)
+        val blocks = org.bindx.runtime.common.ui.markdown.MarkdownParser.parseMarkdownBlocks(cleanThinking)
+        assertEquals(3, blocks.size)
+        assertTrue(blocks[0] is org.bindx.runtime.common.ui.markdown.MarkdownBlock.BulletItem)
+        assertTrue(blocks[1] is org.bindx.runtime.common.ui.markdown.MarkdownBlock.BulletItem)
+        assertTrue(blocks[2] is org.bindx.runtime.common.ui.markdown.MarkdownBlock.CodeBlock)
+        val code = blocks[2] as org.bindx.runtime.common.ui.markdown.MarkdownBlock.CodeBlock
+        assertEquals("python", code.language)
+        assertTrue(code.code.contains("def compute():"))
+    }
 }
+
+

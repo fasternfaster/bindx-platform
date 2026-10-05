@@ -50,6 +50,7 @@ fun ConversationInspectorTreeCard(
     var hideSystemPrompts by remember { mutableStateOf(false) }
     var hideVoiceModalities by remember { mutableStateOf(true) } // default: text-first, voice details off
     var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
+    var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (SPOKE-03.2.6)
 
     val appRollups = remember(auditLogs) {
         groupAuditLogs(auditLogs)
@@ -165,6 +166,8 @@ fun ConversationInspectorTreeCard(
                                 onHideVoiceModalitiesChange = { hideVoiceModalities = it },
                                 hideNonTurnStt = hideNonTurnStt,
                                 onHideNonTurnSttChange = { hideNonTurnStt = it },
+                                showRawTokens = showRawTokens,
+                                onShowRawTokensChange = { showRawTokens = it },
                                 onBackToApps = { navState = InspectorNav.Apps },
                             )
                         }

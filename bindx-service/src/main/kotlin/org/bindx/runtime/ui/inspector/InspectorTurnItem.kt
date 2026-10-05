@@ -9,10 +9,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -22,6 +25,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.data.db.InferenceAuditLog
 
@@ -44,7 +51,11 @@ fun NormalChatTurnItem(
     sessionId: String? = null,
     sessionHeader: String? = null,
     isSystemPromptSameAsPrevious: Boolean = false,
+    showRawTokens: Boolean = false,
 ) {
+    // 0. Raw / Unformatted Response Inspection Toggle (SPOKE-03.2.6)
+    var isRawMode by remember(showRawTokens) { mutableStateOf(showRawTokens) }
+
     // 1. Separate System Prompt from User Prompt
     var isSystemExpanded by remember(hideSystemPrompts) { mutableStateOf(!hideSystemPrompts) }
     var isPreviousContextExpanded by remember { mutableStateOf(false) }
@@ -303,73 +314,153 @@ fun NormalChatTurnItem(
                     }
                 }
 
-                // Optional Thinking Trace
-                if (!thinkingText.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = Color(0xFF141C22),
-                        border = BorderStroke(1.dp, Color(0xFF263644)),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            DisableSelection {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { isThinkingExpanded = !isThinkingExpanded },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Psychology, contentDescription = null, tint = Color(0xFFFFD54F), modifier = Modifier.size(13.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Thinking Process (${thinkingText.length} chars)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = Color(0xFFFFD54F))
-                                    }
-                                    Icon(
-                                        if (isThinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = if (isThinkingExpanded) "Collapse" else "Expand",
-                                        tint = Color(0xFFFFD54F),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                            if (isThinkingExpanded) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                val taggedThinking = remember(log.id, thinkingText, sessionId) {
-                                    ConversationalClipboardManager.tagBubbleText(
-                                        bubbleId = "think_${log.id}",
-                                        speakerLabel = "Thinking Process",
-                                        sessionId = sessionId,
-                                        sessionHeader = sessionHeader,
-                                        text = thinkingText,
-                                    )
-                                }
-                                Text(taggedThinking, fontSize = 11.sp, color = Color(0xFFB0BEC5), lineHeight = 15.sp)
-                            }
-                        }
-                    }
-                }
-
-                // Main AI Response Content (With Rich Media Support for Images & Audio)
-                Spacer(modifier = Modifier.height(6.dp))
                 val cleanModel = log.routeUsed.replace("Local ", "").trim().ifBlank { "Assistant" }
                 val isImageTurn = log.modality.equals("TEXT_TO_IMAGE", ignoreCase = true) ||
                     log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
-                val appliedImage = remember(log.id, log.appliedParamsJson) {
-                    AppliedImageGenSettings.fromJson(log.appliedParamsJson)
+
+                if (isRawMode) {
+                    // Raw, unformatted token response view (SPOKE-03.2.6)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF0F171E),
+                        border = BorderStroke(1.dp, Color(0xFF263238)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "RAW RESPONSE TOKENS",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFB74D),
+                                    letterSpacing = 0.5.sp,
+                                )
+                                Text(
+                                    text = "${rawResponse.length} chars",
+                                    fontSize = 9.sp,
+                                    color = Color(0xFF78909C),
+                                )
+                            }
+                            val taggedRaw = remember(log.id, rawResponse, sessionId) {
+                                if (rawResponse.isBlank()) {
+                                    androidx.compose.ui.text.AnnotatedString("(No response text recorded)")
+                                } else {
+                                    ConversationalClipboardManager.tagBubbleText(
+                                        bubbleId = "raw_${log.id}",
+                                        speakerLabel = cleanModel,
+                                        sessionId = sessionId,
+                                        sessionHeader = sessionHeader,
+                                        text = rawResponse,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = taggedRaw,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = Color(0xFFECEFF1),
+                                lineHeight = 16.sp,
+                            )
+                        }
+                    }
+                } else {
+                    // Standard Formatted View: Optional Thinking Trace + InspectorRichMediaContent
+                    val formattedThinking = remember(thinkingText) {
+                        thinkingText?.let { stripLeadingThinkingHeader(it) }
+                    }
+                    if (!formattedThinking.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFF1E1C24),
+                            border = BorderStroke(1.dp, Color(0xFF38334C)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                DisableSelection {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { isThinkingExpanded = !isThinkingExpanded },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                Icons.Default.Psychology,
+                                                contentDescription = "Thinking",
+                                                tint = Color(0xFFB388FF),
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Thinking Process (${formattedThinking.length} chars)",
+                                                color = Color(0xFFD1C4E9),
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (isThinkingExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = if (isThinkingExpanded) "Collapse" else "Expand",
+                                            tint = Color(0xFF9E9E9E),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                if (isThinkingExpanded) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        color = Color(0xFF38334C),
+                                        thickness = 0.5.dp,
+                                    )
+                                    CommonMarkdownRenderer(
+                                        markdown = formattedThinking,
+                                        baseTextColor = Color(0xFFB0BEC5),
+                                        fontSize = 12.sp,
+                                        fontStyle = FontStyle.Italic,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                        tagText = { annotated ->
+                                            ConversationalClipboardManager.tagBubbleText(
+                                                bubbleId = "think_${log.id}",
+                                                speakerLabel = "Thinking Process",
+                                                sessionId = sessionId,
+                                                sessionHeader = sessionHeader,
+                                                text = annotated,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Main AI Response Content (With Rich Media Support for Images & Audio)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val appliedImage = remember(log.id, log.appliedParamsJson) {
+                        AppliedImageGenSettings.fromJson(log.appliedParamsJson)
+                    }
+                    InspectorRichMediaContent(
+                        text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
+                        modality = log.modality,
+                        baseTextColor = Color(0xFFE8F5E9),
+                        bubbleId = "ai_${log.id}",
+                        speakerLabel = cleanModel,
+                        sessionId = sessionId,
+                        sessionHeader = sessionHeader,
+                        durationMs = log.durationMs,
+                        detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList(),
+                    )
                 }
-                InspectorRichMediaContent(
-                    text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
-                    modality = log.modality,
-                    baseTextColor = Color(0xFFE8F5E9),
-                    bubbleId = "ai_${log.id}",
-                    speakerLabel = cleanModel,
-                    sessionId = sessionId,
-                    sessionHeader = sessionHeader,
-                    durationMs = log.durationMs,
-                    detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList(),
-                )
 
                 // Footer metrics: duration, speed, token counts
                 Spacer(modifier = Modifier.height(8.dp))
@@ -421,17 +512,44 @@ fun NormalChatTurnItem(
                                 )
                             }
                         }
-                        if (!isImageTurn) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!isImageTurn) {
                                 Text(
                                     text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
                                     fontSize = 10.sp,
                                     color = Color(0xFF78909C),
                                 )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (isRawMode) Color(0xFF2A2012) else Color(0xFF1B2836),
+                                border = BorderStroke(1.dp, if (isRawMode) Color(0xFFFFB74D) else Color(0xFF2E4357)),
+                                modifier = Modifier.clickable { isRawMode = !isRawMode },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Code,
+                                        contentDescription = if (isRawMode) "Switch to formatted markdown" else "Switch to raw unformatted tokens",
+                                        tint = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                        modifier = Modifier.size(11.dp),
+                                    )
+                                    Text(
+                                        text = if (isRawMode) "Raw" else "Fmt",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                    )
+                                }
                             }
                         }
                     }
