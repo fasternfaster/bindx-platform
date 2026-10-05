@@ -82,8 +82,29 @@ class EnglishG2PTest {
         val result = EnglishG2P.normalizeNumbers("100,000,000,000,000")
         assertEquals("one hundred trillion", result)
 
-        val uncomma = EnglishG2P.normalizeNumbers("5000000000")
-        assertEquals("five billion", uncomma)
+        val billion = EnglishG2P.normalizeNumbers("5,000,000,000")
+        assertEquals("five billion", billion)
+
+        val underOneBillion = EnglishG2P.normalizeNumbers("500000000")
+        assertEquals("five hundred million", underOneBillion)
+
+        val sextillionWithCommas = EnglishG2P.normalizeNumbers("1,000,000,000,000,000,000,000")
+        assertEquals("one sextillion", sextillionWithCommas)
+    }
+
+    @Test
+    fun normalizesPhoneNumbersAndIpAddresses() {
+        val phoneHyphen = EnglishG2P.normalizeNumbers("Call 123-456-7890 today.")
+        assertEquals("Call one two three, four five six, seven eight nine zero today.", phoneHyphen)
+
+        val phoneDot = EnglishG2P.normalizeNumbers("Call 123.456.7890 today.")
+        assertEquals("Call one two three, four five six, seven eight nine zero today.", phoneDot)
+
+        val phoneTollFree = EnglishG2P.normalizeNumbers("Support at 1-800-555-0199.")
+        assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", phoneTollFree)
+
+        val ipv4 = EnglishG2P.normalizeNumbers("Server is 192.168.1.1.")
+        assertEquals("Server is one nine two dot one six eight dot one dot one.", ipv4)
     }
 
     @Test
@@ -121,11 +142,11 @@ class EnglishG2PTest {
     }
 
     @Test
-    fun normalizesTwentyTwoDigitNumberToSextillion() {
+    fun normalizesUnformattedLargeNumbersDigitByDigit() {
         val result22 = EnglishG2P.normalizeNumbers("1000000000000000000000")
-        assertEquals("one sextillion", result22)
+        assertEquals("one zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero", result22)
 
-        val inSentence = EnglishG2P.normalizeNumbers("The value is 1000000000000000000000 meters.")
+        val inSentence = EnglishG2P.normalizeNumbers("The value is 1,000,000,000,000,000,000,000 meters.")
         assertEquals("The value is one sextillion meters.", inSentence)
     }
 

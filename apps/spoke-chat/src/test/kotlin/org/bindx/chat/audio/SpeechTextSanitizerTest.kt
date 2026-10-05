@@ -172,17 +172,40 @@ class SpeechTextSanitizerTest {
         val withCommas = "100,000,000,000,000"
         assertEquals("one hundred trillion", SpeechTextSanitizer.sanitizeForSpeech(withCommas))
 
-        val withoutCommas = "100000000000000"
-        assertEquals("one hundred trillion", SpeechTextSanitizer.sanitizeForSpeech(withoutCommas))
+        val sextillionWithCommas = "1,000,000,000,000,000,000,000"
+        assertEquals("one sextillion", SpeechTextSanitizer.sanitizeForSpeech(sextillionWithCommas))
 
-        val billion = "5,000,000,000"
-        assertEquals("five billion", SpeechTextSanitizer.sanitizeForSpeech(billion))
+        val billionWithCommas = "5,000,000,000"
+        assertEquals("five billion", SpeechTextSanitizer.sanitizeForSpeech(billionWithCommas))
 
-        val sextillion22 = "1000000000000000000000"
-        assertEquals("one sextillion", SpeechTextSanitizer.sanitizeForSpeech(sextillion22))
+        // Less than 1 billion without commas is spoken as a large number
+        val underOneBillion = "500000000"
+        assertEquals("five hundred million", SpeechTextSanitizer.sanitizeForSpeech(underOneBillion))
 
-        val sentence22 = "The value is 1000000000000000000000 meters."
-        assertEquals("The value is one sextillion meters.", SpeechTextSanitizer.sanitizeForSpeech(sentence22))
+        // Over 1 billion without commas is spoken digit-by-digit
+        val overOneBillion = "100000000000000"
+        assertEquals("one zero zero zero zero zero zero zero zero zero zero zero zero zero zero", SpeechTextSanitizer.sanitizeForSpeech(overOneBillion))
+
+        val creditCard = "4000123456789010"
+        assertEquals("four zero zero zero one two three four five six seven eight nine zero one zero", SpeechTextSanitizer.sanitizeForSpeech(creditCard))
+    }
+
+    @Test
+    fun normalizesPhoneNumbersAndIpAddresses() {
+        val phoneHyphen = "Call 123-456-7890 today."
+        assertEquals("Call one two three, four five six, seven eight nine zero today.", SpeechTextSanitizer.sanitizeForSpeech(phoneHyphen))
+
+        val phoneDot = "Call 123.456.7890 today."
+        assertEquals("Call one two three, four five six, seven eight nine zero today.", SpeechTextSanitizer.sanitizeForSpeech(phoneDot))
+
+        val phoneTollFree = "Support at 1-800-555-0199."
+        assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", SpeechTextSanitizer.sanitizeForSpeech(phoneTollFree))
+
+        val ipv4 = "Server is 192.168.1.1."
+        assertEquals("Server is one nine two dot one six eight dot one dot one.", SpeechTextSanitizer.sanitizeForSpeech(ipv4))
+
+        val version = "Release 2.4.1."
+        assertEquals("Release two dot four dot one.", SpeechTextSanitizer.sanitizeForSpeech(version))
     }
 
     @Test

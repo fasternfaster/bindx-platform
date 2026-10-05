@@ -679,11 +679,68 @@ object EnglishG2P {
         return out.joinToString(" ")
     }
 
+    private val phoneTenDigit =
+        Regex("""(?:\+?1[-.\s]*)?(?:\((\d{3})\)|\b(\d{3}))[-.\s]*(\d{3})[-.]\s*(\d{4})\b""")
+    private val phoneSevenDigit =
+        Regex("""\b(\d{3})[-.](\d{4})\b""")
+    private val ipv4Address =
+        Regex("""\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b""")
+    private val multiDotSequence =
+        Regex("""\b\d+(?:\.\d+){2,}\b""")
+    private val commaNumber = Regex("""\b\d{1,3}(?:,\d{3})+\b""")
+    private val decimalNumber = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""")
+    private val plainInteger = Regex("""\b\d+\b""")
+
     internal fun normalizeNumbers(text: String): String {
-        // Strip commas in formatted numbers: 100,000,000,000,000 -> 100000000000000
-        var s = text.replace(Regex("""(?<=\d),(?=\d)"""), "")
-        // Normalize decimals: 5.3 -> "five point three", -5.3 -> "negative five point three"
-        s = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""").replace(s) { m ->
+        var s = text
+
+        // 1. Phone numbers: 123-456-7890, 123.456.7890, (123) 456-7890, 1-800-555-0199
+        s = phoneTenDigit.replace(s) { m ->
+            val g1 = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val g2 = m.groupValues[3]
+            val g3 = m.groupValues[4]
+            val hasOne = m.value.startsWith("+1") || m.value.startsWith("1-") || m.value.startsWith("1.") || m.value.startsWith("1 ")
+            val prefix = if (hasOne) "one, " else ""
+            val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            val g3Words = g3.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            "${prefix}${g1Words}, ${g2Words}, ${g3Words}"
+        }
+        s = phoneSevenDigit.replace(s) { m ->
+            val g1 = m.groupValues[1]
+            val g2 = m.groupValues[2]
+            val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            "${g1Words}, ${g2Words}"
+        }
+
+        // 2. IPv4 addresses: 192.168.1.1
+        s = ipv4Address.replace(s) { m ->
+            val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
+            if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
+                octets.joinToString(" dot ") { octet ->
+                    octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                }
+            } else {
+                m.value
+            }
+        }
+
+        // 3. Multi-dot sequences (software versions like 2.4.1)
+        s = multiDotSequence.replace(s) { m ->
+            m.value.split('.').joinToString(" dot ") { segment ->
+                if (segment.length < 10) digitStringToWords(segment) else segment.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            }
+        }
+
+        // 4. Comma-formatted numbers: 100,000,000,000,000 -> "one hundred trillion"
+        s = commaNumber.replace(s) { m ->
+            val uncomma = m.value.replace(",", "")
+            digitStringToWords(uncomma)
+        }
+
+        // 5. Decimals: 5.3 -> "five point three", -5.3 -> "negative five point three"
+        s = decimalNumber.replace(s) { m ->
             val isNegative = m.value.startsWith("-") || m.value.startsWith("−")
             val cleanVal = m.value.removePrefix("-").removePrefix("−")
             val parts = cleanVal.split('.')
@@ -695,10 +752,18 @@ object EnglishG2P {
             val prefix = if (isNegative) "negative " else ""
             "${prefix}${intPart} point $fracWords"
         }
-        // Split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
+
+        // 6. Split letter-digit and digit-letter boundaries (e.g. S25 -> S 25)
         val separated = s.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
-        return separated.replace(Regex("\\b(\\d+)\\b")) { matchResult ->
-            digitStringToWords(matchResult.value)
+
+        // 7. Plain integers: < 1 billion (1..9 digits) -> scale words; >= 1 billion (10+ digits) -> digit-by-digit
+        return plainInteger.replace(separated) { matchResult ->
+            val digits = matchResult.value
+            if (digits.length < 10) {
+                digitStringToWords(digits)
+            } else {
+                digits.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+            }
         }
     }
 
