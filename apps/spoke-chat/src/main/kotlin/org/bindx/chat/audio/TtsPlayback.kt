@@ -150,7 +150,7 @@ internal class TtsPlayback(
             return
         }
 
-        val chunks = SpeechTextSanitizer.splitSentences(cleanText).ifEmpty { listOf(cleanText) }
+        val chunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
         beginUtterance(preferredVoice, onDone, seedText = cleanText)
         val inbox = chunkInbox
         if (inbox == null) {
@@ -186,22 +186,29 @@ internal class TtsPlayback(
         val clean = SpeechTextSanitizer.sanitizeForSpeech(text)
         if (clean.isEmpty()) return
         lastSpeakText = listOfNotNull(lastSpeakText?.takeIf { it.isNotBlank() }, clean).joinToString(" ")
+        val fragments = SpeechTextSanitizer.segmentByScript(clean).ifEmpty { listOf(clean) }
         val inbox = chunkInbox
         if (inbox != null) {
-            val sent = inbox.trySend(clean)
-            if (sent.isSuccess) {
-                Log.i(TAG, "TTS enqueue chunk '${clean.take(40)}'")
-                return
+            for (fragment in fragments) {
+                val sent = inbox.trySend(fragment)
+                if (sent.isSuccess) {
+                    Log.i(TAG, "TTS enqueue chunk '${fragment.take(40)}'")
+                } else {
+                    // Inbox closed mid-utterance (finishSpeakQueue raced) — keep text for platform fallback.
+                    Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${fragment.take(40)}'")
+                    synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(fragment) }
+                }
             }
-            // Inbox closed mid-utterance (finishSpeakQueue raced) — keep text for platform fallback.
-            Log.w(TAG, "enqueueSpeakChunk inbox closed; buffering '${clean.take(40)}'")
-            synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
             return
         }
         // No active utterance yet: buffer. VoiceCoordinator.beginStreamingSpeak / finishSpeakQueue
         // will open the inbox and flush, or fall back to platform TTS.
         Log.w(TAG, "enqueueSpeakChunk no inbox yet; buffering '${clean.take(40)}'")
-        synchronized(pendingSpeakChunks) { pendingSpeakChunks.addLast(clean) }
+        synchronized(pendingSpeakChunks) {
+            for (fragment in fragments) {
+                pendingSpeakChunks.addLast(fragment)
+            }
+        }
     }
 
     fun finishSpeakQueue() {
@@ -308,7 +315,7 @@ internal class TtsPlayback(
     }
 
     private sealed interface PlaybackItem {
-        data class Audio(val dataUri: String) : PlaybackItem
+        data class Audio(val dataUri: String, val chunkText: String = "") : PlaybackItem
         data class Fallback(val text: String) : PlaybackItem
     }
 
@@ -332,17 +339,23 @@ internal class TtsPlayback(
                     if (myGeneration != ttsGeneration) return@launch
                     index++
                     Log.i(TAG, "TTS chunk $index synth: '${chunk.take(40)}...'")
-                    val payload = try {
-                        synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; queueing platform TTS fallback")
+                    val isSupported = SpeechTextSanitizer.isPiperSupported(chunk)
+                    val payload = if (isSupported) {
+                        try {
+                            synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; queueing platform TTS fallback")
+                            null
+                        }
+                    } else {
+                        Log.i(TAG, "TTS chunk $index has non-Latin script ('${chunk.take(30)}...'); routing directly to platform TTS fallback")
                         null
                     }
                     if (myGeneration != ttsGeneration) return@launch
                     if (payload != null) {
-                        playQueue.send(PlaybackItem.Audio(payload))
+                        playQueue.send(PlaybackItem.Audio(payload, chunk))
                     } else {
                         Log.w(TAG, "No neural audio payload for chunk $index; queueing platform TTS fallback for this chunk")
                         playQueue.send(PlaybackItem.Fallback(chunk))
@@ -357,23 +370,26 @@ internal class TtsPlayback(
             }
         }
         var played = 0
+        var lastItemWasSentenceEnd = false
         try {
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
                 if (myGeneration != ttsGeneration) return
-                if (played > 0) {
+                if (played > 0 && lastItemWasSentenceEnd) {
                     kotlinx.coroutines.delay(INTER_SENTENCE_PAUSE_MS)
                     if (myGeneration != ttsGeneration) return
                 }
                 when (item) {
                     is PlaybackItem.Audio -> {
                         played++
+                        lastItemWasSentenceEnd = isSentenceEnding(item.chunkText)
                         Log.i(TAG, "TTS play chunk $played (prefetch may already be synthing next)")
                         playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
                     }
                     is PlaybackItem.Fallback -> {
                         if (myGeneration == ttsGeneration) {
                             played++
+                            lastItemWasSentenceEnd = isSentenceEnding(item.text)
                             Log.i(TAG, "TTS play fallback chunk $played via platform TextToSpeech ('${item.text.take(30)}...')")
                             speakChunkWithPlatformTtsAndAwait(item.text, myGeneration)
                         }
@@ -389,13 +405,20 @@ internal class TtsPlayback(
         }
     }
 
+    private fun isSentenceEnding(text: String): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return false
+        val last = trimmed.last()
+        return last == '.' || last == '?' || last == '!' || last == '…' || last == '。' || last == '！' || last == '？'
+    }
+
     private suspend fun speakChunkWithPlatformTtsAndAwait(text: String, generation: Long) {
         if (generation != ttsGeneration) return
         val tts = textToSpeech ?: return
         if (!isTtsInitialized) return
 
         // Adapt language based on character script (SPOKE-04.5)
-        val locale = detectLanguageLocale(text)
+        val locale = SpeechTextSanitizer.detectLanguageLocale(text)
         try {
             val avail = tts.isLanguageAvailable(locale)
             if (avail >= TextToSpeech.LANG_AVAILABLE) {
@@ -440,31 +463,6 @@ internal class TtsPlayback(
             if (res != TextToSpeech.SUCCESS && cont.isActive) {
                 cont.resume(Unit)
             }
-        }
-    }
-
-    private fun detectLanguageLocale(text: String): Locale {
-        var cyrillic = 0
-        var cjk = 0
-        var arabic = 0
-        for (cp in text.codePoints()) {
-            val block = Character.UnicodeBlock.of(cp)
-            if (block == Character.UnicodeBlock.CYRILLIC || block == Character.UnicodeBlock.CYRILLIC_SUPPLEMENTARY) {
-                cyrillic++
-            } else if (block == Character.UnicodeBlock.CJK_UNIFIED_IDEOGRAPHS ||
-                block == Character.UnicodeBlock.HIRAGANA ||
-                block == Character.UnicodeBlock.KATAKANA
-            ) {
-                cjk++
-            } else if (block == Character.UnicodeBlock.ARABIC) {
-                arabic++
-            }
-        }
-        return when {
-            cyrillic > 2 -> Locale("ru")
-            cjk > 2 -> Locale.CHINESE
-            arabic > 2 -> Locale("ar")
-            else -> Locale.US
         }
     }
 

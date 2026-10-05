@@ -33,4 +33,17 @@ class TtsPlaybackTest {
         assertTrue(TtsPlayback.INTER_SENTENCE_PAUSE_MS in 250L..350L)
         assertEquals(300L, TtsPlayback.INTER_SENTENCE_PAUSE_MS)
     }
+
+    @Test
+    fun mixedLanguageSentenceSplitsIntoHomogeneousChunks() {
+        val mixed = "The word is мир, which means peace."
+        val chunks = SpeechTextSanitizer.splitSentencesAndScripts(mixed)
+        assertEquals(3, chunks.size)
+        assertEquals("The word is", chunks[0])
+        assertEquals("мир,", chunks[1])
+        assertEquals("which means peace.", chunks[2])
+        assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[0]))
+        assertFalse(SpeechTextSanitizer.isPiperSupported(chunks[1]))
+        assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[2]))
+    }
 }

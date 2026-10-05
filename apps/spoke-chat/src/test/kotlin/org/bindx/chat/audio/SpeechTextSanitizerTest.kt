@@ -164,6 +164,80 @@ class SpeechTextSanitizerTest {
         assertEquals("negative thirty-five", SpeechTextSanitizer.numberToWords(-35))
         assertEquals("one hundred twenty-three", SpeechTextSanitizer.numberToWords(123))
     }
+
+    @Test
+    fun segmentsMixedRussianInEnglishSentencesAtScriptBoundaries() {
+        val sentence = "The Russian word for peace is мир, which also means world."
+        val segments = SpeechTextSanitizer.segmentByScript(sentence)
+        assertEquals(3, segments.size)
+        assertEquals("The Russian word for peace is", segments[0])
+        assertEquals("мир,", segments[1])
+        assertEquals("which also means world.", segments[2])
+    }
+
+    @Test
+    fun pureLatinAndPureCyrillicAreNotSegmented() {
+        val english = "This is a purely English sentence without foreign words."
+        val englishSegments = SpeechTextSanitizer.segmentByScript(english)
+        assertEquals(listOf(english), englishSegments)
+
+        val russian = "Это полностью русское предложение без иностранных слов."
+        val russianSegments = SpeechTextSanitizer.segmentByScript(russian)
+        assertEquals(listOf(russian), russianSegments)
+    }
+
+    @Test
+    fun multipleCyrillicWordsAreGroupedInSingleSegment() {
+        val mixed = "In Moscow they say доброе утро to greet people in the morning."
+        val segments = SpeechTextSanitizer.segmentByScript(mixed)
+        assertEquals(3, segments.size)
+        assertEquals("In Moscow they say", segments[0])
+        assertEquals("доброе утро", segments[1])
+        assertEquals("to greet people in the morning.", segments[2])
+    }
+
+    @Test
+    fun parenthesizedForeignWordsAreSegmentedCleanly() {
+        val text = "General Relativity (GR) and peace (мир) are concepts."
+        val segments = SpeechTextSanitizer.segmentByScript(text)
+        assertEquals(3, segments.size)
+        assertEquals("General Relativity (GR) and peace", segments[0])
+        assertEquals("(мир)", segments[1])
+        assertEquals("are concepts.", segments[2])
+    }
+
+    @Test
+    fun isPiperSupportedDetectsNonLatinScripts() {
+        assertTrue(SpeechTextSanitizer.isPiperSupported("Hello world"))
+        assertTrue(SpeechTextSanitizer.isPiperSupported("100% pure Latin, with numbers 123!"))
+        assertFalse(SpeechTextSanitizer.isPiperSupported("мир"))
+        assertFalse(SpeechTextSanitizer.isPiperSupported("English with мир"))
+        assertFalse(SpeechTextSanitizer.isPiperSupported("猫"))
+        assertFalse(SpeechTextSanitizer.isPiperSupported("مرحبا"))
+    }
+
+    @Test
+    fun detectLanguageLocaleDetectsRussianCjkArabicAndEnglish() {
+        assertEquals("ru", SpeechTextSanitizer.detectLanguageLocale("мир,").language)
+        assertEquals("ru", SpeechTextSanitizer.detectLanguageLocale("да").language)
+        assertEquals("zh", SpeechTextSanitizer.detectLanguageLocale("猫").language)
+        assertEquals("ja", SpeechTextSanitizer.detectLanguageLocale("ねこ").language)
+        assertEquals("ko", SpeechTextSanitizer.detectLanguageLocale("안녕").language)
+        assertEquals("ar", SpeechTextSanitizer.detectLanguageLocale("مرحبا").language)
+        assertEquals("en", SpeechTextSanitizer.detectLanguageLocale("Hello world!").language)
+    }
+
+    @Test
+    fun splitSentencesAndScriptsHandlesParagraphWithMixedSentences() {
+        val text = "Hello there. The word for peace is мир, which means world. Спасибо."
+        val chunks = SpeechTextSanitizer.splitSentencesAndScripts(text)
+        assertEquals(5, chunks.size)
+        assertEquals("Hello there.", chunks[0])
+        assertEquals("The word for peace is", chunks[1])
+        assertEquals("мир,", chunks[2])
+        assertEquals("which means world.", chunks[3])
+        assertEquals("Спасибо.", chunks[4])
+    }
 }
 
 
