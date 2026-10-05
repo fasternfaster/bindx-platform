@@ -118,6 +118,9 @@ class AudioAssistant(
     /** Cancel playback, drop the cached WAV, and return to idle. */
     fun stopSpeaking() = tts.stopSpeaking()
 
+    /** Immediately halt active TTS playback and cancel pending audio chunks (SPOKE-04.9). */
+    fun stopPlayback() = tts.stopSpeaking()
+
     /** Freeze the current player and keep the cached WAV so it can resume. */
     fun pauseSpeaking() = tts.pauseSpeaking()
 

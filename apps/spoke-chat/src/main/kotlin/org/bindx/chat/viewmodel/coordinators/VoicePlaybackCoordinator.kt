@@ -98,8 +98,11 @@ class VoicePlaybackCoordinator(
     }
 
     fun stop() {
+        voiceCoordinator.audioAssistant?.stopPlayback()
         ttsPlayingNodeId = null
     }
+
+    fun stopPlayback() = stop()
 
     fun setPlayingNode(id: String?) {
         ttsPlayingNodeId = id

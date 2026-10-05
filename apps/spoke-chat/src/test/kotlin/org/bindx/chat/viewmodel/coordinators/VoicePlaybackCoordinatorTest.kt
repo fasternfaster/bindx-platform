@@ -32,4 +32,28 @@ class VoicePlaybackCoordinatorTest {
         playbackCoordinator.restartSpeakMessage("node-1", "Hello again")
         assertEquals("test-session-3", assistant.auditSessionId)
     }
+
+    @Test
+    fun testImmediatePlaybackCancellationOnStop() {
+        val coordinator = VoiceCoordinator(Activity())
+        coordinator.initialize(
+            sessionIdProvider = { "session-test" },
+            onPromptCaptured = {},
+        )
+        val assistant = coordinator.audioAssistant
+        org.junit.Assert.assertNotNull(assistant)
+
+        val playbackCoordinator = VoicePlaybackCoordinator(coordinator) { null }
+        playbackCoordinator.setPlayingNode("node-ai-1")
+        assertEquals("node-ai-1", playbackCoordinator.ttsPlayingNodeId)
+
+        // Calling stop halts active TTS playback and resets playing node (SPOKE-04.9)
+        playbackCoordinator.stop()
+        assertNull(playbackCoordinator.ttsPlayingNodeId)
+        assertEquals(org.bindx.chat.audio.TtsPlaybackState.IDLE, assistant!!.playbackState)
+
+        // Directly invoking stopPlayback resets state and flushes queue
+        assistant.stopPlayback()
+        assertEquals(org.bindx.chat.audio.TtsPlaybackState.IDLE, assistant.playbackState)
+    }
 }

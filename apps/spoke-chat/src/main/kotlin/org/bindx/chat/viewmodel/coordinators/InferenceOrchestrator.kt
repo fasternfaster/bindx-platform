@@ -77,6 +77,8 @@ class InferenceOrchestrator(
         onRequireModels: () -> Unit,
         onTtsPlayingNodeChanged: (String?) -> Unit,
     ) {
+        voiceCoordinator.audioAssistant?.stopPlayback()
+        onTtsPlayingNodeChanged(null)
         if (!isHubInstalled) {
             Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
             BindXClient.openInstallPage(context)

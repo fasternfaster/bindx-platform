@@ -535,6 +535,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun sendMessage(rawPrompt: String) {
+        voiceCoordinator.audioAssistant?.stopPlayback()
+        voicePlaybackCoordinator.stop()
+        ttsPlayingNodeId = null
         inferenceOrchestrator.sendMessage(
             rawPrompt = rawPrompt,
             pendingAttachments = sessionCoordinator.pendingAttachments,
@@ -553,6 +556,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         newText: String,
         attachments: List<AttachmentItem>? = null,
     ) {
+        voiceCoordinator.audioAssistant?.stopPlayback()
+        voicePlaybackCoordinator.stop()
+        ttsPlayingNodeId = null
         val client: BindXClient = hubCoordinator.hubClient ?: return
         val targetNode = sessionCoordinator.conversationTree.nodes[targetUserNodeId]
         val effectiveAttachments = attachments ?: targetNode?.attachments ?: emptyList()
@@ -604,6 +610,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryResponse(aiNodeId: String) {
+        voiceCoordinator.audioAssistant?.stopPlayback()
+        voicePlaybackCoordinator.stop()
+        ttsPlayingNodeId = null
         val client: BindXClient = hubCoordinator.hubClient ?: return
         val aiNode = sessionCoordinator.conversationTree.nodes[aiNodeId] ?: return
         val parentUserNode = aiNode.parentId?.let { sessionCoordinator.conversationTree.nodes[it] } ?: return

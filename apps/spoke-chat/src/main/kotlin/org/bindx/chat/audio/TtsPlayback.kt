@@ -68,6 +68,7 @@ internal class TtsPlayback(
 
     private var textToSpeech: TextToSpeech? = null
     private var ttsJob: Job? = null
+    private var synthProducerJob: Job? = null
 
     /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
     private var ttsGeneration: Long = 0L
@@ -369,6 +370,7 @@ internal class TtsPlayback(
                 playQueue.close()
             }
         }
+        synthProducerJob = producer
         var played = 0
         var lastItemWasSentenceEnd = false
         try {
@@ -398,6 +400,9 @@ internal class TtsPlayback(
             }
         } finally {
             producer.cancel()
+            if (synthProducerJob === producer) {
+                synthProducerJob = null
+            }
         }
         if (myGeneration == ttsGeneration) {
             finishPlayback(onDone)
@@ -737,6 +742,9 @@ internal class TtsPlayback(
         notifyPlayback(TtsPlaybackState.IDLE)
     }
 
+    /** Cancel active TTS playback, flush in-flight synthesized chunks, and return to idle (SPOKE-04.9). */
+    fun stopPlayback() = stopSpeaking()
+
     /** Freeze the current player and keep the cached WAV so [resumeSpeaking] can continue it. */
     fun pauseSpeaking() {
         host.stopBargeInMonitor()
@@ -825,6 +833,8 @@ internal class TtsPlayback(
         if (bumpGeneration) ttsGeneration++ // invalidate any in-flight collect/play
         ttsJob?.cancel()
         ttsJob = null
+        synthProducerJob?.cancel()
+        synthProducerJob = null
         try {
             chunkInbox?.close()
         } catch (_: Exception) {}

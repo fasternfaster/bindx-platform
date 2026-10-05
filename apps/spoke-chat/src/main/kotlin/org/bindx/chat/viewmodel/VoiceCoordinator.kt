@@ -160,12 +160,17 @@ class VoiceCoordinator(private val context: Context) {
         workingHint = ""
     }
 
+    /** Immediately halt active TTS playback and cancel pending audio chunks (SPOKE-04.9). */
+    fun stopPlayback() {
+        audioAssistant?.stopPlayback()
+    }
+
     fun stopVoiceMode() {
         // Stop always leaves voice mode. If Lane 4 STT is active (incl. post-barge),
         // soft-end so Final can save the user turn into chat history.
         stopTranscribeTick()
         audioAssistant?.isContinuousMode = false
-        audioAssistant?.stopSpeaking()
+        audioAssistant?.stopPlayback()
         val sttBusy = audioAssistant?.isHubSttBusy == true || audioAssistant?.isHubSttRecording == true
         if (sttBusy) {
             // Wait for the transcript and keep the turn. forceStop would throw that audio away.
