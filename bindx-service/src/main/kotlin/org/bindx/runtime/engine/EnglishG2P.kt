@@ -38,6 +38,23 @@ object EnglishG2P {
             "gpu" to "dʒˌiː pˌiː jˈuː",
             "ram" to "ɹˈæm",
             "s" to "ˈɛs",
+            "quadrillion" to "kwɑdɹˈɪljən",
+            "quintillion" to "kwɪntˈɪljən",
+            "sextillion" to "sɛkstˈɪljən",
+            "septillion" to "sɛptˈɪljən",
+            "octillion" to "ɑktˈɪljən",
+            "nonillion" to "noʊnˈɪljən",
+            "decillion" to "dɪsˈɪljən",
+            "undecillion" to "ˌʌndɪsˈɪljən",
+            "duodecillion" to "ˌdjuːoʊdɪsˈɪljən",
+            "tredecillion" to "ˌtɹɛdɪsˈɪljən",
+            "quattuordecillion" to "ˌkwɑtjuːɔɹdɪsˈɪljən",
+            "quindecillion" to "ˌkwɪndɪsˈɪljən",
+            "sexdecillion" to "ˌsɛksdɪsˈɪljən",
+            "septendecillion" to "ˌsɛptəndɪsˈɪljən",
+            "octodecillion" to "ˌɑktoʊdɪsˈɪljən",
+            "novemdecillion" to "ˌnoʊvəmdɪsˈɪljən",
+            "vigintillion" to "vɪdʒɪntˈɪljən",
         )
 
     // Canonical English letter pronunciations (IPA) matching CMUDict letter names
@@ -531,6 +548,17 @@ object EnglishG2P {
                     sb.append(c)
                 }
 
+                '0' -> sb.append("zˈɪɹoʊ")
+                '1' -> sb.append("wˈʌn")
+                '2' -> sb.append("tˈuː")
+                '3' -> sb.append("θɹˈiː")
+                '4' -> sb.append("fˈɔɹ")
+                '5' -> sb.append("fˈaɪv")
+                '6' -> sb.append("sˈɪks")
+                '7' -> sb.append("sˈɛvən")
+                '8' -> sb.append("ˈeɪt")
+                '9' -> sb.append("nˈaɪn")
+
                 else -> {}
             }
             i++
@@ -568,6 +596,89 @@ object EnglishG2P {
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
     )
 
+    private val SCALES = arrayOf(
+        "",
+        "thousand",
+        "million",
+        "billion",
+        "trillion",
+        "quadrillion",
+        "quintillion",
+        "sextillion",
+        "septillion",
+        "octillion",
+        "nonillion",
+        "decillion",
+        "undecillion",
+        "duodecillion",
+        "tredecillion",
+        "quattuordecillion",
+        "quindecillion",
+        "sexdecillion",
+        "septendecillion",
+        "octodecillion",
+        "novemdecillion",
+        "vigintillion",
+    )
+
+    private val UNITS = arrayOf(
+        "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+        "seventeen", "eighteen", "nineteen"
+    )
+
+    private val TENS = arrayOf(
+        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+    )
+
+    private fun triadToWords(n: Int): String {
+        if (n == 0) return ""
+        val h = n / 100
+        val rem = n % 100
+        val parts = mutableListOf<String>()
+        if (h > 0) {
+            parts.add("${UNITS[h]} hundred")
+        }
+        if (rem > 0) {
+            if (rem < 20) {
+                parts.add(UNITS[rem])
+            } else {
+                val t = rem / 10
+                val u = rem % 10
+                parts.add(if (u > 0) "${TENS[t]}-${UNITS[u]}" else TENS[t])
+            }
+        }
+        return parts.joinToString(" ")
+    }
+
+    internal fun digitStringToWords(digits: String): String {
+        val clean = digits.trim().trimStart('0')
+        if (clean.isEmpty()) return "zero"
+
+        val chunks = mutableListOf<Int>()
+        var end = clean.length
+        while (end > 0) {
+            val start = (end - 3).coerceAtLeast(0)
+            val chunkVal = clean.substring(start, end).toIntOrNull() ?: 0
+            chunks.add(chunkVal)
+            end = start
+        }
+
+        if (chunks.size > SCALES.size) {
+            return clean.map { if (it.isDigit()) decimalDigitWords[it - '0'] else it.toString() }.joinToString(" ")
+        }
+
+        val out = mutableListOf<String>()
+        for (i in (chunks.size - 1) downTo 0) {
+            val c = chunks[i]
+            if (c == 0) continue
+            val triadWords = triadToWords(c)
+            val scale = SCALES[i]
+            out.add(if (scale.isNotEmpty()) "$triadWords $scale" else triadWords)
+        }
+        return out.joinToString(" ")
+    }
+
     internal fun normalizeNumbers(text: String): String {
         // Strip commas in formatted numbers: 100,000,000,000,000 -> 100000000000000
         var s = text.replace(Regex("""(?<=\d),(?=\d)"""), "")
@@ -577,63 +688,26 @@ object EnglishG2P {
             val cleanVal = m.value.removePrefix("-").removePrefix("−")
             val parts = cleanVal.split('.')
             if (parts.size != 2) return@replace m.value
-            val intPart = parts[0].toLongOrNull() ?: return@replace m.value
+            val intPart = digitStringToWords(parts[0])
             val fracWords = parts[1].map { ch ->
                 if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
             }.joinToString(" ")
             val prefix = if (isNegative) "negative " else ""
-            "${prefix}${numberToWords(intPart)} point $fracWords"
+            "${prefix}${intPart} point $fracWords"
         }
         // Split letter-digit and digit-letter boundaries so e.g. "S25" becomes "S 25"
         val separated = s.replace(Regex("(?<=[a-zA-Z])(?=\\d)|(?<=\\d)(?=[a-zA-Z])"), " ")
         return separated.replace(Regex("\\b(\\d+)\\b")) { matchResult ->
-            val num = matchResult.value.toLongOrNull() ?: return@replace matchResult.value
-            numberToWords(num)
+            digitStringToWords(matchResult.value)
         }
     }
 
     internal fun numberToWords(n: Long): String {
         if (n == 0L) return "zero"
         if (n < 0L) {
-            if (n == Long.MIN_VALUE) return "negative nine quintillion"
-            return "negative " + numberToWords(-n)
+            if (n == Long.MIN_VALUE) return "negative " + digitStringToWords("9223372036854775808")
+            return "negative " + digitStringToWords((-n).toString())
         }
-
-        val units =
-            arrayOf(
-                "",
-                "one",
-                "two",
-                "three",
-                "four",
-                "five",
-                "six",
-                "seven",
-                "eight",
-                "nine",
-                "ten",
-                "eleven",
-                "twelve",
-                "thirteen",
-                "fourteen",
-                "fifteen",
-                "sixteen",
-                "seventeen",
-                "eighteen",
-                "nineteen",
-            )
-        val tens = arrayOf("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
-
-        return when {
-            n < 20 -> units[n.toInt()]
-            n < 100 -> tens[(n / 10).toInt()] + (if (n % 10 != 0L) "-" + units[(n % 10).toInt()] else "")
-            n < 1000 -> units[(n / 100).toInt()] + " hundred" + (if (n % 100 != 0L) " " + numberToWords(n % 100) else "")
-            n < 1000000 -> numberToWords(n / 1000) + " thousand" + (if (n % 1000 != 0L) " " + numberToWords(n % 1000) else "")
-            n < 1000000000 -> numberToWords(n / 1000000) + " million" + (if (n % 1000000 != 0L) " " + numberToWords(n % 1000000) else "")
-            n < 1000000000000L -> numberToWords(n / 1000000000L) + " billion" + (if (n % 1000000000L != 0L) " " + numberToWords(n % 1000000000L) else "")
-            n < 1000000000000000L -> numberToWords(n / 1000000000000L) + " trillion" + (if (n % 1000000000000L != 0L) " " + numberToWords(n % 1000000000000L) else "")
-            n < 1000000000000000000L -> numberToWords(n / 1000000000000000L) + " quadrillion" + (if (n % 1000000000000000L != 0L) " " + numberToWords(n % 1000000000000000L) else "")
-            else -> numberToWords(n / 1000000000000000000L) + " quintillion" + (if (n % 1000000000000000000L != 0L) " " + numberToWords(n % 1000000000000000000L) else "")
-        }
+        return digitStringToWords(n.toString())
     }
 }

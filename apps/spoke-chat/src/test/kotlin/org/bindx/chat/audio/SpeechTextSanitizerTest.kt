@@ -177,6 +177,12 @@ class SpeechTextSanitizerTest {
 
         val billion = "5,000,000,000"
         assertEquals("five billion", SpeechTextSanitizer.sanitizeForSpeech(billion))
+
+        val sextillion22 = "1000000000000000000000"
+        assertEquals("one sextillion", SpeechTextSanitizer.sanitizeForSpeech(sextillion22))
+
+        val sentence22 = "The value is 1000000000000000000000 meters."
+        assertEquals("The value is one sextillion meters.", SpeechTextSanitizer.sanitizeForSpeech(sentence22))
     }
 
     @Test

@@ -119,4 +119,19 @@ class EnglishG2PTest {
         val ipa = EnglishG2P.textToIpa("ROADMAP is not CPP")
         assertEquals("ɹˈoʊdmˌæp ˈɪz nˈɑt sˈiː pˈiː pˈiː", ipa)
     }
+
+    @Test
+    fun normalizesTwentyTwoDigitNumberToSextillion() {
+        val result22 = EnglishG2P.normalizeNumbers("1000000000000000000000")
+        assertEquals("one sextillion", result22)
+
+        val inSentence = EnglishG2P.normalizeNumbers("The value is 1000000000000000000000 meters.")
+        assertEquals("The value is one sextillion meters.", inSentence)
+    }
+
+    @Test
+    fun ruleBasedG2PNeverDropsDigits() {
+        val phonemes = EnglishG2P.ruleBasedG2P("42")
+        assertEquals("fˈɔɹtˈuː", phonemes)
+    }
 }
