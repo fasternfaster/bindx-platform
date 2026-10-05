@@ -41,4 +41,34 @@ class RouteLabelTest {
             ),
         )
     }
+
+    @Test
+    fun gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb() {
+        // ENG-02.1.4: 2.58 GB Gemma 4 E2B must allocate on GPU when ~3.2 GB RAM is available
+        val gemma4E2bBinary = 2_770_211_635L // 2.58 GiB
+        val availMemBinary = 3_435_973_836L // 3.2 GiB
+        assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = availMemBinary, modelSizeBytes = gemma4E2bBinary))
+
+        val gemma4E2bDecimal = 2_580_000_000L // 2.58 GB
+        val availMemDecimal = 3_200_000_000L // 3.2 GB
+        assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = availMemDecimal, modelSizeBytes = gemma4E2bDecimal))
+
+        val insufficientMem = gemma4E2bBinary + LiteRtAccelAffordance.MARGIN_BYTES - 1
+        assertFalse(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = insufficientMem, modelSizeBytes = gemma4E2bBinary))
+    }
+
+    @Test
+    fun gemma4E2bWithGpuBackendProducesGpuBadge() {
+        val report = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            activeBackend = "Qualcomm Adreno GPU",
+        )
+        assertEquals("🟢 GPU (LiteRT)", report.badge)
+        assertEquals(
+            "Gemma 4 E2B (🟢 GPU (LiteRT))",
+            routeLabel("Gemma 4 E2B", report.badge),
+        )
+    }
 }

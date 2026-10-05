@@ -95,10 +95,11 @@ class LiteRtLlmEngine(
         val cacheDir = litertCacheDir.absolutePath
         val canAccel = canAffordAcceleratorLoad(fileSize)
         if (!canAccel) {
+            val margin = LiteRtAccelAffordance.getMarginBytes(context)
             Log.w(
                 TAG,
                 "Skipping GPU/NPU for this load: availMem too tight for modelSize=$fileSize " +
-                    "(+${LiteRtAccelAffordance.MARGIN_BYTES} margin). CPU-only to avoid LMKD mid-initialize.",
+                    "(+$margin margin). CPU-only to avoid LMKD mid-initialize.",
             )
         }
 
@@ -516,12 +517,13 @@ class LiteRtLlmEngine(
                     ?: return true
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
-            val need = modelSizeBytes + LiteRtAccelAffordance.MARGIN_BYTES
-            val ok = LiteRtAccelAffordance.allowed(info.lowMemory, info.availMem, modelSizeBytes)
+            val margin = LiteRtAccelAffordance.getMarginBytes(context)
+            val need = modelSizeBytes + margin
+            val ok = LiteRtAccelAffordance.allowed(info.lowMemory, info.availMem, modelSizeBytes, margin)
             Log.i(
                 TAG,
                 "Accelerator affordance: availMem=${info.availMem} lowMemory=${info.lowMemory} " +
-                    "need=$need modelSize=$modelSizeBytes -> $ok",
+                    "marginMb=${margin / (1024 * 1024)} need=$need modelSize=$modelSizeBytes -> $ok",
             )
             ok
         } catch (t: Throwable) {

@@ -782,8 +782,11 @@ class InferenceCoordinator(private val context: Context) {
         }
         val text = StringBuilder()
         var failed: String? = null
-        withTimeout(30_000L) {
-            client.streamEvents(request).collect { event ->
+        // SPOKE-07.12.1: Scale execution timeout for two-pass vision delegation (120s ceiling, 35s inactivity watchdog)
+        val maxDescribeDurationMs = 120_000L
+        val idleTimeoutMs = 35_000L
+        withTimeout(maxDescribeDurationMs) {
+            client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
                 when (event) {
                     is InferenceEvent.Token -> {
                         text.append(event.text)

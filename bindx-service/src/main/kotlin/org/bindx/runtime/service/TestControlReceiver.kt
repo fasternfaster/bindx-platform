@@ -49,8 +49,10 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_TEST_IPC_KILL_MID_TURN = "org.bindx.TEST_IPC_KILL_MID_TURN"
         const val ACTION_TEST_IPC_BG_CLEAN_DEATH = "org.bindx.TEST_IPC_BG_CLEAN_DEATH"
         const val ACTION_TEST_IPC_LOW_MEM_NOTIF = "org.bindx.TEST_IPC_LOW_MEM_NOTIF"
+        const val ACTION_SET_GPU_MARGIN = "org.bindx.runtime.ACTION_SET_GPU_MARGIN"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
+        const val EXTRA_MARGIN_MB = "margin_mb"
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -166,6 +168,12 @@ class TestControlReceiver : BroadcastReceiver() {
                         Log.i(TAG, "WORKER_SELF_TERMINATE_DISPATCHED: ${e.message}")
                     }
                 }
+            }
+
+            ACTION_SET_GPU_MARGIN -> {
+                val marginMb = intent.getIntExtra(EXTRA_MARGIN_MB, org.bindx.runtime.engine.LiteRtAccelAffordance.DEFAULT_MARGIN_MB)
+                org.bindx.runtime.engine.LiteRtAccelAffordance.setMarginMb(context, marginMb)
+                Log.i(TAG, "LITERT_GPU_MARGIN_UPDATED: set to ${marginMb}MB")
             }
         }
     }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.ui.dashboard.ModalitySwitchesCard
 
@@ -38,6 +40,8 @@ fun SettingsTabContent(
     onKeepUserVoiceChange: (Boolean) -> Unit,
     defaultConsentDurationHours: Int,
     onDefaultConsentDurationHoursChange: (Int) -> Unit,
+    gpuMarginMb: Int,
+    onGpuMarginMbChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -240,6 +244,83 @@ fun SettingsTabContent(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         ConsentPrefs.descriptionFor(defaultConsentDurationHours),
+                        fontSize = 11.sp,
+                        color = Color(0xFF78909C),
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "GPU Memory Headroom (LiteRT)",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "Safety margin required beyond model file size before allocating onto GPU. Lower values let Android reclaim cached background apps for larger models (e.g. Gemma 4 E2B/E4B).",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LiteRtAccelAffordance.MARGIN_OPTIONS.forEach { mb ->
+                            val selected = gpuMarginMb == mb
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onGpuMarginMbChange(mb) },
+                                label = {
+                                    Text(
+                                        if (mb == 0) "0 MB (Direct)" else "${mb} MB",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = Color(0xFF1B3828),
+                                    selectedLabelColor = Color(0xFF00E676),
+                                    containerColor = Color(0xFF24303F),
+                                    labelColor = Color(0xFFB0BEC5),
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = Color(0xFF37474F),
+                                    selectedBorderColor = Color(0xFF00E676),
+                                ),
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        when (gpuMarginMb) {
+                            0 -> "Direct: Attempts GPU allocation whenever system is not in low memory. Relies on OS memory reclamation."
+                            100 -> "100 MB: Balanced default. Accommodates vision models on devices with ~2.8 GB available RAM."
+                            250 -> "250 MB: Moderate buffer for concurrent background services."
+                            else -> "500 MB: Conservative buffer to avoid displacing background applications."
+                        },
                         fontSize = 11.sp,
                         color = Color(0xFF78909C),
                     )

@@ -98,7 +98,11 @@ internal class TextInferencePath(
         }
         val format = modelFormat(selectedModel.fileUriString)
         val backend = when (format) {
-            ModelFormat.LITERT_BUNDLE -> "LiteRT-LM"
+            ModelFormat.LITERT_BUNDLE -> when (accelPref) {
+                org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY -> "CPU"
+                org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> "Qualcomm Hexagon NPU"
+                else -> "Qualcomm Adreno GPU"
+            }
             ModelFormat.QNN_SERIALIZED_BIN -> "QNN HTP NPU"
             else -> "CPU"
         }
@@ -106,7 +110,7 @@ internal class TextInferencePath(
             val report = HardwareAssetMatrix.evaluate(
                 modelUriOrPath = selectedModel.fileUriString,
                 hasSidecar = selectedModel.hasSidecar,
-                isQnnActive = format == ModelFormat.QNN_SERIALIZED_BIN,
+                isQnnActive = if (format == ModelFormat.QNN_SERIALIZED_BIN) true else null,
                 modality = selectedModel.modality,
                 activeBackend = backend,
             )

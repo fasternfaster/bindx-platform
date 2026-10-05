@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.storage.SafModelLoader
@@ -69,6 +70,9 @@ fun HubDashboard(
     var defaultConsentDurationHours by remember {
         mutableIntStateOf(ConsentPrefs.defaultDurationHours(app))
     }
+    var gpuMarginMb by remember {
+        mutableIntStateOf(LiteRtAccelAffordance.getMarginMb(app))
+    }
     var configuredFolderUris by remember {
         mutableStateOf(app.safModelLoader.getConfiguredFolderUris())
     }
@@ -77,6 +81,8 @@ fun HubDashboard(
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "configured_folder_uris" || key == "selected_folder_uri") {
                 configuredFolderUris = app.safModelLoader.getConfiguredFolderUris()
+            } else if (key == LiteRtAccelAffordance.PREF_GPU_MARGIN_MB) {
+                gpuMarginMb = LiteRtAccelAffordance.getMarginMb(app)
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
@@ -440,6 +446,11 @@ fun HubDashboard(
                             onDefaultConsentDurationHoursChange = {
                                 defaultConsentDurationHours = it
                                 ConsentPrefs.setDefaultDurationHours(app, it)
+                            },
+                            gpuMarginMb = gpuMarginMb,
+                            onGpuMarginMbChange = {
+                                gpuMarginMb = it
+                                LiteRtAccelAffordance.setMarginMb(app, it)
                             },
                         )
                     }
