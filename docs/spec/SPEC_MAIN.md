@@ -48,13 +48,14 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 ---
 
 ## 2. Specification Directory Structure
-The architecture is formally organized into 6 modular specifications and 3 companion operational guides:
+The architecture is formally organized into 7 modular specifications and 3 companion operational guides:
 
 | Domain | Specification Document | Core Focus Areas |
 | :--- | :--- | :--- |
 | **Security & Isolation** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet kernel sandbox, cryptographic auth, dynamic modality consent, cloud bridge, Google Play safeguards. |
 | **IPC Transport** | [`SPEC_IPC.md`](SPEC_IPC.md) | 1MB Binder ceiling bypass, POSIX pipes, SharedMemory ashmem frames, sliding audio chunks. |
-| **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, Sherpa-ONNX STT, Piper TTS, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming TTS memory budget, 16KB alignment. |
+| **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, Sherpa-ONNX STT, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming TTS memory budget, 16KB alignment. |
+| **Neural Speech Synthesis** | [`SPEC_TTS.md`](SPEC_TTS.md) | Piper ONNX runtime, streaming sentence budget, OOV linguistic safeguards, G2P phonotactics, configurable voice personas (Casual, Dev, Accessibility). |
 | **Model Assets** | [`SPEC_AST.md`](SPEC_AST.md) | SAF indexing, JSON sidecars, curated suite, declarative recipes & onboarding, structured model filtering, system prompt overrides. |
 | **Spoke UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Branching trees, context anchors, 3-level Inspector audit, full-duplex VoIP AEC barge-in, Spoke vs Hub data ownership. |
 | **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
@@ -113,7 +114,6 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03): Streaming Speech-to-Text (Sherpa-ONNX Zipformer / RNN-T, <250ms partial latency; batch Whisper deprecated for live voice)[cite: [1](#cite-1), [10](#cite-10)].
 *   `ENG-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
 *   `ENG-05` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05): On-Device Image Diffusion. Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on Galaxy S25 Ultra via `TC-ENG-005` (latency 4.4s, peak RSS 1220 MB < 2.5 GB ceiling). Delivers valid PNG markdown data URI over AIDL token callback[cite: [10](#cite-10)].
-*   `ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
 *   `ENG-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
 *   `ENG-08` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
 *   `ENG-09` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
@@ -123,6 +123,11 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   `ENG-14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
 *   `ENG-15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
+
+### Domain: Neural Speech Synthesis (`TTS`)
+*   `ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
+*   `TTS-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01): Out-of-Vocabulary (OOV) Non-Dictionary Token Invariants & Safeguards (Hardcoded deterministic engine invariants for linguistic integrity).
+*   `TTS-02` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02): Contextual Pronunciation User Preferences & Presets (Configurable settings flags and preset profiles for Casual, Developer, and Accessibility listeners).
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   `AST-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].

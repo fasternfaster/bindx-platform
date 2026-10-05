@@ -44,6 +44,7 @@ def generate_bundled_markdown(base_dir, output_path):
         ('docs/spec/SPEC_SEC.md', 'Security, Zero-Internet Daemon Boundary, Calling App UID Auth & Isolation'),
         ('docs/spec/SPEC_IPC.md', '4-Lane High-Throughput IPC Transport (Control, Pipes, Ashmem, Audio)'),
         ('docs/spec/SPEC_ENG.md', 'Native Engines, SM8750 Benchmarks, Memory Staging & Streaming TTS Budget'),
+        ('docs/spec/SPEC_TTS.md', 'Neural Speech Synthesis (TTS): Tokenization Invariants, OOV Safeguards & Persona Profiles'),
         ('docs/spec/SPEC_AST.md', 'Model Asset Storage (SAF), Metadata Sidecars, Recipes & Model Catalog'),
         ('docs/spec/SPEC_SPOKE.md', 'Spoke UX, Branching Trees, Inspector, Full-Duplex AEC & Audio Retention'),
         ('docs/spec/SPEC_ACT.md', 'Agentic Action Harness Sandbox, Floating HUD & Input Injection'),
