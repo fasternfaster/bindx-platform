@@ -215,6 +215,18 @@ fun NormalChatTurnItem(
         }
 
         // C. User Prompt Bubble (Right-biased normal chat bubble)
+        val hasAttachedImage = log.attachmentUri != null ||
+            currentPrompt.contains("![") ||
+            (log.promptText?.contains("![") == true)
+        val userPromptToRender = if (log.attachmentUri != null && !currentPrompt.contains("![")) {
+            if (currentPrompt.isBlank() || currentPrompt == "(No prompt text recorded)") {
+                "![Attached Image](${log.attachmentUri})"
+            } else {
+                "![Attached Image](${log.attachmentUri})\n\n$currentPrompt"
+            }
+        } else {
+            currentPrompt.ifBlank { "(No prompt text recorded)" }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -223,7 +235,7 @@ fun NormalChatTurnItem(
                 shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 14.dp, bottomEnd = 2.dp),
                 color = Color(0xFF1B3A57),
                 border = BorderStroke(1.dp, Color(0xFF2C537A)),
-                modifier = Modifier.widthIn(max = 280.dp),
+                modifier = Modifier.widthIn(max = if (hasAttachedImage) 340.dp else 280.dp),
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
                     DisableSelection {
@@ -236,7 +248,7 @@ fun NormalChatTurnItem(
                         )
                     }
                     InspectorRichMediaContent(
-                        text = currentPrompt.ifBlank { "(No prompt text recorded)" },
+                        text = userPromptToRender,
                         modality = log.modality,
                         baseTextColor = Color.White,
                         bubbleId = "user_${log.id}",

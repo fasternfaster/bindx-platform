@@ -135,7 +135,14 @@ internal object TestControlModelAdmin {
                     if (f.isFile && f.delete()) deleted++
                 }
             }
-            Log.i(TAG, "CLEARED_AUDIT_LOGS: inference_audit_logs emptied; deleted $deleted tts_audio files")
+            val attachDir = java.io.File(app.cacheDir, org.bindx.runtime.privacy.AuditRetention.ATTACHMENT_CACHE_DIR)
+            var deletedAttach = 0
+            if (attachDir.isDirectory) {
+                attachDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.delete()) deletedAttach++
+                }
+            }
+            Log.i(TAG, "CLEARED_AUDIT_LOGS: inference_audit_logs emptied; deleted $deleted tts_audio files, $deletedAttach attachments")
         }
     }
 

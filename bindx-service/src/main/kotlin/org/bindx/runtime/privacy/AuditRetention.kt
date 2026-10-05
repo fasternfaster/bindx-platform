@@ -1,9 +1,13 @@
 package org.bindx.runtime.privacy
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.os.SharedMemory
 import android.util.Log
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Base64
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AppDatabase
 
@@ -24,6 +28,7 @@ object AuditRetention {
 
     const val TTS_AUDIO_DIR = "tts_audio"
     const val STT_AUDIO_DIR = "stt_audio"
+    const val ATTACHMENT_CACHE_DIR = "attachment_cache"
 
     /** 0 = keep forever. Default 14 days. */
     const val DEFAULT_RETENTION_DAYS = 14
@@ -188,6 +193,52 @@ object AuditRetention {
         bytes[10] == 'V'.code.toByte() &&
         bytes[11] == 'E'.code.toByte()
 
+    /**
+     * Persists an attached Lane 3 SharedMemory frame to daemon cache under independent retention (SPOKE-08.2).
+     * Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox.
+     * Returns the file:// URI of the cached JPEG file, or null if persistence fails.
+     */
+    fun getOrPersistAttachedFrame(
+        context: Context,
+        requestId: String,
+        memory: SharedMemory,
+    ): String? {
+        val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "frame" }
+        val dir = File(context.cacheDir, ATTACHMENT_CACHE_DIR).also { if (!it.exists()) it.mkdirs() }
+        val targetFile = File(dir, "req_${safeId}.jpg")
+        if (targetFile.exists() && targetFile.length() > 0) {
+            return "file://${targetFile.absolutePath}"
+        }
+        return try {
+            FrameMemoryHelper.map(memory, closeOnRelease = false).use { mapped ->
+                if (mapped.format == FrameMemoryHelper.FORMAT_JPEG) {
+                    val buf = mapped.pixels.duplicate()
+                    val bytes = ByteArray(buf.remaining())
+                    buf.get(bytes)
+                    targetFile.writeBytes(bytes)
+                } else if (mapped.format == FrameMemoryHelper.FORMAT_RGBA_8888) {
+                    val width = mapped.width
+                    val height = mapped.height
+                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val buf = mapped.pixels.duplicate()
+                    bmp.copyPixelsFromBuffer(buf)
+                    FileOutputStream(targetFile).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    }
+                    bmp.recycle()
+                } else {
+                    Log.w(TAG, "Unknown frame format ${mapped.format} for $requestId")
+                    return null
+                }
+            }
+            Log.i(TAG, "Persisted attached frame ${targetFile.length()} bytes -> ${targetFile.absolutePath}")
+            "file://${targetFile.absolutePath}"
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to persist attached frame for $requestId: ${e.message}")
+            null
+        }
+    }
+
     suspend fun pruneIfNeeded(
         context: Context,
         database: AppDatabase,
@@ -199,6 +250,7 @@ object AuditRetention {
             database.inferenceAuditDao().pruneLogsOlderThan(cutoff)
             pruneAudioDir(File(context.cacheDir, TTS_AUDIO_DIR), cutoff)
             pruneAudioDir(File(context.cacheDir, STT_AUDIO_DIR), cutoff)
+            pruneAudioDir(File(context.cacheDir, ATTACHMENT_CACHE_DIR), cutoff)
             Log.i(TAG, "Pruned audit older than $days days (cutoff=$cutoff)")
         } catch (e: Exception) {
             Log.w(TAG, "Prune failed: ${e.message}")

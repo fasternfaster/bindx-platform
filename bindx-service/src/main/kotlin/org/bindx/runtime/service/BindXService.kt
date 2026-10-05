@@ -287,6 +287,15 @@ class BindXService : Service() {
         }
 
         val frameMemory = effectiveRequest.frameMemory
+        if (frameMemory != null) {
+            withContext(Dispatchers.IO) {
+                org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(
+                    this@BindXService,
+                    effectiveRequest.requestId,
+                    frameMemory,
+                )
+            }
+        }
         val workerMapsFrame = effectiveRequest.modality == Modality.TEXT_LLM ||
             effectiveRequest.modality.equals("TEXT", ignoreCase = true) ||
             effectiveRequest.modality == Modality.VISION

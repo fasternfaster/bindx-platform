@@ -80,4 +80,9 @@ data class InferenceAuditLog(
      * Image turns: [AppliedImageGenSettings] (SPOKE-03.8). Null for legacy / non-image rows.
      */
     val appliedParamsJson: String? = null,
+    /**
+     * Optional file:// URI to daemon-cached request attachment (e.g. Lane 3 SharedMemory frame).
+     * Stored in attachment_cache/req_<requestId>.jpg under 14-day retention (SPOKE-08.2, SPOKE-08.2.1).
+     */
+    val attachmentUri: String? = null,
 )

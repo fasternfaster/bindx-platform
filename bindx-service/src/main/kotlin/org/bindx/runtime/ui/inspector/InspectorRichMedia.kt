@@ -122,13 +122,22 @@ fun InspectorRichMediaContent(
                     } catch (_: Exception) {}
                 } else {
                     try {
-                        val file = File(imageUrl.removePrefix("file://"))
+                        val pathStr = imageUrl.removePrefix("file://")
+                        val cleanPath = if (pathStr.startsWith("/") && pathStr.length > 2 && pathStr[2] == ':') pathStr.substring(1) else pathStr
+                        var file = File(cleanPath)
+                        if (!file.exists() && !file.isAbsolute) {
+                            val inCache = File(File(context.cacheDir, org.bindx.runtime.privacy.AuditRetention.ATTACHMENT_CACHE_DIR), cleanPath)
+                            if (inCache.exists()) file = inCache
+                        }
                         if (file.exists()) {
                             val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                            bitmap = bmp
-                            val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
-                            val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
-                            imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • $sizeKb KB"
+                            if (bmp != null) {
+                                bitmap = bmp
+                                val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                                val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
+                                val ext = if (file.extension.equals("jpg", ignoreCase = true) || file.extension.equals("jpeg", ignoreCase = true)) "JPEG" else if (file.extension.equals("png", ignoreCase = true)) "PNG" else file.extension.uppercase().ifBlank { "IMAGE" }
+                                imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px $ext • $sizeKb KB"
+                            }
                         }
                     } catch (_: Exception) {}
                 }

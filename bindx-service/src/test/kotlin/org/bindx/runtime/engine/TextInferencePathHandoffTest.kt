@@ -125,9 +125,60 @@ class TextInferencePathHandoffTest {
         assertEquals(0, audits.single().completionTokens)
     }
 
+    @Test
+    fun attachedFramePersistsToCacheAndBindsAuditUri() = runBlocking {
+        val tempDir = java.io.File.createTempFile("bindx-cache", "")
+        tempDir.delete()
+        tempDir.mkdirs()
+        tempDir.deleteOnExit()
+
+        val mockContext = mockk<android.content.Context>(relaxed = true)
+        every { mockContext.cacheDir } returns tempDir
+
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits, context = mockContext) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 10, 50L, """{"responseText":"I see a dog","completionTokens":4}""")
+            }
+        }
+
+        val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10)
+        val buf = java.nio.ByteBuffer.allocateDirect(fakeJpeg.size)
+        buf.put(fakeJpeg)
+        buf.flip()
+
+        val req = org.bindx.core.FrameMemoryHelper.attachCompressed(
+            InferenceRequest(requestId = "r_attach", prompt = "what is this?", modality = "VISION"),
+            buf,
+            100,
+            100,
+            org.bindx.core.FrameMemoryHelper.FORMAT_JPEG,
+        )
+
+        path.execute(
+            request = req,
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(mockk<IInferenceCallback>(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = writeEnd,
+        )
+
+        assertEquals(1, audits.size)
+        val log = audits.single()
+        org.junit.Assert.assertNotNull(log.attachmentUri)
+        assertTrue(log.attachmentUri!!.startsWith("file://"))
+        assertTrue(log.attachmentUri!!.endsWith("req_r_attach.jpg"))
+        assertTrue(log.promptText!!.startsWith("![Attached Image]("))
+        assertTrue(log.promptText!!.contains("what is this?"))
+    }
+
     private fun path(
         audits: MutableList<InferenceAuditLog>,
         open: (suspend () -> IInferenceWorker)? = null,
+        context: android.content.Context = mockk(relaxed = true),
         stubWorker: (IInferenceWorker) -> Unit = {},
     ): TextInferencePath {
         val worker = mockk<IInferenceWorker>(relaxed = true)
@@ -141,7 +192,7 @@ class TextInferencePathHandoffTest {
         every { app.lifecycleManager } returns lifecycle
         val prefs = mockk<SharedPreferences>(relaxed = true)
         return TextInferencePath(
-            context = mockk(relaxed = true),
+            context = context,
             app = app,
             memory = InferenceMemoryStaging(mockk(relaxed = true), app),
             activeJobs = ConcurrentHashMap<String, Job>(),

@@ -65,6 +65,9 @@ internal class TextInferencePath(
             return
         }
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
+        val cachedAttachmentUri = request.frameMemory?.let {
+            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(context, request.requestId, it)
+        }
         val accelPref = ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
@@ -273,6 +276,7 @@ internal class TextInferencePath(
                 route = route,
                 durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                 appliedParamsJson = null,
+                attachmentUri = cachedAttachmentUri,
             )
             failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, message)
             return
@@ -302,6 +306,7 @@ internal class TextInferencePath(
                 route = "$route [ABORTED: user stop]",
                 durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                 appliedParamsJson = null,
+                attachmentUri = cachedAttachmentUri,
             )
             callback.onError(BindXError.ERROR_CANCELLED, "Generation stopped by user")
             return
@@ -319,6 +324,7 @@ internal class TextInferencePath(
                     route = route,
                     durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                     appliedParamsJson = null,
+                    attachmentUri = cachedAttachmentUri,
                 )
                 callback.onError(end.code, end.message)
                 app.recycleOnHardwareFault(end.code, end.message)
@@ -352,6 +358,7 @@ internal class TextInferencePath(
                         coldLoad = coldLoad,
                         splicedBytes = bridgeResult.totalBytes,
                     ),
+                    attachmentUri = cachedAttachmentUri,
                 )
                 try {
                     val tokens = (end.promptTokens + completionTokens).toLong()
@@ -406,14 +413,20 @@ internal class TextInferencePath(
         route: String,
         durationMs: Long,
         appliedParamsJson: String?,
+        attachmentUri: String? = null,
     ) {
+        val finalPrompt = if (attachmentUri != null && !prompt.contains("![")) {
+            if (prompt.isBlank()) "![Attached Image]($attachmentUri)" else "![Attached Image]($attachmentUri)\n\n$prompt"
+        } else {
+            prompt
+        }
         val row = InferenceAuditLog(
             requestId = request.requestId,
             sessionId = request.sessionId ?: "",
             packageName = appInfo.packageName,
             appName = appInfo.appName,
             modality = request.modality,
-            promptText = prompt,
+            promptText = finalPrompt,
             responseText = response,
             systemPrompt = system,
             promptTokens = promptTokens,
@@ -421,6 +434,7 @@ internal class TextInferencePath(
             routeUsed = route,
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
+            attachmentUri = attachmentUri,
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

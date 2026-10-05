@@ -212,6 +212,14 @@ class InferencePipeline(
                     Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
                     try {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            val cachedAttachment = request.frameMemory?.let {
+                                org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
+                            }
+                            val finalPrompt = if (cachedAttachment != null && !request.prompt.contains("![")) {
+                                if (request.prompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n${request.prompt}"
+                            } else {
+                                request.prompt
+                            }
                             app.database.inferenceAuditDao().insertLog(
                                 InferenceAuditLog(
                                     requestId = request.requestId,
@@ -219,13 +227,14 @@ class InferencePipeline(
                                     packageName = appInfo.packageName,
                                     appName = appInfo.appName,
                                     modality = request.modality,
-                                    promptText = request.prompt,
+                                    promptText = finalPrompt,
                                     responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
                                     systemPrompt = request.systemPrompt,
                                     promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
                                     completionTokens = 0,
                                     routeUsed = "ABORTED [user stop]",
                                     durationMs = System.currentTimeMillis() - startTime,
+                                    attachmentUri = cachedAttachment,
                                 ),
                             )
                         }
@@ -279,6 +288,14 @@ class InferencePipeline(
             request.prompt
         }
         val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
+        val cachedAttachment = request.frameMemory?.let {
+            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
+        }
+        val finalAuditPrompt = if (cachedAttachment != null && !auditPrompt.contains("![")) {
+            if (auditPrompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n$auditPrompt"
+        } else {
+            auditPrompt
+        }
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(
                 requestId = request.requestId.ifBlank { "client_${System.currentTimeMillis()}" },
@@ -286,7 +303,7 @@ class InferencePipeline(
                 packageName = appInfo.packageName,
                 appName = appInfo.appName,
                 modality = modality,
-                promptText = auditPrompt,
+                promptText = finalAuditPrompt,
                 responseText = responseText,
                 systemPrompt = request.systemPrompt,
                 promptTokens = promptTokens,
@@ -294,6 +311,7 @@ class InferencePipeline(
                 routeUsed = routeUsed?.takeIf { it.isNotBlank() } ?: "Client audit",
                 durationMs = durationMs,
                 timestamp = ts,
+                attachmentUri = cachedAttachment,
             ),
         )
         Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=${request.sessionId} dur=${durationMs}ms")
