@@ -199,33 +199,11 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 ### 4.2 Omnimodal Frame Ingestion in InferenceRequest (`IPC-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
 `InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes (`ENG-15.2`). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
 
-### 4.3 Frame Binary Wire Layout (`BXF1` / `BXF2`) (`IPC-03.1`, `IPC-03.3`)
-Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
+### 4.3 Frame Binary Wire Layouts & Visual Patch Constraints (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
 
-#### Single Frame Header Layout (`BXF1`) (`IPC-03.1`, `IPC-03.2`)
-```
- 0                   1                   2                   3
- 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Magic: "BXF1" (0x42584631)               |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                       Width in Pixels (4B BE)                 |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Height in Pixels (4B BE)                 |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                       Row Stride Bytes (4B BE)                |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                     Pixel Format (4B BE: 1=RGBA)              |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                      Raw RGBA Pixel Data ...                  |
-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-```
+> [!NOTE]
+> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues (`ENG-15.6`) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02).
 
-#### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
-*   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
-*   **Dynamic Buffer Sizing & Visual Patch Ceiling:** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the active model's native visual patch ceiling (max 1024px on the long edge, preserving aspect ratio) prior to buffer allocation. A $1024 \times 1024$ uncompressed RGBA frame requires ~4.19 MB (vs ~33.18 MB for 4K), capping a full 10-frame batch allocation to $\le 42\text{ MB}$ (an 87% memory reduction). The `SharedMemory` region is allocated dynamically for the exact aggregate frame size, replacing static 331.7 MB fixed allocations.
-*   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
-*   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
 
 ---
 

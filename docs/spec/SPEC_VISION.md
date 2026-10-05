@@ -1,61 +1,219 @@
 # Specification: On-Device Vision Understanding & Multimodal Projectors (`VIS`)
 
-> [!NOTE]
-> **Specification Status: Draft / Skeleton**  
-> This specification is an active draft skeleton. Its canonical requirements will be populated by extracting and consolidating multimodal vision specifications from:
-> *   [`SPEC_ENG.md#1-engine-decoupling--hardware-acceleration-backends-eng-01-eng-02`](SPEC_ENG.md#1-engine-decoupling--hardware-acceleration-backends-eng-01-eng-02) (Multimodal vision projectors `mmproj`, Gemma 4, LiteRT: legacy `ENG-12`).
-> *   [`SPEC_IPC.md#4-lane-3-vision-frame-lane-ipc-03`](SPEC_IPC.md#4-lane-3-vision-frame-lane-ipc-03) (Lane 3 SharedMemory frame transport).
-> *   [`SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711`](SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711) (Frame scaling ceiling, photo thumbnails, EXIF orientation: legacy `SPOKE-07.1`, `SPOKE-07.2`, `SPOKE-07.8`).
-> *   [`SPEC_SPOKE.md#44-modality-pipeline-routing--decoupled-tool-delegation-spoke-0712spoke-0715`](SPEC_SPOKE.md#44-modality-pipeline-routing--decoupled-tool-delegation-spoke-0712spoke-0715) (Linked vs decoupled vision delegation, GPU affordance, remembered pictures in sessions: legacy `SPOKE-07.12`, `SPOKE-07.12.1`, `SPOKE-07.13`).
-
 ## 1. Architectural Mission & Vision Projector Topology
 
-The BindX Vision pipeline ingests camera captures, gallery photos, and document images directly on-device, enabling multimodal reasoning across local language models without transmitting raw frames over external networks.
+The BindX Vision pipeline ingests camera captures, gallery photos, and document images directly on-device, enabling multimodal reasoning across local language models without transmitting raw frames over external networks[cite: [2](#cite-2), [3](#cite-3)].
+
+Multimodal vision understanding operates within `:inference_worker` (`ENG-15.7`), isolating compute-heavy tensor operations, image decoding, and projection matrices from `:bindx-service` (the daemon process) and client sandboxes. High-resolution camera or gallery captures are scaled on the client to model patch ceilings, passed across Binder via read-only `android.os.SharedMemory` (Lane 3), and ingested directly into native vision towers (`libmtmd` or LiteRT-LM OpenCL) without intermediate Java heap allocations.
 
 ```mermaid
-flowchart LR
-    Frame["Input Camera / Gallery Image"] --> Scale["Client Pre-Scale (Max 1024px, ≤4.2 MB)"]
-    Scale --> Lane3["Lane 3 SharedMemory (android.os.SharedMemory)"]
-    Lane3 --> Worker["Worker libmtmd / mmproj"]
-    Worker --> Embed["Multimodal Token Embeddings"]
-    Embed --> LLM["Primary Text LLM / Gemma 4"]
-    LLM --> Answer["Multimodal Reasoning Response"]
+flowchart TD
+    subgraph ClientCapture["Client Capture & Scaling (:apps:spoke-chat / SDK)"]
+        direction TB
+        Input["Camera Capture / Gallery Attachment (SAF)"]
+        DraftChip["Composer Draft Thumbnail Preview Chip (VIS-05 / SPOKE-07.2)"]
+        EXIF["EXIF Orientation Normalization (ExifInterface.TAG_ORIENTATION)"]
+        Downscale["Dynamic Downsampler (Max 1024px long edge, <=4.2 MB RGBA)"]
+        
+        Input --> DraftChip
+        Input --> EXIF --> Downscale
+    end
+
+    subgraph Transport["IPC Transport (Lane 3 - IPC-03 / VIS-02)"]
+        Ashmem["android.os.SharedMemory (PROT_READ)<br/>• BXF1: Single Frame (20B header + packed RGBA)<br/>• BXF2: Multi-Frame Batch (<=10 frames, <=42 MB dynamic ashmem)<br/>• BXF3 / PFD: Compressed JPEG/WebP (~1.5-2 MB/frame)"]
+    end
+
+    subgraph Daemon["BindX Daemon (:bindx-service)"]
+        Auth["UID / Calling App Auth (SEC-02)"]
+        AuditCache["Attachment Retention Cache (attachment_cache/req_*.jpg)"]
+        Forward["Forward SharedMemory Descriptor (ENG-15.2)"]
+        
+        Auth --> AuditCache
+        Auth --> Forward
+    end
+
+    subgraph Worker["Inference Worker Process (:inference_worker)"]
+        direction TB
+        MemCheck["GPU Memory Affordance Calibration (ENG-02.1.4 / SPOKE-07.12.1)"]
+        
+        subgraph NativeEngines["Multimodal Vision Engines (VIS-01)"]
+            LiteRT["LiteRT-LM Engine (ENG-02.1)<br/>• Adreno 830 OpenCL GPU Acceleration<br/>• JPEG Content.ImageBytes Ingestion"]
+            Mtmd["libmtmd / llama.cpp Runtime (ENG-12.2, ENG-12.3)<br/>• Paired mmproj*.gguf Tower (mtmd_init_from_file)<br/>• Direct RGBA Tensor Ingestion (mtmd_tokenize)"]
+        end
+        
+        PatchAccounting["Visual Patch Token Accounting (ENG-12.4)"]
+        KVCache["Session Image Prefill & KV-Cache (VIS-04 / SPOKE-07.13)"]
+    end
+
+    subgraph SpokeRouting["Spoke Conversational Routing (VIS-03 / SPOKE-07.12)"]
+        Linked["Linked Multimodal Path<br/>Frames direct to center model; visual reasoning in <think> tags"]
+        Decoupled["Decoupled Tool Delegation (Two-Pass)<br/>Vision model describes scene -> Injects description to text LLM"]
+    end
+
+    Downscale -->|"Direct SharedMemory Allocation"| Ashmem
+    Ashmem --> Forward
+    Forward -->|"mapReadOnly() direct ByteBuffer"| Worker
+    Worker --> NativeEngines
+    NativeEngines --> PatchAccounting --> KVCache
+    KVCache --> SpokeRouting
 ```
 
 ---
 
-## 2. Specification Structure & Canonical Requirements
+## 2. Multimodal Vision Projector Runtimes (`ENG-12`, `VIS-01`)
 
-### 2.1 Multimodal Vision Projector Runtime (`VIS-01`)
-*   **Projector Architecture:** Native multimodal vision projection runtime (`mmproj` Gemma 4 E2B, SmolVLM, Moondream) running via LiteRT OpenCL or `llama.cpp` mtmd JNI layer.
-*   *(Detailed requirements and parameters to be populated).*
+The BindX platform natively supports omnimodal vision-language models executing fully offline via either `llama.cpp`'s `libmtmd` runtime or Google's `LiteRT-LM` OpenCL GPU runtime:
+
+### 2.1 Native Omnimodal Execution & `libmtmd` Engine (`ENG-12.1`, `ENG-12.2`, `ENG-12.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12)
+*   **Multimodal Projector Integration (`ENG-12.1`):** Ingests camera captures and document images using sibling multimodal projection models (`mmproj-gemma-4-E2B-it-BF16.gguf`, SmolVLM, Moondream) to evaluate visual tokens alongside prompt text.
+*   **Paired Projector Model Loading Contract (`ENG-12.2`):**
+    *   The model catalog entry (`LocalModelEntity`) retains the primary text GGUF as the main model row.
+    *   The companion vision tower is resolved via `LocalModelEntity.pairedProjectorUriString` (pointing to the sibling `mmproj*.gguf`).
+    *   After the primary text model is memory-resident, `libbindx_llama` invokes `mtmd_init_from_file` targeting the projector file.
+    *   **Fail-Fast Load Guard:** A text GGUF without a paired projector does not initialize `libmtmd`. If a paired projector fails initialization, the load sequence immediately fails and unloads the text model, preventing invalid partially initialized states. Verified on physical hardware (`MMPROJ_LOADED vision=1 audio=1`).
+*   **SharedMemory Direct Tensor Ingestion (`ENG-12.3`):**
+    *   When an `InferenceRequest` arrives carrying a Lane 3 SharedMemory frame descriptor (`frameMemory`), the worker maps the memory read-only (`mapReadOnly()`), returning a direct native `ByteBuffer`.
+    *   The direct buffer's raw RGBA bytes are converted/packed into RGB and evaluated directly using `mtmd_tokenize` and `mtmd_helper_eval_chunks`.
+    *   **Strict Image Enforcement:** An inference request with an image frame dispatched to a model without an initialized resident projector fails fast with an explicit error instead of silently dropping the visual input.
+    *   **Verified Performance:** On-device physical proof verified on Samsung Galaxy S25 Ultra (Snapdragon 8 Elite) with Gemma 4 E2B + Q8_0 mmproj (105s CPU vision tower execution).
+
+### 2.2 Google LiteRT-LM Multimodal Vision Execution (`ENG-02.1`, `VIS-01.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1)
+*   **LiteRT Engine Isolation:** Google LiteRT-LM runtime is isolated in `:engine-litert`, preventing experimental Kotlin metadata leakage into the host application.
+*   **Direct OpenCL GPU Acceleration:** Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`.
+*   **Image Ingestion Pipeline:** An inference request carrying a Lane 3 SharedMemory frame JPEG-encodes the frame and delivers it as `Content.ImageBytes` alongside the text prompt.
+*   **Paired Vision Backend:** The engine instance is initialized with `visionBackend` explicitly set to the identical hardware acceleration backend as the text model (`GPU` / OpenCL), ensuring the internal vision encoder inside the `.litertlm` artifact is fully initialized.
+*   **Thinking Block Discipline:** Reasoning calls ask for thinking; the thought channel is rendered cleanly inside `<think>` tags, and an empty thought channel adds no tags. If thinking cannot be enabled, the conversation opens without it.
+*   **Device Verification:** Verified on Snapdragon 8 Elite / Adreno 830 GPU with `gemma-4-E2B-it.litertlm` answering visual text prompts with attached Lane 3 frames (`TEST_LITERT_IMAGE_BYTES`).
+
+### 2.3 GPU Memory Affordance Calibration & Timeout Resilience (`ENG-02.1.4`, `SPOKE-07.12.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-4)
+*   **GPU Memory Margin Calibration:** Calibrates the GPU memory affordance margin check in `LiteRtLlmEngine` to allow vision-language models like Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB. This allows the Android Low Memory Killer (LMK) to reclaim cached empty memory (CEM) processes as needed instead of prematurely dropping back to slow CPU inference.
+*   **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1`):** In two-pass decoupled tool delegation (where an attached photo is first described by a vision model and then answered by a text model), execution timeouts are scaled to accommodate serial inference phases, preventing false 30s timeout cancellations during heavy multimodal turns.
+
+### 2.4 Multimodal Visual Patch Token Accounting (`ENG-12.4`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-4)
+*   **Patch Grid Token Calculation:** When an inference request carries Lane 3 image frames processed through `libmtmd` or a native LiteRT vision encoder, the native worker and pipeline must dynamically calculate and include visual patch tokens (e.g. 256, 576, or model-specific patch grid count) in `WorkerTurnEnd.promptTokens` and the Room audit record `InferenceAuditLog.promptTokens`.
+*   **Metering Integrity:** Fixes the audit metering defect where image tokens are omitted from prompt token counts, ensuring accurate latency-per-token and context window headroom metrics.
 
 ---
 
-### 2.2 Lane 3 SharedMemory Frame Transport & Memory Ceilings (`VIS-02`)
-*   **Zero-Copy Frame IPC:** Image transfer across Binder via read-only `android.os.SharedMemory` descriptors.
-*   **Client Scaling Constraints:** Pre-scaling to patch ceiling (max 1024px long edge, $\le 4.2\text{ MB}$ per frame) with a 10-frame cap to conserve mobile RAM.
-*   *(Detailed requirements and parameters to be populated).*
+## 3. Lane 3: SharedMemory Frame Transport & Wire Layouts (`IPC-03`, `VIS-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+
+Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
+
+### 3.1 SharedMemory Zero-Copy Abstraction (`IPC-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+*   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
+*   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
+*   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
+*   **Direct Ingestion (`ENG-15.2`, `ENG-12.3`):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+
+### 3.2 Omnimodal Frame Ingestion in InferenceRequest (`IPC-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+`InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes (`ENG-15.2`). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
+
+### 3.3 Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`) (`IPC-03.1`, `IPC-03.3`)
+Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
+
+#### Single Frame Header Layout (`BXF1`) (`IPC-03.1`, `IPC-03.2`)
+```
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Magic: "BXF1" (0x42584631)               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Width in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Height in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Row Stride Bytes (4B BE)                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Pixel Format (4B BE: 1=RGBA)              |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Raw RGBA Pixel Data ...                  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+#### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
+*   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
+*   **Dynamic Buffer Sizing & Visual Patch Ceiling (`SPOKE-07.1`):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the active model's native visual patch ceiling (max 1024px on the long edge, preserving aspect ratio) prior to buffer allocation. A $1024 \times 1024$ uncompressed RGBA frame requires ~4.19 MB (vs ~33.18 MB for 4K), capping a full 10-frame batch allocation to $\le 42\text{ MB}$ (an 87% memory reduction). The `SharedMemory` region is allocated dynamically for the exact aggregate frame size, replacing static 331.7 MB fixed allocations.
+*   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
+*   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
 
 ---
 
-### 2.3 Linked vs. Decoupled Tool Delegation Routing (`VIS-03`)
-*   **Linked Multimodal:** Models with native vision capabilities receive frames directly, describing visual evidence in `<think>` tags.
-*   **Decoupled Tool Delegation:** Two-pass orchestration where a dedicated vision model describes attached photos and feeds structured text descriptions into a text-only LLM.
-*   **GPU Affordance & Timeout Resilience:** Memory affordance checks prioritizing vision models on GPU without hitting 30s timeout cancellations.
-*   *(Detailed requirements and parameters to be populated).*
+## 4. Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation (`SPOKE-07.12`, `VIS-03`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
+
+BindX provides dual routing architectures for processing visual information:
+
+```mermaid
+flowchart TD
+    subgraph VisionRouting["Vision Execution Routing"]
+        VisionSlot["Vision Slot Selection"]
+        Linked["Linked Multimodal Path (Center Model has native vision)<br/>• LocalModelEntity.pairedProjectorUriString != null<br/>• Frames delivered directly to center model<br/>• Model reasons and describes visual evidence in &lt;think&gt; tags"]
+        Decoupled["Decoupled Tool Delegation Path (Center Model is text-only)<br/>• Two-Pass Request Orchestration<br/>• Pass 1: Vision model describes image<br/>• Pass 2: Vision description injected into text LLM prompt"]
+        
+        VisionSlot -->|Native mmproj / .litertlm| Linked
+        VisionSlot -->|Standalone Vision Model| Decoupled
+    end
+```
+
+### 4.1 Linked Multimodal Reasoning (`SPOKE-07.12`)
+*   **Native Vision Capability:** Used when the primary center model possesses native visual comprehension (e.g. Gemma 4 E2B `.litertlm` with OpenCL vision backend, or GGUF with `LocalModelEntity.pairedProjectorUriString`).
+*   **Direct Frame Evaluation:** Image frames are passed directly to the center model. System instructions direct the model to describe visual evidence within `<think>` tags and answer in output prose.
+*   **Integrated UI Presentation:** When linked, the satellite vision card in the Pipeline Panel is hidden, and the center model card displays an integrated line (`"Included modality"` or `"Included modality • NK ctx"`).
+
+### 4.2 Decoupled Two-Pass Tool Delegation (`SPOKE-07.12`)
+*   **Two-Pass Architecture:** When the active center model is text-only (e.g., Llama 3 8B, Qwen 2.5), an attached image is orchestrated as a two-pass tool delegation:
+    1.  **Pass 1 (Vision Extraction):** The attached frame routes first to a standalone vision model (e.g., SmolVLM, Moondream) with instructions to generate a concise, structured textual description of the scene.
+    2.  **Pass 2 (Text Reasoning):** The resulting visual description is injected as contextual grounding into the text model's prompt without transferring raw image bytes to the text model.
+*   **Conversational UI Presentation:** The assistant message bubble heading renders `Name · Vision` to indicate multi-model collaboration. Spoke displays a single notification naming both models (noting if the vision model file is larger than the text model file).
+*   **Top Bar & Parking Strip Integration (`ENG-02.8`):** During decoupled tool execution, the Spoke top bar label stays locked to the primary text engine name. The fixed-size status parking strip icon dynamically reflects `VISION` while the describe pass is in flight.
+
+### 4.3 Multimodal Link UI Prompts in Pipeline Panel (`SPOKE-07.12`)
+*   **Link Suggestion Prompt:** In the Spoke Pipeline Panel, an unlinked vision slot card displays an italic amber prompt: *"Use multimodal link?"*.
+*   **Picker Interaction:** Tapping that card or selecting "Decouple" opens the slot picker. Selecting the center model links it; choosing another model unlinks it.
 
 ---
 
-### 2.4 Session Image Memory & KV-Cache Prefill (`VIS-04`)
-*   **Session Picture Memory:** Prefilling attached visual frames into session KV-cache to avoid re-encoding on follow-up questions.
-*   **Silent Read Turn Routing:** Ingesting images and documents without clearing active conversational context.
-*   *(Detailed requirements and parameters to be populated).*
+## 5. Session Image Memory & KV-Cache Prefill (`SPOKE-07.13`, `VIS-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13)
+
+### 5.1 In-Memory KV-Cache Retention & Image Prefill
+*   **Visual KV-Cache Prefill:** When an image is attached to a conversation turn, its visual tokens are prefilled into the session's active KV cache in `:inference_worker` (`ENG-15.6`).
+*   **Subsequent Follow-Up Turns:** Subsequent user turns in the same conversation session transmit text prompts only, reusing the prefilled visual KV-cache tokens without re-encoding or re-transmitting the image across Lane 3 SharedMemory as long as the cache remains valid.
+
+### 5.2 Silent Read Turn Routing
+*   **Document and Image Ingestion:** A "silent read" turn (ingesting an image or document without generating an immediate prose reply) uses the active `sessionId`, prefilling the cache without clearing or resetting existing conversational context.
+*   **Retention Lifecycle:** Session image artifacts follow platform retention governance (`SPOKE-08.2`, 14-day retention).
 
 ---
 
-### 2.5 Attached Media Previews, EXIF Handling & Storage (`VIS-05`)
-*   **Composer Draft Thumbnails:** Immediate visual feedback chip in composer input dock prior to sending.
-*   **EXIF Orientation Correction:** Automatic rotation matrix correction from `ExifInterface.TAG_ORIENTATION`.
-*   **Persistent Private Cache:** Storage in app-private attachments cache with persistent `file://` URIs.
-*   *(Detailed requirements and parameters to be populated).*
+## 6. Client Media Ingestion, Previews & Storage Invariants (`SPOKE-07.1`, `SPOKE-07.2`, `VIS-05`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)
+
+### 6.1 Multimodal Voice HUD & Attachment Hooks (`SPOKE-07.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)
+*   **Live Voice HUD Ingestion:** Camera capture or Storage Access Framework (SAF) attachments (`ACTION_OPEN_DOCUMENT`) initiated during a live voice overlay preserve conversational state.
+*   **Client Downsampling Ceiling:** Attached images are scaled client-side to the active vision model's patch ceiling (max 1024px on the long edge, $\le 4.2\text{ MB}$ per frame) before serialization into dynamically sized Lane 3 `SharedMemory` ($\le 42\text{ MB}$ for 10 frames) or passed as compressed JPEG/WebP streams via `ParcelFileDescriptor` (~1.5–2 MB per frame).
+*   **Attachment Cap:** In-tree turns cap at 10 attachments, avoiding static 331 MB buffer allocations. Verified on device with Gemma 4 GGUF/mmproj and LiteRT.
+
+### 6.2 Attached Photo Thumbnails & Composer Draft Chip (`SPOKE-07.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2)
+*   **Pre-Send Draft Attachment Preview:** When selecting an image from the camera or gallery, a draft thumbnail preview chip renders immediately in the composer input dock before pressing Send, confirming selection visually without toasts.
+*   **Message Bubble Inline Thumbnails:** Inline thumbnail previews render in chat message bubbles while cached in app-private storage (`attachments/`). If pruned or evicted, falls back to a compact chip displaying filename and MIME type.
+*   **EXIF Orientation Correction:** Bitmap decoders inspect `ExifInterface.TAG_ORIENTATION` and apply corrective rotation matrices, ensuring vertical camera photos do not render sideways.
+*   **Original Filename Display:** Media cards extract and surface the original display name (`OpenableColumns.DISPLAY_NAME`) instead of leaking internal UUID-prepended cache filenames (`<uuid>_name.jpg`).
+
+### 6.3 App-Private Persistent Storage & Daemon Cache (`SPOKE-07.2`, `SPOKE-08.2`)
+*   **App-Private Storage Sandbox:** Picked image streams are copied immediately from transient `content://` URIs upon selection into Spoke Chat's app-private storage (`attachments/`) with persistent `file://` URIs, ensuring reliable rendering across session reloads and process recreation.
+*   **Daemon Request Attachment Cache (`SPOKE-08.2`):** When an inference turn conveys attached media via Lane 3 SharedMemory (`request.frameMemory`), BindX Runtime (`:bindx-service`) persists an independent copy of the frame to its local cache (`attachment_cache/req_<requestId>.jpg`) under its own 14-day retention governance (`audit_retention_days`). Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox. Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails (`SPOKE-08.2.1`).
+
+---
+
+## 7. Document Citations & Cross-References
+
+| Reference | Target Document | Description |
+| :--- | :--- | :--- |
+| <a id="cite-1" name="cite-1"></a>**`[1]`** | [`../../IN_PROGRESS.md`](../../IN_PROGRESS.md) | Active Sprint Status & Live Voice STT Architecture Pivot |
+| <a id="cite-2" name="cite-2"></a>**`[2]`** | [`SPEC_MAIN.md`](SPEC_MAIN.md) | Master Architecture, System Topology & 4-Lane IPC Strategy |
+| <a id="cite-3" name="cite-3"></a>**`[3]`** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet Daemon Boundary & Security Isolation |
+| <a id="cite-4" name="cite-4"></a>**`[4]`** | [`../TESTING.md`](../TESTING.md) | Automated Test Matrix & Verification Strategy |
+| <a id="cite-5" name="cite-5"></a>**`[5]`** | [`../../TODO.md`](../../TODO.md) | Engineering Task Queue & Implementation Priorities |
+| <a id="cite-6" name="cite-6"></a>**`[6]`** | [`../DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
+| <a id="cite-7" name="cite-7"></a>**`[7]`** | [`../MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
+| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07`](SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07) | Additive Memory Residency & Streaming TTS Budget |
+| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows) | GitHub Releases Workflows & Release Distribution |
+| <a id="cite-10" name="cite-10"></a>**`[10]`** | [`../ROADMAP.md`](../ROADMAP.md) | Engineering Backlog & Phased Milestone History |

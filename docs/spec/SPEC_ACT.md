@@ -24,7 +24,7 @@ When agentic automation is active, user transparency and physical override contr
 The harness converts device display state into structured semantic tokens for the model:
 *   **Primary Path (Structured Node Capture):** Integrates with Android's `VoiceInteractionSession` (Assistant API) to extract semantic accessibility hierarchies with bounding boxes and text labels without capturing raw video frames.
 *   **Secondary Path (Accessibility Tree):** Fallback capture utilizing `AccessibilityNodeInfo` tree traversal to index clickable bounds, focusable elements, and view IDs.
-*   **Visual Path (`MediaProjection`):** Virtual display screencast capture used when structured accessibility trees are obscured (e.g. games, custom graphic views, SurfaceViews). Rendered frames are passed to the daemon via Lane 3 SharedMemory (`android.os.SharedMemory`) for multimodal evaluation (`mmproj`).
+*   **Visual Path (`MediaProjection`):** Virtual display screencast capture used when structured accessibility trees are obscured (e.g. games, custom graphic views, SurfaceViews). Rendered frames are passed to the daemon via Lane 3 SharedMemory (`android.os.SharedMemory`) for multimodal evaluation (`mmproj`; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md)).
 
 ---
 

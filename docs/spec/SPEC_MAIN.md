@@ -61,7 +61,7 @@ The architecture is formally organized into 12 modular domain specifications and
 | **Full-Duplex Voice Loop** | [`SPEC_VOICE.md`](SPEC_VOICE.md) *(Draft Skeleton)* | Client `:audio-duplex` HAL pairing, hardware/software AEC, Silero VAD barge-in gating, turn state machine, waveform canvas. |
 | **Conversation Inspector** | [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md) | 3-Level audit hierarchy (App Rollup, Session Browser, Turn Audit), performance profiling, markdown parity, retention lifecycle. |
 | **Image Generation** | [`SPEC_IMAGE.md`](SPEC_IMAGE.md) | On-device Hexagon NPU QNN diffusion, memory staging & unload discipline, `/image` slash commands, PNG delivery. |
-| **Vision Understanding** | [`SPEC_VISION.md`](SPEC_VISION.md) *(Draft Skeleton)* | Multimodal vision projectors (`mmproj`), Lane 3 SharedMemory frame streaming, linked vs decoupled tool routing, session image cache. |
+| **Vision Understanding** | [`SPEC_VISION.md`](SPEC_VISION.md) | Multimodal vision projectors (`mmproj`), Lane 3 SharedMemory frame streaming, linked vs decoupled tool routing, session image cache. |
 | **Spoke Chat UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Non-linear tree branching, markdown/LaTeX math formatting, context anchors & speedometer, document reader skills, pipeline panel. |
 | **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
 | **Deployment & Sideloading** | [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical device deployment, 16 KB ELF alignment verification, shared debug signing, ADB model staging, troubleshooting. |
@@ -110,7 +110,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: IPC Transport Lanes (`IPC`)
 *   `IPC-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01): Control Lane Synchronous AIDL (< 1 KB payloads, state queries, cancellation)[cite: [2](#cite-2)].
 *   `IPC-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02): Text Streaming Lane via POSIX Pipes. Prompts of at least 800 KB use `promptPipe`. Token callbacks flush alone, or in a 25 ms / 4-token batch while tokens arrive inside that window[cite: [2](#cite-2), [10](#cite-10)].
-*   `IPC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03): Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ`, direct 4K buffer on `InferenceRequest.frameMemory`). A text request feeds that frame into `libmtmd` (`ENG-12.3`). A device answer has not been checked.[cite: [2](#cite-2), [10](#cite-10)].
+*   `IPC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03): Vision Frame Lane via SharedMemory (`android.os.SharedMemory`, `PROT_READ`, direct 4K buffer on `InferenceRequest.frameMemory`; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md))[cite: [2](#cite-2), [10](#cite-10)].
 *   `IPC-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04): Audio Chunk Lane (`IAudioStreamCallback`, 500ms sliding 16 kHz 16-bit mono PCM buffers)[cite: [2](#cite-2), [10](#cite-10)].
 
 ### Domain: Native Engine & Lifecycle (`ENG`)
@@ -123,7 +123,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ENG-09` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
 *   `ENG-10` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
 *   `ENG-11` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
-*   `ENG-12` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration)[cite: [10](#cite-10)].
+*   `ENG-12` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md))[cite: [10](#cite-10)].
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   `ENG-14` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
 *   `ENG-15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
