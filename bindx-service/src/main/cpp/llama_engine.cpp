@@ -492,6 +492,39 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
 }
 
+// Determines the number of trailing bytes at the end of `s` that form an incomplete multi-byte UTF-8 sequence.
+// Returns 0 if `s` ends on a complete UTF-8 boundary (or contains trailing bytes that cannot form a valid sequence).
+static size_t get_trailing_incomplete_utf8_bytes(const std::string& s) {
+    if (s.empty()) return 0;
+
+    size_t len = s.size();
+    for (size_t i = 1; i <= 4 && i <= len; ++i) {
+        unsigned char c = static_cast<unsigned char>(s[len - i]);
+        if ((c & 0xC0) != 0x80) {
+            // Found the lead byte of the trailing sequence
+            size_t expected = 1;
+            if ((c & 0x80) == 0x00) {
+                expected = 1;
+            } else if ((c & 0xE0) == 0xC0) {
+                expected = 2;
+            } else if ((c & 0xF0) == 0xE0) {
+                expected = 3;
+            } else if ((c & 0xF8) == 0xF0) {
+                expected = 4;
+            } else {
+                return 0; // Invalid lead byte (>= 0xF8)
+            }
+
+            if (i < expected) {
+                return i; // `i` bytes accumulated so far, `expected` needed
+            } else {
+                return 0; // Complete sequence
+            }
+        }
+    }
+    return 0;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     JNIEnv* env,
@@ -690,6 +723,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     auto t_gen_start = std::chrono::steady_clock::now();
 
+    std::string utf8_stream_buf;
+    bool keep_going = true;
+
     for (int step = 0; step < max_steps; ++step) {
         llama_token new_token_id = llama_sampler_sample(smpl, g_active.ctx, -1);
         llama_sampler_accept(smpl, new_token_id);
@@ -701,19 +737,36 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
         char piece_buf[128];
         int n_chars = llama_token_to_piece(g_active.vocab, new_token_id, piece_buf, sizeof(piece_buf), 0, false);
-        if (step == 0) {
-            std::string first_str(piece_buf, n_chars > 0 ? n_chars : 0);
-            __android_log_print(ANDROID_LOG_INFO, TAG, "First generated token: id=%d piece='%s'", (int)new_token_id, first_str.c_str());
-        }
+        std::string piece_str;
         if (n_chars > 0) {
-            std::string piece_str(piece_buf, n_chars);
-            jstring jpiece = env->NewStringUTF(piece_str.c_str());
-            if (jpiece != nullptr) {
-                jboolean keep_going = env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
-                env->DeleteLocalRef(jpiece);
-                if (!keep_going) {
-                    __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client at step %d", step);
-                    break;
+            piece_str.assign(piece_buf, n_chars);
+        } else if (n_chars < 0) {
+            std::vector<char> dyn_buf(-n_chars);
+            int check = llama_token_to_piece(g_active.vocab, new_token_id, dyn_buf.data(), dyn_buf.size(), 0, false);
+            if (check > 0) {
+                piece_str.assign(dyn_buf.data(), check);
+            }
+        }
+
+        if (step == 0) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "First generated token: id=%d piece='%s'", (int)new_token_id, piece_str.c_str());
+        }
+
+        if (!piece_str.empty()) {
+            utf8_stream_buf.append(piece_str);
+            size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf);
+            if (utf8_stream_buf.size() > incomplete) {
+                std::string ready_str = utf8_stream_buf.substr(0, utf8_stream_buf.size() - incomplete);
+                utf8_stream_buf.erase(0, ready_str.size());
+
+                jstring jpiece = env->NewStringUTF(ready_str.c_str());
+                if (jpiece != nullptr) {
+                    keep_going = env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
+                    env->DeleteLocalRef(jpiece);
+                    if (!keep_going) {
+                        __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client at step %d", step);
+                        break;
+                    }
                 }
             }
         }
@@ -724,6 +777,23 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         if (llama_decode(g_active.ctx, single_batch) != 0) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
             break;
+        }
+    }
+
+    // Flush any remaining buffered bytes at generation completion (if not cancelled by client)
+    if (keep_going && !utf8_stream_buf.empty()) {
+        size_t incomplete = get_trailing_incomplete_utf8_bytes(utf8_stream_buf);
+        if (incomplete > 0) {
+            utf8_stream_buf.resize(utf8_stream_buf.size() - incomplete);
+            utf8_stream_buf.append("\xEF\xBF\xBD");
+        }
+        if (!utf8_stream_buf.empty()) {
+            jstring jpiece = env->NewStringUTF(utf8_stream_buf.c_str());
+            if (jpiece != nullptr) {
+                env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
+                env->DeleteLocalRef(jpiece);
+            }
+            utf8_stream_buf.clear();
         }
     }
 
