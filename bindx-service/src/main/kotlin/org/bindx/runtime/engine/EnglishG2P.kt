@@ -40,6 +40,37 @@ object EnglishG2P {
             "s" to "ˈɛs",
         )
 
+    // Canonical English letter pronunciations (IPA) matching CMUDict letter names
+    private val LETTER_IPA =
+        mapOf(
+            'a' to "ˈeɪ",
+            'b' to "bˈiː",
+            'c' to "sˈiː",
+            'd' to "dˈiː",
+            'e' to "ˈiː",
+            'f' to "ˈɛf",
+            'g' to "dʒˈiː",
+            'h' to "ˈeɪtʃ",
+            'i' to "ˈaɪ",
+            'j' to "dʒˈeɪ",
+            'k' to "kˈeɪ",
+            'l' to "ˈɛl",
+            'm' to "ˈɛm",
+            'n' to "ˈɛn",
+            'o' to "ˈoʊ",
+            'p' to "pˈiː",
+            'q' to "kjˈuː",
+            'r' to "ˈɑːɹ",
+            's' to "ˈɛs",
+            't' to "tˈiː",
+            'u' to "jˈuː",
+            'v' to "vˈiː",
+            'w' to "dˈʌbəljˌuː",
+            'x' to "ˈɛks",
+            'y' to "wˈaɪ",
+            'z' to "zˈiː",
+        )
+
     fun initialize(context: Context) {
         if (isLoaded) return
         synchronized(loadLock) {
@@ -196,20 +227,35 @@ object EnglishG2P {
         return result.toString()
     }
 
-    private fun wordToIpa(word: String): String {
-        val lower = word.lowercase().trim()
+    internal fun wordToIpa(word: String): String {
+        val trimmed = word.trim()
+        val lower = trimmed.lowercase()
         if (lower.isEmpty()) return ""
 
         // 1. Acronym check
         ACRONYMS[lower]?.let { return it }
 
-        // 2. Dictionary lookup
+        // 2. Dictionary lookup (e.g. "roadmap", "ram", "nasa" in all-caps or lowercase)
         dictionary[lower]?.let { return it }
 
         // 3. Compound word decomposition fallback (e.g. spacetime -> space-time or space + time)
         findCompoundIpa(lower)?.let { return it }
 
-        // 4. Fallback to rule-based English G2P
+        // 4. All-caps non-dictionary acronym check:
+        // If word is all-caps and not in the pronunciation dictionary (e.g. "CPP", "QFT", "GR"),
+        // spell it out letter-by-letter. Real words in all-caps (e.g. "ROADMAP", "RAM") are resolved in step 2.
+        val hasPossessive = trimmed.endsWith("'s", ignoreCase = true) || trimmed.endsWith("’s", ignoreCase = true)
+        val baseWord = if (hasPossessive) trimmed.dropLast(2) else trimmed
+        val isAllCaps = baseWord.length >= 2 && baseWord.all { it.isLetter() && it.isUpperCase() }
+        if (isAllCaps) {
+            val lettersIpa = baseWord.map { ch ->
+                val lowerCh = ch.lowercaseChar()
+                dictionary[lowerCh.toString()] ?: LETTER_IPA[lowerCh] ?: lowerCh.toString()
+            }.joinToString(" ")
+            return if (hasPossessive) "$lettersIpa s" else lettersIpa
+        }
+
+        // 5. Fallback to rule-based English G2P
         return ruleBasedG2P(lower)
     }
 

@@ -92,4 +92,31 @@ class EnglishG2PTest {
         assertEquals("zero point zero five", EnglishG2P.normalizeNumbers("0.05"))
         assertEquals("negative five point three", EnglishG2P.normalizeNumbers("-5.3"))
     }
+
+    @Test
+    fun pronouncesDictionaryWordInAllCapsAsWholeWord() {
+        EnglishG2P.setWordForTesting("roadmap", "ɹˈoʊdmˌæp")
+        EnglishG2P.setWordForTesting("ram", "ɹˈæm")
+
+        assertEquals("ɹˈoʊdmˌæp", EnglishG2P.wordToIpa("ROADMAP"))
+        assertEquals("ɹˈæm", EnglishG2P.wordToIpa("RAM"))
+    }
+
+    @Test
+    fun spellsOutAllCapsNonDictionaryAcronymsLetterByLetter() {
+        assertEquals("sˈiː pˈiː pˈiː", EnglishG2P.wordToIpa("CPP"))
+        assertEquals("dʒˈiː ˈɑːɹ", EnglishG2P.wordToIpa("GR"))
+        assertEquals("kjˈuː ˈɛf tˈiː", EnglishG2P.wordToIpa("QFT"))
+        assertEquals("vˈiː ˈeɪ dˈiː", EnglishG2P.wordToIpa("VAD"))
+    }
+
+    @Test
+    fun textToIpaPronouncesRoadmapAsWordAndCppAsSpelledOut() {
+        EnglishG2P.setWordForTesting("roadmap", "ɹˈoʊdmˌæp")
+        EnglishG2P.setWordForTesting("is", "ˈɪz")
+        EnglishG2P.setWordForTesting("not", "nˈɑt")
+
+        val ipa = EnglishG2P.textToIpa("ROADMAP is not CPP")
+        assertEquals("ɹˈoʊdmˌæp ˈɪz nˈɑt sˈiː pˈiː pˈiː", ipa)
+    }
 }

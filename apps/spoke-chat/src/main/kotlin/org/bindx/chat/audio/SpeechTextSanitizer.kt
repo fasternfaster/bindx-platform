@@ -88,18 +88,8 @@ object SpeechTextSanitizer {
     private val arrowTo = Regex("""\s*(?:->|-->|→)\s*""")
     private val arrowFrom = Regex("""\s*(?:<-|<--|←)\s*""")
 
-    // Acronyms & Letter-by-Letter Pronunciation
+    // Acronyms (unwrap parentheses so G2P can process the all-caps token cleanly)
     private val parenthesizedAcronym = Regex("""\(([A-Z]{2,6})\)""")
-    private val standaloneAcronym = Regex("""\b([A-Z]{2,5})\b""")
-    private val knownAcronyms = setOf(
-        "GR", "QM", "QFT", "SR", "AEC", "VAD", "LLM", "TTS", "STT", "ASR",
-        "NPU", "CPU", "GPU", "TPU", "RAM", "ROM", "API", "SDK", "UI", "UX",
-        "URL", "URI", "JSON", "YAML", "XML", "HTML", "CSS", "SQL", "AI", "ML",
-        "DL", "NLP", "RMS", "DSP", "AOSP", "HAL", "IPC", "AIDL", "PCM", "WAV",
-        "MP3", "FPS", "TPS", "TTFT", "QNN", "RGB", "RGBA", "PNG", "JPEG",
-        "PDF", "HTTP", "HTTPS", "TCP", "UDP", "IP", "DNS", "SSH", "ID", "TV",
-    )
-    private const val ENGLISH_VOWELS = "AEIOUY"
 
     // Engineering & Physics Units
     private val decibelsUnit = Regex("""(?<=\d)\s*dB\b""")
@@ -224,19 +214,8 @@ object SpeechTextSanitizer {
         s = gigahertzUnit.replace(s, " gigahertz")
         s = hertzUnit.replace(s, " hertz")
 
-        // Stage 3c: Acronym Letter-by-Letter Expansion
-        s = parenthesizedAcronym.replace(s) { m ->
-            " " + m.groupValues[1].toCharArray().joinToString(" ") + " "
-        }
-        s = standaloneAcronym.replace(s) { m ->
-            val word = m.groupValues[1]
-            val hasNoVowels = !word.any { it in ENGLISH_VOWELS }
-            if (hasNoVowels || word in knownAcronyms) {
-                word.toCharArray().joinToString(" ")
-            } else {
-                word
-            }
-        }
+        // Stage 3c: Acronym Parentheses Unwrapping (G2P engine handles pronunciation)
+        s = parenthesizedAcronym.replace(s, " $1 ")
 
         // Stage 4: Flow arrows
         s = arrowEquivalent.replace(s, " is equivalent to ")
