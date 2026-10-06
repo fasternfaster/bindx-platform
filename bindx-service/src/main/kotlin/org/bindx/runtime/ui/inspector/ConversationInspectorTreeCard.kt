@@ -89,107 +89,111 @@ fun ConversationInspectorTreeCard(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
-                // Level 1 header: App Sessions + overflow (Clear all / Sort by). Not collapsible.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0xFF1E2E44),
-                            modifier = Modifier.size(36.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
+                val onAppsLevel = navState is InspectorNav.Apps
+
+                if (onAppsLevel) {
+                    // Level 1 header: App Sessions + overflow (Clear all / Sort by). Not collapsible.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF1E2E44),
+                                modifier = Modifier.size(36.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        Icons.Default.Forum,
+                                        contentDescription = null,
+                                        tint = Color(0xFF80D8FF),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "App Sessions",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                )
+                                val totalSessions = sortedAppRollups.sumOf { it.sessions.size }
+                                val sessionsLabel = if (totalSessions == 1) "session" else "sessions"
+                                val appsLabel = if (sortedAppRollups.size == 1) "app" else "apps"
+                                Text(
+                                    text = "$totalSessions $sessionsLabel across ${sortedAppRollups.size} $appsLabel",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF90A4AE),
+                                )
+                            }
+                        }
+
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(32.dp),
+                            ) {
                                 Icon(
-                                    Icons.Default.Forum,
-                                    contentDescription = null,
-                                    tint = Color(0xFF80D8FF),
+                                    Icons.Default.MoreVert,
+                                    contentDescription = "App Sessions menu",
+                                    tint = Color.White,
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "App Sessions",
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                fontSize = 15.sp,
-                            )
-                            val totalSessions = sortedAppRollups.sumOf { it.sessions.size }
-                            val sessionsLabel = if (totalSessions == 1) "session" else "sessions"
-                            val appsLabel = if (sortedAppRollups.size == 1) "app" else "apps"
-                            Text(
-                                text = "$totalSessions $sessionsLabel across ${sortedAppRollups.size} $appsLabel",
-                                fontSize = 11.sp,
-                                color = Color(0xFF90A4AE),
-                            )
-                        }
-                    }
-
-                    Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "App Sessions menu",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Clear all") },
-                                enabled = auditActions != null && auditLogs.isNotEmpty(),
-                                onClick = {
-                                    menuExpanded = false
-                                    confirmingClearAll = true
-                                },
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        "Sort by",
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF90A4AE),
-                                    )
-                                },
-                                onClick = {},
-                                enabled = false,
-                            )
-                            AppSessionsSort.entries.forEach { option ->
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
                                 DropdownMenuItem(
-                                    text = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            RadioButton(
-                                                selected = appSort == option,
-                                                onClick = null,
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(option.label)
-                                        }
-                                    },
+                                    text = { Text("Clear all") },
+                                    enabled = auditActions != null && auditLogs.isNotEmpty(),
                                     onClick = {
-                                        appSort = option
                                         menuExpanded = false
+                                        confirmingClearAll = true
                                     },
                                 )
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            "Sort by",
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF90A4AE),
+                                        )
+                                    },
+                                    onClick = {},
+                                    enabled = false,
+                                )
+                                AppSessionsSort.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(
+                                                    selected = appSort == option,
+                                                    onClick = null,
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(option.label)
+                                            }
+                                        },
+                                        onClick = {
+                                            appSort = option
+                                            menuExpanded = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = Color(0xFF253140))
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = Color(0xFF253140))
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 if (sortedAppRollups.isEmpty()) {
                     Text(
