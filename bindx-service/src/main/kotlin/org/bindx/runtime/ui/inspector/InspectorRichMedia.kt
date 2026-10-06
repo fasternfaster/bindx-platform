@@ -265,7 +265,7 @@ fun InspectorRichMediaContent(
                                     modifier = Modifier.size(26.dp),
                                 ) {
                                     Icon(
-                                        if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        Icons.Default.Info,
                                         contentDescription = "Image details",
                                         tint = Color(0xFFCE93D8),
                                         modifier = Modifier.size(15.dp),
