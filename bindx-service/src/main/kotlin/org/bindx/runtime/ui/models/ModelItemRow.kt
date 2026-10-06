@@ -279,6 +279,8 @@ internal fun mapFormatToIcon(format: String): Int = when (format.uppercase()) {
 
 internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<String, Color> = when (optReport.tier) {
     OptimizationTier.FULLY_ACCELERATED -> when {
+        // ENG-05.2.2.1: NPU-only (e.g. diffusion) never maps to CPU/GPU.
+        optReport.badge.contains("NPU", ignoreCase = true) -> "🟢 NPU" to Color(0xFF81C784)
         optReport.badge.contains("GPU", ignoreCase = true) -> "🟢 GPU" to Color(0xFF81C784)
         else -> "🟢 NPU" to Color(0xFF81C784)
     }

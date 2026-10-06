@@ -26,6 +26,13 @@ data class OptimizationReport(
 object HardwareAssetMatrix {
     private val SNAPDRAGON_FLAGSHIP_REGEX = Regex(".*(SM8550|SM8650|SM8750).*", RegexOption.IGNORE_CASE)
 
+    /** Image modalities whose graphs run dedicated on the Hexagon NPU (no CPU/GPU path). */
+    private val NPU_DEDICATED_IMAGE_MODALITIES = listOf("TEXT_TO_IMAGE", "IMAGE_GENERATION", "IMAGE_DIFFUSION")
+
+    const val NPU_ONLY_IMAGE_BADGE = "🟢 NPU-only (HTP)"
+    const val NPU_ONLY_IMAGE_MESSAGE =
+        "NPU-only: Diffusion graph runs dedicated on the Qualcomm Hexagon NPU. CPU and GPU are not applicable."
+
     fun isSnapdragonFlagship(socModel: String = getSocModel()): Boolean = socModel.matches(SNAPDRAGON_FLAGSHIP_REGEX)
 
     fun getSocModel(): String = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -48,6 +55,9 @@ object HardwareAssetMatrix {
             UriUtils.decodeUri(
                 modelUriOrPath.substringBefore('?').substringBefore('#'),
             )
+        // ENG-05.2.2.1: diffusion graphs are NPU-dedicated (CPU/GPU not applicable).
+        val isNpuDedicatedImage =
+            modality != null && NPU_DEDICATED_IMAGE_MODALITIES.any { modality.equals(it, ignoreCase = true) }
         val isNonLlm =
             modality.equals("STT", ignoreCase = true) ||
                 modality.equals("TTS", ignoreCase = true) ||
@@ -83,6 +93,7 @@ object HardwareAssetMatrix {
 
         val tier =
             when {
+                isNpuDedicatedImage -> OptimizationTier.FULLY_ACCELERATED
                 isNonLlm -> OptimizationTier.PLATFORM_NATIVE
                 cpuChosen -> OptimizationTier.PLATFORM_NATIVE
                 isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
@@ -97,6 +108,7 @@ object HardwareAssetMatrix {
             when (tier) {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
+                        isNpuDedicatedImage -> NPU_ONLY_IMAGE_BADGE
                         isGpuActive -> "🟢 GPU (LiteRT)"
                         isLiteRtBundle -> "🟢 NPU (LiteRT)"
                         else -> "🟢 NPU (HTP)"
@@ -120,6 +132,7 @@ object HardwareAssetMatrix {
             when (tier) {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
+                        isNpuDedicatedImage -> NPU_ONLY_IMAGE_MESSAGE
                         isGpuActive -> "Hardware Accelerated: Executing on Qualcomm Adreno GPU via LiteRT-LM OpenCL."
                         isLiteRtBundle -> "Hardware Accelerated: Executing on Qualcomm Hexagon NPU via LiteRT-LM."
                         else -> "Hardware Accelerated: Executing full graph on Qualcomm Hexagon NPU."

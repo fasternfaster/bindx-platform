@@ -145,4 +145,31 @@ class ModelItemFormatTest {
         assertEquals("🟢 CPU", cpuChosenBadge)
         assertEquals(org.bindx.runtime.engine.OptimizationTier.PLATFORM_NATIVE, optReportCpuChosen.tier)
     }
+
+    @Test
+    fun `formatCompactHardwareTarget shows NPU never CPU for TEXT_TO_IMAGE`() {
+        // ENG-05.2.2.1: SD 1.5 after cache clear / before first run.
+        for (soc in listOf("SM8750", "TENSOR_G4")) {
+            val report =
+                org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                    modelUriOrPath = "file:///storage/models/stable-diffusion-v1-5",
+                    hasSidecar = true,
+                    socModel = soc,
+                    modality = "TEXT_TO_IMAGE",
+                )
+            val (chip, _) = formatCompactHardwareTarget(report)
+            assertEquals("🟢 NPU", chip)
+        }
+
+        val npuOnly =
+            OptimizationReport(
+                tier = OptimizationTier.FULLY_ACCELERATED,
+                badge = org.bindx.runtime.engine.HardwareAssetMatrix.NPU_ONLY_IMAGE_BADGE,
+                userMessage = org.bindx.runtime.engine.HardwareAssetMatrix.NPU_ONLY_IMAGE_MESSAGE,
+                isNpuCapable = true,
+                hasSidecar = true,
+            )
+        val (npuOnlyChip, _) = formatCompactHardwareTarget(npuOnly)
+        assertEquals("🟢 NPU", npuOnlyChip)
+    }
 }

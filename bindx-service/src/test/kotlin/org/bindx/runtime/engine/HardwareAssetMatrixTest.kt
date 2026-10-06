@@ -163,6 +163,55 @@ class HardwareAssetMatrixTest {
     }
 
     @Test
+    fun testTextToImageIsNpuOnlyNeverCpu() {
+        // ENG-05.2.2.1: SD 1.5 after cache clear / before first run (no activeBackend, no QNN state).
+        val socs = listOf("SM8750", "SM8650", "TENSOR_G4")
+        val modalities = listOf("TEXT_TO_IMAGE", "text_to_image", "IMAGE_GENERATION", "IMAGE_DIFFUSION")
+        for (soc in socs) {
+            for (modality in modalities) {
+                val report =
+                    HardwareAssetMatrix.evaluate(
+                        modelUriOrPath = "file:///sdcard/Documents/LLM%20Models/stable-diffusion-v1-5/unet.serialized.bin",
+                        hasSidecar = true,
+                        socModel = soc,
+                        modality = modality,
+                    )
+                assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+                assertEquals(HardwareAssetMatrix.NPU_ONLY_IMAGE_BADGE, report.badge)
+                assertTrue(report.badge.contains("NPU"))
+                assertFalse(report.badge.contains("CPU", ignoreCase = true))
+                assertFalse(report.badge.contains("KleidiAI", ignoreCase = true))
+                assertTrue(report.userMessage.contains("NPU-only"))
+                assertFalse(report.userMessage.contains("KleidiAI", ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun testTextToImageIgnoresCpuOrGpuBackendHints() {
+        // CPU/GPU are not selectable for diffusion graphs; stale hints must not leak into the label.
+        val hints =
+            listOf(
+                Pair<String?, AccelerationPreference?>("CPU", AccelerationPreference.CPU_ONLY),
+                Pair<String?, AccelerationPreference?>("CPU Fallback", null),
+                Pair<String?, AccelerationPreference?>("Qualcomm Adreno GPU", AccelerationPreference.PREFER_GPU),
+            )
+        for ((backend, pref) in hints) {
+            val report =
+                HardwareAssetMatrix.evaluate(
+                    modelUriOrPath = "content://saf/sd15",
+                    hasSidecar = false,
+                    socModel = "SM8750",
+                    modality = "TEXT_TO_IMAGE",
+                    activeBackend = backend,
+                    preference = pref,
+                )
+            assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+            assertEquals(HardwareAssetMatrix.NPU_ONLY_IMAGE_BADGE, report.badge)
+        }
+    }
+
+    @Test
     fun testMissingSidecarWarning() {
         val report =
             HardwareAssetMatrix.evaluate(
