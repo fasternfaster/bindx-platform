@@ -668,7 +668,7 @@ class AudioAssistant(
 
             HubSttMode.NONE -> {
                 if (hubSttAvailable()) {
-                    // Legacy preferHubStt without mode → batch Whisper path (kept).
+                    // Hub STT preferred but no streaming mode advertised → batch Whisper path.
                     hubBatch.start()
                 } else {
                     platform.start()

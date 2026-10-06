@@ -36,23 +36,6 @@ class ImagePanelDetailsTest {
         assertTrue(noNeg.contains("CFG scale: 1"))
     }
 
-    /** Sessions saved before typed image delivery still carry the legacy marker in text. */
-    @Test
-    fun extractsLegacySettingsMarkerLines() {
-        val md =
-            """
-            <!--bindx:image-settings {"kind":"image","steps":20,"cfgScale":7.5,"seed":42,"negativePrompt":null,"inspectAllSteps":false,"width":512,"height":512} -->
-![cat](data:image/png;base64,aaa)
-            """.trimIndent()
-        val lines = ImagePanelDetails.toDisplayLines(md)
-        assertTrue(lines.any { it == "Steps: 20" })
-        assertTrue(lines.any { it.startsWith("CFG scale:") })
-        assertTrue(lines.any { it == "Seed: 42" })
-        assertTrue(lines.any { it == "Size: 512 × 512" })
-        assertTrue(ImagePanelDetails.stripMarkers(md).contains("![cat]"))
-        assertTrue(!ImagePanelDetails.stripMarkers(md).contains("bindx:image-settings"))
-    }
-
     @Test
     fun uploadLinesShowCameraAndFolder() {
         val lines = ImagePanelDetails.linesForUpload("camera", "Camera", "Photo_1.jpg")

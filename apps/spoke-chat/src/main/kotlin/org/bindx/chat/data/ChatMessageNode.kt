@@ -50,7 +50,7 @@ data class MessageNode(
     var generatedImageUri: String? = null,
     /**
      * Applied diffusion settings JSON for a generated image, from typed
-     * `GeneratedImage.appliedParams`; replaces the in-text `<!--bindx:image-settings-->` marker.
+     * `GeneratedImage.appliedParams` (rendered by `ImagePanelDetails`).
      */
     var imageSettingsJson: String? = null,
     var isGenerating: Boolean = false,

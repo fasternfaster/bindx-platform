@@ -113,6 +113,8 @@ fun InspectorRichMediaContent(
             val fullscreenHost = LocalInspectorFullscreenImageHost.current
 
             LaunchedEffect(imageUrl, durationMs) {
+                // Decode on a worker thread: a full-size PNG (file or inline data URI) is ~0.7 MB.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 if (imageUrl.startsWith("data:image/")) {
                     try {
                         val base64Content = imageUrl.substringAfter("base64,")
@@ -143,6 +145,7 @@ fun InspectorRichMediaContent(
                             }
                         }
                     } catch (_: Exception) {}
+                }
                 }
             }
 

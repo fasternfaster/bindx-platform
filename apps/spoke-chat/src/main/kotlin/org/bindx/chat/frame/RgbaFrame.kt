@@ -9,7 +9,7 @@ import org.bindx.core.FrameMemoryHelper
 /**
  * Lane 3 pixel packing for `SPOKE-07`.
  * Android [android.graphics.Bitmap.getPixels] returns `0xAARRGGBB`.
- * The shared-memory frame carries downsampled compressed JPEG bytes (or legacy RGBA).
+ * The shared-memory frame carries downsampled compressed JPEG bytes.
  */
 object RgbaFrame {
     const val MAX_PATCH_EDGE = 1024

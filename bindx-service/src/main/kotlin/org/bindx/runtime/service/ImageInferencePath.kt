@@ -320,7 +320,7 @@ internal class ImageInferencePath(
     /**
      * Audit markdown for a generated image. References the worker's PNG by `file://` URI instead
      * of inlining Base64: a ~0.7 MB data URI in `responseText` froze the Inspector Raw view
-     * (Inspector ANR). Legacy rows are rewritten by [org.bindx.runtime.privacy.AuditImageExternalizer].
+     * (Inspector ANR).
      */
     private fun imageMarkdown(prompt: String, path: String): String {
         val file = File(path)

@@ -546,11 +546,10 @@ class InferenceCoordinator(private val context: Context) {
                                             // tok/s = generation only (never divide by load+gen wall).
                                             aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / genMs
                                         }
-                                        // Drop any legacy Gen: progress suffix from the model title
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
                                             ConversationEngine.visionBubbleHeading(visionHeadingName)
                                         } else {
-                                            aiNode.route?.substringBefore(" | Gen:")?.trim()?.ifBlank { null }
+                                            aiNode.route?.trim()?.ifBlank { null }
                                         }
                                         if (descriptions != null) {
                                             val modelThinking = aiNode.thinkingText?.trim().orEmpty()

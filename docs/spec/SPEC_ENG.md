@@ -372,7 +372,7 @@ onExecutionFinished(
 ```
 
 * **Daemon Persistence:**
-The daemon receives `auditJson` (carrying response text and completion count), unmarshals performance metrics, injects caller UID/package provenance, and executes the database insert into `AuditLogEntity` asynchronously on its I/O dispatcher. For image runs, `auditJson` names the PNG file under `generated_images/`; the daemon rebuilds the data URI for Room, and completion tokens stay 4.
+The daemon receives `auditJson` (carrying response text and completion count), unmarshals performance metrics, injects caller UID/package provenance, and executes the database insert into `AuditLogEntity` asynchronously on its I/O dispatcher. For image runs, `auditJson` names the PNG file under `generated_images/`; the daemon stores a `![prompt](file://...)` reference to that PNG in Room (never inline Base64), and completion tokens stay 4.
 
 ---
 

@@ -216,6 +216,17 @@ internal fun ConversationInspectorSessionsPane(
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
+                                val auditActions = LocalInspectorAuditActions.current
+                                if (auditActions != null) {
+                                    InspectorDeleteButton(
+                                        contentDescription = "Delete session from Inspector",
+                                        confirmTitle = "Delete session?",
+                                        confirmText = "Removes all ${sess.messageCount} recorded message${if (sess.messageCount == 1) "" else "s"} of \"${sess.promptPreview}\" and their voice/image files from BindX Inspector.",
+                                        onConfirm = { auditActions.deleteLogs(sess.logs) },
+                                        modifier = if (isSessExpanded) Modifier.padding(top = 2.dp) else Modifier,
+                                        buttonSize = 32.dp,
+                                    )
+                                }
                             }
 
                             // Expanded Session Turns

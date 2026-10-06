@@ -63,15 +63,12 @@ fun MarkdownText(
     /** Typed generated-image settings (`MessageNode.imageSettingsJson`). */
     imageSettingsJson: String? = null,
 ) {
-    // Typed settings first; the in-text marker is only read for sessions saved before typed image delivery.
-    val detailLines = remember(markdown, imageSettingsJson) {
-        imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }
-            ?: ImagePanelDetails.toDisplayLines(markdown)
+    val detailLines = remember(imageSettingsJson) {
+        imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }.orEmpty()
     }
-    val visibleMarkdown = remember(markdown) { ImagePanelDetails.stripMarkers(markdown) }
 
     CommonMarkdownRenderer(
-        markdown = visibleMarkdown,
+        markdown = markdown,
         modifier = modifier,
         baseTextColor = baseTextColor,
         fontSize = fontSize,

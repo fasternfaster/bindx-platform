@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +57,7 @@ fun ConversationInspectorTreeCard(
     val appRollups = remember(auditLogs) {
         groupAuditLogs(auditLogs)
     }
+    val auditActions = rememberInspectorAuditActions()
 
     // After audit clear / prune, stay on a deleted session shows an empty transcript.
     // Fall back to Apps so the latest TEXT_LLM conversation is reachable.
@@ -71,6 +73,7 @@ fun ConversationInspectorTreeCard(
         }
     }
 
+    CompositionLocalProvider(LocalInspectorAuditActions provides auditActions) {
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF18202A)),
         shape = RoundedCornerShape(14.dp),
@@ -119,6 +122,18 @@ fun ConversationInspectorTreeCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (auditActions != null && auditLogs.isNotEmpty()) {
+                        InspectorDeleteButton(
+                            contentDescription = "Delete all Inspector history",
+                            confirmTitle = "Delete all Inspector history?",
+                            confirmText = "Removes every recorded session, message and attached voice/image file from BindX Inspector. Models, settings and Spoke app chats are not affected.",
+                            onConfirm = {
+                                auditActions.clearAll()
+                                navState = InspectorNav.Apps
+                            },
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
                     Icon(
                         if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (isExpanded) "Collapse" else "Expand",
@@ -178,5 +193,6 @@ fun ConversationInspectorTreeCard(
                 }
             }
         }
+    }
     }
 }

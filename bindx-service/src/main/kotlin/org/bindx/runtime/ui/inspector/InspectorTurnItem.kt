@@ -121,7 +121,7 @@ fun NormalChatTurnItem(
                                 speakerLabel = "System Prompt",
                                 sessionId = sessionId,
                                 sessionHeader = sessionHeader,
-                                text = systemText,
+                                text = inspectorSafeText(systemText),
                             )
                         }
                         Text(taggedSystem, fontSize = 11.sp, color = Color(0xFFCFD8DC))
@@ -192,7 +192,7 @@ fun NormalChatTurnItem(
                                 speakerLabel = "Previous Context",
                                 sessionId = sessionId,
                                 sessionHeader = sessionHeader,
-                                text = previousContext,
+                                text = inspectorSafeText(previousContext),
                             )
                         }
                         Text(
@@ -352,6 +352,7 @@ fun NormalChatTurnItem(
                                     color = Color(0xFF78909C),
                                 )
                             }
+                            // Never lay out inline Base64 / multi-100 KB text: StaticLayout ANRs on large payloads.
                             val taggedRaw = remember(log.id, rawResponse, sessionId) {
                                 if (rawResponse.isBlank()) {
                                     androidx.compose.ui.text.AnnotatedString("(No response text recorded)")
@@ -361,7 +362,7 @@ fun NormalChatTurnItem(
                                         speakerLabel = cleanModel,
                                         sessionId = sessionId,
                                         sessionHeader = sessionHeader,
-                                        text = rawResponse,
+                                        text = inspectorSafeText(rawResponse),
                                     )
                                 }
                             }
@@ -529,6 +530,20 @@ fun NormalChatTurnItem(
                                 )
                             } else {
                                 Spacer(modifier = Modifier.weight(1f))
+                            }
+                            val auditActions = LocalInspectorAuditActions.current
+                            if (auditActions != null) {
+                                InspectorDeleteButton(
+                                    contentDescription = "Delete this message from Inspector",
+                                    confirmTitle = "Delete message?",
+                                    confirmText = "Removes this turn (prompt, response and attached voice/image files) from BindX Inspector history. Spoke apps keep their own copies.",
+                                    onConfirm = {
+                                        auditActions.deleteLogs(listOf(log) + ttsChunks + listOfNotNull(precedingStt))
+                                    },
+                                    buttonSize = 22.dp,
+                                    iconSize = 13.dp,
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
                             }
                             Surface(
                                 shape = RoundedCornerShape(4.dp),

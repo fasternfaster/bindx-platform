@@ -265,8 +265,7 @@ internal class WorkerImageTurn(
                 .put("genDurationMs", duration)
                 .put("coldLoad", coldLoad)
                 .toString()
-            // Typed final image (file path + applied params) replaces the
-            // Lane 2 `<!--bindx:image-settings-->` marker and Base64 PNG markdown.
+            // Typed final image (file path + applied params); Lane 2 carries nothing for image turns.
             events.onImageGenerated(
                 GeneratedImage(
                     filePath = imageFile.absolutePath,

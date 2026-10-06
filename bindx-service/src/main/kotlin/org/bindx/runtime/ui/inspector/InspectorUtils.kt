@@ -337,7 +337,7 @@ fun formatInspectorTranscript(
                     val (_, currentPrompt) = parsePromptContext(rawUserPrompt)
                     val prompt = currentPrompt.trim()
 
-                    val rawResponse = turn.log.responseText.orEmpty()
+                    val rawResponse = redactInlineDataPayloads(turn.log.responseText.orEmpty())
                     val response = if (rawTokens) {
                         rawResponse
                     } else {

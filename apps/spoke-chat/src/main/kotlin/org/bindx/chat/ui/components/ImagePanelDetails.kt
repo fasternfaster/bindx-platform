@@ -6,28 +6,11 @@
  * Generated images: settings arrive typed on
  * `GeneratedImage.appliedParams` and are stored on `MessageNode.imageSettingsJson`
  * via [settingsJson] (same keys as Inspector `appliedParamsJson`), never in the bubble text.
- * [extractJson] / [stripMarkers] only read the legacy `<!--bindx:image-settings {json} -->`
- * marker so sessions saved before typed image delivery still show details.
  * User-uploaded images use camera/gallery/folder labels from [AttachmentItem].
  *
  * Parsing is pure-JVM (no org.json) so unit tests run without Android stubs.
  */
 object ImagePanelDetails {
-    private val MARKER =
-        Regex(
-            """<!--\s*bindx:image-settings\s+(\{.*?\})\s*-->""",
-            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
-        )
-
-    fun extractJson(markdown: String): String? = MARKER.find(markdown)?.groupValues?.getOrNull(1)
-
-    fun toDisplayLines(markdown: String): List<String> {
-        val json = extractJson(markdown) ?: return emptyList()
-        return linesFromJson(json)
-    }
-
-    fun stripMarkers(markdown: String): String = MARKER.replace(markdown, "").trim()
-
     /**
      * Applied-settings JSON for [MessageNode.imageSettingsJson][org.bindx.chat.data.MessageNode.imageSettingsJson]
      * built from typed `GeneratedImage` fields. Keys match Inspector `appliedParamsJson`.

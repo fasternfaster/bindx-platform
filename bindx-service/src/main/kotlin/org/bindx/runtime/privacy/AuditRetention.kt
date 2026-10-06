@@ -30,6 +30,9 @@ object AuditRetention {
     const val STT_AUDIO_DIR = "stt_audio"
     const val ATTACHMENT_CACHE_DIR = "attachment_cache"
 
+    /** Worker PNG output under `getExternalFilesDir(null)`; Inspector audit rows reference these by file:// URI. */
+    const val GENERATED_IMAGES_DIR = "generated_images"
+
     /** 0 = keep forever. Default 14 days. */
     const val DEFAULT_RETENTION_DAYS = 14
 
@@ -251,6 +254,7 @@ object AuditRetention {
             pruneAudioDir(File(context.cacheDir, TTS_AUDIO_DIR), cutoff)
             pruneAudioDir(File(context.cacheDir, STT_AUDIO_DIR), cutoff)
             pruneAudioDir(File(context.cacheDir, ATTACHMENT_CACHE_DIR), cutoff)
+            context.getExternalFilesDir(null)?.let { pruneAudioDir(File(it, GENERATED_IMAGES_DIR), cutoff) }
             Log.i(TAG, "Pruned audit older than $days days (cutoff=$cutoff)")
         } catch (e: Exception) {
             Log.w(TAG, "Prune failed: ${e.message}")
