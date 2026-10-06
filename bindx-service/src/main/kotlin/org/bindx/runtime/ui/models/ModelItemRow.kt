@@ -60,12 +60,13 @@ fun ModelItemRow(
         }
     }
 
-    val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, activeBackend) {
+    val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, activeBackend, accelPref) {
         HardwareAssetMatrix.evaluate(
             modelUriOrPath = model.fileUriString,
             hasSidecar = model.hasSidecar,
             modality = model.modality,
             activeBackend = activeBackend,
+            preference = accelPref,
         )
     }
 

@@ -286,11 +286,12 @@ fun ModelTuningSheet(
                             .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        val optReport = remember(model.fileUriString, model.hasSidecar, model.modality) {
+                        val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, selectedAccel) {
                             HardwareAssetMatrix.evaluate(
                                 modelUriOrPath = model.fileUriString,
                                 hasSidecar = model.hasSidecar,
                                 modality = model.modality,
+                                preference = selectedAccel,
                             )
                         }
                         val compatibility = optReport.takeIf {

@@ -41,6 +41,7 @@ object HardwareAssetMatrix {
         isQnnActive: Boolean? = null,
         modality: String? = null,
         activeBackend: String? = null,
+        preference: AccelerationPreference? = null,
     ): OptimizationReport {
         val isFlagshipSnapdragon = isSnapdragonFlagship(socModel)
         val clean =
@@ -77,10 +78,13 @@ object HardwareAssetMatrix {
         val isExplicitCpu =
             activeBackend?.equals("CPU", ignoreCase = true) == true ||
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
+        // ENG-02.4.1: intentional CPU_ONLY is chosen path, not cascade Fallback.
+        val cpuChosen = preference == AccelerationPreference.CPU_ONLY
 
         val tier =
             when {
                 isNonLlm -> OptimizationTier.PLATFORM_NATIVE
+                cpuChosen -> OptimizationTier.PLATFORM_NATIVE
                 isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
                 isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
                 isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
@@ -104,7 +108,11 @@ object HardwareAssetMatrix {
                 }
 
                 OptimizationTier.PLATFORM_NATIVE -> {
-                    "🟢 CPU (KleidiAI)"
+                    if (cpuChosen) {
+                        "🟢 CPU"
+                    } else {
+                        "🟢 CPU (KleidiAI)"
+                    }
                 }
             }
 
@@ -127,7 +135,11 @@ object HardwareAssetMatrix {
                 }
 
                 OptimizationTier.PLATFORM_NATIVE -> {
-                    "Platform Optimized: Running on CPU with Arm KleidiAI / NEON vectorization."
+                    if (cpuChosen) {
+                        "CPU selected: Executing on CPU as requested."
+                    } else {
+                        "Platform Optimized: Running on CPU with Arm KleidiAI / NEON vectorization."
+                    }
                 }
             }
 
