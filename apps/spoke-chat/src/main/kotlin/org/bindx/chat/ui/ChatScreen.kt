@@ -393,6 +393,9 @@ fun ChatScreen(
                             pickingSlot = null
                             showModelSheet = false
                         },
+                        showDictationAudioToggle = viewModel.selectedTextModel?.let { ConversationEngine.canLinkSpeechIn(it) } == true,
+                        includeDictationAudio = viewModel.includeDictationAudio,
+                        onIncludeDictationAudioChange = { viewModel.updateIncludeDictationAudio(it) },
                     )
                     val slot = pickingSlot
                     if (slot != null) {

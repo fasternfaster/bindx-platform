@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import org.bindx.chat.audio.GemmaAudioChunker
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
 import org.bindx.chat.audio.StreamingTtsMode
@@ -15,6 +16,7 @@ import org.bindx.chat.audio.StreamingTtsSnapshot
 import org.bindx.chat.audio.VoiceAnswerGate
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.routing.RoutingDecision
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -108,15 +110,29 @@ class InferenceOrchestrator(
             else -> org.bindx.core.Modality.TEXT_LLM
         }
 
+        val center = availableModelsProvider().find {
+            it.name == currentModelNameProvider() || it.id == currentModelNameProvider()
+        }
+        val gemmaAudio = center != null && ConversationEngine.canLinkSpeechIn(center)
+        val expandedAttachments = expandDictationClips(pendingAttachments.toList(), gemmaAudio)
+
         val promptBuilder: StringBuilder = StringBuilder()
-        for (att in pendingAttachments) {
+        if (expandedAttachments.count { it.sourceKind == "dictation-clip" } > 1) {
+            promptBuilder.append(GemmaAudioChunker.KEEP_LISTENING_PROMPT).append("\n\n")
+            promptBuilder.append(
+                "You will receive ${expandedAttachments.count { it.sourceKind == "dictation-clip" }} sequential audio clips "
+                    + "(max ${GemmaAudioChunker.MAX_SECONDS}s / ${GemmaAudioChunker.TOKENS_PER_CLIP} tokens each). "
+                    + "Only answer after the final clip.\n\n",
+            )
+        }
+        for (att in expandedAttachments) {
             if (!att.extractedText.isNullOrBlank()) {
                 promptBuilder.append("[Attached Document: ${att.name}]\n").append(att.extractedText).append("\n\n")
             }
         }
         promptBuilder.append(rawPrompt)
         val finalPrompt: String = promptBuilder.toString()
-        val attachmentsList: List<AttachmentItem> = pendingAttachments.toList()
+        val attachmentsList: List<AttachmentItem> = expandedAttachments
         pendingAttachments.clear()
 
         Log.i("ChatViewModel", "TEST_CHAT_USER_MSG: session=${conversationTree.sessionId} text='${rawPrompt.take(80)}'")
@@ -254,6 +270,100 @@ class InferenceOrchestrator(
             }
         }
         voiceCoordinator.enqueueSpeak(sentence)
+    }
+
+
+    /**
+     * SPOKE-07.14.1: long Gemma dictation WAV (>30s) becomes sequential mono 16 kHz clips.
+     * Float32 PCM is written beside each clip for tensor ingestion; same session keeps KV.
+     */
+    private fun expandDictationClips(
+        attachments: List<AttachmentItem>,
+        gemmaAudioCapable: Boolean,
+    ): List<AttachmentItem> {
+        if (!gemmaAudioCapable) return attachments
+        val out = mutableListOf<AttachmentItem>()
+        for (att in attachments) {
+            val isDictationAudio =
+                att.mimeType.startsWith("audio/") &&
+                    (att.sourceKind == "dictation" || att.name.contains("dictation", ignoreCase = true))
+            if (!isDictationAudio) {
+                out.add(att)
+                continue
+            }
+            val pathStr = att.uriString?.removePrefix("file://")
+            if (pathStr.isNullOrBlank()) {
+                out.add(att)
+                continue
+            }
+            val file = File(pathStr)
+            if (!file.exists()) {
+                out.add(att)
+                continue
+            }
+            val bytes = try {
+                file.readBytes()
+            } catch (_: Exception) {
+                out.add(att)
+                continue
+            }
+            if (!GemmaAudioChunker.needsChunking(bytes)) {
+                out.add(att)
+                continue
+            }
+            val clips = GemmaAudioChunker.splitWavToClips(bytes)
+            Log.i(
+                "ChatViewModel",
+                "TEST_GEMMA_AUDIO_CHUNKS: count=${clips.size} tokensPerClip=${GemmaAudioChunker.TOKENS_PER_CLIP}",
+            )
+            val dir = File(context.filesDir, "dictation/clips").apply { mkdirs() }
+            for (clip in clips) {
+                val base = "clip_${clip.index + 1}_of_${clip.total}"
+                val f32 = File(dir, "$base.f32")
+                val bb = java.nio.ByteBuffer.allocate(clip.float32Pcm.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                for (sample in clip.float32Pcm) {
+                    bb.putFloat(sample)
+                }
+                f32.writeBytes(bb.array())
+                val wav = File(dir, "$base.wav")
+                writePcm16Wav(wav, clip.float32Pcm)
+                out.add(
+                    AttachmentItem(
+                        name = "$base.wav",
+                        mimeType = "audio/wav",
+                        uriString = wav.toURI().toString(),
+                        sizeBytes = wav.length(),
+                        sourceKind = "dictation-clip",
+                        sourceLabel = "Dictation clip ${clip.index + 1}/${clip.total}" +
+                            if (clip.isLast) " (final)" else " (keep listening)",
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    private fun writePcm16Wav(file: File, floats: FloatArray) {
+        val dataSize = floats.size * 2
+        val buf = java.nio.ByteBuffer.allocate(44 + dataSize).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        buf.put("RIFF".toByteArray())
+        buf.putInt(36 + dataSize)
+        buf.put("WAVE".toByteArray())
+        buf.put("fmt ".toByteArray())
+        buf.putInt(16)
+        buf.putShort(1)
+        buf.putShort(1)
+        buf.putInt(GemmaAudioChunker.SAMPLE_RATE)
+        buf.putInt(GemmaAudioChunker.SAMPLE_RATE * 2)
+        buf.putShort(2)
+        buf.putShort(16)
+        buf.put("data".toByteArray())
+        buf.putInt(dataSize)
+        for (f in floats) {
+            val s = (f.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+            buf.putShort(s)
+        }
+        file.writeBytes(buf.array())
     }
 
     fun cancel() {

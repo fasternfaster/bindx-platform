@@ -23,6 +23,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,6 +60,9 @@ fun PipelinePanel(
     sttLinked: Boolean,
     onPick: (PipelineSlot) -> Unit,
     onDismiss: () -> Unit,
+    showDictationAudioToggle: Boolean = false,
+    includeDictationAudio: Boolean = true,
+    onIncludeDictationAudioChange: (Boolean) -> Unit = {},
 ) {
     BackHandler(onBack = onDismiss)
     val centerSees = textModel?.let { ConversationEngine.seesImages(it) } == true
@@ -118,6 +122,40 @@ fun PipelinePanel(
                 null
             },
         )
+
+        if (showDictationAudioToggle) {
+            Spacer(Modifier.height(12.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFF1E1E1E),
+                border = BorderStroke(1.dp, Color(0xFF334155)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Include dictation audio on Send",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "Audio is limited to 30 seconds per clip. Off sends text alone.",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 11.sp,
+                        )
+                    }
+                    Switch(
+                        checked = includeDictationAudio,
+                        onCheckedChange = onIncludeDictationAudioChange,
+                    )
+                }
+            }
+        }
+
         Spacer(Modifier.height(16.dp))
         SectionLabel("Output")
         SlotCard(
