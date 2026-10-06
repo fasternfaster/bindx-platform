@@ -1,5 +1,6 @@
 package org.bindx.runtime.ui.models
 
+import android.content.SharedPreferences
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -14,7 +15,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,8 +53,20 @@ fun ModelItemRow(
     val isDisabled = !model.isAvailable
 
     val tuningPrefs = remember { ModelTuningPrefs.prefs(context) }
-    val accelPref = remember(model.modelId) {
-        ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, model.modelId)
+    val accelKey = remember(model.modelId) { ModelTuningPrefs.accelKey(model.modelId) }
+    // SPEC_AST AST-05.4.2: observe accel_$modelId so the compact chip refreshes on save
+    // without leaving the Models tab (remember(modelId) alone never re-reads prefs).
+    var accelPref by remember(model.modelId) {
+        mutableStateOf(ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, model.modelId))
+    }
+    DisposableEffect(tuningPrefs, accelKey) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == accelKey) {
+                accelPref = ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, model.modelId)
+            }
+        }
+        tuningPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { tuningPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     val activeBackend = remember(accelPref) {
         when (accelPref) {
