@@ -142,9 +142,10 @@ BindX enforces strict architectural separation between real-time streaming speec
 
 Dictation workflows inside client applications require deliberate user staging prior to dispatch:
 
-*   **Hold-for-Review (Default ON):** Dictation fills the composer draft and holds audio without auto-submitting or barging in. Tapping the composer Send button dispatches the turn.
+*   **Hold = stage-for-review (Gboard mic, Default ON):** Like the Gboard microphone, dictation stages transcript into the composer draft and saves the clip without auto-submitting or barging in. Tapping the composer Send button dispatches the turn.
 *   **Incremental Dictation Staging:** Successive microphone activations append newly recognized text to the active composer draft without clearing or overwriting existing buffer content.
-*   **Platform Speech Cards & Privacy Warnings (`SPOKE-07.15`):** The Speech-In picker always offers the platform speech recognizer (`android.speech.SpeechRecognizer`) alongside on-device BindX models. Platform cards display explicit notices warning that platform speech engines are not governed by BindX zero-internet isolation and cannot guarantee privacy. Selecting a BindX STT model sets `usesHubStt=true`; selecting the platform row delegates to system `SpeechRecognizer`.
+*   **Engine selection:** When a BindX STT model is selected, dictation runs BindX STT (`usesHubStt=true`). When none is selected, fall back to platform `SpeechRecognizer`.
+*   **Platform Speech Cards & Privacy Warnings (`SPOKE-07.15`):** The Speech-In picker always offers the platform speech recognizer (`android.speech.SpeechRecognizer`) and a platform voice row alongside on-device BindX models, even when BindX packs are installed. Platform cards display explicit notices warning that platform speech engines are not governed by BindX zero-internet isolation and cannot guarantee privacy. Selecting the platform row explicitly delegates to system `SpeechRecognizer`.
 
 ---
 
