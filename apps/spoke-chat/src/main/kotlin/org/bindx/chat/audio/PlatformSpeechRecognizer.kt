@@ -225,6 +225,15 @@ internal class PlatformSpeechRecognizer(
                         }
                         // Other errors: stop continuous to prevent endless mic chirping loops
                         host.isContinuousMode = false
+                        val wav = try { host.finalizeSttCaptureWav() } catch (_: Exception) { null }
+                        val duration = System.currentTimeMillis() - host.speechStartTime
+                        submitAudit(
+                            transcript = "",
+                            durationMs = duration.coerceAtLeast(1L),
+                            wavBytes = wav,
+                            routeUsed = "Platform SpeechRecognizer [error: $message]",
+                            force = true,
+                        )
                         host.onError(message)
                     }
 
@@ -328,8 +337,15 @@ internal class PlatformSpeechRecognizer(
      * Platform SpeechRecognizer never hits Hub STT. Push an STT-shaped audit row
      * (transcript + optional WAV) so Inspector can show user voice for new turns.
      */
-    fun submitAudit(transcript: String, durationMs: Long, wavBytes: ByteArray?) {
-        if (transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
+    fun submitAudit(
+        transcript: String,
+        durationMs: Long,
+        wavBytes: ByteArray?,
+        routeUsed: String = "Platform SpeechRecognizer",
+        force: Boolean = false,
+    ) {
+        // Every attempt (success/fail) is an audited turn when force, or when we have text/audio.
+        if (!force && transcript.isBlank() && (wavBytes == null || wavBytes.size < 44)) return
         val client = hubClientProvider?.invoke()
         if (client == null) {
             Log.w(TAG, "Platform STT audit skipped — BindXClient not bound")
@@ -345,20 +361,23 @@ internal class PlatformSpeechRecognizer(
                     ""
                 }
                 val tokens = (transcript.length / 4).coerceAtLeast(if (transcript.isBlank()) 0 else 1)
+                val response = transcript.ifBlank {
+                    if (force) "[STT attempt — no transcript]" else ""
+                }
                 client.recordSpokeAudit(
                     prompt = prompt,
-                    responseText = transcript,
+                    responseText = response,
                     modality = Modality.STT,
                     sessionId = session,
-                    routeUsed = "Platform SpeechRecognizer",
+                    routeUsed = routeUsed,
                     durationMs = durationMs,
                     promptTokens = 0,
-                    completionTokens = tokens,
+                    completionTokens = tokens.coerceAtLeast(if (force) 1 else 0),
                     timestampMs = spokenAt,
                 )
                 Log.i(
                     TAG,
-                    "Submitted platform STT audit session=$session wav=${wavBytes?.size ?: 0}B transcript='${transcript.take(40)}'",
+                    "Submitted platform STT audit session=$session wav=${wavBytes?.size ?: 0}B route='$routeUsed' transcript='${response.take(40)}'",
                 )
             } catch (e: Exception) {
                 Log.w(TAG, "submitPlatformSttAudit failed: ${e.message}")

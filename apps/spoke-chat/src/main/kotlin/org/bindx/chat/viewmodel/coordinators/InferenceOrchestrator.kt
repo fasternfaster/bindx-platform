@@ -152,6 +152,21 @@ class InferenceOrchestrator(
         val aiNode = conversationTree.appendChild(userNode.id, "AI", "")
         aiNode.isGenerating = true
 
+        // Inspector attribution: linked multimodal speech-in is sound→Gemma, not platform STT.
+        val dictationAudioCount = attachmentsList.count {
+            it.mimeType.startsWith("audio/") &&
+                (it.sourceKind == "dictation" || it.sourceKind == "dictation-clip" ||
+                    it.name.contains("dictation", ignoreCase = true) || it.name.startsWith("clip_"))
+        }
+        if (gemmaAudio && dictationAudioCount > 0) {
+            val centerName = center?.name ?: currentModelNameProvider()
+            aiNode.route = "$centerName · Speech-in (audio×$dictationAudioCount)"
+            Log.i(
+                "ChatViewModel",
+                "TEST_GEMMA_SPEECH_IN: model=${center?.id} clips=$dictationAudioCount textChars=${rawPrompt.length}",
+            )
+        }
+
         onSessionSave()
         onDisplayRefresh()
 

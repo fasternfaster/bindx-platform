@@ -65,6 +65,57 @@ internal class HubBatchStt(
      * Record a full utterance on a private AudioRecord, then transcribe it.
      * [HubStreamingStt.start] is the live Sherpa path; this is the Whisper fallback.
      */
+    /**
+     * Hold-for-review / linked multimodal speech-in: continuous PCM until user stop.
+     * No Whisper — stages dictation.wav for Gemma (or Inspector) without platform STT.
+     * Platform SpeechRecognizer auto-endpoints early and often yields empty WAV.
+     */
+    fun startCaptureOnly() {
+        host.discardHubSttRecord()
+        host.stopListeningInternal()
+        val preroll = host.bargePreroll ?: host.bargeRingSnapshot()
+        host.bargePreroll = null
+        host.clearBargeRing()
+        host.releaseBargeRecord()
+        host.beginSttCapture()
+        if (preroll.isNotEmpty()) {
+            host.appendSttPcm(shortsToLeBytes(preroll))
+            Log.i(TAG, "Capture-only prepended preroll ${preroll.size} samples")
+        }
+        host.hubDiscarded = false
+        host.hubRecording = true
+        host.speechStartTime = System.currentTimeMillis()
+        listenJob = scope.launch(Dispatchers.IO) {
+            try {
+                val heard = recordHubUtterance()
+                if (host.hubDiscarded || !isActive) return@launch
+                val wav = host.finalizeSttCaptureWav()
+                host.hubRecording = false
+                withContext(Dispatchers.Main) { host.onTranscribing() }
+                val ok = wav != null && wav.size > 44
+                val dur = (System.currentTimeMillis() - host.speechStartTime).coerceAtLeast(1L)
+                Log.i(TAG, "Capture-only done heard=$heard wav=${wav?.size ?: 0}B")
+                submitCaptureOnlyAudit(wav, ok, dur)
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        // Blank transcript: composer keeps typed text; WAV stages via consumeLastCaptureWav.
+                        host.onSpeechResult("")
+                    } else {
+                        host.onError("No speech audio captured.")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                host.hubRecording = false
+                Log.e(TAG, "Capture-only failed: ${e.message}")
+                withContext(Dispatchers.Main) {
+                    host.onError(e.message ?: "Dictation capture failed.")
+                }
+            }
+        }
+    }
+
     fun start() {
         host.discardHubSttRecord()
         host.stopListeningInternal()
@@ -153,7 +204,7 @@ internal class HubBatchStt(
                 if (n <= 0) continue
                 host.appendSttPcm(shortsToLeBytes(buf.copyOf(n)))
                 val rms = pcmRms(buf, n)
-                val rmsUi = ((rms / 2000.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
+                val rmsUi = ((rms / 1200.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
                 host.postToMain { host.onRms(rmsUi) }
                 val frameMs = n * 1000 / BARGE_IN_SAMPLE_RATE
                 val elapsed = System.currentTimeMillis() - started
@@ -246,6 +297,39 @@ internal class HubBatchStt(
         withContext(Dispatchers.Main) {
             host.onSpeechPartial(transcript)
             host.onSpeechResult(transcript)
+        }
+    }
+
+
+    private suspend fun submitCaptureOnlyAudit(wav: ByteArray?, ok: Boolean, durationMs: Long) {
+        val client = hubClientProvider?.invoke() ?: return
+        val session = host.auditSessionId
+        val centerHint = host.preferredSttModelId()?.takeIf { it.isNotBlank() }
+        val route = if (centerHint != null) {
+            "Dictation capture · linked speech-in ($centerHint)"
+        } else {
+            "Dictation capture · continuous PCM"
+        }
+        try {
+            val prompt = if (wav != null && wav.size > 44) {
+                "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP)
+            } else {
+                ""
+            }
+            client.recordSpokeAudit(
+                prompt = prompt,
+                responseText = if (ok) "[Dictation audio staged — linked speech-in]" else "[ERROR] empty dictation capture",
+                modality = Modality.STT,
+                sessionId = session,
+                routeUsed = route + (if (ok) "" else " [failed]"),
+                durationMs = durationMs,
+                promptTokens = 0,
+                completionTokens = 1,
+                timestampMs = host.speechStartTime.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            )
+            Log.i(TAG, "Capture-only audit session=$session wav=${wav?.size ?: 0}B route=$route")
+        } catch (e: Exception) {
+            Log.w(TAG, "Capture-only audit failed: ${e.message}")
         }
     }
 

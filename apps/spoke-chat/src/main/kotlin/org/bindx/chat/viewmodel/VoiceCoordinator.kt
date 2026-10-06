@@ -57,6 +57,7 @@ class VoiceCoordinator(private val context: Context) {
         hubSttEnabled: () -> Boolean = { true },
         hubSttMode: () -> HubSttMode = { HubSttMode.NONE },
         preferredSttModelId: () -> String? = { null },
+        preferCaptureOnly: () -> Boolean = { false },
         onPromptCaptured: (String) -> Unit,
     ) {
         this.sessionIdProvider = sessionIdProvider
@@ -72,7 +73,8 @@ class VoiceCoordinator(private val context: Context) {
                     isTranscribingDictation = false
                     audioAssistant?.autoEndpointOnSilence = { true }
                     val wav = audioAssistant?.consumeLastCaptureWav()
-                    if (text.isNotBlank()) {
+                    // Linked Gemma / capture-only may yield blank transcript but a valid WAV clip.
+                    if (text.isNotBlank() || (wav != null && wav.size > 44)) {
                         onDictationStaged?.invoke(text, wav)
                     }
                 } else if (text.isNotBlank()) {
@@ -153,6 +155,7 @@ class VoiceCoordinator(private val context: Context) {
         audioAssistant?.preferredSttModelId = {
             preferredSttModelId()?.takeUnless { it.isBlank() || it.startsWith("platform:") }
         }
+        audioAssistant?.preferCaptureOnly = preferCaptureOnly
     }
 
     /** Optional host hook (e.g. clear message-level TTS playing id). */

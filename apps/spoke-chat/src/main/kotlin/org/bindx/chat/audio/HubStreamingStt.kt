@@ -157,20 +157,29 @@ internal class HubStreamingStt(
                 withContext(Dispatchers.Main) { host.onError("BindXClient not bound") }
                 return@launch
             }
-            val vad = try {
-                SileroVad.create(context.applicationContext)
-            } catch (e: Exception) {
-                Log.e(TAG, "SileroVad open failed for streaming STT: ${e.message}", e)
-                host.hubRecording = false
-                withContext(Dispatchers.Main) { host.onError(e.message ?: "Silero VAD failed") }
-                return@launch
+            val continuousCapture = !host.autoEndpointOnSilence()
+            // Hold-for-review does not need Silero; continuous PCM streams until user stop.
+            val vad = if (continuousCapture) {
+                null
+            } else {
+                try {
+                    SileroVad.create(context.applicationContext)
+                } catch (e: Exception) {
+                    Log.e(TAG, "SileroVad open failed for streaming STT: ${e.message}", e)
+                    host.hubRecording = false
+                    withContext(Dispatchers.Main) { host.onError(e.message ?: "Silero VAD failed") }
+                    return@launch
+                }
             }
-            val gate = SileroVadGate(
-                vad,
-                // Be sure the user stopped: long hangover so last syllable is not clipped.
-                endHangoverMs = if (fromBargeListen) 1500L else 1200L,
-            )
-            gate.markTtsPlaying(false)
+            val gate = if (vad != null) {
+                SileroVadGate(
+                    vad,
+                    // Be sure the user stopped: long hangover so last syllable is not clipped.
+                    endHangoverMs = if (fromBargeListen) 1500L else 1200L,
+                ).also { it.markTtsPlaying(false) }
+            } else {
+                null
+            }
             var sawSpeech = false
             var firstPartialAt = -1L
             var energySilenceMs = 0
@@ -213,7 +222,7 @@ internal class HubStreamingStt(
                 }
                 if (prerollRaw.isNotEmpty()) {
                     // Barge path already includes live bridge speech — do not speech-gate again (chops mid-phrase).
-                    val speechPreroll = if (fromBargeListen) prerollRaw else speechGatedPreroll(prerollRaw)
+                    val speechPreroll = if (fromBargeListen || continuousCapture) prerollRaw else speechGatedPreroll(prerollRaw)
                     if (speechPreroll.isNotEmpty()) {
                         val bytes = shortsToLeBytes(speechPreroll)
                         host.appendSttPcm(bytes)
@@ -237,16 +246,39 @@ internal class HubStreamingStt(
                         Log.i(TAG, "Streaming Hub STT preroll empty after speech gate (raw=${prerollRaw.size})")
                     }
                 }
+                // Hold-for-review: continuousCapture (outer) — VAD off; Sherpa handles silence.
                 session.onPcmCaptured = pcm@{ samples, n ->
                     if (!host.hubRecording || host.hubDiscarded || n <= 0) return@pcm
                     val chunk = if (n == samples.size) samples else samples.copyOf(n)
                     val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
                     val rms = pcmRms(chunk, chunk.size)
-                    // Immediate level meter feedback (dictation + live voice).
-                    val rmsUi = ((rms / 2000.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
+                    // Immediate level meter; quieter speech still moves the waveform.
+                    val rmsUi = ((rms / 1200.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
                     host.onRms(rmsUi)
                     onsetLookback.push(chunk, chunk.size)
-                    val forward = gate.acceptPcm16(chunk)
+                    if (continuousCapture) {
+                        sawSpeech = true
+                        energySilenceMs = 0
+                        if (!onsetSeeded) {
+                            onsetSeeded = true
+                            val look = onsetLookback.snapshot()
+                            if (look.isNotEmpty()) {
+                                val lookBytes = shortsToLeBytes(look)
+                                host.appendSttPcm(lookBytes)
+                                VoiceCapture.appendLane4Pcm(lookBytes)
+                                opened.trySend(lookBytes)
+                                Log.i(TAG, "Streaming STT continuous onset lookback samples=${look.size}")
+                            }
+                        }
+                        val bytes = shortsToLeBytes(chunk)
+                        host.appendSttPcm(bytes)
+                        VoiceCapture.appendLane4Pcm(bytes)
+                        if (!opened.trySend(bytes).isSuccess) {
+                            Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
+                        }
+                        return@pcm
+                    }
+                    val forward = gate!!.acceptPcm16(chunk)
                     if (forward) {
                         sawSpeech = true
                         if (rms < HUB_STT_SPEECH_RMS) {
@@ -276,20 +308,14 @@ internal class HubStreamingStt(
                                 }
                             }
                         }
-                        // VAD only gates chunk send for hold-for-review; never auto-stops the mic.
                         if (
-                            host.autoEndpointOnSilence() &&
                             energySilenceMs >= HUB_STT_ENERGY_END_MS &&
                             System.currentTimeMillis() - onsetAt >= minUtteranceMs
                         ) {
                             closeStreamingUtterance("energy_silence_stuck_open")
                         }
-                    } else if (sawSpeech && gate.stats.chunksForwarded > 0) {
+                    } else if (sawSpeech && gate!!.stats.chunksForwarded > 0) {
                         energySilenceMs = 0
-                        if (!host.autoEndpointOnSilence()) {
-                            // Dictation: keep mic open; silence frames are simply not forwarded.
-                            return@pcm
-                        }
                         if (System.currentTimeMillis() - onsetAt < minUtteranceMs) {
                             return@pcm
                         }
@@ -412,7 +438,7 @@ internal class HubStreamingStt(
             } finally {
                 session.onPcmCaptured = null
                 try {
-                    vad.close()
+                    vad?.close()
                 } catch (_: Exception) {}
                 host.hubRecording = false
                 try {

@@ -297,6 +297,16 @@ class AudioStreamHandler(
             when (val end = done.await()) {
                 is WorkerTurnEnd.Failed -> {
                     app.workerResidency.clearKind("STT")
+                    withContext(NonCancellable) {
+                        finalizeSessionAudit(
+                            session,
+                            "[ERROR] ${end.message}",
+                            sessionRoute(session) + " [failed]",
+                            0,
+                            1,
+                            (System.currentTimeMillis() - session.startTimeMs).coerceAtLeast(1L),
+                        )
+                    }
                     try {
                         session.callback.onError(end.code, end.message)
                     } catch (_: Exception) {

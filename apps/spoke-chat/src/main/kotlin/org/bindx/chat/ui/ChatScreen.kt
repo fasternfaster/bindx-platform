@@ -113,10 +113,12 @@ fun ChatScreen(
                                 selectedTextModel = viewModel.selectedTextModel,
                                 isGenerating = viewModel.isGenerating,
                                 isLoadingModels = viewModel.isLoadingModels,
-                                isListening = viewModel.isListening,
+                                isListening = viewModel.isListening || viewModel.isDictating || viewModel.isTranscribingDictation,
                                 ttsPlaybackState = viewModel.ttsPlaybackState,
                                 activeInferenceModality = viewModel.activeInferenceModality,
                                 hubStatus = viewModel.hubParkingStatus,
+                                // Keep STT parked when a local speech-in path is selected (no POP on mic arm).
+                                sttParked = viewModel.hasLocalStt || viewModel.hubHasSttCapability,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {

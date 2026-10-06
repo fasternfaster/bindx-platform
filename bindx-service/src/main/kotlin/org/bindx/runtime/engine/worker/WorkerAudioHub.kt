@@ -198,7 +198,12 @@ internal class WorkerAudioHub(
             val completionTokens = (transcript.length / 4).coerceAtLeast(1)
             val barge = request.systemPrompt?.contains("barge_confirm", ignoreCase = true) == true ||
                 request.sessionId?.contains("barge_confirm", ignoreCase = true) == true
-            val route = if (barge) "Sherpa-ONNX Streaming STT [barge-confirm]" else "Sherpa-ONNX Streaming STT"
+            val modelTag = dir.name.takeIf { it.isNotBlank() } ?: "sherpa"
+            val route = if (barge) {
+                "Sherpa-ONNX Streaming STT · $modelTag [barge-confirm]"
+            } else {
+                "Sherpa-ONNX Streaming STT · $modelTag"
+            }
             status(callback, InferenceStatus.IDLE, request, durationMs)
             val audit = JSONObject()
                 .put("responseText", transcript)

@@ -644,7 +644,13 @@ fun CompactVoiceTurnItem(
             modifier = Modifier.widthIn(max = 340.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                val voiceSpeaker = if (isTts) primary.routeUsed.replace("Local ", "").trim().ifBlank { "TTS" } else "User Voice"
+                val voiceSpeaker = if (isTts) {
+                    primary.routeUsed.replace("Local ", "").trim().ifBlank { "TTS" }
+                } else {
+                    // Attribute STT engine (Whisper / Sherpa / Platform / error) — not anonymous "User Voice".
+                    val tag = shortModelTag(primary.routeUsed).ifBlank { primary.routeUsed }.ifBlank { "STT" }
+                    "Speech-in · $tag"
+                }
                 val displayText = if (spokenText.isNotBlank()) spokenText else (if (isTts) "(Spoken audio)" else "(Voice input)")
                 val taggedVoice = remember(primary.id, displayText, sessionId) {
                     ConversationalClipboardManager.tagBubbleText(
@@ -826,6 +832,14 @@ fun SttVoiceChrome(
             accent = Color(0xFF80D8FF),
             lines = buildList {
                 add("Model / route: ${stt.routeUsed}")
+                add(
+                    "Input: " + when {
+                        hasReplay && transcript.isNotEmpty() -> "sound + text"
+                        hasReplay -> "sound"
+                        transcript.isNotEmpty() -> "text"
+                        else -> "none"
+                    },
+                )
                 add("Duration: ${stt.durationMs}ms")
                 add("Tokens/sec: ${formatAuditTokensPerSec(stt.completionTokens, stt.durationMs)}")
                 add("Prompt tokens: ${stt.promptTokens} · Completion tokens: ${stt.completionTokens}")

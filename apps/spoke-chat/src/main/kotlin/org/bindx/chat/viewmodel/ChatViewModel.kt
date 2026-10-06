@@ -263,7 +263,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return SpeechInCatalog.hubModeForSelection(selectedSttModel)
         }
     val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
-    val hasLocalStt: Boolean get() = usesHubStt
+    /** Local speech-in: Hub STT pack OR linked multimodal (Gemma) audio tensor path — not Sys/platform. */
+    val hasLocalStt: Boolean get() = usesHubStt || hubCoordinator.sttLinked
     val hubHasSttCapability: Boolean get() = hubCoordinator.hubClient?.hasCapability(Modality.STT) == true
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
 
@@ -280,7 +281,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
-            preferredSttModelId = { selectedSttModelId },
+            preferredSttModelId = {
+                if (hubCoordinator.sttLinked) selectedTextModel?.id ?: selectedSttModelId
+                else selectedSttModelId
+            },
+            preferCaptureOnly = { hubCoordinator.sttLinked },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -302,7 +307,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
-            preferredSttModelId = { selectedSttModelId },
+            preferredSttModelId = {
+                if (hubCoordinator.sttLinked) selectedTextModel?.id ?: selectedSttModelId
+                else selectedSttModelId
+            },
+            preferCaptureOnly = { hubCoordinator.sttLinked },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -468,7 +477,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     private fun wireDictationStaging() {
         voiceCoordinator.onDictationStaged = { staged, wav ->
             // Uses dictationBaseText so live partials are replaced (not double-appended).
-            appendComposerDictation(staged)
+            if (staged.isNotBlank()) {
+                appendComposerDictation(staged)
+            } else {
+                dictationBaseText = null
+            }
             if (wav != null) {
                 attachmentCoordinator.attachDictationWav(wav)
             }

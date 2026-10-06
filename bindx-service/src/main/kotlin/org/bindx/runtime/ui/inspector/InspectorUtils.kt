@@ -205,7 +205,9 @@ sealed class ChatDisplayTurn {
     ) : ChatDisplayTurn()
 }
 
-/** Silence or barge-confirm test inference — kept in DB, optional to hide in UI. */
+/** Barge-confirm / harness STT — kept in DB, optional to hide in UI.
+ *  Failed or empty real dictation attempts are real turns and must stay visible under Voice.
+ */
 fun isNonTurnStt(log: InferenceAuditLog): Boolean {
     if (!log.modality.trim().equals("STT", ignoreCase = true)) return false
     val route = log.routeUsed.orEmpty()
@@ -214,7 +216,7 @@ fun isNonTurnStt(log: InferenceAuditLog): Boolean {
     }
     val sid = log.sessionId.orEmpty()
     if (sid.contains("barge_confirm", ignoreCase = true)) return true
-    return log.responseText.isNullOrBlank()
+    return false
 }
 
 fun coalesceSessionLogsForChat(
@@ -235,6 +237,10 @@ fun coalesceSessionLogsForChat(
                 if (hideNonTurnStt && isNonTurnStt(log)) {
                     i++
                 } else {
+                    // Prior STT without a following text Send is still an audited turn (Voice toggle).
+                    pendingStt?.let { prev ->
+                        if (!hideVoiceChrome) out.add(ChatDisplayTurn.VoiceTurn(listOf(prev)))
+                    }
                     pendingStt = log
                     i++
                 }

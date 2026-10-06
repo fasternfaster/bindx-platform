@@ -105,6 +105,8 @@ fun deriveSpokeParkingSlots(
     isListening: Boolean,
     ttsPlaybackState: TtsPlaybackState,
     activeInferenceModality: String? = null,
+    /** When true, keep STT icon parked (IDLE) even when mic is down — no POP on arm. */
+    sttParked: Boolean = false,
 ): List<ResidentModalitySlot> {
     val target =
         resolveSpokeParkingTarget(
@@ -129,13 +131,19 @@ fun deriveSpokeParkingSlots(
     }
     // ENG-02.8: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
     // Mic chrome must not unload/hide the parked text engine (Sherpa/Whisper are separate engines).
-    if (hubConnected && isListening) {
+    // Prefer keeping STT parked (IDLE) when warm/selected so arming uses generating animation, not POP.
+    if (hubConnected && (isListening || sttParked)) {
         val hasStt = slots.any { it.modality == ParkingModality.STT }
         if (!hasStt) {
             slots += ResidentModalitySlot(
                 modality = ParkingModality.STT,
-                status = ModelChromeStatus.GENERATING,
+                status = if (isListening) ModelChromeStatus.GENERATING else ModelChromeStatus.IDLE,
             )
+        } else if (isListening) {
+            val sttIdx = slots.indexOfFirst { it.modality == ParkingModality.STT }
+            if (sttIdx >= 0) {
+                slots[sttIdx] = slots[sttIdx].copy(status = ModelChromeStatus.GENERATING)
+            }
         }
         // Ensure TEXT stays visible as IDLE when present but not the active generate.
         val textIdx = slots.indexOfFirst { it.modality == ParkingModality.TEXT }
@@ -172,6 +180,7 @@ fun rememberSpokeParkingSlots(
     activeInferenceModality: String? = null,
     hubStatus: HubParkingStatus? = null,
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
+    sttParked: Boolean = false,
 ): List<ResidentModalitySlot> {
     // Mic must not drive a TEXT→STT swap morph; STT parks beside idle TEXT (ENG-02.8).
     val target =
@@ -274,7 +283,7 @@ fun rememberSpokeParkingSlots(
             hubConnected = hubConnected,
             currentModelName = currentModelName,
             selectedTextModel = selectedTextModel,
-            keepStt = isListening || ParkingModality.fromHubCode(hubStatus.modality) == ParkingModality.STT,
+            keepStt = isListening || sttParked || ParkingModality.fromHubCode(hubStatus.modality) == ParkingModality.STT,
         )
     }
 
@@ -303,16 +312,17 @@ fun rememberSpokeParkingSlots(
         ).sortedBy { it.modality.ordinal }
     }
 
-    if (isListening) {
+    if (isListening || sttParked) {
         return deriveSpokeParkingSlots(
             hubConnected = hubConnected,
             currentModelName = currentModelName,
             selectedTextModel = selectedTextModel,
             isGenerating = isGenerating,
             isLoadingModels = isLoadingModels,
-            isListening = true,
+            isListening = isListening,
             ttsPlaybackState = ttsPlaybackState,
             activeInferenceModality = activeInferenceModality,
+            sttParked = sttParked,
         )
     }
 

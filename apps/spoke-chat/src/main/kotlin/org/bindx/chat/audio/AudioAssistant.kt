@@ -162,6 +162,9 @@ class AudioAssistant(
     /** Prefer this Whisper/Sherpa model id on Hub prompt(STT). */
     var preferredSttModelId: () -> String? = { null }
 
+    /** Linked multimodal speech-in (Gemma): continuous PCM, no platform/Whisper STT. */
+    var preferCaptureOnly: () -> Boolean = { false }
+
     /**
      * When false (Gboard-style dictation), VAD/energy silence only gates chunk send —
      * the mic stays open until the user taps stop. Live Voice keeps auto-endpoint.
@@ -698,7 +701,12 @@ class AudioAssistant(
             }
 
             HubSttMode.NONE -> {
-                if (hubSttAvailable()) {
+                // Hold-for-review / linked Gemma: never use platform STT (early stop + empty WAV + Sys badge).
+                if (preferCaptureOnly() || !autoEndpointOnSilence()) {
+                    Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: sttMode=capture_only (dictation/linked speech-in)")
+                    hubBatch.startCaptureOnly()
+                    onSttReady?.invoke()
+                } else if (hubSttAvailable()) {
                     // Hub STT preferred but no streaming mode advertised → batch Whisper path.
                     hubBatch.start()
                     onSttReady?.invoke()
