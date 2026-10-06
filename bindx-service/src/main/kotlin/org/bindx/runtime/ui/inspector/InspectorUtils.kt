@@ -141,7 +141,8 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                         appName = appName,
                         startTimestamp = firstLog.timestamp,
                         lastTimestamp = lastLog.timestamp,
-                        messageCount = sLogs.size,
+                        // Visible chat cards after coalesce (matches transcript header).
+                        messageCount = coalesceSessionLogsForChat(sLogs).size,
                         promptPreview = preview,
                         totalTokens = sLogs.sumOf { (it.promptTokens + it.completionTokens).toLong() },
                         logs = sLogs,

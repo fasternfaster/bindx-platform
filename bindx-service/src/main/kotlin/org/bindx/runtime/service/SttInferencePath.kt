@@ -86,14 +86,10 @@ internal class SttInferencePath(
             callback.onError(BindXError.ERROR_INTERNAL, "Prompt is too large for the worker pipe.")
             return
         }
-        val swapFromModality = app.lifecycleManager.loadedModelModality
-        val swapFromModelId = app.lifecycleManager.loadedModelId
-        val (swapFrom, swapTo) = InferenceStatusNotifier.swapFields(
-            previousModality = swapFromModality,
-            previousModelId = swapFromModelId,
-            nextModality = Modality.STT,
-            nextModelId = selectedModel.modelId,
-        )
+        // WhisperEngine is a separate resident from TEXT_LLM; do not emit a cross-modality
+        // swap that would unload TEXT chrome / imply eviction (ENG-02.8 multi-resident).
+        val swapFrom = ""
+        val swapTo = ""
         val prefs = ModelTuningPrefs.prefs(context)
         val spec = WorkerLoadSpec(
             modelUri = selectedModel.fileUriString,

@@ -122,8 +122,10 @@ internal fun ConversationInspectorTranscriptPane(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // Count visible coalesced turns (cards), not raw audit rows (STT/TTS/partials).
+                val visible = displayTurns.size
                 val countLabel =
-                    if (session.messageCount == 1) "1 message" else "${session.messageCount} messages"
+                    if (visible == 1) "1 message" else "$visible messages"
                 Text(text = countLabel, fontSize = 11.sp, color = Color(0xFF80D8FF))
             }
             IconButton(

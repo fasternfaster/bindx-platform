@@ -113,18 +113,47 @@ fun deriveSpokeParkingSlots(
             selectedTextModel = selectedTextModel,
             isGenerating = isGenerating,
             isLoadingModels = isLoadingModels,
-            isListening = isListening,
+            // Resolve the "primary" target without collapsing TEXT on mic — multi-resident below.
+            isListening = false,
             ttsPlaybackState = ttsPlaybackState,
             activeInferenceModality = activeInferenceModality,
-        ) ?: return emptyList()
-    return listOf(
-        ResidentModalitySlot(
+        )
+    val slots = mutableListOf<ResidentModalitySlot>()
+    if (target != null) {
+        slots += ResidentModalitySlot(
             modality = target.modality,
             modelId = target.modelId,
             modelName = target.modelName,
             status = target.status,
-        ),
-    )
+        )
+    }
+    // ENG-02.8: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
+    // Mic chrome must not unload/hide the parked text engine (Sherpa/Whisper are separate engines).
+    if (hubConnected && isListening) {
+        val hasStt = slots.any { it.modality == ParkingModality.STT }
+        if (!hasStt) {
+            slots += ResidentModalitySlot(
+                modality = ParkingModality.STT,
+                status = ModelChromeStatus.GENERATING,
+            )
+        }
+        // Ensure TEXT stays visible as IDLE when present but not the active generate.
+        val textIdx = slots.indexOfFirst { it.modality == ParkingModality.TEXT }
+        if (textIdx < 0 && (selectedTextModel != null || currentModelName.isNotBlank())) {
+            slots.add(
+                0,
+                ResidentModalitySlot(
+                    modality = ParkingModality.TEXT,
+                    modelId = selectedTextModel?.id,
+                    modelName = selectedTextModel?.name ?: currentModelName,
+                    status = ModelChromeStatus.IDLE,
+                ),
+            )
+        } else if (textIdx >= 0 && slots[textIdx].status == ModelChromeStatus.GENERATING && !isGenerating) {
+            slots[textIdx] = slots[textIdx].copy(status = ModelChromeStatus.IDLE)
+        }
+    }
+    return slots.take(ParkingModality.MAX_RESIDENT)
 }
 
 /**
@@ -144,6 +173,7 @@ fun rememberSpokeParkingSlots(
     hubStatus: HubParkingStatus? = null,
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
 ): List<ResidentModalitySlot> {
+    // Mic must not drive a TEXT→STT swap morph; STT parks beside idle TEXT (ENG-02.8).
     val target =
         resolveSpokeParkingTarget(
             hubConnected = hubConnected,
@@ -151,7 +181,7 @@ fun rememberSpokeParkingSlots(
             selectedTextModel = selectedTextModel,
             isGenerating = isGenerating,
             isLoadingModels = isLoadingModels,
-            isListening = isListening,
+            isListening = false,
             ttsPlaybackState = ttsPlaybackState,
             activeInferenceModality = activeInferenceModality,
         )
@@ -233,11 +263,18 @@ fun rememberSpokeParkingSlots(
     }
 
     if (hubStatus != null) {
-        return overlayHubParking(
+        val hubSlots = overlayHubParking(
             clientSlots = emptyList(),
             hub = hubStatus,
             swapProgress = hubSwapProgress.value,
             fallbackModality = target?.modality,
+        )
+        return ensureTextIdleBesideStt(
+            hubSlots,
+            hubConnected = hubConnected,
+            currentModelName = currentModelName,
+            selectedTextModel = selectedTextModel,
+            keepStt = isListening || ParkingModality.fromHubCode(hubStatus.modality) == ParkingModality.STT,
         )
     }
 
@@ -266,6 +303,19 @@ fun rememberSpokeParkingSlots(
         ).sortedBy { it.modality.ordinal }
     }
 
+    if (isListening) {
+        return deriveSpokeParkingSlots(
+            hubConnected = hubConnected,
+            currentModelName = currentModelName,
+            selectedTextModel = selectedTextModel,
+            isGenerating = isGenerating,
+            isLoadingModels = isLoadingModels,
+            isListening = true,
+            ttsPlaybackState = ttsPlaybackState,
+            activeInferenceModality = activeInferenceModality,
+        )
+    }
+
     if (target == null) return emptyList()
     val resident = settledModality ?: target.modality
     // While animating toward a new modality we already returned above; here we are settled.
@@ -284,5 +334,34 @@ fun rememberSpokeParkingSlots(
             status = if (slotTarget.modality == target.modality) target.status else ModelChromeStatus.IDLE,
         ),
     )
+}
+
+/** Keep parked TEXT_LLM idle beside an active STT slot (multi-resident chrome). */
+internal fun ensureTextIdleBesideStt(
+    slots: List<ResidentModalitySlot>,
+    hubConnected: Boolean,
+    currentModelName: String,
+    selectedTextModel: ModelOption?,
+    keepStt: Boolean,
+): List<ResidentModalitySlot> {
+    if (!hubConnected || !keepStt) return slots
+    val out = slots.toMutableList()
+    if (out.none { it.modality == ParkingModality.STT }) {
+        out += ResidentModalitySlot(ParkingModality.STT, status = ModelChromeStatus.GENERATING)
+    }
+    if (out.none { it.modality == ParkingModality.TEXT } &&
+        (selectedTextModel != null || currentModelName.isNotBlank())
+    ) {
+        out.add(
+            0,
+            ResidentModalitySlot(
+                modality = ParkingModality.TEXT,
+                modelId = selectedTextModel?.id,
+                modelName = selectedTextModel?.name ?: currentModelName.takeIf { it != "No AI Engine" },
+                status = ModelChromeStatus.IDLE,
+            ),
+        )
+    }
+    return out.take(ParkingModality.MAX_RESIDENT)
 }
 
