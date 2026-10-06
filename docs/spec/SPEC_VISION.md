@@ -4,7 +4,7 @@
 
 The BindX Vision pipeline ingests camera captures, gallery photos, and document images directly on-device, enabling multimodal reasoning across local language models without transmitting raw frames over external networks[cite: [2](#cite-2), [3](#cite-3)].
 
-Multimodal vision understanding operates within `:inference_worker` (`ENG-15.7`), isolating compute-heavy tensor operations, image decoding, and projection matrices from `:bindx-service` (the daemon process) and client sandboxes. High-resolution camera or gallery captures are scaled on the client to model patch ceilings, passed across Binder via read-only `android.os.SharedMemory` (Lane 3), and ingested directly into native vision towers (`libmtmd` or LiteRT-LM OpenCL) without intermediate Java heap allocations.
+Multimodal vision understanding operates within `:inference_worker` (`ENG-15.7`), isolating compute-heavy tensor operations, image decoding, and projection matrices from `:bindx-service` (the daemon process) and client sandboxes. High-resolution camera or gallery captures are scaled on the client to the active model visual budget (Gemma soft-token budgets or other tower patch ceilings), passed across Binder via read-only `android.os.SharedMemory` (Lane 3), and ingested directly into native vision towers (`libmtmd` or LiteRT-LM OpenCL) without intermediate Java heap allocations.
 
 ```mermaid
 flowchart TD
@@ -13,7 +13,7 @@ flowchart TD
         Input["Camera Capture / Gallery Attachment (SAF)"]
         DraftChip["Composer Draft Thumbnail Preview Chip (VIS-05 / SPOKE-07.2)"]
         EXIF["EXIF Orientation Normalization (ExifInterface.TAG_ORIENTATION)"]
-        Downscale["Dynamic Downsampler (Max 1024px long edge, <=4.2 MB RGBA)"]
+        Downscale["Dynamic Downsampler (model visual budget; Gemma soft tokens SPOKE-07.1.1)"]
         
         Input --> DraftChip
         Input --> EXIF --> Downscale
@@ -132,7 +132,15 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 
 #### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
 *   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
-*   **Dynamic Buffer Sizing & Visual Patch Ceiling (`SPOKE-07.1`):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the active model's native visual patch ceiling (max 1024px on the long edge, preserving aspect ratio) prior to buffer allocation. A $1024 \times 1024$ uncompressed RGBA frame requires ~4.19 MB (vs ~33.18 MB for 4K), capping a full 10-frame batch allocation to $\le 42\text{ MB}$ (an 87% memory reduction). The `SharedMemory` region is allocated dynamically for the exact aggregate frame size, replacing static 331.7 MB fixed allocations.
+*   **Dynamic Buffer Sizing & Model Visual Budget (`SPOKE-07.1`, `SPOKE-07.1.1`):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. The `SharedMemory` region is allocated dynamically for the exact aggregate frame size (batch cap $\le 42\text{ MB}$ for 10 frames), replacing static 331.7 MB fixed allocations.
+*   **Gemma Soft-Token Visual Budgets (`SPOKE-07.1.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-1) Gemma 4 uses configurable **soft visual tokens**, not a fixed square. Patch geometry: $16 \times 16$ patches with $3 \times 3$ pooling yields $48 \times 48$ pixels per soft token. Height and width of the ingested frame must be divisible by 48; aspect ratio is preserved. Soft-token budgets and approximate square-equivalent sizes:
+    *   **70** soft tokens (~$400 \times 400$)
+    *   **140** soft tokens (~$570 \times 570$)
+    *   **280** soft tokens (default, ~$800 \times 800$)
+    *   **560** soft tokens (~$1140 \times 1140$)
+    *   **1120** soft tokens (max, ~$1600 \times 1600$ or ~$1920 \times 1344$, about 2.6M pixels)
+    Absolute single-frame ceiling at the max budget is approximately **2.6M pixels**, not 1024px. Larger source images auto-downscale into the chosen budget; fine text (e.g. small OCR) can be lost at aggressive budgets.
+*   **Hierarchical Tiling / Crop-Zoom for High-Res OCR (`SPOKE-07.1.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-2) Future follow-on (Lev Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
 *   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
 *   **Multi-Turn Overflow (`ENG-15.6`):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
 
@@ -188,7 +196,7 @@ flowchart TD
 
 ### 6.1 Multimodal Voice HUD & Attachment Hooks (`SPOKE-07.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)
 *   **Live Voice HUD Ingestion:** Camera capture or Storage Access Framework (SAF) attachments (`ACTION_OPEN_DOCUMENT`) initiated during a live voice overlay preserve conversational state.
-*   **Client Downsampling Ceiling:** Attached images are scaled client-side to the active vision model's patch ceiling (max 1024px on the long edge, $\le 4.2\text{ MB}$ per frame) before serialization into dynamically sized Lane 3 `SharedMemory` ($\le 42\text{ MB}$ for 10 frames) or passed as compressed JPEG/WebP streams via `ParcelFileDescriptor` (~1.5–2 MB per frame).
+*   **Client Downsampling to Model Visual Budget:** Attached images are scaled client-side to the active vision model's visual budget (`SPOKE-07.1.1` soft tokens for Gemma 4; native patch ceilings for other towers) before serialization into dynamically sized Lane 3 `SharedMemory` ($\le 42\text{ MB}$ for 10 frames) or passed as compressed JPEG/WebP streams via `ParcelFileDescriptor` (~1.5–2 MB per frame).
 *   **Attachment Cap:** In-tree turns cap at 10 attachments, avoiding static 331 MB buffer allocations. Verified on device with Gemma 4 GGUF/mmproj and LiteRT.
 
 ### 6.2 Attached Photo Thumbnails & Composer Draft Chip (`SPOKE-07.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2)
