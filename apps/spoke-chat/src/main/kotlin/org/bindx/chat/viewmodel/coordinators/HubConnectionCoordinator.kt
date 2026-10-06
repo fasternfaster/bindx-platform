@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.SpeechInCatalog
+import org.bindx.client.HubSttMode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
 import org.bindx.core.Modality
@@ -149,6 +151,16 @@ class HubConnectionCoordinator(
             withContext(Dispatchers.Main) {
                 availableModels.clear()
                 for (m in all) {
+                    val resolvedStt = if (m.modality == Modality.STT) {
+                        val explicit = m.sttMode.trim()
+                        when {
+                            explicit.equals(HubSttMode.STREAMING.json, ignoreCase = true) -> HubSttMode.STREAMING
+                            explicit.equals(HubSttMode.BATCH.json, ignoreCase = true) -> HubSttMode.BATCH
+                            else -> SpeechInCatalog.inferSttMode(m.id, m.displayName, m.format)
+                        }
+                    } else {
+                        HubSttMode.NONE
+                    }
                     availableModels.add(
                         ModelOption(
                             id = m.id,
@@ -162,7 +174,7 @@ class HubConnectionCoordinator(
                                 when (m.modality) {
                                     Modality.TEXT_TO_IMAGE -> "Text-to-Image Diffusion • 512x512"
                                     Modality.TTS -> "Neural Voice • 22.05 kHz American English"
-                                    Modality.STT -> "Neural Speech-to-Text • On-device Whisper"
+                                    Modality.STT -> SpeechInCatalog.noteForMode(resolvedStt)
                                     else -> if (m.isResident) "Active in RAM • Zero Latency" else "100% On-Device • Private & Offline"
                                 },
                             sizeBytes = m.sizeBytes,
@@ -170,6 +182,7 @@ class HubConnectionCoordinator(
                             format = m.format,
                             modalitiesCsv = m.modalitiesCsv,
                             maxImageEdge = m.maxImageEdge,
+                            sttMode = resolvedStt.json,
                         ),
                     )
                 }
@@ -243,12 +256,18 @@ class HubConnectionCoordinator(
                     preferredTtsVoice = null
                 }
 
-                // 4. STT selection
-                if (sttModels.isNotEmpty()) {
-                    val matching = sttModels.find { it.id == selectedSttModelId }
-                    selectedSttModelId = matching?.id ?: sttModels.first().id
-                } else {
-                    selectedSttModelId = null
+                // 4. STT selection — preserve platform row; otherwise prefer installed BindX pack.
+                when {
+                    selectedSttModelId == SpeechInCatalog.PLATFORM_STT_ID -> {
+                        // keep platform
+                    }
+                    sttModels.isNotEmpty() -> {
+                        val matching = sttModels.find { it.id == selectedSttModelId }
+                        selectedSttModelId = matching?.id ?: sttModels.first().id
+                    }
+                    else -> {
+                        selectedSttModelId = SpeechInCatalog.PLATFORM_STT_ID
+                    }
                 }
 
                 // 5. Image Gen selection
@@ -361,7 +380,16 @@ class HubConnectionCoordinator(
         prefs: SharedPreferences? = null,
     ) {
         selectedSttModelId = model.id
-        prefs?.edit()?.putString("preferred_stt_model", model.id)?.apply()
+        // Selecting a BindX STT pack unlinks multimodal speech-in on the center card.
+        if (model.modality == Modality.STT && model.id != SpeechInCatalog.PLATFORM_STT_ID) {
+            sttLinked = false
+            prefs?.edit()
+                ?.putString("preferred_stt_model", model.id)
+                ?.putBoolean("stt_linked", false)
+                ?.apply()
+        } else {
+            prefs?.edit()?.putString("preferred_stt_model", model.id)?.apply()
+        }
     }
 
     fun selectImageGenModel(

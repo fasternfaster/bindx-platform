@@ -26,6 +26,7 @@ import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
 
@@ -238,7 +239,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = privacyCoordinator.forcePlatformStt
         private set(value) { /* setter via privacyCoordinator */ }
     val hubSttMode: HubSttMode
-        get() = if (privacyCoordinator.forcePlatformStt) HubSttMode.NONE else hubCoordinator.hubClient?.preferredSttMode() ?: HubSttMode.NONE
+        get() {
+            if (privacyCoordinator.forcePlatformStt) return HubSttMode.NONE
+            // Linked multimodal speech-in uses the center model as audio tensor ingestion, not Hub STT.
+            if (hubCoordinator.sttLinked) return HubSttMode.NONE
+            return SpeechInCatalog.hubModeForSelection(selectedSttModel)
+        }
     val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
     val hasLocalStt: Boolean get() = usesHubStt
     val hubHasSttCapability: Boolean get() = hubCoordinator.hubClient?.hasCapability(Modality.STT) == true

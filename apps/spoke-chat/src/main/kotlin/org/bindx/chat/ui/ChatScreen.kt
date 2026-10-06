@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
@@ -402,59 +403,80 @@ fun ChatScreen(
                                 PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
                                 PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
                                 PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
-                                PipelineSlot.TTS -> model.modality == Modality.TTS
+                                PipelineSlot.TTS -> model.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(model)
                                 PipelineSlot.IMAGE_GEN -> model.modality == Modality.TEXT_TO_IMAGE ||
                                     model.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) }
                             }
                         }.let { filtered ->
                             val native = includedId?.let { id -> filtered.find { it.id == id } }
-                            if (native == null) filtered else listOf(native) + filtered.filter { it.id != native.id }
+                            val base = if (native == null) filtered else listOf(native) + filtered.filter { it.id != native.id }
+                            when (slot) {
+                                PipelineSlot.TTS -> base + listOf(SpeechInCatalog.platformTtsOption())
+                                else -> base
+                            }
                         }
                         val selectedId = when (slot) {
                             PipelineSlot.TEXT -> viewModel.currentModelName
                             PipelineSlot.VISION -> if (viewModel.visionLinked) includedId else viewModel.selectedVisionModelId
                             PipelineSlot.STT -> if (viewModel.sttLinked) includedId else viewModel.selectedSttModelId
                             PipelineSlot.TTS -> viewModel.preferredTtsVoice
+                                ?: if (choices.any { it.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(it) }) null
+                                else SpeechInCatalog.PLATFORM_TTS_ID
                             PipelineSlot.IMAGE_GEN -> viewModel.selectedImageGenModelId
                         }
-                        PipelinePickList(
-                            title = when (slot) {
-                                PipelineSlot.TEXT -> "Text engine"
-                                PipelineSlot.VISION -> "Vision"
-                                PipelineSlot.STT -> "Speech in"
-                                PipelineSlot.TTS -> "Speech out"
-                                PipelineSlot.IMAGE_GEN -> "Image generation"
-                            },
-                            models = choices,
-                            selectedId = selectedId,
-                            outlineColor = pipelineSlotOutline(slot),
-                            includedModelId = includedId,
-                            onSelect = { model ->
-                                when (slot) {
-                                    PipelineSlot.TEXT -> viewModel.selectTextModel(model)
-                                    PipelineSlot.VISION -> {
-                                        if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
-                                            viewModel.setVisionLinked(true)
-                                        } else {
-                                            if (viewModel.visionLinked) viewModel.setVisionLinked(false)
-                                            viewModel.selectVisionModel(model)
-                                        }
+                        when (slot) {
+                            PipelineSlot.STT -> SpeechInPickList(
+                                models = choices,
+                                selectedId = selectedId,
+                                outlineColor = pipelineSlotOutline(slot),
+                                includedModelId = includedId,
+                                onSelect = { model ->
+                                    val centerModel = viewModel.selectedTextModel
+                                    if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechIn(centerModel)) {
+                                        viewModel.setSttLinked(true)
+                                    } else {
+                                        viewModel.setSttLinked(false)
+                                        viewModel.selectSttModel(model)
                                     }
-                                    PipelineSlot.STT -> {
-                                        if (center != null && model.id == center.id && ConversationEngine.canLinkSpeechIn(center)) {
-                                            viewModel.setSttLinked(true)
-                                        } else {
+                                    pickingSlot = null
+                                },
+                                onDismiss = { pickingSlot = null },
+                            )
+                            else -> PipelinePickList(
+                                title = when (slot) {
+                                    PipelineSlot.TEXT -> "Text engine"
+                                    PipelineSlot.VISION -> "Vision"
+                                    PipelineSlot.STT -> "Speech in"
+                                    PipelineSlot.TTS -> "Speech out"
+                                    PipelineSlot.IMAGE_GEN -> "Image generation"
+                                },
+                                models = choices,
+                                selectedId = selectedId,
+                                outlineColor = pipelineSlotOutline(slot),
+                                includedModelId = includedId,
+                                onSelect = { model ->
+                                    when (slot) {
+                                        PipelineSlot.TEXT -> viewModel.selectTextModel(model)
+                                        PipelineSlot.VISION -> {
+                                            if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
+                                                viewModel.setVisionLinked(true)
+                                            } else {
+                                                if (viewModel.visionLinked) viewModel.setVisionLinked(false)
+                                                viewModel.selectVisionModel(model)
+                                            }
+                                        }
+                                        PipelineSlot.STT -> {
                                             viewModel.setSttLinked(false)
                                             viewModel.selectSttModel(model)
                                         }
+                                        PipelineSlot.TTS -> viewModel.setTtsVoice(model.id)
+                                        PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
                                     }
-                                    PipelineSlot.TTS -> viewModel.setTtsVoice(model.id)
-                                    PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
-                                }
-                                pickingSlot = null
-                            },
-                            onDismiss = { pickingSlot = null },
-                        )
+                                    pickingSlot = null
+                                },
+                                onDismiss = { pickingSlot = null },
+                            )
+                        }
                     }
                 }
 

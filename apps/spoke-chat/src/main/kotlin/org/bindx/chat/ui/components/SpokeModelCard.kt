@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.R
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.modalityOutlineColor
@@ -60,6 +61,17 @@ fun SpokeModelCard(
 }
 
 fun spokeCardDetail(model: ModelOption): String {
+    if (model.modality == Modality.STT) {
+        val modeNote = model.note.ifBlank { SpeechInCatalog.noteForMode(SpeechInCatalog.resolveSttMode(model)) }
+        return if (SpeechInCatalog.isPlatformRow(model)) {
+            modeNote
+        } else {
+            modeNote + " • " + model.sizeText
+        }
+    }
+    if (model.id == SpeechInCatalog.PLATFORM_TTS_ID) {
+        return model.note
+    }
     val ctx = contextSuffix(model)
     return model.sizeText + ctx
 }

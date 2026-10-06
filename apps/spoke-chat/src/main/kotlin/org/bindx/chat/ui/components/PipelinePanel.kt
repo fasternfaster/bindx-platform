@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.statuschrome.ParkingModality
 import org.bindx.runtime.common.ui.BindXModelCard
 
@@ -286,5 +287,78 @@ fun PipelinePickList(
                 onClick = { onSelect(model) },
             )
         }
+    }
+}
+
+
+@Composable
+fun SpeechInPickList(
+    models: List<ModelOption>,
+    selectedId: String?,
+    outlineColor: Color,
+    includedModelId: String?,
+    onSelect: (ModelOption) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BackHandler(onBack = onDismiss)
+    val streaming = SpeechInCatalog.streamingModels(models)
+    val batch = SpeechInCatalog.batchModels(models)
+    val platform = SpeechInCatalog.platformSttOption()
+    val included = includedModelId?.let { id -> models.find { it.id == id } }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF121212))
+            .windowInsetsPadding(WindowInsets.systemBars)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ScreenHeader(title = "Speech in", onBack = onDismiss)
+        if (included != null) {
+            SectionLabel("Included with text engine")
+            SpokeModelCard(
+                model = included,
+                isSelected = selectedId == included.id,
+                outlineColor = outlineColor,
+                detailOverride = ConversationEngine.includedModalityDetail(included.contextWindow),
+                detailColor = outlineColor,
+                detailFontWeight = FontWeight.SemiBold,
+                onClick = { onSelect(included) },
+            )
+        }
+        SectionLabel("Streaming STT")
+        if (streaming.isEmpty()) {
+            Text("No Sherpa streaming packs installed.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+        } else {
+            streaming.forEach { model ->
+                SpokeModelCard(
+                    model = model,
+                    isSelected = model.id == selectedId,
+                    outlineColor = outlineColor,
+                    onClick = { onSelect(model) },
+                )
+            }
+        }
+        SectionLabel("Batch STT")
+        if (batch.isEmpty()) {
+            Text("No Whisper batch packs installed.", color = Color(0xFF94A3B8), fontSize = 13.sp)
+        } else {
+            batch.forEach { model ->
+                SpokeModelCard(
+                    model = model,
+                    isSelected = model.id == selectedId,
+                    outlineColor = outlineColor,
+                    onClick = { onSelect(model) },
+                )
+            }
+        }
+        SectionLabel("Platform")
+        SpokeModelCard(
+            model = platform,
+            isSelected = SpeechInCatalog.isPlatformStt(selectedId),
+            outlineColor = Color(0xFFFFB74D),
+            onClick = { onSelect(platform) },
+        )
     }
 }

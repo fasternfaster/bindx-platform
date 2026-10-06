@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.R
 import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
 
 data class ModelOption(
@@ -38,6 +39,8 @@ data class ModelOption(
     val format: String = "",
     val modalitiesCsv: String = "",
     val maxImageEdge: Int = 1024,
+    /** For STT: streaming | batch | empty (platform). */
+    val sttMode: String = "",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -391,6 +394,21 @@ fun ModelSelectorSheet(
 
                     // ── 4. Speech-to-Text models (STT) ──
                     item {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("PLATFORM VOICE", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90A4AE))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val platformVoice = SpeechInCatalog.platformTtsOption()
+                        val platformSelected = SpeechInCatalog.isPlatformTts(currentVoiceId) ||
+                            (currentVoiceId == null && ttsModels.isEmpty())
+                        SpokeModelCard(
+                            model = platformVoice,
+                            isSelected = platformSelected,
+                            outlineColor = Color(0xFFFFB74D),
+                            onClick = { onSelectVoice(platformVoice.id) },
+                        )
+                    }
+
+                    item {
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -407,46 +425,59 @@ fun ModelSelectorSheet(
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
-                    if (sttModels.isEmpty()) {
+                    val streamingStt = SpeechInCatalog.streamingModels(availableModels)
+                    val batchStt = SpeechInCatalog.batchModels(availableModels)
+
+                    item {
+                        Text("STREAMING STT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90A4AE))
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    if (streamingStt.isEmpty()) {
                         item {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFF262016),
-                                border = BorderStroke(1.dp, Color(0xFFFFA000).copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(20.dp))
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("System Dictation Active", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
-                                        Text("No local Whisper or Sherpa models installed. Chat uses Android system voice recognition.", fontSize = 11.sp, color = Color(0xFFFFCC80))
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    OutlinedButton(
-                                        onClick = { onRequestAddModality(Modality.STT) },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("+ Wishlist", fontSize = 10.sp, color = Color(0xFF64B5F6))
-                                    }
-                                }
-                            }
+                            Text("No Sherpa streaming packs installed.", fontSize = 11.sp, color = Color(0xFF757575))
                         }
                     } else {
-                        items(sttModels, key = { it.id }) { model ->
-                            val isSelected = model.id == selectedSttModelId || (selectedSttModelId == null && model == sttModels.first())
+                        items(streamingStt, key = { "stream-" + it.id }) { model ->
                             SpokeModelCard(
                                 model = model,
-                                isSelected = isSelected,
+                                isSelected = model.id == selectedSttModelId,
                                 onClick = { onSelectSttModel(model) },
                             )
                         }
                     }
 
-                    // ── 5. Text-to-Image Generation (TEXT_TO_IMAGE) ──
+                    item {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("BATCH STT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90A4AE))
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+                    if (batchStt.isEmpty()) {
+                        item {
+                            Text("No Whisper batch packs installed.", fontSize = 11.sp, color = Color(0xFF757575))
+                        }
+                    } else {
+                        items(batchStt, key = { "batch-" + it.id }) { model ->
+                            SpokeModelCard(
+                                model = model,
+                                isSelected = model.id == selectedSttModelId,
+                                onClick = { onSelectSttModel(model) },
+                            )
+                        }
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("PLATFORM", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90A4AE))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val platform = SpeechInCatalog.platformSttOption()
+                        SpokeModelCard(
+                            model = platform,
+                            isSelected = SpeechInCatalog.isPlatformStt(selectedSttModelId),
+                            outlineColor = Color(0xFFFFB74D),
+                            onClick = { onSelectSttModel(platform) },
+                        )
+                    }
+
                     item {
                         Spacer(modifier = Modifier.height(14.dp))
                         Row(
