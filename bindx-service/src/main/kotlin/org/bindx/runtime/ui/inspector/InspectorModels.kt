@@ -40,4 +40,10 @@ sealed class InspectorNav {
         val packageName: String,
         val appName: String,
     ) : InspectorNav()
+
+    data class Transcript(
+        val packageName: String,
+        val appName: String,
+        val sessionId: String,
+    ) : InspectorNav()
 }

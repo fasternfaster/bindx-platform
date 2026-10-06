@@ -1,7 +1,8 @@
 package org.bindx.runtime.ui.dashboard.tabs
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -13,17 +14,14 @@ fun InspectorTabContent(
     auditLogs: List<InferenceAuditLog>,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
+    // fillMaxSize host so Level 3 Transcript can pin header + turn dock while only turns scroll.
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
-        item {
-            ConversationInspectorTreeCard(
-                auditLogs = auditLogs,
-            )
-        }
+        ConversationInspectorTreeCard(
+            auditLogs = auditLogs,
+        )
     }
 }

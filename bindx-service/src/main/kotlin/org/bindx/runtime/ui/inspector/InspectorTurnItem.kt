@@ -52,6 +52,8 @@ fun NormalChatTurnItem(
     sessionHeader: String? = null,
     isSystemPromptSameAsPrevious: Boolean = false,
     showRawTokens: Boolean = false,
+    /** When true, metrics/delete/Fmt-Raw live in transcript dock + filters drawer. */
+    dockedChrome: Boolean = false,
 ) {
     // 0. Raw / Unformatted Response Inspection Toggle (SPOKE-03.2.6)
     var isRawMode by remember(showRawTokens) { mutableStateOf(showRawTokens) }
@@ -475,6 +477,7 @@ fun NormalChatTurnItem(
                     )
                 }
 
+                if (!dockedChrome) {
                 // Footer metrics: duration, speed, token counts
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider(color = Color(0xFF1E3024))
@@ -580,6 +583,8 @@ fun NormalChatTurnItem(
                             }
                         }
                     }
+                }
+
                 }
 
                 // SPOKE-03.8 / SPOKE-03.9: applied settings live on the image-panel details chevron

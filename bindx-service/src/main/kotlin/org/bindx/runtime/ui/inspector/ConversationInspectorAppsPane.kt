@@ -2,6 +2,8 @@ package org.bindx.runtime.ui.inspector
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +37,12 @@ internal fun ConversationInspectorAppsPane(
     onOpenSessions: (packageName: String, appName: String) -> Unit,
 ) {
     // LEVEL 1: App cards (icon, name, session/message/token badges). Header chrome lives in TreeCard.
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         for (appItem in appRollups) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF121922)),

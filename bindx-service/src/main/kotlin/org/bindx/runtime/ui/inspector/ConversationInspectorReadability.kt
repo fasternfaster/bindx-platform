@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -26,7 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,125 +64,53 @@ internal fun InspectorReadabilityFilters(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FilterChip(
+        InspectorFilterChip(
+            label = "Think",
             selected = !hideThinkingTraces,
+            icon = Icons.Default.Psychology,
+            selectedContainer = Color(0xFF1E2830),
+            selectedAccent = Color(0xFFFFD54F),
             onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
-            label = { Text("Think", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Psychology,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF1E2830),
-                selectedLabelColor = Color(0xFFFFD54F),
-                selectedLeadingIconColor = Color(0xFFFFD54F),
-            ),
         )
-        FilterChip(
+        InspectorFilterChip(
+            label = "System",
             selected = !hideSystemPrompts,
+            icon = Icons.Default.Settings,
+            selectedContainer = Color(0xFF1C2530),
+            selectedAccent = Color(0xFF80D8FF),
             onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
-            label = { Text("System", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF1C2530),
-                selectedLabelColor = Color(0xFF80D8FF),
-                selectedLeadingIconColor = Color(0xFF80D8FF),
-            ),
         )
-        FilterChip(
+        InspectorFilterChip(
+            label = "Voice",
             selected = !hideVoiceModalities,
+            icon = Icons.Default.RecordVoiceOver,
+            selectedContainer = Color(0xFF152019),
+            selectedAccent = Color(0xFF81C784),
             onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
-            label = { Text("Voice", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.RecordVoiceOver,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF152019),
-                selectedLabelColor = Color(0xFF81C784),
-                selectedLeadingIconColor = Color(0xFF81C784),
-            ),
         )
-        FilterChip(
+        InspectorFilterChip(
+            label = "Silence/test",
             selected = !hideNonTurnStt,
+            icon = Icons.Default.MicOff,
+            selectedContainer = Color(0xFF2A1F14),
+            selectedAccent = Color(0xFFFFB74D),
             onClick = { onHideNonTurnSttChange(!hideNonTurnStt) },
-            label = { Text("Silence/test", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.MicOff,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF2A1F14),
-                selectedLabelColor = Color(0xFFFFB74D),
-                selectedLeadingIconColor = Color(0xFFFFB74D),
-            ),
         )
-        FilterChip(
+        InspectorFilterChip(
+            label = "Raw",
             selected = showRawTokens,
+            icon = Icons.Default.Code,
+            selectedContainer = Color(0xFF2A2012),
+            selectedAccent = Color(0xFFFFB74D),
             onClick = { onShowRawTokensChange(!showRawTokens) },
-            label = { Text("Raw", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Code,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF2A2012),
-                selectedLabelColor = Color(0xFFFFB74D),
-                selectedLeadingIconColor = Color(0xFFFFB74D),
-            ),
         )
-        FilterChip(
+        InspectorFilterChip(
+            label = "Images",
             selected = showImages,
+            icon = Icons.Default.Image,
+            selectedContainer = Color(0xFF241B2B),
+            selectedAccent = Color(0xFFCE93D8),
             onClick = { onShowImagesChange(!showImages) },
-            label = { Text("Images", fontSize = 10.sp, maxLines = 1) },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Image,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-                containerColor = Color(0xFF121922),
-                labelColor = Color(0xFF90A4AE),
-                iconColor = Color(0xFF90A4AE),
-                selectedContainerColor = Color(0xFF241B2B),
-                selectedLabelColor = Color(0xFFCE93D8),
-                selectedLeadingIconColor = Color(0xFFCE93D8),
-            ),
         )
     }
 }
@@ -261,4 +193,127 @@ internal fun InspectorSessionTurnList(
         }
         }
     }
+}
+
+
+@Composable
+internal fun InspectorFiltersDrawerContent(
+    hideThinkingTraces: Boolean,
+    onHideThinkingTracesChange: (Boolean) -> Unit,
+    hideSystemPrompts: Boolean,
+    onHideSystemPromptsChange: (Boolean) -> Unit,
+    hideVoiceModalities: Boolean,
+    onHideVoiceModalitiesChange: (Boolean) -> Unit,
+    hideNonTurnStt: Boolean,
+    onHideNonTurnSttChange: (Boolean) -> Unit,
+    showRawTokens: Boolean,
+    onShowRawTokensChange: (Boolean) -> Unit,
+    showImages: Boolean,
+    onShowImagesChange: (Boolean) -> Unit,
+) {
+    // Width follows filter chips; tip hard-wrapped to 2 lines so it does not widen the drawer.
+    Column(
+        modifier = Modifier
+            .wrapContentWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Filters",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF90A4AE),
+        )
+        Text(
+            text = "Colorful = shown / ON\nmuted = off",
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            color = Color(0xFF78909C),
+            textAlign = TextAlign.Start,
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+        // Prior chip colors restored in the drawer (not plain list rows).
+        InspectorFilterChip(
+            label = "Think",
+            selected = !hideThinkingTraces,
+            icon = Icons.Default.Psychology,
+            selectedContainer = Color(0xFF1E2830),
+            selectedAccent = Color(0xFFFFD54F),
+            onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
+        )
+        InspectorFilterChip(
+            label = "System",
+            selected = !hideSystemPrompts,
+            icon = Icons.Default.Settings,
+            selectedContainer = Color(0xFF1C2530),
+            selectedAccent = Color(0xFF80D8FF),
+            onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
+        )
+        InspectorFilterChip(
+            label = "Voice",
+            selected = !hideVoiceModalities,
+            icon = Icons.Default.RecordVoiceOver,
+            selectedContainer = Color(0xFF152019),
+            selectedAccent = Color(0xFF81C784),
+            onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
+        )
+        InspectorFilterChip(
+            label = "Images",
+            selected = showImages,
+            icon = Icons.Default.Image,
+            selectedContainer = Color(0xFF241B2B),
+            selectedAccent = Color(0xFFCE93D8),
+            onClick = { onShowImagesChange(!showImages) },
+        )
+        InspectorFilterChip(
+            label = "Fmt/Raw",
+            selected = showRawTokens,
+            icon = Icons.Default.Code,
+            selectedContainer = Color(0xFF2A2012),
+            selectedAccent = Color(0xFFFFB74D),
+            onClick = { onShowRawTokensChange(!showRawTokens) },
+        )
+        InspectorFilterChip(
+            label = "Silence",
+            selected = !hideNonTurnStt,
+            icon = Icons.Default.MicOff,
+            selectedContainer = Color(0xFF2A1F14),
+            selectedAccent = Color(0xFFFFB74D),
+            onClick = { onHideNonTurnSttChange(!hideNonTurnStt) },
+        )
+    }
+}
+
+/** Shared filter chip: accent when ON (shown), muted grey when OFF. */
+@Composable
+private fun InspectorFilterChip(
+    label: String,
+    selected: Boolean,
+    icon: ImageVector,
+    selectedContainer: Color,
+    selectedAccent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        label = { Text(label, fontSize = 10.sp, maxLines = 1) },
+        leadingIcon = {
+            Icon(
+                icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = Color(0xFF121922),
+            labelColor = Color(0xFF90A4AE),
+            iconColor = Color(0xFF90A4AE),
+            selectedContainerColor = selectedContainer,
+            selectedLabelColor = selectedAccent,
+            selectedLeadingIconColor = selectedAccent,
+        ),
+    )
 }
