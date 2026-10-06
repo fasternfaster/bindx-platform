@@ -125,6 +125,49 @@ class InspectorUtilsTest {
     }
 
     @Test
+    fun `describe-image paragraph stays in system scaffold`() {
+        val raw = "System: You are a helpful, concise AI assistant.\n\nA picture is attached. In the thinking section, describe it. After thinking, answer only the user's question.\n\nWhat is this?"
+        val (sys, user) = splitSystemScaffold(raw)
+        assertTrue(sys!!.contains("A picture is attached."))
+        assertEquals("What is this?", user)
+    }
+
+    @Test
+    fun `system scaffold after attached image is split from user prompt`() {
+        val raw = "![Attached Image](file:///a.jpg)\n\nSystem: You are a helpful, concise AI assistant.\n\nWhat is this?\nSecond line."
+        val (sys, user) = splitSystemScaffold(raw)
+        assertEquals("You are a helpful, concise AI assistant.", sys)
+        assertEquals("![Attached Image](file:///a.jpg)\n\nWhat is this?\nSecond line.", user)
+        val log = org.bindx.runtime.data.db.InferenceAuditLog(
+            requestId = "r", sessionId = "s-2", packageName = "p", appName = "a", modality = "TEXT_LLM",
+            promptText = raw, responseText = "x", promptTokens = 1, completionTokens = 1,
+            routeUsed = "L", durationMs = 1L, timestamp = 1L,
+        )
+        assertEquals("What is this?", groupAuditLogs(listOf(log))[0].sessions[0].sessionTitle)
+    }
+
+    @Test
+    fun `session title strips attached image markdown and keeps first sentence`() {
+        val log = org.bindx.runtime.data.db.InferenceAuditLog(
+            requestId = "req-img-1",
+            sessionId = "session-img-1",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TEXT_LLM",
+            promptText = "![Attached Image](file:///data/user/0/org.bindx.runtime/cache/a.jpg)\n\nWhat is in this photo? Be brief.",
+            responseText = "A cat.",
+            promptTokens = 5,
+            completionTokens = 3,
+            routeUsed = "Local",
+            durationMs = 100L,
+            timestamp = 5000L,
+        )
+        val session = groupAuditLogs(listOf(log))[0].sessions[0]
+        assertEquals("What is in this photo?", session.sessionTitle)
+        assertTrue(formatInspectorTranscript(listOf(log)).startsWith("Session: What is in this photo? (ID"))
+    }
+
+    @Test
     fun `stripLeadingThinkingHeader strips redundant thinking process header and blank lines`() {
         val inputWithBlank = "Thinking Process:\n\n1. Analyze user request.\n2. Formulate response."
         assertEquals("1. Analyze user request.\n2. Formulate response.", stripLeadingThinkingHeader(inputWithBlank))

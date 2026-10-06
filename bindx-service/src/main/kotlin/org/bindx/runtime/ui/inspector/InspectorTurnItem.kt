@@ -61,19 +61,11 @@ fun NormalChatTurnItem(
     var isPreviousContextExpanded by remember { mutableStateOf(false) }
 
     val rawPrompt = log.promptText ?: ""
-    val hasSystemInPrompt = rawPrompt.startsWith("System: ")
+    val (scaffoldSystem, rawUserPrompt) = splitSystemScaffold(rawPrompt)
     val systemText = if (!log.systemPrompt.isNullOrBlank()) {
         log.systemPrompt
-    } else if (hasSystemInPrompt) {
-        rawPrompt.substringAfter("System: ").substringBefore("\n\n").trim()
     } else {
-        null
-    }
-
-    val rawUserPrompt = if (hasSystemInPrompt && rawPrompt.contains("\n\n")) {
-        rawPrompt.substringAfter("\n\n").trim()
-    } else {
-        rawPrompt
+        scaffoldSystem
     }
 
     val (previousContext, currentPrompt) = parsePromptContext(rawUserPrompt)

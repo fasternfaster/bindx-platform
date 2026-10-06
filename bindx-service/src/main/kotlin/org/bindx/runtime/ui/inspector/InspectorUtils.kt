@@ -5,6 +5,28 @@ import java.util.Date
 import java.util.Locale
 import org.bindx.runtime.data.db.InferenceAuditLog
 
+private val systemScaffold =
+    Regex("""^((?:\s*!\[[^\]]*]\([^)]*\))*)\s*System: (.*?)(?:\n\n|$)""", RegexOption.DOT_MATCHES_ALL)
+
+/** Splits a leading `System: ...` scaffold (optionally preceded by attached-image markdown) from the user prompt. */
+internal fun splitSystemScaffold(raw: String): Pair<String?, String> {
+    val m = systemScaffold.find(raw) ?: return null to raw
+    val images = m.groupValues[1].trim()
+    var system = m.groupValues[2].trim()
+    var rest = raw.substring(m.range.last + 1).trim()
+    // Spoke Chat appends its describe-image instruction to the system text as a second paragraph.
+    if (rest.startsWith("A picture is attached.")) {
+        val tail = rest.substringBefore("\n\n")
+        val after = rest.substringAfter("\n\n", "").trim()
+        if (after.isNotBlank()) {
+            system = "$system\n\n$tail"
+            rest = after
+        }
+    }
+    if (rest.isBlank()) return null to raw
+    return system to (if (images.isEmpty()) rest else "$images\n\n$rest")
+}
+
 fun parsePromptContext(rawUserPrompt: String): Pair<String?, String> {
     if (rawUserPrompt.isBlank()) return null to rawUserPrompt
 
@@ -101,19 +123,11 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                                 previewSource.promptText ?: "Conversation"
                             }
                         }
-                    val cleanPrompt =
-                        if (rawPrompt.startsWith("System: ")) {
-                            val after = rawPrompt.substringAfter("\n\n")
-                            if (after.isNotBlank()) after else rawPrompt
-                        } else {
-                            rawPrompt
-                        }
+                    val cleanPrompt = splitSystemScaffold(rawPrompt).second
 
-                    val (_, cleanTurnPrompt) = parsePromptContext(cleanPrompt)
+                    val (_, cleanTurnPrompt) = parsePromptContext(stripAttachedImageMarkdown(cleanPrompt))
                     val fullPrompt =
-                        cleanTurnPrompt
-                            .replace("\n", " ")
-                            .trim()
+                        firstSentence(cleanTurnPrompt.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim())
                             .let { if (it.startsWith("data:audio", ignoreCase = true)) "" else it }
                     val truncatedPreview = if (fullPrompt.length > 45) fullPrompt.take(42) + "..." else fullPrompt
 
@@ -277,6 +291,16 @@ fun coalesceSessionLogsForChat(
     return out
 }
 
+private val attachedImageMarkdown = Regex("""!\[[^\]]*]\([^)]*\)""")
+
+internal fun stripAttachedImageMarkdown(text: String): String =
+    attachedImageMarkdown.replace(text, "").trim()
+
+internal fun firstSentence(text: String): String {
+    val m = Regex("""^.*?[.!?](?=\s|$)""").find(text)
+    return (m?.value ?: text).trim()
+}
+
 fun formatInspectorTranscript(
     logs: List<InferenceAuditLog>,
     sessionTitle: String? = null,
@@ -294,9 +318,9 @@ fun formatInspectorTranscript(
     val sTitle =
         sessionTitle?.ifBlank { null } ?: run {
             val rawPrompt = firstLog.promptText.orEmpty()
-            val cleanPrompt = if (rawPrompt.startsWith("System: ")) rawPrompt.substringAfter("\n\n").trim() else rawPrompt
-            val (_, curr) = parsePromptContext(cleanPrompt)
-            curr.replace("\n", " ").trim().ifBlank { "Session ${sId.take(8)}" }
+            val cleanPrompt = splitSystemScaffold(rawPrompt).second
+            val (_, curr) = parsePromptContext(stripAttachedImageMarkdown(cleanPrompt))
+            firstSentence(curr.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()).ifBlank { "Session ${sId.take(8)}" }
         }
     val sessionHeader = "Session: $sTitle (ID: ${sId.take(8)}, $sTime)"
 
@@ -309,13 +333,7 @@ fun formatInspectorTranscript(
             when (turn) {
                 is ChatDisplayTurn.TextTurn -> {
                     val rawPrompt = turn.log.promptText.orEmpty()
-                    val hasSystemInPrompt = rawPrompt.startsWith("System: ")
-                    val rawUserPrompt =
-                        if (hasSystemInPrompt && rawPrompt.contains("\n\n")) {
-                            rawPrompt.substringAfter("\n\n").trim()
-                        } else {
-                            rawPrompt
-                        }
+                    val rawUserPrompt = splitSystemScaffold(rawPrompt).second
                     val (_, currentPrompt) = parsePromptContext(rawUserPrompt)
                     val prompt = currentPrompt.trim()
 
