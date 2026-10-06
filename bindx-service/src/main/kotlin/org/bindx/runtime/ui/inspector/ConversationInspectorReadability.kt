@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -210,9 +211,10 @@ internal fun InspectorFiltersDrawerContent(
     showImages: Boolean,
     onShowImagesChange: (Boolean) -> Unit,
 ) {
+    // Width follows filter chips; tip hard-wrapped to 2 lines so it does not widen the drawer.
     Column(
         modifier = Modifier
-            .width(220.dp)
+            .wrapContentWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -223,9 +225,11 @@ internal fun InspectorFiltersDrawerContent(
             color = Color(0xFF90A4AE),
         )
         Text(
-            text = "Colorful = shown / ON; muted = off",
+            text = "Colorful = shown / ON\nmuted = off",
             fontSize = 10.sp,
+            lineHeight = 12.sp,
             color = Color(0xFF78909C),
+            textAlign = TextAlign.Start,
             modifier = Modifier.padding(bottom = 2.dp),
         )
         // Prior chip colors restored in the drawer (not plain list rows).
@@ -236,7 +240,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF1E2830),
             selectedAccent = Color(0xFFFFD54F),
             onClick = { onHideThinkingTracesChange(!hideThinkingTraces) },
-            modifier = Modifier.fillMaxWidth(),
         )
         InspectorFilterChip(
             label = "System",
@@ -245,7 +248,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF1C2530),
             selectedAccent = Color(0xFF80D8FF),
             onClick = { onHideSystemPromptsChange(!hideSystemPrompts) },
-            modifier = Modifier.fillMaxWidth(),
         )
         InspectorFilterChip(
             label = "Voice",
@@ -254,7 +256,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF152019),
             selectedAccent = Color(0xFF81C784),
             onClick = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
-            modifier = Modifier.fillMaxWidth(),
         )
         InspectorFilterChip(
             label = "Images",
@@ -263,7 +264,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF241B2B),
             selectedAccent = Color(0xFFCE93D8),
             onClick = { onShowImagesChange(!showImages) },
-            modifier = Modifier.fillMaxWidth(),
         )
         InspectorFilterChip(
             label = "Fmt/Raw",
@@ -272,7 +272,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF2A2012),
             selectedAccent = Color(0xFFFFB74D),
             onClick = { onShowRawTokensChange(!showRawTokens) },
-            modifier = Modifier.fillMaxWidth(),
         )
         InspectorFilterChip(
             label = "Silence",
@@ -281,7 +280,6 @@ internal fun InspectorFiltersDrawerContent(
             selectedContainer = Color(0xFF2A1F14),
             selectedAccent = Color(0xFFFFB74D),
             onClick = { onHideNonTurnSttChange(!hideNonTurnStt) },
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
