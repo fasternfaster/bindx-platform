@@ -19,8 +19,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -336,7 +335,7 @@ fun ImagePreviewCard(
                             modifier = Modifier.size(28.dp),
                         ) {
                             Icon(
-                                if (detailsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                Icons.Default.Info,
                                 contentDescription = "Image details",
                                 tint = Color(0xFF80D8FF),
                                 modifier = Modifier.size(16.dp),
