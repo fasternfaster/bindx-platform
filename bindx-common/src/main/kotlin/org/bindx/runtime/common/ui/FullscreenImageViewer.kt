@@ -6,6 +6,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,20 +34,55 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.max
+
+private const val MIN_SCALE = 1f
+private const val MAX_SCALE = 5f
+private const val DOUBLE_TAP_SCALE = 2.5f
+private const val SCALE_EPSILON = 0.01f
+
+/**
+ * Clamp pan so the scaled content cannot be dragged fully off-screen.
+ */
+internal fun clampImagePan(
+    offset: Offset,
+    scale: Float,
+    containerSize: IntSize,
+): Offset {
+    if (scale <= MIN_SCALE + SCALE_EPSILON || containerSize.width <= 0 || containerSize.height <= 0) {
+        return Offset.Zero
+    }
+    val maxX = max(0f, (containerSize.width * (scale - 1f)) / 2f)
+    val maxY = max(0f, (containerSize.height * (scale - 1f)) / 2f)
+    return Offset(
+        x = offset.x.coerceIn(-maxX, maxX),
+        y = offset.y.coerceIn(-maxY, maxY),
+    )
+}
 
 /**
  * Fullscreen image viewer chrome shared by Spoke Chat and Hub inspector.
  * Host in Activity content (not a Dialog) so navigation-bar insets work.
+ *
+ * Image content supports pinch-to-zoom, pan when zoomed, double-tap toggle,
+ * pinch-out / double-tap reset to fit (SPOKE-07.7). Chrome actions and dismiss stay fixed.
  */
 @Composable
 fun FullscreenImageViewer(
@@ -70,14 +108,13 @@ fun FullscreenImageViewer(
                     onClick = {},
                 ),
     ) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
+        ZoomableBitmapImage(
+            bitmap = bitmap,
             contentDescription = alt.ifBlank { contentDescriptionFallback },
             modifier =
                 Modifier
                     .fillMaxSize()
                     .padding(horizontal = 16.dp, vertical = 72.dp),
-            contentScale = ContentScale.Fit,
         )
 
         Row(
@@ -160,4 +197,65 @@ fun FullscreenImageViewer(
             }
         }
     }
+}
+
+@Composable
+private fun ZoomableBitmapImage(
+    bitmap: Bitmap,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val scale = remember { mutableFloatStateOf(MIN_SCALE) }
+    val offset = remember { mutableStateOf(Offset.Zero) }
+    val containerSize = remember { mutableStateOf(IntSize.Zero) }
+
+    fun applyScale(newScale: Float, panDelta: Offset = Offset.Zero) {
+        val coerced = newScale.coerceIn(MIN_SCALE, MAX_SCALE)
+        if (coerced <= MIN_SCALE + SCALE_EPSILON) {
+            scale.floatValue = MIN_SCALE
+            offset.value = Offset.Zero
+        } else {
+            scale.floatValue = coerced
+            offset.value = clampImagePan(offset.value + panDelta, coerced, containerSize.value)
+        }
+    }
+
+    val transformState =
+        rememberTransformableState { zoomChange, panChange, _ ->
+            val next = scale.floatValue * zoomChange
+            val pan =
+                if (scale.floatValue > MIN_SCALE + SCALE_EPSILON || next > MIN_SCALE + SCALE_EPSILON) {
+                    panChange
+                } else {
+                    Offset.Zero
+                }
+            applyScale(next, pan)
+        }
+
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = contentDescription,
+        modifier =
+            modifier
+                .onSizeChanged { containerSize.value = it }
+                .graphicsLayer {
+                    scaleX = scale.floatValue
+                    scaleY = scale.floatValue
+                    translationX = offset.value.x
+                    translationY = offset.value.y
+                }
+                .transformable(state = transformState)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale.floatValue > MIN_SCALE + SCALE_EPSILON) {
+                                applyScale(MIN_SCALE)
+                            } else {
+                                applyScale(DOUBLE_TAP_SCALE)
+                            }
+                        },
+                    )
+                },
+        contentScale = ContentScale.Fit,
+    )
 }
