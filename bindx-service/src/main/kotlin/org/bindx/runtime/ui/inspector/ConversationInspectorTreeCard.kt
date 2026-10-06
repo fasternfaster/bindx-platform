@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -77,6 +78,15 @@ fun ConversationInspectorTreeCard(
                 }
             }
 
+            is InspectorNav.Transcript -> {
+                val app = appRollups.firstOrNull { it.packageName == nav.packageName }
+                if (app == null) {
+                    navState = InspectorNav.Apps
+                } else if (app.sessions.none { it.sessionId == nav.sessionId }) {
+                    navState = InspectorNav.Sessions(nav.packageName, nav.appName)
+                }
+            }
+
             else -> Unit
         }
     }
@@ -86,9 +96,9 @@ fun ConversationInspectorTreeCard(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF18202A)),
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, Color(0xFF2C3847)),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            Column(modifier = Modifier.padding(14.dp)) {
+            Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
                 val onAppsLevel = navState is InspectorNav.Apps
 
                 if (onAppsLevel) {
@@ -205,36 +215,65 @@ fun ConversationInspectorTreeCard(
                 } else {
                     when (val nav = navState) {
                         is InspectorNav.Apps -> {
-                            ConversationInspectorAppsPane(
-                                appRollups = sortedAppRollups,
-                                onOpenSessions = { packageName, appName ->
-                                    navState = InspectorNav.Sessions(packageName, appName)
-                                },
-                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                ConversationInspectorAppsPane(
+                                    appRollups = sortedAppRollups,
+                                    onOpenSessions = { packageName, appName ->
+                                        navState = InspectorNav.Sessions(packageName, appName)
+                                    },
+                                )
+                            }
                         }
 
                         is InspectorNav.Sessions -> {
                             val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
                             val sessions = targetApp?.sessions ?: emptyList()
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             ConversationInspectorSessionsPane(
                                 context = context,
                                 packageName = nav.packageName,
                                 appName = nav.appName,
                                 sessions = sessions,
-                                hideThinkingTraces = hideThinkingTraces,
-                                onHideThinkingTracesChange = { hideThinkingTraces = it },
-                                hideSystemPrompts = hideSystemPrompts,
-                                onHideSystemPromptsChange = { hideSystemPrompts = it },
-                                hideVoiceModalities = hideVoiceModalities,
-                                onHideVoiceModalitiesChange = { hideVoiceModalities = it },
-                                hideNonTurnStt = hideNonTurnStt,
-                                onHideNonTurnSttChange = { hideNonTurnStt = it },
-                                showRawTokens = showRawTokens,
-                                onShowRawTokensChange = { showRawTokens = it },
-                                showImages = showImages,
-                                onShowImagesChange = { showImages = it },
+                                onOpenTranscript = { sessionId ->
+                                    navState = InspectorNav.Transcript(nav.packageName, nav.appName, sessionId)
+                                },
                                 onBackToApps = { navState = InspectorNav.Apps },
                             )
+                            }
+                        }
+
+                        is InspectorNav.Transcript -> {
+                            val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
+                            val session = targetApp?.sessions?.firstOrNull { it.sessionId == nav.sessionId }
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                            if (session == null) {
+                                Text(
+                                    text = "Session no longer available.",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray,
+                                )
+                            } else {
+                                ConversationInspectorTranscriptPane(
+                                    context = context,
+                                    session = session,
+                                    hideThinkingTraces = hideThinkingTraces,
+                                    onHideThinkingTracesChange = { hideThinkingTraces = it },
+                                    hideSystemPrompts = hideSystemPrompts,
+                                    onHideSystemPromptsChange = { hideSystemPrompts = it },
+                                    hideVoiceModalities = hideVoiceModalities,
+                                    onHideVoiceModalitiesChange = { hideVoiceModalities = it },
+                                    hideNonTurnStt = hideNonTurnStt,
+                                    onHideNonTurnSttChange = { hideNonTurnStt = it },
+                                    showRawTokens = showRawTokens,
+                                    onShowRawTokensChange = { showRawTokens = it },
+                                    showImages = showImages,
+                                    onShowImagesChange = { showImages = it },
+                                    onBackToSessions = {
+                                        navState = InspectorNav.Sessions(nav.packageName, nav.appName)
+                                    },
+                                )
+                            }
+                            }
                         }
                     }
                 }

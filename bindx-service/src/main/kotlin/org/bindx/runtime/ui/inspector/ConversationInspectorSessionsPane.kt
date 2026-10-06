@@ -6,13 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -23,15 +27,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,35 +55,17 @@ internal fun ConversationInspectorSessionsPane(
     packageName: String,
     appName: String,
     sessions: List<SessionAuditRollup>,
-    hideThinkingTraces: Boolean,
-    onHideThinkingTracesChange: (Boolean) -> Unit,
-    hideSystemPrompts: Boolean,
-    onHideSystemPromptsChange: (Boolean) -> Unit,
-    hideVoiceModalities: Boolean,
-    onHideVoiceModalitiesChange: (Boolean) -> Unit,
-    hideNonTurnStt: Boolean,
-    onHideNonTurnSttChange: (Boolean) -> Unit,
-    showRawTokens: Boolean = false,
-    onShowRawTokensChange: (Boolean) -> Unit = {},
-    showImages: Boolean = true,
-    onShowImagesChange: (Boolean) -> Unit = {},
+    onOpenTranscript: (sessionId: String) -> Unit,
     onBackToApps: () -> Unit,
 ) {
-    // LEVEL 2: Sessions list for selected app (Sprint 9 Task 2).
-    // Transcript expand remains until Task 3 drill navigation.
-    val expandedSessionIds = remember { mutableStateMapOf<String, Boolean>() }
+    // LEVEL 2: Sessions list for selected app (Sprint 9 Task 2 + Task 3 chip removal).
+    // Filters moved to transcript drawer; tap card opens Level 3 Transcript.
     val auditActions = LocalInspectorAuditActions.current
     var headerMenuExpanded by remember { mutableStateOf(false) }
     var confirmingClearApp by remember { mutableStateOf(false) }
     val appContext = LocalContext.current.applicationContext
     var pinnedIds by remember {
         mutableStateOf(loadPinnedSessionIds(appContext))
-    }
-
-    LaunchedEffect(sessions) {
-        if (sessions.isNotEmpty() && expandedSessionIds.isEmpty()) {
-            expandedSessionIds[sessions.first().sessionId] = true
-        }
     }
 
     val orderedSessions = remember(sessions, pinnedIds) {
@@ -92,116 +75,90 @@ internal fun ConversationInspectorSessionsPane(
         )
     }
 
-    // Fixed header: back + app name · session count + overflow (clear app).
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(
-            onClick = onBackToApps,
-            modifier = Modifier.size(28.dp),
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to App Sessions",
-                tint = Color.White,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(6.dp))
-        AppIconImage(packageName = packageName, modifier = Modifier.size(28.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = appName,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val countLabel = if (sessions.size == 1) "1 session" else "${sessions.size} sessions"
-            Text(
-                text = countLabel,
-                fontSize = 11.sp,
-                color = Color(0xFF80D8FF),
-            )
-        }
-        Box {
             IconButton(
-                onClick = { headerMenuExpanded = true },
-                modifier = Modifier.size(32.dp),
+                onClick = onBackToApps,
+                modifier = Modifier.size(28.dp),
             ) {
                 Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = "Sessions menu",
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back to App Sessions",
                     tint = Color.White,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            DropdownMenu(
-                expanded = headerMenuExpanded,
-                onDismissRequest = { headerMenuExpanded = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text("Clear app") },
-                    enabled = auditActions != null && sessions.isNotEmpty(),
-                    onClick = {
-                        headerMenuExpanded = false
-                        confirmingClearApp = true
-                    },
+            Spacer(modifier = Modifier.width(6.dp))
+            AppIconImage(packageName = packageName, modifier = Modifier.size(28.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = appName,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                val countLabel = if (sessions.size == 1) "1 session" else "${sessions.size} sessions"
+                Text(
+                    text = countLabel,
+                    fontSize = 11.sp,
+                    color = Color(0xFF80D8FF),
+                )
+            }
+            Box {
+                IconButton(
+                    onClick = { headerMenuExpanded = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "Sessions menu",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = headerMenuExpanded,
+                    onDismissRequest = { headerMenuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Clear app") },
+                        enabled = auditActions != null && sessions.isNotEmpty(),
+                        onClick = {
+                            headerMenuExpanded = false
+                            confirmingClearApp = true
+                        },
+                    )
+                }
             }
         }
-    }
 
-    Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-    InspectorReadabilityFilters(
-        hideThinkingTraces = hideThinkingTraces,
-        onHideThinkingTracesChange = onHideThinkingTracesChange,
-        hideSystemPrompts = hideSystemPrompts,
-        onHideSystemPromptsChange = onHideSystemPromptsChange,
-        hideVoiceModalities = hideVoiceModalities,
-        onHideVoiceModalitiesChange = onHideVoiceModalitiesChange,
-        hideNonTurnStt = hideNonTurnStt,
-        onHideNonTurnSttChange = onHideNonTurnSttChange,
-        showRawTokens = showRawTokens,
-        onShowRawTokensChange = onShowRawTokensChange,
-        showImages = showImages,
-        onShowImagesChange = onShowImagesChange,
-    )
-
-    Spacer(modifier = Modifier.height(10.dp))
-
-    if (orderedSessions.isEmpty()) {
-        Text("No sessions found for this application.", fontSize = 12.sp, color = Color.Gray)
-    } else {
-        InspectorConversationalSelection {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (sess in orderedSessions) {
-                    val isSessExpanded = expandedSessionIds[sess.sessionId] == true
+        if (orderedSessions.isEmpty()) {
+            Text("No sessions found for this application.", fontSize = 12.sp, color = Color.Gray)
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 8.dp),
+            ) {
+                items(orderedSessions, key = { it.sessionId }) { sess ->
                     val sessionTime = formatDateTime(sess.startTimestamp)
-                    val sessionHeaderLabel =
-                        "Session: ${sess.sessionTitle} (ID: ${sess.sessionId.take(8)}, $sessionTime)"
                     val isPinned = sess.sessionId in pinnedIds
-
                     SessionCard(
                         sess = sess,
-                        isExpanded = isSessExpanded,
                         isPinned = isPinned,
                         sessionTime = sessionTime,
-                        sessionHeaderLabel = sessionHeaderLabel,
                         context = context,
-                        hideThinkingTraces = hideThinkingTraces,
-                        hideSystemPrompts = hideSystemPrompts,
-                        hideVoiceModalities = hideVoiceModalities,
-                        hideNonTurnStt = hideNonTurnStt,
-                        showRawTokens = showRawTokens,
-                        showImages = showImages,
-                        onToggleExpand = {
-                            expandedSessionIds[sess.sessionId] = !isSessExpanded
-                        },
+                        onOpen = { onOpenTranscript(sess.sessionId) },
                         onTogglePin = {
                             pinnedIds = togglePinnedSessionId(appContext, pinnedIds, sess.sessionId)
                         },
@@ -240,18 +197,10 @@ internal fun ConversationInspectorSessionsPane(
 @Composable
 private fun SessionCard(
     sess: SessionAuditRollup,
-    isExpanded: Boolean,
     isPinned: Boolean,
     sessionTime: String,
-    sessionHeaderLabel: String,
     context: Context,
-    hideThinkingTraces: Boolean,
-    hideSystemPrompts: Boolean,
-    hideVoiceModalities: Boolean,
-    hideNonTurnStt: Boolean,
-    showRawTokens: Boolean,
-    showImages: Boolean,
-    onToggleExpand: () -> Unit,
+    onOpen: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
     val auditActions = LocalInspectorAuditActions.current
@@ -262,115 +211,94 @@ private fun SessionCard(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF121922)),
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, Color(0xFF222E3C)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand),
-                verticalAlignment = if (isExpanded) Alignment.Top else Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (isPinned) {
-                            Icon(
-                                Icons.Default.PushPin,
-                                contentDescription = "Pinned",
-                                tint = Color(0xFFB388FF),
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .padding(end = 4.dp),
-                            )
-                        }
-                        Text(
-                            text = if (isExpanded) sess.sessionTitle else sess.promptPreview,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            maxLines = if (isExpanded) Int.MAX_VALUE else 1,
-                            overflow = if (isExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isPinned) {
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = Color(0xFFB388FF),
+                            modifier = Modifier
+                                .size(14.dp)
+                                .padding(end = 4.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "ID: ${sess.sessionId.take(8)} · $sessionTime · ${sess.totalTokens} tok · ${sess.messageCount} msg${if (sess.messageCount == 1) "" else "s"}",
-                        fontSize = 10.sp,
-                        color = Color(0xFF90A4AE),
+                        text = sess.promptPreview,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
-                Box {
-                    IconButton(
-                        onClick = { cardMenuExpanded = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Session actions",
-                            tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = cardMenuExpanded,
-                        onDismissRequest = { cardMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Copy") },
-                            onClick = {
-                                cardMenuExpanded = false
-                                copyInspectorTranscript(
-                                    context = context,
-                                    logs = sess.logs,
-                                    sessionTitle = sess.sessionTitle,
-                                    sessionId = sess.sessionId,
-                                    startTimestamp = sess.startTimestamp,
-                                )
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (isPinned) "Unpin" else "Pin to top") },
-                            onClick = {
-                                cardMenuExpanded = false
-                                onTogglePin()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete") },
-                            enabled = auditActions != null,
-                            onClick = {
-                                cardMenuExpanded = false
-                                confirmingDelete = true
-                            },
-                        )
-                    }
-                }
-            }
-
-            if (isExpanded) {
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = Color(0xFF1E2836))
-                Spacer(modifier = Modifier.height(8.dp))
-
-                InspectorSessionTurnList(
-                    logs = sess.logs,
-                    sessionId = sess.sessionId,
-                    sessionHeader = sessionHeaderLabel,
-                    hideThinkingTraces = hideThinkingTraces,
-                    hideSystemPrompts = hideSystemPrompts,
-                    hideVoiceModalities = hideVoiceModalities,
-                    hideNonTurnStt = hideNonTurnStt,
-                    showRawTokens = showRawTokens,
-                    showImages = showImages,
-                    spacedBy = 10.dp,
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "ID: ${sess.sessionId.take(8)} · $sessionTime · ${sess.totalTokens} tok · ${sess.messageCount} msg${if (sess.messageCount == 1) "" else "s"}",
+                    fontSize = 10.sp,
+                    color = Color(0xFF90A4AE),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Box {
+                IconButton(
+                    onClick = { cardMenuExpanded = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "Session actions",
+                        tint = Color(0xFF80D8FF),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = cardMenuExpanded,
+                    onDismissRequest = { cardMenuExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Copy") },
+                        onClick = {
+                            cardMenuExpanded = false
+                            copyInspectorTranscript(
+                                context = context,
+                                logs = sess.logs,
+                                sessionTitle = sess.sessionTitle,
+                                sessionId = sess.sessionId,
+                                startTimestamp = sess.startTimestamp,
+                            )
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (isPinned) "Unpin" else "Pin to top") },
+                        onClick = {
+                            cardMenuExpanded = false
+                            onTogglePin()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete") },
+                        enabled = auditActions != null,
+                        onClick = {
+                            cardMenuExpanded = false
+                            confirmingDelete = true
+                        },
+                    )
+                }
             }
         }
     }

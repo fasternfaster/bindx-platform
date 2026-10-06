@@ -1,14 +1,18 @@
 package org.bindx.runtime.ui.inspector
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Image
@@ -19,6 +23,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -27,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -262,3 +268,104 @@ internal fun InspectorSessionTurnList(
         }
     }
 }
+
+
+@Composable
+internal fun InspectorFiltersDrawerContent(
+    hideThinkingTraces: Boolean,
+    onHideThinkingTracesChange: (Boolean) -> Unit,
+    hideSystemPrompts: Boolean,
+    onHideSystemPromptsChange: (Boolean) -> Unit,
+    hideVoiceModalities: Boolean,
+    onHideVoiceModalitiesChange: (Boolean) -> Unit,
+    hideNonTurnStt: Boolean,
+    onHideNonTurnSttChange: (Boolean) -> Unit,
+    showRawTokens: Boolean,
+    onShowRawTokensChange: (Boolean) -> Unit,
+    showImages: Boolean,
+    onShowImagesChange: (Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(220.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = "Filters",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF90A4AE),
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        InspectorFilterToggleRow(
+            label = "Think",
+            selected = !hideThinkingTraces,
+            selectedColor = Color(0xFFFFD54F),
+            onToggle = { onHideThinkingTracesChange(!hideThinkingTraces) },
+        )
+        InspectorFilterToggleRow(
+            label = "System",
+            selected = !hideSystemPrompts,
+            selectedColor = Color(0xFF80D8FF),
+            onToggle = { onHideSystemPromptsChange(!hideSystemPrompts) },
+        )
+        InspectorFilterToggleRow(
+            label = "Voice",
+            selected = !hideVoiceModalities,
+            selectedColor = Color(0xFF81C784),
+            onToggle = { onHideVoiceModalitiesChange(!hideVoiceModalities) },
+        )
+        InspectorFilterToggleRow(
+            label = "Images",
+            selected = showImages,
+            selectedColor = Color(0xFFCE93D8),
+            onToggle = { onShowImagesChange(!showImages) },
+        )
+        InspectorFilterToggleRow(
+            label = "Fmt/Raw",
+            selected = showRawTokens,
+            selectedColor = Color(0xFFFFB74D),
+            subtitle = if (showRawTokens) "Raw" else "Fmt",
+            onToggle = { onShowRawTokensChange(!showRawTokens) },
+        )
+        InspectorFilterToggleRow(
+            label = "Silence",
+            selected = !hideNonTurnStt,
+            selectedColor = Color(0xFFFFB74D),
+            onToggle = { onHideNonTurnSttChange(!hideNonTurnStt) },
+        )
+    }
+}
+
+@Composable
+private fun InspectorFilterToggleRow(
+    label: String,
+    selected: Boolean,
+    selectedColor: Color,
+    onToggle: () -> Unit,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onToggle)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column {
+            Text(text = label, fontSize = 13.sp, color = Color.White)
+            if (subtitle != null) {
+                Text(text = subtitle, fontSize = 10.sp, color = selectedColor)
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (selected) selectedColor.copy(alpha = 0.25f) else Color(0xFF1E2836),
+            border = BorderStroke(1.dp, if (selected) selectedColor else Color(0xFF2C3847)),
+            modifier = Modifier.size(18.dp),
+        ) {}
+    }
+}
+
