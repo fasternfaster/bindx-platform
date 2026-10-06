@@ -1,16 +1,25 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,6 +50,33 @@ fun SpokeModelCard(
 ) {
     val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
     val formatLabel = model.format.ifBlank { "GGUF" }
+    val platform = SpeechInCatalog.isPlatformRow(model)
+    // Platform rows: no size/tier badge (Lev UX) — privacy detail via (i) info.
+    var showPlatformInfo by remember(model.id) { mutableStateOf(false) }
+    val platformInfoText = when (model.id) {
+        SpeechInCatalog.PLATFORM_STT_ID -> SpeechInCatalog.INFO_PLATFORM_STT
+        SpeechInCatalog.PLATFORM_TTS_ID -> SpeechInCatalog.INFO_PLATFORM_TTS
+        else -> null
+    }
+    val effectiveLine2Note: (@Composable () -> Unit)? = when {
+        line2Note != null -> line2Note
+        platform && platformInfoText != null -> {
+            {
+                IconButton(
+                    onClick = { showPlatformInfo = true },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = "Platform privacy info",
+                        tint = Color(0xFFFFB74D),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+        else -> null
+    }
     BindXModelCard(
         name = model.name,
         detail = detailOverride ?: spokeCardDetail(model),
@@ -52,12 +88,27 @@ fun SpokeModelCard(
         selected = isSelected,
         detailColor = detailColor,
         detailFontWeight = detailFontWeight,
-        tier = model.tier,
+        tier = if (platform) "" else model.tier,
         modality = { SpokeModalityBadge(badgeTitle, badgeColor) },
         line1Extra = line1Extra,
-        line2Note = line2Note,
+        line2Note = effectiveLine2Note,
         below = below,
     )
+    if (showPlatformInfo && platformInfoText != null) {
+        AlertDialog(
+            onDismissRequest = { showPlatformInfo = false },
+            icon = {
+                Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFFFB74D))
+            },
+            title = { Text("Platform engine") },
+            text = { Text(platformInfoText) },
+            confirmButton = {
+                TextButton(onClick = { showPlatformInfo = false }) {
+                    Text("OK")
+                }
+            },
+        )
+    }
 }
 
 fun spokeCardDetail(model: ModelOption): String {

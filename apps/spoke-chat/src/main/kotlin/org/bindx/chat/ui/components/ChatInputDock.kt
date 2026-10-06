@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.AttachmentItem
@@ -267,6 +268,7 @@ fun ChatInputDock(
                     },
                     modifier = Modifier
                         .weight(1f)
+                        .widthIn(min = 0.dp)
                         .padding(horizontal = 4.dp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
@@ -285,79 +287,83 @@ fun ChatInputDock(
                     ),
                 )
 
-                // Voice / Mic Button
-                IconButton(
-                    onClick = onMicClick,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isTranscribing -> Color(0xFF1565C0)
-                                isDictating || isListening -> Color(0xFF2E7D32)
-                                else -> Color.Transparent
-                            },
-                        ),
-                ) {
-                    Icon(
-                        when {
-                            isTranscribing -> Icons.Default.GraphicEq
-                            isDictating || isListening -> Icons.Default.Mic
-                            else -> Icons.Default.MicNone
-                        },
-                        contentDescription = when {
-                            isTranscribing -> "Transcribing"
-                            isDictating || isListening -> "Stop dictation"
-                            else -> "Dictate"
-                        },
-                        tint = if (isDictating || isListening || isTranscribing) Color.White else Color(0xFFB0BEC5),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Send / Stop Button
-                if (isGenerating) {
-                    IconButton(
-                        onClick = onStopClick,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF422121)),
+                // Trailing actions: fixed-size slots so mic / recording / transcribing never overlap send.
+                // Material3 IconButton enforces a 48dp min touch target that can collide in a tight pill.
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(start = 4.dp),
                     ) {
-                        Icon(
-                            Icons.Default.Stop,
-                            contentDescription = "Stop",
-                            tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                } else {
-                    IconButton(
-                        onClick = onSendClick,
-                        enabled = inputText.isNotBlank() || attachments.isNotEmpty(),
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (inputText.isNotBlank() || attachments.isNotEmpty()) {
-                                    Color(0xFF1E88E5)
-                                } else {
-                                    Color(0xFF2A2A2A)
+                        IconButton(
+                            onClick = onMicClick,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isTranscribing -> Color(0xFF1565C0)
+                                        isDictating || isListening -> Color(0xFF2E7D32)
+                                        else -> Color.Transparent
+                                    },
+                                ),
+                        ) {
+                            Icon(
+                                when {
+                                    isTranscribing -> Icons.Default.GraphicEq
+                                    isDictating || isListening -> Icons.Default.Mic
+                                    else -> Icons.Default.MicNone
                                 },
-                            ),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send",
-                            tint = if (inputText.isNotBlank() || attachments.isNotEmpty()) Color.White else Color(0xFF616161),
-                            modifier = Modifier.size(18.dp),
-                        )
+                                contentDescription = when {
+                                    isTranscribing -> "Transcribing"
+                                    isDictating || isListening -> "Stop dictation"
+                                    else -> "Dictate"
+                                },
+                                tint = if (isDictating || isListening || isTranscribing) Color.White else Color(0xFFB0BEC5),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        if (isGenerating) {
+                            IconButton(
+                                onClick = onStopClick,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF422121)),
+                            ) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = "Stop",
+                                    tint = Color(0xFFFF5252),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = onSendClick,
+                                enabled = inputText.isNotBlank() || attachments.isNotEmpty(),
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (inputText.isNotBlank() || attachments.isNotEmpty()) {
+                                            Color(0xFF1E88E5)
+                                        } else {
+                                            Color(0xFF2A2A2A)
+                                        },
+                                    ),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = "Send",
+                                    tint = if (inputText.isNotBlank() || attachments.isNotEmpty()) Color.White else Color(0xFF616161),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
                     }
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
             }
         }
     }

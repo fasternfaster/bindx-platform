@@ -38,8 +38,12 @@ class SpeechInCatalogTest {
             HubSttMode.STREAMING,
             SpeechInCatalog.hubModeForSelection(stt("s", "Sherpa", "streaming")),
         )
-        assertTrue(SpeechInCatalog.platformSttOption().note.contains("cannot guarantee privacy"))
-        assertTrue(SpeechInCatalog.platformTtsOption().note.contains("cannot guarantee privacy"))
+        assertTrue(SpeechInCatalog.platformSttOption().note.contains("Not from BindX"))
+        assertTrue(SpeechInCatalog.platformTtsOption().note.contains("Not from BindX"))
+        assertTrue(SpeechInCatalog.INFO_PLATFORM_STT.contains("phone settings"))
+        assertTrue(SpeechInCatalog.INFO_PLATFORM_STT.contains("internet"))
+        assertEquals("", SpeechInCatalog.platformSttOption().tier)
+        assertEquals("", SpeechInCatalog.platformSttOption().sizeText)
     }
 
     @Test

@@ -14,17 +14,25 @@ object SpeechInCatalog {
 
     const val NOTE_STREAMING = "Streaming STT • On-device Sherpa"
     const val NOTE_BATCH = "Batch STT • On-device Whisper"
-    const val NOTE_PLATFORM_STT =
-        "Not from BindX • Platform SpeechRecognizer cannot guarantee privacy"
-    const val NOTE_PLATFORM_TTS =
-        "Not from BindX • Platform TextToSpeech cannot guarantee privacy"
+    /** Short card subtitle — full privacy guidance is on the (i) info dialog. */
+    const val NOTE_PLATFORM_STT = "Not from BindX • System STT"
+    const val NOTE_PLATFORM_TTS = "Not from BindX • System TTS"
+    /** Full copy for the platform STT (i) info button. */
+    const val INFO_PLATFORM_STT =
+        "Platform speech recognition is provided by the phone, not BindX. " +
+            "Check your phone settings to see whether it uses the internet. " +
+            "BindX cannot guarantee privacy for this engine."
+    const val INFO_PLATFORM_TTS =
+        "Platform text-to-speech is provided by the phone, not BindX. " +
+            "Check your phone settings to see whether it uses the internet. " +
+            "BindX cannot guarantee privacy for this engine."
 
     fun platformSttOption(): ModelOption = ModelOption(
         id = PLATFORM_STT_ID,
         name = "Platform Speech Recognizer",
         modality = Modality.STT,
-        tier = "Platform",
-        sizeText = "System",
+        tier = "",
+        sizeText = "",
         note = NOTE_PLATFORM_STT,
         format = "Platform",
         sttMode = HubSttMode.NONE.json,
@@ -34,8 +42,8 @@ object SpeechInCatalog {
         id = PLATFORM_TTS_ID,
         name = "Platform Voice",
         modality = Modality.TTS,
-        tier = "Platform",
-        sizeText = "System",
+        tier = "",
+        sizeText = "",
         note = NOTE_PLATFORM_TTS,
         format = "Platform",
     )

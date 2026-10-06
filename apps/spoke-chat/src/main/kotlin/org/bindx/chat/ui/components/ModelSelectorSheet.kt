@@ -445,6 +445,17 @@ fun ModelSelectorSheet(
                             )
                         }
                     }
+                    item {
+                        // Platform recognizer lives under Streaming (not a separate odd column).
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val platform = SpeechInCatalog.platformSttOption()
+                        SpokeModelCard(
+                            model = platform,
+                            isSelected = SpeechInCatalog.isPlatformStt(selectedSttModelId),
+                            outlineColor = Color(0xFFFFB74D),
+                            onClick = { onSelectSttModel(platform) },
+                        )
+                    }
 
                     item {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -463,19 +474,6 @@ fun ModelSelectorSheet(
                                 onClick = { onSelectSttModel(model) },
                             )
                         }
-                    }
-
-                    item {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text("PLATFORM", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF90A4AE))
-                        Spacer(modifier = Modifier.height(4.dp))
-                        val platform = SpeechInCatalog.platformSttOption()
-                        SpokeModelCard(
-                            model = platform,
-                            isSelected = SpeechInCatalog.isPlatformStt(selectedSttModelId),
-                            outlineColor = Color(0xFFFFB74D),
-                            onClick = { onSelectSttModel(platform) },
-                        )
                     }
 
                     item {
