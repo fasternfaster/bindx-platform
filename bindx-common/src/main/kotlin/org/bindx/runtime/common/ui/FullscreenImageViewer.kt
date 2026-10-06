@@ -60,6 +60,7 @@ private const val SCALE_EPSILON = 0.01f
 
 /**
  * Clamp pan so the scaled content cannot be dragged fully off-screen.
+ * [offset] is in screen pixels (same space as graphicsLayer translation).
  */
 internal fun clampImagePan(
     offset: Offset,
@@ -206,55 +207,69 @@ private fun ZoomableBitmapImage(
     modifier: Modifier = Modifier,
 ) {
     val scale = remember { mutableFloatStateOf(MIN_SCALE) }
-    val offset = remember { mutableStateOf(Offset.Zero) }
+    val offsetX = remember { mutableFloatStateOf(0f) }
+    val offsetY = remember { mutableFloatStateOf(0f) }
     val containerSize = remember { mutableStateOf(IntSize.Zero) }
+    // Avoid re-wrapping the Bitmap on every unrelated recomposition.
+    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
 
-    fun applyScale(newScale: Float, panDelta: Offset = Offset.Zero) {
+    fun applyTransform(newScale: Float, panDelta: Offset = Offset.Zero) {
         val coerced = newScale.coerceIn(MIN_SCALE, MAX_SCALE)
         if (coerced <= MIN_SCALE + SCALE_EPSILON) {
             scale.floatValue = MIN_SCALE
-            offset.value = Offset.Zero
+            offsetX.floatValue = 0f
+            offsetY.floatValue = 0f
         } else {
             scale.floatValue = coerced
-            offset.value = clampImagePan(offset.value + panDelta, coerced, containerSize.value)
+            val clamped =
+                clampImagePan(
+                    Offset(offsetX.floatValue + panDelta.x, offsetY.floatValue + panDelta.y),
+                    coerced,
+                    containerSize.value,
+                )
+            offsetX.floatValue = clamped.x
+            offsetY.floatValue = clamped.y
         }
     }
 
     val transformState =
         rememberTransformableState { zoomChange, panChange, _ ->
             val next = scale.floatValue * zoomChange
+            // panChange is screen-space because transformable sits outside graphicsLayer.
             val pan =
                 if (scale.floatValue > MIN_SCALE + SCALE_EPSILON || next > MIN_SCALE + SCALE_EPSILON) {
                     panChange
                 } else {
                     Offset.Zero
                 }
-            applyScale(next, pan)
+            applyTransform(next, pan)
         }
 
     Image(
-        bitmap = bitmap.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = contentDescription,
         modifier =
             modifier
                 .onSizeChanged { containerSize.value = it }
-                .graphicsLayer {
-                    scaleX = scale.floatValue
-                    scaleY = scale.floatValue
-                    translationX = offset.value.x
-                    translationY = offset.value.y
-                }
+                // Gestures OUTSIDE the scaled layer so pan deltas stay in screen pixels
+                // and match graphicsLayer translation 1:1 (fixes under-tracking when zoomed).
                 .transformable(state = transformState)
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = {
                             if (scale.floatValue > MIN_SCALE + SCALE_EPSILON) {
-                                applyScale(MIN_SCALE)
+                                applyTransform(MIN_SCALE)
                             } else {
-                                applyScale(DOUBLE_TAP_SCALE)
+                                applyTransform(DOUBLE_TAP_SCALE)
                             }
                         },
                     )
+                }
+                .graphicsLayer {
+                    scaleX = scale.floatValue
+                    scaleY = scale.floatValue
+                    translationX = offsetX.floatValue
+                    translationY = offsetY.floatValue
                 },
         contentScale = ContentScale.Fit,
     )
