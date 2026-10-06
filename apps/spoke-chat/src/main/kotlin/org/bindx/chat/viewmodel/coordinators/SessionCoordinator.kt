@@ -14,6 +14,7 @@ import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
+import org.bindx.runtime.common.ui.markdown.MarkdownParser
 
 class SessionCoordinator(
     private val context: Context,
@@ -39,6 +40,7 @@ class SessionCoordinator(
         val loaded: ConversationTree? = sessionManager.loadSessionTree(sessionId)
         // Safety: clear any stale generating flags from aborted/crashed sessions
         // This fixes the spinner/thinking stuck bug when reloading current conversation after stop
+        var sanitized = false
         loaded?.nodes?.values?.forEach { node ->
             if (node.isGenerating) {
                 node.isGenerating = false
@@ -46,8 +48,18 @@ class SessionCoordinator(
                     node.text = "(Generation stopped)"
                 }
             }
+            // Durable: collapse orphaned/truncated Base64 from failed image-gen streams so
+            // reopening history never feeds huge unbreakable strings into Compose Text (ANR).
+            val cleaned = MarkdownParser.sanitizeHistoryMarkdown(node.text)
+            if (cleaned != node.text) {
+                node.text = cleaned
+                sanitized = true
+            }
         }
         conversationTree = loaded ?: ConversationTree(sessionId = sessionId, title = "Conversation")
+        if (sanitized && loaded != null) {
+            sessionManager.saveSession(conversationTree)
+        }
         refreshDisplayMessages()
     }
 

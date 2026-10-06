@@ -117,7 +117,9 @@ internal class WorkerImageTurn(
                         imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
                         lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
                     }
-                    pipe.writeChunk(
+                    // GAP-IPC-01: raw Lane 2 only (must not writeChunk — framed mode
+                    // desyncs BindXClient and OOMs on the later writeRaw image-settings bytes).
+                    pipe.writeRaw(
                         "<!--bindx:diff-progress step=$done total=$totalSteps pct=$pct-->\n" +
                             "*Generating… $pct% (step $done/$totalSteps)*\n",
                     )
@@ -130,7 +132,7 @@ internal class WorkerImageTurn(
                             bmp.compress(Bitmap.CompressFormat.JPEG, 55, baos)
                             bmp.recycle()
                             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                            pipe.writeChunk(
+                            pipe.writeRaw(
                                 "<!--bindx:diff-preview step=$done-->\n" +
                                     "![preview](data:image/jpeg;base64,$b64)\n",
                             )
@@ -242,7 +244,11 @@ internal class WorkerImageTurn(
                 .put("coldLoad", coldLoad)
                 .toString()
             val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
-            val imageMarkdown = "![${request.prompt}](data:image/png;base64,$base64)\n\n"
+            // One-line alt (no newlines / brackets / parens): Lane 2 consumers reassemble wire
+            // messages on '\n' and MarkdownParser's image rule breaks on ']' or '(' in alt text.
+            val altText = request.prompt.replace(Regex("""[\[\]()\r\n]+"""), " ")
+                .replace(Regex("""\s+"""), " ").trim().ifBlank { "image" }
+            val imageMarkdown = "![$altText](data:image/png;base64,$base64)\n\n"
             writer.writeRaw("<!--bindx:image-settings ${applied.toJson()} -->\n")
             chunksWritten++
             writer.writeRaw(imageMarkdown)

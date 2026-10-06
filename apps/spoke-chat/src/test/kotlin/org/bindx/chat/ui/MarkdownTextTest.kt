@@ -307,6 +307,34 @@ class MarkdownTextTest {
         assertFalse(formatted.contains("\\sqrt"))
         assertFalse(formatted.contains("\\pm"))
     }
+
+    @Test
+    fun orphanBase64CollapsedForHistory() {
+        val giant = "A".repeat(5000)
+        val polluted =
+            """
+            *Generating… 40%*
+            ![preview](data:image/jpeg;base64,$giant
+            $giant
+            """.trimIndent()
+        val blocks = parseMarkdownBlocks(polluted)
+        assertTrue(blocks.none { it is MarkdownBlock.Paragraph && it.text.length > 200 })
+        assertTrue(blocks.any { it is MarkdownBlock.Paragraph && it.text == org.bindx.runtime.common.ui.markdown.MarkdownParser.COLLAPSED_IMAGE_PLACEHOLDER })
+
+        val cleaned = org.bindx.runtime.common.ui.markdown.MarkdownParser.sanitizeHistoryMarkdown(polluted)
+        assertFalse(cleaned.contains("data:image/"))
+        assertTrue(cleaned.length < 200)
+        assertTrue(cleaned.contains(org.bindx.runtime.common.ui.markdown.MarkdownParser.COLLAPSED_IMAGE_PLACEHOLDER))
+    }
+
+    @Test
+    fun completeDataImageStillParsedAsImageBlock() {
+        val b64 = "QUJD" + "A".repeat(100)
+        val md = "![a red fox](data:image/png;base64,$b64)"
+        val blocks = parseMarkdownBlocks(md)
+        assertEquals(1, blocks.size)
+        val img = blocks[0] as MarkdownBlock.ImageBlock
+        assertEquals("a red fox", img.alt)
+        assertTrue(img.url.startsWith("data:image/png;base64,"))
+    }
 }
-
-

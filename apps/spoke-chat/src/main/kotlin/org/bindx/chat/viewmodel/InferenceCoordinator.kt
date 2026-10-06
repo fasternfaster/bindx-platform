@@ -277,6 +277,64 @@ class InferenceCoordinator(private val context: Context) {
                     var lastImagePreviewMarkdown: String? = null
                     var imageSettingsMarker: String? = null
                     var hubParking: HubParkingStatus? = null
+                    // Lane 2 is raw bytes (GAP-IPC-01): a Token is an arbitrary <=16 KB slice, not one
+                    // wire message. Reassemble whole lines before touching the bubble so partial
+                    // Base64 is never rendered (preview<->base64 flicker, final-PNG layout ANR).
+                    val imageAssembler = ImageGenStreamAssembler()
+
+                    fun applyImageUpdates(updates: List<ImageGenStreamAssembler.Update>) {
+                        if (updates.isEmpty()) return
+                        var refresh = false
+                        for (update in updates) {
+                            when (update) {
+                                is ImageGenStreamAssembler.Update.Settings -> imageSettingsMarker = update.marker
+
+                                is ImageGenStreamAssembler.Update.Progress -> {
+                                    imageGenProgressLabel = update.label
+                                    textBuffer.clear()
+                                    textBuffer.append("*${update.label}*\n\n")
+                                    lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
+                                    // Progress stays in the chat bubble only — do not bloat model/route title
+                                    refresh = true
+                                }
+
+                                is ImageGenStreamAssembler.Update.Preview -> {
+                                    lastImagePreviewMarkdown = update.markdown
+                                    textBuffer.clear()
+                                    imageGenProgressLabel?.let { textBuffer.append("*$it*\n\n") }
+                                    textBuffer.append(update.markdown)
+                                    refresh = true
+                                }
+
+                                is ImageGenStreamAssembler.Update.FinalImage -> {
+                                    // Final ENG-05.2 PNG delivery — replace progress/preview
+                                    val md = update.markdown
+                                    lastImagePreviewMarkdown = md
+                                    imageGenProgressLabel = null
+                                    textBuffer.clear()
+                                    imageSettingsMarker?.let { textBuffer.append(it).append('\n') }
+                                    textBuffer.append(md).append("\n\n")
+                                    // Stamp wall-clock now so ImagePreviewCard can show seconds
+                                    // even if Complete races the 60s timeout after a large PNG pipe drain.
+                                    if (aiNode.latencyMs <= 0L) {
+                                        aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                    }
+                                    aiNode.text = textBuffer.toString()
+                                    onVoiceTranscriptUpdated(aiNode.text)
+                                    refresh = true
+                                }
+
+                                is ImageGenStreamAssembler.Update.Text -> {
+                                    textBuffer.append(update.text).append('\n')
+                                    refresh = true
+                                }
+                            }
+                        }
+                        if (refresh) {
+                            aiNode.text = textBuffer.toString()
+                            onDisplayRefresh()
+                        }
+                    }
 
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -343,67 +401,10 @@ class InferenceCoordinator(private val context: Context) {
                                             onHubParkingStatus?.invoke(generated)
                                         }
                                         tokenCount++
-                                            // ENG-05.2.1: progressive denoising — replace preview/progress in place
+                                            // ENG-05.2.1: progressive denoising — replace preview/progress in place,
+                                            // acting only on whole reassembled wire lines (see ImageGenStreamAssembler).
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                                                when {
-                                                    token.contains("<!--bindx:image-settings") -> {
-                                                        val marker = Regex("""<!--bindx:image-settings\s+.*?-->""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)).find(token)
-                                                        if (marker != null) imageSettingsMarker = marker.value
-                                                    }
-
-                                                    token.contains("<!--bindx:diff-progress") -> {
-                                                        val label = Regex("""\*([^*]+)\*""")
-                                                            .find(token)?.groupValues?.getOrNull(1)
-                                                            ?: "Generating…"
-                                                        imageGenProgressLabel = label
-                                                        textBuffer.clear()
-                                                        textBuffer.append("*$label*\n\n")
-                                                        lastImagePreviewMarkdown?.let { textBuffer.append(it).append('\n') }
-                                                        aiNode.text = textBuffer.toString()
-                                                        // Progress stays in the chat bubble only — do not bloat model/route title
-                                                        onDisplayRefresh()
-                                                    }
-
-                                                    token.contains("<!--bindx:diff-preview") ||
-                                                        (token.contains("data:image/") && token.contains("![preview]")) -> {
-                                                        val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
-                                                            .find(token)?.value
-                                                            ?: token.lines().firstOrNull { it.contains("data:image/") }
-                                                            ?: token
-                                                        lastImagePreviewMarkdown = md
-                                                        textBuffer.clear()
-                                                        imageGenProgressLabel?.let { textBuffer.append("*$it*\n\n") }
-                                                        textBuffer.append(md)
-                                                        aiNode.text = textBuffer.toString()
-                                                        onDisplayRefresh()
-                                                    }
-
-                                                    token.contains("data:image/") -> {
-                                                        // Final ENG-05.2 PNG delivery — replace progress/preview
-                                                        val md = Regex("""!\[[^\]]*]\(data:image[^)]+\)""")
-                                                            .find(token)?.value ?: token.trim()
-                                                        lastImagePreviewMarkdown = md
-                                                        imageGenProgressLabel = null
-                                                        textBuffer.clear()
-                                                        imageSettingsMarker?.let { textBuffer.append(it).append('\n') }
-                                                        textBuffer.append(md)
-                                                        if (!md.endsWith("\n")) textBuffer.append("\n\n")
-                                                        aiNode.text = textBuffer.toString()
-                                                        // Stamp wall-clock now so ImagePreviewCard can show seconds
-                                                        // even if Complete races the 60s timeout after a large PNG pipe drain.
-                                                        if (aiNode.latencyMs <= 0L) {
-                                                            aiNode.latencyMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
-                                                        }
-                                                        onVoiceTranscriptUpdated(aiNode.text)
-                                                        onDisplayRefresh()
-                                                    }
-
-                                                    else -> {
-                                                        textBuffer.append(token)
-                                                        aiNode.text = textBuffer.toString()
-                                                        onDisplayRefresh()
-                                                    }
-                                                }
+                                                applyImageUpdates(imageAssembler.feed(token))
                                             } else {
                                                 val openIdx = indexOfThinkOpen(token)
                                                 val closeIdx = indexOfThinkClose(token)
@@ -480,6 +481,9 @@ class InferenceCoordinator(private val context: Context) {
                                     }
 
                                     is InferenceEvent.Complete -> {
+                                        if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                            applyImageUpdates(imageAssembler.finish())
+                                        }
                                         if (inThinking || textBuffer.isBlank()) {
                                             val salvaged = salvageAnswerFromBuffers(thinkingBuffer.toString(), textBuffer.toString())
                                             thinkingBuffer.clear()
@@ -549,6 +553,9 @@ class InferenceCoordinator(private val context: Context) {
                     } catch (e: TimeoutCancellationException) {
                         // If the final image already landed in the buffer, treat as success: large PNG
                         // pipe drain can outlive withTimeout after tokens were delivered.
+                        if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                            applyImageUpdates(imageAssembler.finish())
+                        }
                         val hasImage = effectiveModality == Modality.TEXT_TO_IMAGE &&
                             (textBuffer.contains("data:image/") || aiNode.text.contains("data:image/"))
                         if (hasImage) {

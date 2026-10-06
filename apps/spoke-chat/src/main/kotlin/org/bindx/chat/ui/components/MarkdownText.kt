@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -188,11 +190,15 @@ fun ImagePreviewCard(
     LaunchedEffect(url) {
         try {
             if (url.startsWith("data:image/")) {
-                val base64Data = url.substringAfter("base64,")
-                val decodedBytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                val bmp = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+                // Decode off main thread — history reopen with a complete PNG must not ANR.
+                val (bmp, kb) = withContext(Dispatchers.Default) {
+                    val base64Data = url.substringAfter("base64,")
+                    val decodedBytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.size)
+                    decoded to (decodedBytes.size / 1024).coerceAtLeast(1)
+                }
                 rawBitmap = bmp
-                sizeKb = (decodedBytes.size / 1024).coerceAtLeast(1)
+                sizeKb = kb
             } else {
                 val uri = android.net.Uri.parse(url)
                 if (uri.scheme == "file") {
