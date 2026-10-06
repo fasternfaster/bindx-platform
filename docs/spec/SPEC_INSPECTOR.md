@@ -49,7 +49,7 @@ flowchart TD
 
 The top-level inspector view aggregates activity across all client applications bound to the platform daemon:
 
-*   **App Sessions (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Top Inspector panel titled **App Sessions** (Sprint 20 redesign): full-size (not collapsible), one header + app list, no Card-in-Card nesting. Header ⋯ overflow provides **Clear all** and **Sort by** (latest | alphabetic | # messages | # tokens). App cards keep icon, name, and badges for sessions / messages / tokens, plus granted modalities (Text, Audio, Vision, Image).
+*   **App Sessions (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Top Inspector panel titled **App Sessions** (Sprint 9 redesign): full-size (not collapsible), one header + app list, no Card-in-Card nesting. Header ⋯ overflow provides **Clear all** and **Sort by** (latest | alphabetic | # messages | # tokens). App cards keep icon, name, and badges for sessions / messages / tokens, plus granted modalities (Text, Audio, Vision, Image).
 *   **Package Authentication & UID Verification:** Package identity is verified authoritatively at the Binder IPC boundary via `Binder.getCallingUid()` and package manager signature validation (`SEC-01`, `SEC-02`), preventing unauthorized spoofing of client application identities in audit cards.
 
 ---
@@ -59,7 +59,7 @@ The top-level inspector view aggregates activity across all client applications 
 Drilling into an application opens the session browser, organizing execution history by conversation threads:
 
 *   **Session Identification (`SPOKE-03.1.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) The header dynamically reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying display title, start timestamp, canonical session ID, and total turn counts. In the collapsed state, long titles are rendered as a single-line truncated preview; when expanded, the card displays the full untruncated session title across multiple lines without displacing badges, chevrons, or action controls. When a prompt contains an attached image, the title generator strips the prepended `![Attached Image](file:///...)` markdown link and any preceding `System: ...` scaffold, ensuring the session header and preview display only the first sentence of the actual user prompt.
-*   **Fixed Headers & System Back Navigation (`SPOKE-03.1.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-1-2) Sprint 20 redesign (Lev-approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
+*   **Fixed Headers & System Back Navigation (`SPOKE-03.1.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-1-2) Sprint 9 redesign (Lev-approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
 
 ---
 
@@ -68,7 +68,7 @@ Drilling into an application opens the session browser, organizing execution his
 The deepest inspection level displays full multi-modal conversation turns:
 
 *   **Primary Spine (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) `TEXT_LLM` bubbles form the transcript spine. Consecutive TTS audio chunks attach directly to the related assistant bubble (`sessionId`); STT attaches as preceding voice metadata on user turns.
-*   **Transcript chrome docking (Sprint 20 / `SPOKE-03.1.2`):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download (`SPOKE-03.9`).
+*   **Transcript chrome docking (Sprint 9 / `SPOKE-03.1.2`):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download (`SPOKE-03.9`).
 *   **Layer Filters (drawer, not horizontal chip strip):** Filters that do not fit the header move into a compact drawer, including **Fmt/Raw** (`SPOKE-03.2.6` docking).
     *   **Think (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
     *   **System (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
@@ -86,7 +86,7 @@ Visual parity between Spoke Chat and the Inspector guarantees that audited outpu
 *   **Inspector Markdown Transcript Rendering (`SPOKE-03.2.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-3) Message text and thinking traces in Inspector Level 3 Turn Audit render markdown and inline/block math via shared `:bindx-common` [`CommonMarkdownRenderer`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/CommonMarkdownRenderer.kt) and [`MarkdownParser`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/MarkdownParser.kt), guaranteeing visual parity, heading typography, scrollable tables, copyable code cards, and LaTeX/KaTeX/MathJax math glyphs with Spoke Chat.
 *   **Unified Inspector Collapsible Disclosure UI (`SPOKE-03.2.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-4) Standardizes all collapsible disclosure sections in `InspectorTurnItem` (System Instructions, Previous Context, Thinking Process) to use a unified header row design with modality icons, item/character count badges, and expand/collapse chevrons (`ExpandMore` / `ExpandLess`), deprecating mismatched text-only buttons.
 *   **Flattened Inspector Image Container & Header Cleanliness (`SPOKE-03.2.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-5) Flattens the 4-level deep container nesting around image thumbnails in the Inspector to reclaim horizontal width on mobile viewports. Removes redundant `Icons.Default.Image` preceding the clock emoji in image specifications headers. Media specs text directly beneath thumbnail cards (e.g., `"15.2s • 512x512 px PNG • ..."`) wraps responsively across lines without horizontal ellipsis truncation. Prompt bubble width is widened to 340dp for clean thumbnail display without text clipping.
-*   **Raw / Unformatted Response Inspection Toggle (`SPOKE-03.2.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6) Fmt/Raw toggle shipped (formatting **ON by default** via shared `CommonMarkdownRenderer`; raw mode shows exact unformatted tokens in monospace). Sprint 20 docking relocates the control into the compact filters drawer (no horizontal chip strip) alongside Think/System/Voice/Images, paired with the fixed turn-metrics dock (`SPOKE-03.1.2`).
+*   **Raw / Unformatted Response Inspection Toggle (`SPOKE-03.2.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6) Fmt/Raw toggle shipped (formatting **ON by default** via shared `CommonMarkdownRenderer`; raw mode shows exact unformatted tokens in monospace). Sprint 9 docking relocates the control into the compact filters drawer (no horizontal chip strip) alongside Think/System/Voice/Images, paired with the fixed turn-metrics dock (`SPOKE-03.1.2`).
 
 ---
 
@@ -176,6 +176,117 @@ flowchart TD
 *   **Advanced Analytics & Retention UX (`SPOKE-08.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) Inspector exposes date range filters, scheduled purge policies, aggregate token/latency graphs, and JSON audit export/import.
 
 ---
+
+
+---
+
+## 11. ASCII Wireframes (Lev-approved, Sprint 9)
+
+Canonical layout sketches for the Inspector UI redesign. Principle: **one fixed header + one list per drill level**. No collapse on the Apps panel. No Card-in-Card nesting. Navigation: Apps → Sessions → Transcript; system Back walks the hierarchy (`SPOKE-03.1.2`).
+
+### 11.1 Principle
+
+```
+┌──────────────────────────────────────┐
+│  HEADER (fixed)                    ⋯ │
+├──────────────────────────────────────┤
+│  LIST (scrolls)                      │
+│  ┌────────────────────────────────┐  │
+│  │ card                           │  │
+│  └────────────────────────────────┘  │
+│  ┌────────────────────────────────┐  │
+│  │ card                           │  │
+│  └────────────────────────────────┘  │
+└──────────────────────────────────────┘
+  No collapse on Apps. No Card-in-Card.
+```
+
+### 11.2 Level 1 — App Sessions
+
+* Title: **App Sessions** (not "Conversation Inspector").
+* Full-size panel (not collapsible).
+* Header ⋯: **Clear all**; **Sort by** latest | alphabetic | # messages | # tokens.
+* App cards: icon, name, badges for sessions / messages / tokens.
+
+```
+┌──────────────────────────────────────────┐
+│  App Sessions                          ⋯ │  ← Clear all | Sort by…
+│                                          │     latest | alpha | #msgs | #tokens
+├──────────────────────────────────────────┤
+│  ┌────────────────────────────────────┐  │
+│  │ [icon] Spoke Chat                  │  │
+│  │        ●3 sess  ●48 msgs  ●12.4k t │  │
+│  └────────────────────────────────────┘  │
+│  ┌────────────────────────────────────┐  │
+│  │ [icon] Notes                       │  │
+│  │        ●1 sess  ●6 msgs   ●890 t   │  │
+│  └────────────────────────────────────┘  │
+│  … full-size panel (not collapsible) …   │
+└──────────────────────────────────────────┘
+```
+
+### 11.3 Level 2 — Sessions
+
+* One header: ← app name · session count · ⋯ (clear app, etc.).
+* Cards keep title, **ID**, date, tokens, msg count.
+* Per-card ⋯: **Copy**, **Delete**, **Pin to top / Unpin**.
+
+```
+┌──────────────────────────────────────────┐
+│  ← Spoke Chat · 3 sessions             ⋯ │  ← clear app, etc.
+├──────────────────────────────────────────┤
+│  ┌────────────────────────────────────┐  │
+│  │ 📌 What is this photo showing?   ⋯ │  │  ← Copy | Delete | Unpin
+│  │ ID: a1b2…  2026-10-06  1.2k tok    │  │
+│  │ 12 msgs                            │  │
+│  └────────────────────────────────────┘  │
+│  ┌────────────────────────────────────┐  │
+│  │ Draft: morning summary           ⋯ │  │  ← Copy | Delete | Pin
+│  │ ID: c3d4…  2026-10-05  420 tok     │  │
+│  │ 4 msgs                             │  │
+│  └────────────────────────────────────┘  │
+└──────────────────────────────────────────┘
+  Keep ID / date / tokens / msg count on every card.
+```
+
+### 11.4 Level 3 — Transcript
+
+* Fixed header: ← session title · msg count · copy · delete · filters drawer.
+* Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting.
+* Filters (incl. **Fmt/Raw**) in a compact drawer — no horizontal chip strip.
+* Fixed dock for focused-turn metrics / delete.
+* Image media row: chevron / Info / copy / download (`SPOKE-03.9`).
+
+```
+┌──────────────────────────────────────────┐
+│  ← What is this photo… · 12  📋 🗑  ☰   │  ← fixed header
+│                                      │     copy · delete · filters drawer
+├──────────────────────────────────────────┤
+│  │ (only turns LazyColumn scrolls) │     │
+│  │  ┌─ user ─────────────────────┐ │     │
+│  │  │ What is this photo…        │ │     │
+│  │  │ ┌ image ───────────────┐   │ │     │
+│  │  │ │ [thumb]  ∨  (i) 📋 ⬇ │   │ │     │
+│  │  │ └──────────────────────┘   │ │     │
+│  │  └────────────────────────────┘ │     │
+│  │  ┌─ assistant ────────────────┐ │     │
+│  │  │ A red bicycle parked…      │ │     │
+│  │  └────────────────────────────┘ │     │
+│  │  …                                │     │
+├──────────────────────────────────────────┤
+│  DOCK  Load 1.2s · Gen 2.1s · ⚡15 t/s 🗑 │  ← fixed turn metrics / delete
+└──────────────────────────────────────────┘
+
+Filters drawer (☰) — not a horizontal chip strip:
+┌─────────────────┐
+│ Think    ○/●    │
+│ System   ○/●    │
+│ Voice    ○/●    │
+│ Images   ○/●    │
+│ Fmt/Raw  ●/○    │
+└─────────────────┘
+```
+
 
 ## Document Citations & Reference Traceability
 
