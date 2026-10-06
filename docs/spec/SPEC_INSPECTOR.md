@@ -8,34 +8,34 @@ As on-device AI applications expand across text, voice, vision, and diffusion mo
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│ Level 1: App Rollup Table                              │
-│ Connected apps, permissions, session counts, icons     │
+│ Level 1: App Sessions (full-size; not collapsible)     │
+│ Icon, name, session/message/token badges; ⋯ sort/clear │
 ├────────────────────────────────────────────────────────┤
-│ Level 2: Session Browser                               │
-│ Collapsible sessions, timestamps, IDs, turn counts     │
+│ Level 2: Sessions (← app · count · ⋯)                  │
+│ Title, ID, date, tokens, msg count; ⋯ copy/delete/pin  │
 ├────────────────────────────────────────────────────────┤
-│ Level 3: Turn Audit & Chat-First Transcript            │
-│ LLM Spine, TTFT/TPS metrics, Think tags, Audio links   │
+│ Level 3: Transcript (← title · count · copy/del/filter)│
+│ LazyColumn turns only; filters drawer; fixed turn dock │
 └────────────────────────────────────────────────────────┘
 ```
 
 ```mermaid
 flowchart TD
-    subgraph Level1["Level 1: App Rollup Table (INSP-01 / SPOKE-03.1)"]
-        Apps["Connected Applications List<br/>• Package UID & App Icon<br/>• Granted Modality Permissions<br/>• Session Counts & Turn Counters<br/>• Last-Active Timestamp"]
+    subgraph Level1["Level 1: App Sessions (INSP-01 / SPOKE-03.1)"]
+        Apps["App Sessions (full-size panel)<br/>• Title: App Sessions + ⋯ Clear all / Sort by<br/>• Icon, name, session/message/token badges<br/>• Package UID & granted modalities"]
     end
 
-    subgraph Level2["Level 2: Session Browser (INSP-02 / SPOKE-03.1.1)"]
-        Sessions["Collapsible Session Cards<br/>• 'X sessions across Y apps' Header<br/>• Session ID & Start Timestamp<br/>• Truncated Preview / Multi-Line Expanded View<br/>• Scroll-Aware Sticky Back Navigation (SPOKE-03.1.2)"]
+    subgraph Level2["Level 2: Sessions Drill (INSP-02 / SPOKE-03.1.1)"]
+        Sessions["One header + session list (no Card-in-Card)<br/>• ← app name · session count · ⋯<br/>• Title, ID, date, tokens, msg count<br/>• Per-card ⋯ Copy / Delete / Pin (SPOKE-03.1.2)"]
     end
 
     subgraph Level3["Level 3: Turn Audit Transcript (INSP-03 - INSP-06)"]
         direction TB
         Spine["Primary TEXT_LLM Transcript Spine (SPOKE-03.2)"]
-        FilterChips["Layer Filter Chips (Think, System, Voice, Images)"]
-        UnifiedUI["Unified Disclosure UI & Metrics (SPOKE-03.2.4, SPOKE-03.3.1)"]
+        FilterChips["Compact filters drawer (Think, System, Voice, Images, Fmt/Raw)"]
+        UnifiedUI["Fixed turn metrics dock + disclosure UI (SPOKE-03.1.2, SPOKE-03.3.1)"]
         MarkdownMath["Common Markdown & Inline Math Parity (SPOKE-03.2.3)"]
-        RawToggle["Raw Monospace Token View Toggle (SPOKE-03.2.6)"]
+        RawToggle["Fmt/Raw in filters drawer (SPOKE-03.2.6 docking)"]
         MediaPanel["Image Generation Parameter Bag & Cache Previews (SPOKE-03.8, SPOKE-08.2.1)"]
     end
 
@@ -45,11 +45,11 @@ flowchart TD
 
 ---
 
-## 2. Level 1: App Rollup Table & Permission Visibility (`SPOKE-03.1`)
+## 2. Level 1: App Sessions & Permission Visibility (`SPOKE-03.1`)
 
 The top-level inspector view aggregates activity across all client applications bound to the platform daemon:
 
-*   **App Rollup Table (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Displays connected applications sorted by activity, surfacing launcher icons, message counts, session counts, granted modalities (Text, Audio, Vision, Image), and last-used timestamps.
+*   **App Sessions (`SPOKE-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1) Top Inspector panel titled **App Sessions** (Sprint 20 redesign): full-size (not collapsible), one header + app list, no Card-in-Card nesting. Header ⋯ overflow provides **Clear all** and **Sort by** (latest | alphabetic | # messages | # tokens). App cards keep icon, name, and badges for sessions / messages / tokens, plus granted modalities (Text, Audio, Vision, Image).
 *   **Package Authentication & UID Verification:** Package identity is verified authoritatively at the Binder IPC boundary via `Binder.getCallingUid()` and package manager signature validation (`SEC-01`, `SEC-02`), preventing unauthorized spoofing of client application identities in audit cards.
 
 ---
@@ -59,7 +59,7 @@ The top-level inspector view aggregates activity across all client applications 
 Drilling into an application opens the session browser, organizing execution history by conversation threads:
 
 *   **Session Identification (`SPOKE-03.1.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) The header dynamically reports `"X sessions across Y apps"`. Sessions are individually collapsible sections displaying display title, start timestamp, canonical session ID, and total turn counts. In the collapsed state, long titles are rendered as a single-line truncated preview; when expanded, the card displays the full untruncated session title across multiple lines without displacing badges, chevrons, or action controls. When a prompt contains an attached image, the title generator strips the prepended `![Attached Image](file:///...)` markdown link and any preceding `System: ...` scaffold, ensuring the session header and preview display only the first sentence of the actual user prompt.
-*   **Sticky Header & System Back Navigation (`SPOKE-03.1.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-1-2) Solves deep-drill navigation friction in Conversation Inspector. The app/session navigation header remains sticky or dynamically animates (hides on downward scroll to optimize reading viewport, immediately reappears on upward scroll) with a visible Back button. Hooks Android `BackHandler` so system back gestures navigate up the hierarchy (Turn Audit $\rightarrow$ Sessions List $\rightarrow$ Apps Rollup) instead of exiting the dashboard.
+*   **Fixed Headers & System Back Navigation (`SPOKE-03.1.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-1-2) Sprint 20 redesign (Lev-approved): **one fixed header + one list per drill level**. Sessions header shows ← app name · session count · ⋯ (clear app, etc.). Session cards retain title, **ID**, date, tokens, and message count; per-card ⋯ offers **Copy**, **Delete**, and **Pin to top / Unpin**. Hooks Android `BackHandler` so system back walks Turn Audit → Sessions → App Sessions instead of exiting the dashboard. Hide-on-scroll is optional and not required for this redesign.
 
 ---
 
@@ -68,11 +68,12 @@ Drilling into an application opens the session browser, organizing execution his
 The deepest inspection level displays full multi-modal conversation turns:
 
 *   **Primary Spine (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) `TEXT_LLM` bubbles form the transcript spine. Consecutive TTS audio chunks attach directly to the related assistant bubble (`sessionId`); STT attaches as preceding voice metadata on user turns.
-*   **Layer Filter Chips:**
-    *   **Think Chip (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
-    *   **System Chip (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
-    *   **Voice Chip (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
-    *   **Images Chip (`#CE93D8` / `SPOKE-03.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-2)):** Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.
+*   **Transcript chrome docking (Sprint 20 / `SPOKE-03.1.2`):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download (`SPOKE-03.9`).
+*   **Layer Filters (drawer, not horizontal chip strip):** Filters that do not fit the header move into a compact drawer, including **Fmt/Raw** (`SPOKE-03.2.6` docking).
+    *   **Think (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
+    *   **System (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
+    *   **Voice (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
+    *   **Images (`#CE93D8` / `SPOKE-03.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-2)):** Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.
 *   **Permanent Playback Controls:** Play, pause, and restart controls for attached audio are never hidden by filter chips.
 *   **Session System Prompt Deduplication (`SPOKE-03.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) When consecutive turns within an audited session share an unchanged system prompt, the system instructions chip is suppressed on subsequent turns to reduce visual clutter.
 
@@ -85,7 +86,7 @@ Visual parity between Spoke Chat and the Inspector guarantees that audited outpu
 *   **Inspector Markdown Transcript Rendering (`SPOKE-03.2.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-3) Message text and thinking traces in Inspector Level 3 Turn Audit render markdown and inline/block math via shared `:bindx-common` [`CommonMarkdownRenderer`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/CommonMarkdownRenderer.kt) and [`MarkdownParser`](../../bindx-common/src/main/kotlin/org/bindx/runtime/common/ui/markdown/MarkdownParser.kt), guaranteeing visual parity, heading typography, scrollable tables, copyable code cards, and LaTeX/KaTeX/MathJax math glyphs with Spoke Chat.
 *   **Unified Inspector Collapsible Disclosure UI (`SPOKE-03.2.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-4) Standardizes all collapsible disclosure sections in `InspectorTurnItem` (System Instructions, Previous Context, Thinking Process) to use a unified header row design with modality icons, item/character count badges, and expand/collapse chevrons (`ExpandMore` / `ExpandLess`), deprecating mismatched text-only buttons.
 *   **Flattened Inspector Image Container & Header Cleanliness (`SPOKE-03.2.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-5) Flattens the 4-level deep container nesting around image thumbnails in the Inspector to reclaim horizontal width on mobile viewports. Removes redundant `Icons.Default.Image` preceding the clock emoji in image specifications headers. Media specs text directly beneath thumbnail cards (e.g., `"15.2s • 512x512 px PNG • ..."`) wraps responsively across lines without horizontal ellipsis truncation. Prompt bubble width is widened to 340dp for clean thumbnail display without text clipping.
-*   **Raw / Unformatted Response Inspection Toggle (`SPOKE-03.2.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6) Inspector Level 3 Turn Audit provides a formatting toggle button on the bottom right of the assistant card's tokens row (`Tokens: # in / # out`), allowing users to switch between formatted markdown and raw unformatted token responses. Formatting is enabled **ON by default** (rendering headers, code blocks, tables, and math glyphs via shared `CommonMarkdownRenderer`, while stripping redundant model-generated "Thinking Process:" headings). When toggled to raw mode, the card renders the exact unformatted string returned from inference in a monospaced view, preserving all delimiters and token fragments for verification and audit.
+*   **Raw / Unformatted Response Inspection Toggle (`SPOKE-03.2.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6) Fmt/Raw toggle shipped (formatting **ON by default** via shared `CommonMarkdownRenderer`; raw mode shows exact unformatted tokens in monospace). Sprint 20 docking relocates the control into the compact filters drawer (no horizontal chip strip) alongside Think/System/Voice/Images, paired with the fixed turn-metrics dock (`SPOKE-03.1.2`).
 
 ---
 
