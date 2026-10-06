@@ -116,16 +116,50 @@ class HardwareAssetMatrixTest {
     }
 
     @Test
-    fun testLiteRtLlmCpuFallbackWhenNpuFails() {
+    fun testLiteRtLlmCpuFallbackWhenAcceleratorRequested() {
+        // True fallback: AUTO/NPU/GPU requested but landed on CPU.
         val report =
             HardwareAssetMatrix.evaluate(
                 modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
                 hasSidecar = true,
                 socModel = "SM8750",
                 activeBackend = "CPU",
+                preference = AccelerationPreference.PREFER_GPU,
             )
         assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
         assertEquals("🟡 CPU Fallback", report.badge)
+        assertTrue(report.userMessage.contains("Compatibility Mode"))
+    }
+
+    @Test
+    fun testLiteRtLlmChosenCpuOnlyIsNotFallback() {
+        // ENG-02.4.1: user selected CPU_ONLY — label chosen path, not Fallback.
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+                hasSidecar = true,
+                socModel = "SM8750",
+                activeBackend = "CPU",
+                preference = AccelerationPreference.CPU_ONLY,
+            )
+        assertEquals(OptimizationTier.PLATFORM_NATIVE, report.tier)
+        assertEquals("🟢 CPU", report.badge)
+        assertFalse(report.badge.contains("Fallback", ignoreCase = true))
+        assertTrue(report.userMessage.contains("CPU selected"))
+    }
+
+    @Test
+    fun testGgufChosenCpuOnlyIsNotFallbackOnFlagship() {
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.gguf",
+                hasSidecar = true,
+                socModel = "SM8750",
+                preference = AccelerationPreference.CPU_ONLY,
+            )
+        assertEquals(OptimizationTier.PLATFORM_NATIVE, report.tier)
+        assertEquals("🟢 CPU", report.badge)
+        assertFalse(report.badge.contains("Fallback", ignoreCase = true))
     }
 
     @Test

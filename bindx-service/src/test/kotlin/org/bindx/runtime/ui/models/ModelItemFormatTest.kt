@@ -122,14 +122,27 @@ class ModelItemFormatTest {
         val (gpuBadge, _) = formatCompactHardwareTarget(optReportGpu)
         assertEquals("🟢 GPU", gpuBadge)
 
-        val optReportCpu =
+        val optReportCpuFallback =
             org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
                 modelUriOrPath = "file:///storage/models/gemma.litertlm",
                 hasSidecar = true,
                 socModel = "SM8650",
                 activeBackend = "CPU",
+                preference = org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU,
             )
-        val (cpuBadge, _) = formatCompactHardwareTarget(optReportCpu)
-        assertEquals("🟡 CPU", cpuBadge)
+        val (cpuFallbackBadge, _) = formatCompactHardwareTarget(optReportCpuFallback)
+        assertEquals("🟡 CPU", cpuFallbackBadge)
+
+        val optReportCpuChosen =
+            org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///storage/models/gemma.litertlm",
+                hasSidecar = true,
+                socModel = "SM8650",
+                activeBackend = "CPU",
+                preference = org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY,
+            )
+        val (cpuChosenBadge, _) = formatCompactHardwareTarget(optReportCpuChosen)
+        assertEquals("🟢 CPU", cpuChosenBadge)
+        assertEquals(org.bindx.runtime.engine.OptimizationTier.PLATFORM_NATIVE, optReportCpuChosen.tier)
     }
 }

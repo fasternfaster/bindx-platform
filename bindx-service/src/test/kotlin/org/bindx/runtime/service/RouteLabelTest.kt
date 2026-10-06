@@ -71,4 +71,37 @@ class RouteLabelTest {
             routeLabel("Gemma 4 E2B", report.badge),
         )
     }
+
+    @Test
+    fun gemma4E2bChosenCpuOnlyIsNotFallback() {
+        val report = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            activeBackend = "CPU",
+            preference = org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY,
+        )
+        assertEquals("🟢 CPU", report.badge)
+        assertFalse(report.badge.contains("Fallback", ignoreCase = true))
+        assertEquals(
+            "Gemma 4 E2B (🟢 CPU)",
+            routeLabel("Gemma 4 E2B", report.badge),
+        )
+    }
+
+    @Test
+    fun gemma4E2bTrueCpuFallbackKeepsFallbackBadge() {
+        val report = org.bindx.runtime.engine.HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",
+            hasSidecar = true,
+            socModel = "SM8750",
+            activeBackend = "CPU",
+            preference = org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU,
+        )
+        assertEquals("🟡 CPU Fallback", report.badge)
+        assertEquals(
+            "Gemma 4 E2B (🟡 CPU Fallback)",
+            routeLabel("Gemma 4 E2B", report.badge),
+        )
+    }
 }

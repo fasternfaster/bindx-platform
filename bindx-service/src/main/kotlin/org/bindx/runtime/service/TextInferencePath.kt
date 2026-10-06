@@ -113,6 +113,7 @@ internal class TextInferencePath(
                 isQnnActive = if (format == ModelFormat.QNN_SERIALIZED_BIN) true else null,
                 modality = selectedModel.modality,
                 activeBackend = backend,
+                preference = accelPref,
             )
             routeLabel(modelName, report.badge)
         } catch (e: Exception) {
