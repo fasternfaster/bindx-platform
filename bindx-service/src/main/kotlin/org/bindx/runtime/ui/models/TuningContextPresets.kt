@@ -91,12 +91,6 @@ internal fun contextPresetsForModality(
     return steps to recommended
 }
 
-/** @deprecated Use [contextPresetsForModality]; kept for any call-site compatibility. */
-private fun contextStepsForModel(modelMax: Int): List<Int> {
-    val (steps, _) = contextPresetsForModality(Modality.TEXT_LLM, modelMax, hasSidecar = true)
-    return steps
-}
-
 internal fun formatContextLabel(tokens: Int): String = when {
     tokens >= 1024 && tokens % 1024 == 0 -> "${tokens / 1024}K"
     tokens >= 1000 -> "${tokens / 1000}K"

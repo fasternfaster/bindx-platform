@@ -189,13 +189,6 @@ object ModelTuningPrefs {
         return resolveIntDial(hub, asked, important, MAX_TOKENS_MIN, MAX_TOKENS_MAX)
     }
 
-    /** Convenience: Int requestMax from legacy call sites (0 = unset). */
-    fun resolveMaxTokens(
-        prefs: SharedPreferences,
-        modelId: String?,
-        requestMax: Int,
-    ): Int = resolveMaxTokens(prefs, modelId, requestMax.takeIf { it > 0 }).value
-
     fun resolveTemperature(
         prefs: SharedPreferences,
         modelId: String?,
