@@ -12,6 +12,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
@@ -33,7 +36,7 @@ import org.junit.Test
 
 class ImageInferencePathHandoffTest {
     @Test
-    fun textUnloadPrecedesHandoffWhenEvictionDemandedAndAuditRebuildsThePng() = runBlocking {
+    fun textUnloadPrecedesHandoffWhenEvictionDemandedAndAuditReferencesThePngFile() = runBlocking {
         val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
         var dispatched = false
         var closedAfterDispatch = false
@@ -96,9 +99,73 @@ class ImageInferencePathHandoffTest {
         assertEquals(2, row.promptTokens)
         assertEquals(4, row.completionTokens)
         assertEquals(40L, row.durationMs)
-        assertTrue(row.responseText!!.startsWith("![a cat](data:image/png;base64,"))
-        assertTrue(row.responseText!!.contains(java.util.Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4))))
+        // Audit references the PNG by file URI; inline Base64 froze the Inspector Raw view.
+        assertEquals("![a cat](file://${image.absolutePath})\n\n", row.responseText)
+        assertTrue(!row.responseText!!.contains("base64"))
         assertTrue(row.appliedParamsJson!!.contains("loadDurationMs"))
+    }
+
+    @Test
+    fun typedImageEventsRelayToClientBeforeCompleteWithReadOnlyFd() = runBlocking {
+        // Progress / preview / final image are typed Lane 1 events.
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        val image = File.createTempFile("bindx-img", ".png")
+        image.writeBytes(byteArrayOf(1, 2, 3, 4))
+        image.deleteOnExit()
+        val progress = DiffusionProgress(step = 1, totalSteps = 2, percent = 50, elapsedMillis = 10L)
+        val preview = DiffusionPreview(step = 1, totalSteps = 2, width = 512, height = 512, bytes = byteArrayOf(9, 9))
+        val generated = GeneratedImage(
+            filePath = image.absolutePath,
+            width = 512,
+            height = 512,
+            byteSize = 4L,
+            appliedParams = ImageGenerationParams(steps = 2, seed = 7L),
+        )
+        val path = path(mutableListOf()) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onDiffusionProgress(progress)
+                callback.onDiffusionPreview(preview)
+                callback.onImageGenerated(generated)
+                callback.onExecutionFinished(
+                    0,
+                    0,
+                    40L,
+                    JSONObject()
+                        .put("imageFile", image.absolutePath)
+                        .put("promptTokens", 2)
+                        .toString(),
+                )
+            }
+        }
+        val order = mutableListOf<String>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        val relayed = slot<GeneratedImage>()
+        every { client.onDiffusionProgress(any()) } answers { order += "progress:${(invocation.args[0] as DiffusionProgress).step}" }
+        every { client.onDiffusionPreview(any()) } answers { order += "preview:${(invocation.args[0] as DiffusionPreview).bytes.size}" }
+        every { client.onImageGenerated(capture(relayed)) } answers { order += "image" }
+        every { client.onComplete(any()) } answers { order += "complete" }
+        val fd = mockk<ParcelFileDescriptor>(relaxed = true)
+        var fdClosed = false
+        every { fd.close() } answers { fdClosed = true }
+        val piped = PipedCallback(client, null)
+        piped.openImageFd = { requested ->
+            assertEquals(image.absolutePath, requested)
+            fd
+        }
+        path.execute(
+            request = InferenceRequest(requestId = "img4", prompt = "a cat", modality = Modality.TEXT_TO_IMAGE),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 1L,
+            tokenWriteEnd = writeEnd,
+        )
+        assertEquals(listOf("progress:1", "preview:2", "image", "complete"), order)
+        assertTrue(relayed.captured.imageFd === fd)
+        assertEquals(image.absolutePath, relayed.captured.filePath)
+        assertEquals(7L, relayed.captured.appliedParams?.seed)
+        assertTrue("daemon closes its fd copy after the Binder write", fdClosed)
     }
 
     @Test

@@ -6,7 +6,10 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
 import org.bindx.core.BindXError
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
 import org.bindx.core.FrameMemoryHelper
+import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -33,6 +36,15 @@ internal interface WorkerTurnEvents {
     fun onError(code: Int, message: String)
 
     fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String)
+
+    /** TEXT_TO_IMAGE step progress. Other turns never call it. */
+    fun onDiffusionProgress(progress: DiffusionProgress) = Unit
+
+    /** TEXT_TO_IMAGE preview frame bytes. Other turns never call it. */
+    fun onDiffusionPreview(preview: DiffusionPreview) = Unit
+
+    /** TEXT_TO_IMAGE final image file, before [onFinished]. */
+    fun onImageGenerated(image: GeneratedImage) = Unit
 }
 
 /**

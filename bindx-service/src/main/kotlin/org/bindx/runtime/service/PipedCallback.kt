@@ -2,6 +2,10 @@ package org.bindx.runtime.service
 
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.io.File
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceStats
@@ -24,6 +28,11 @@ class PipedCallback(
     }
 
     private fun activeWriter(): TokenPipeWriter? = if (workerOwnsPipe) null else pipeWriter
+
+    /** Opens the final image read-only for [onImageGenerated]; swappable in JVM tests. */
+    internal var openImageFd: (String) -> ParcelFileDescriptor? = { path ->
+        ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY)
+    }
 
     /** IPC-01.2 emitter for this request. Terminal phases fire before the pipe trailer. */
     var status: InferenceStatusNotifier? = null
@@ -99,5 +108,41 @@ class PipedCallback(
         try {
             callback.onParamsAcknowledged(ack)
         } catch (_: Exception) {}
+    }
+
+    /** Typed TEXT_TO_IMAGE step progress (Lane 1, never Lane 2). */
+    fun onDiffusionProgress(progress: DiffusionProgress) {
+        try {
+            callback.onDiffusionProgress(progress)
+        } catch (_: Exception) {}
+    }
+
+    /** Typed TEXT_TO_IMAGE preview JPEG bytes (Lane 1, no Base64). */
+    fun onDiffusionPreview(preview: DiffusionPreview) {
+        try {
+            callback.onDiffusionPreview(preview)
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Final image file. Attaches a read-only fd of [GeneratedImage.filePath]
+     * so a client without access to Hub storage can copy the PNG; the Binder write dups it, so
+     * the daemon closes its own copy right after the call.
+     */
+    fun onImageGenerated(image: GeneratedImage) {
+        val fd = image.imageFd ?: try {
+            openImageFd(image.filePath)
+        } catch (e: Exception) {
+            Log.w("InferencePipeline", "image fd open failed: ${e.message}")
+            null
+        }
+        try {
+            callback.onImageGenerated(image.copy(imageFd = fd))
+        } catch (_: Exception) {
+        } finally {
+            try {
+                fd?.close()
+            } catch (_: Exception) {}
+        }
     }
 }

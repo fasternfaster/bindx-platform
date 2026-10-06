@@ -60,8 +60,14 @@ fun MarkdownText(
     speakerLabel: String? = null,
     latencyMs: Long = 0L,
     showMetrics: Boolean = false,
+    /** Typed generated-image settings (`MessageNode.imageSettingsJson`). */
+    imageSettingsJson: String? = null,
 ) {
-    val detailLines = remember(markdown) { ImagePanelDetails.toDisplayLines(markdown) }
+    // Typed settings first; the in-text marker is only read for sessions saved before typed image delivery.
+    val detailLines = remember(markdown, imageSettingsJson) {
+        imageSettingsJson?.let { ImagePanelDetails.linesFromJson(it) }
+            ?: ImagePanelDetails.toDisplayLines(markdown)
+    }
     val visibleMarkdown = remember(markdown) { ImagePanelDetails.stripMarkers(markdown) }
 
     CommonMarkdownRenderer(
@@ -200,42 +206,43 @@ fun ImagePreviewCard(
                 rawBitmap = bmp
                 sizeKb = kb
             } else {
-                val uri = android.net.Uri.parse(url)
-                if (uri.scheme == "file") {
-                    val file = uri.path?.let { java.io.File(it) } ?: java.io.File(url.removePrefix("file://"))
-                    if (file.exists() && file.canRead()) {
-                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                        if (bmp != null) {
-                            rawBitmap = bmp
-                            sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                // File / content decode off main too: generated images and diffusion previews
+                // arrive as file:// URIs since typed image delivery (SPEC_IPC §2.3.1).
+                val decoded = withContext(Dispatchers.IO) {
+                    val uri = android.net.Uri.parse(url)
+                    if (uri.scheme == "content") {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            val bytes = stream.readBytes()
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                ?.let { it to (bytes.size / 1024).coerceAtLeast(1) }
+                        }
+                    } else {
+                        val file = if (uri.scheme == "file") {
+                            uri.path?.let { java.io.File(it) } ?: java.io.File(url.removePrefix("file://"))
+                        } else {
+                            java.io.File(url.removePrefix("file://"))
+                        }
+                        if (file.exists() && file.canRead()) {
+                            android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                                ?.let { it to (file.length() / 1024).toInt().coerceAtLeast(1) }
+                        } else {
+                            null
                         }
                     }
-                } else if (uri.scheme == "content") {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bytes = stream.readBytes()
-                        val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        rawBitmap = bmp
-                        sizeKb = (bytes.size / 1024).coerceAtLeast(1)
-                    }
-                } else {
-                    val cleanPath = url.removePrefix("file://")
-                    val file = java.io.File(cleanPath)
-                    if (file.exists() && file.canRead()) {
-                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                        if (bmp != null) {
-                            rawBitmap = bmp
-                            sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
-                        }
-                    }
+                }
+                if (decoded != null) {
+                    rawBitmap = decoded.first
+                    sizeKb = decoded.second
                 }
             }
         } catch (_: Exception) {}
     }
 
-    val specsText = remember(rawBitmap, sizeKb, latencyMs, showMetrics) {
+    val specsText = remember(rawBitmap, sizeKb, latencyMs, showMetrics, url) {
         val bmp = rawBitmap
         if (bmp != null) {
-            val resStr = "${bmp.width}\u00d7${bmp.height} PNG"
+            val format = if (url.startsWith("data:image/jpeg") || url.endsWith(".jpg") || url.endsWith(".jpeg")) "JPEG" else "PNG"
+            val resStr = "${bmp.width}\u00d7${bmp.height} $format"
             val kbStr = "$sizeKb KB"
             if (showMetrics && latencyMs > 0L) {
                 "\u23f1\ufe0f %.1fs \u2022 %s \u2022 %s".format(java.util.Locale.US, latencyMs / 1000.0, resStr, kbStr)

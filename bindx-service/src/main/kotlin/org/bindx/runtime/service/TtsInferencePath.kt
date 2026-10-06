@@ -135,6 +135,13 @@ internal class TtsInferencePath(
 
             override fun onPartialTranscript(requestId: String?, text: String?) {}
 
+            // TEXT_TO_IMAGE-only typed events; never sent on this path.
+            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+
+            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+
+            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "TTS worker failed"))
             }

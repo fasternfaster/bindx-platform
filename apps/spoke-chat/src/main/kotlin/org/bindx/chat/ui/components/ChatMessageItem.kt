@@ -295,6 +295,7 @@ fun ChatMessageItem(
                                 speakerLabel = cleanModelName,
                                 latencyMs = node.latencyMs,
                                 showMetrics = showMetrics,
+                                imageSettingsJson = node.imageSettingsJson,
                             )
                         }
                     }

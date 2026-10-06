@@ -48,6 +48,11 @@ data class MessageNode(
     val attachments: List<AttachmentItem> = emptyList(),
     var route: String? = null,
     var generatedImageUri: String? = null,
+    /**
+     * Applied diffusion settings JSON for a generated image, from typed
+     * `GeneratedImage.appliedParams`; replaces the in-text `<!--bindx:image-settings-->` marker.
+     */
+    var imageSettingsJson: String? = null,
     var isGenerating: Boolean = false,
     var isError: Boolean = false,
     val timestamp: Long = System.currentTimeMillis(),
@@ -68,6 +73,7 @@ data class MessageNode(
         put("thinkingText", thinkingText ?: JSONObject.NULL)
         put("route", route ?: JSONObject.NULL)
         put("generatedImageUri", generatedImageUri ?: JSONObject.NULL)
+        put("imageSettingsJson", imageSettingsJson ?: JSONObject.NULL)
         put("isGenerating", isGenerating)
         put("isError", isError)
         put("timestamp", timestamp)
@@ -114,6 +120,7 @@ data class MessageNode(
                 attachments = attachList,
                 route = if (obj.isNull("route")) null else obj.optString("route"),
                 generatedImageUri = if (obj.isNull("generatedImageUri")) null else obj.optString("generatedImageUri"),
+                imageSettingsJson = if (obj.isNull("imageSettingsJson")) null else obj.optString("imageSettingsJson").ifBlank { null },
                 isGenerating = obj.optBoolean("isGenerating", false),
                 isError = obj.optBoolean("isError", false),
                 timestamp = obj.optLong("timestamp", System.currentTimeMillis()),

@@ -15,6 +15,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import android.os.SharedMemory
 import org.bindx.core.BindXError
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
@@ -124,6 +127,27 @@ class InferenceWorkerService : Service() {
         override fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String) {
             try {
                 callback.onExecutionFinished(chunksWritten, promptTokens, durationMs, auditJson)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun onDiffusionProgress(progress: DiffusionProgress) {
+            try {
+                callback.onDiffusionProgress(progress)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun onDiffusionPreview(preview: DiffusionPreview) {
+            try {
+                callback.onDiffusionPreview(preview)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun onImageGenerated(image: GeneratedImage) {
+            try {
+                callback.onImageGenerated(image)
             } catch (_: Exception) {
             }
         }

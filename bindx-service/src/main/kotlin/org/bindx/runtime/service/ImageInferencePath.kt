@@ -10,6 +10,9 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import org.bindx.core.BindXError
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -26,7 +29,9 @@ import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
 
 /**
- * TEXT_TO_IMAGE broker. The worker runs QNN diffusion and sd.cpp and writes Lane 2.
+ * TEXT_TO_IMAGE broker. The worker runs QNN diffusion and sd.cpp.
+ * Lane 2 is empty for image turns; the worker's typed progress, preview,
+ * and final-image callbacks are relayed 1:1 to the client [IInferenceCallback][org.bindx.core.IInferenceCallback].
  */
 internal class ImageInferencePath(
     private val context: Context,
@@ -175,6 +180,20 @@ internal class ImageInferencePath(
 
             override fun onPartialTranscript(requestId: String?, text: String?) {}
 
+            // Worker callbacks are serialized per binder, so the relayed
+            // image event always reaches the client before onComplete (sent after onExecutionFinished).
+            override fun onDiffusionProgress(progress: DiffusionProgress?) {
+                if (progress != null) callback.onDiffusionProgress(progress)
+            }
+
+            override fun onDiffusionPreview(preview: DiffusionPreview?) {
+                if (preview != null) callback.onDiffusionPreview(preview)
+            }
+
+            override fun onImageGenerated(image: GeneratedImage?) {
+                if (image != null) callback.onImageGenerated(image)
+            }
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Image worker failed"))
             }
@@ -298,15 +317,19 @@ internal class ImageInferencePath(
         }
     }
 
+    /**
+     * Audit markdown for a generated image. References the worker's PNG by `file://` URI instead
+     * of inlining Base64: a ~0.7 MB data URI in `responseText` froze the Inspector Raw view
+     * (Inspector ANR). Legacy rows are rewritten by [org.bindx.runtime.privacy.AuditImageExternalizer].
+     */
     private fun imageMarkdown(prompt: String, path: String): String {
-        return try {
-            val bytes = File(path).readBytes()
-            val b64 = java.util.Base64.getEncoder().encodeToString(bytes)
-            "![${prompt}](data:image/png;base64,$b64)\n\n"
-        } catch (e: Exception) {
-            Log.w(tag, "image audit file unreadable: ${e.message}")
-            "[image file missing]"
+        val file = File(path)
+        if (path.isBlank() || !file.isFile) {
+            Log.w(tag, "image audit file missing: $path")
+            return "[image file missing]"
         }
+        val alt = prompt.replace('[', '(').replace(']', ')').replace('\n', ' ').trim()
+        return "![$alt](file://${file.absolutePath})\n\n"
     }
 
     private suspend fun writeAudit(

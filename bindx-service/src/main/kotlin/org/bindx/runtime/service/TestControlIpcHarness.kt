@@ -167,6 +167,11 @@ internal object TestControlIpcHarness {
                                     Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                                 }
                                 override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+                                override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+                                override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+                                override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
+                                    try { image?.imageFd?.close() } catch (_: Exception) {}
+                                }
                             }
                             val pfd = service.streamInference(effectiveRequest, callback)
                             val readerThread = Thread {
@@ -317,6 +322,11 @@ internal object TestControlIpcHarness {
                                 Log.i(TAG, "TEST_INFERENCE_PARAMS_ACK: reasons=${ack?.reasons} msg=${ack?.message} providedModel=${ack?.providedModelId}")
                             }
                             override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {}
+                            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
+                            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
+                            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
+                                try { image?.imageFd?.close() } catch (_: Exception) {}
+                            }
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {

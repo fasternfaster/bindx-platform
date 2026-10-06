@@ -99,7 +99,7 @@ Placed at the root of the STT bundle directory to declare self-describing identi
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
     *   **Model Manager Auto-Generation:** The download and acquisition pipeline generates and writes `manifest.json` automatically upon downloading or extracting packs.
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place a `manifest.json` directly into the bundle folder, or execute the ADB slotting helper (`install-and-run.bat [16]`) to generate the manifest without needing the manager UI.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md#gap-ast-02`](SPEC_GAP.md#gap-ast-02).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
 ---
 

@@ -4,13 +4,16 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import org.bindx.core.BindXError
+import org.bindx.core.DiffusionPreview
+import org.bindx.core.DiffusionProgress
+import org.bindx.core.GeneratedImage
+import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -26,7 +29,11 @@ import org.json.JSONObject
 
 /**
  * TEXT_TO_IMAGE inside `:inference_worker`.
- * Writes diffusion markers on Lane 2. The PNG file path goes back in auditJson.
+ *
+ * Lane 2 carries no bytes for image turns (open, then POSIX EOF).
+ * Step progress, preview JPEGs, and the final PNG file path go out as typed
+ * [WorkerTurnEvents] (`IInferenceWorkerCallback`), which the daemon relays to the client
+ * `IInferenceCallback`. No wire tags, no Base64.
  */
 internal class WorkerImageTurn(
     private val context: Context,
@@ -107,36 +114,46 @@ internal class WorkerImageTurn(
                     return
                 }
                 lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
-                val pipe = writer
-                var chunks = 0
                 val progress = DiffusionProgressListener { step, totalSteps, previewRgba ->
                     val done = step + 1
-                    val pct = ((done * 100) / totalSteps.coerceAtLeast(1)).coerceIn(0, 100)
+                    val total = totalSteps.coerceAtLeast(1)
+                    val pct = ((done * 100) / total).coerceIn(0, 100)
                     if (!sawOutput) {
                         sawOutput = true
                         imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
                         lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
                     }
-                    // GAP-IPC-01: raw Lane 2 only (must not writeChunk — framed mode
-                    // desyncs BindXClient and OOMs on the later writeRaw image-settings bytes).
-                    pipe.writeRaw(
-                        "<!--bindx:diff-progress step=$done total=$totalSteps pct=$pct-->\n" +
-                            "*Generating… $pct% (step $done/$totalSteps)*\n",
+                    // Typed Lane 1 event, nothing on Lane 2.
+                    events.onDiffusionProgress(
+                        DiffusionProgress(
+                            step = done,
+                            totalSteps = total,
+                            percent = pct,
+                            elapsedMillis = (System.currentTimeMillis() - started).coerceAtLeast(0L),
+                        ),
                     )
-                    chunks++
-                    if (previewRgba != null && previewRgba.size == 512 * 512 * 4) {
+                    if (previewRgba != null && previewRgba.size == PREVIEW_EDGE * PREVIEW_EDGE * 4) {
                         try {
-                            val bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+                            val bmp = Bitmap.createBitmap(PREVIEW_EDGE, PREVIEW_EDGE, Bitmap.Config.ARGB_8888)
                             bmp.copyPixelsFromBuffer(ByteBuffer.wrap(previewRgba))
                             val baos = ByteArrayOutputStream()
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 55, baos)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, PREVIEW_JPEG_QUALITY, baos)
                             bmp.recycle()
-                            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                            pipe.writeRaw(
-                                "<!--bindx:diff-preview step=$done-->\n" +
-                                    "![preview](data:image/jpeg;base64,$b64)\n",
-                            )
-                            chunks++
+                            val jpeg = baos.toByteArray()
+                            if (jpeg.size <= DiffusionPreview.MAX_BYTES) {
+                                events.onDiffusionPreview(
+                                    DiffusionPreview(
+                                        step = done,
+                                        totalSteps = total,
+                                        width = PREVIEW_EDGE,
+                                        height = PREVIEW_EDGE,
+                                        mimeType = DiffusionPreview.MIME_JPEG,
+                                        bytes = jpeg,
+                                    ),
+                                )
+                            } else {
+                                Log.w(tag, "ENG-05.2.1 preview dropped: ${jpeg.size} B > ${DiffusionPreview.MAX_BYTES} B")
+                            }
                         } catch (e: Exception) {
                             Log.w(tag, "ENG-05.2.1 preview encode failed: ${e.message}")
                         }
@@ -159,7 +176,7 @@ internal class WorkerImageTurn(
                     Log.e(tag, "Error generating image via QNN NPU: ${e.message}", e)
                     null
                 }
-                generated to chunks
+                generated
             } else {
                 if (!StableDiffusionEngine.isNativeAvailable) {
                     fail(
@@ -200,10 +217,9 @@ internal class WorkerImageTurn(
                     Log.e(tag, "Error generating image: ${e.message}", e)
                     null
                 }
-                generated to 0
+                generated
             }
-            val image = bitmap.first
-            var chunksWritten = bitmap.second
+            val image = bitmap
             if (image == null) {
                 fail(writer, events, BindXError.ERROR_INTERNAL, "Stable Diffusion inference failed to sample image.")
                 writer = null
@@ -215,12 +231,18 @@ internal class WorkerImageTurn(
             val imagesDir = File(context.getExternalFilesDir(null), "generated_images")
             if (!imagesDir.exists()) imagesDir.mkdirs()
             val imageFile = File(imagesDir, "img_${System.currentTimeMillis()}.png")
+            val imageWidth = image.width
+            val imageHeight = image.height
+            image.recycle()
+            // The file is the delivery channel, so a failed write fails the turn.
             try {
                 FileOutputStream(imageFile).use { it.write(imageBytes) }
             } catch (e: Exception) {
-                Log.w(tag, "Failed writing image to external files dir: ${e.message}")
+                Log.e(tag, "Failed writing image to external files dir: ${e.message}", e)
+                fail(writer, events, BindXError.ERROR_INTERNAL, "Could not save the generated image: ${e.message}")
+                writer = null
+                return
             }
-            image.recycle()
             if (!sawOutput) {
                 imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
                 lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
@@ -234,8 +256,8 @@ internal class WorkerImageTurn(
                 seed = seed,
                 negativePrompt = negativePrompt,
                 inspectAllSteps = inspectAllSteps,
-                width = 512,
-                height = 512,
+                width = imageWidth,
+                height = imageHeight,
             )
             val appliedJson = JSONObject(applied.toJson())
                 .put("loadDurationMs", imageLoadDurationMs)
@@ -243,16 +265,24 @@ internal class WorkerImageTurn(
                 .put("genDurationMs", duration)
                 .put("coldLoad", coldLoad)
                 .toString()
-            val base64 = Base64.encodeToString(imageBytes, Base64.NO_WRAP)
-            // One-line alt (no newlines / brackets / parens): Lane 2 consumers reassemble wire
-            // messages on '\n' and MarkdownParser's image rule breaks on ']' or '(' in alt text.
-            val altText = request.prompt.replace(Regex("""[\[\]()\r\n]+"""), " ")
-                .replace(Regex("""\s+"""), " ").trim().ifBlank { "image" }
-            val imageMarkdown = "![$altText](data:image/png;base64,$base64)\n\n"
-            writer.writeRaw("<!--bindx:image-settings ${applied.toJson()} -->\n")
-            chunksWritten++
-            writer.writeRaw(imageMarkdown)
-            chunksWritten++
+            // Typed final image (file path + applied params) replaces the
+            // Lane 2 `<!--bindx:image-settings-->` marker and Base64 PNG markdown.
+            events.onImageGenerated(
+                GeneratedImage(
+                    filePath = imageFile.absolutePath,
+                    mimeType = GeneratedImage.MIME_PNG,
+                    width = imageWidth,
+                    height = imageHeight,
+                    byteSize = imageBytes.size.toLong(),
+                    appliedParams = ImageGenerationParams(
+                        steps = steps,
+                        cfgScale = cfgScale,
+                        seed = seed,
+                        negativePrompt = negativePrompt.ifBlank { null },
+                        inspectAllSteps = inspectAllSteps,
+                    ),
+                ),
+            )
             emit(events, InferenceStatus.IDLE, spec, "", "", started, lastCode)
             writer.close()
             writer = null
@@ -272,7 +302,8 @@ internal class WorkerImageTurn(
                 .put("route", spec.displayName)
                 .put("appliedParamsJson", appliedJson)
                 .toString()
-            events.onFinished(chunksWritten, 0, duration, audit)
+            // Lane 2 carried zero chunks; everything went out on typed events.
+            events.onFinished(0, 0, duration, audit)
             ModelPerfLog.logSample(
                 ModelPerfLog.Sample(
                     modelId = spec.modelId,
@@ -304,6 +335,12 @@ internal class WorkerImageTurn(
             } catch (_: Exception) {
             }
         }
+    }
+
+    private companion object {
+        /** QNN SD1.5 VAE preview edge (RGBA 512x512). */
+        const val PREVIEW_EDGE = 512
+        const val PREVIEW_JPEG_QUALITY = 55
     }
 
     private fun openModel(uriString: String): Pair<String?, ParcelFileDescriptor?> {

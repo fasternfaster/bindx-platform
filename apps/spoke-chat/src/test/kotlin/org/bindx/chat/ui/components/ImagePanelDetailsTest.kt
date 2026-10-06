@@ -6,7 +6,39 @@ import org.junit.Test
 
 class ImagePanelDetailsTest {
     @Test
-    fun extractsSettingsMarkerLines() {
+    fun typedSettingsJsonRoundTripsToDetailLines() {
+        // Settings come from GeneratedImage.appliedParams, not a stream marker.
+        val json = ImagePanelDetails.settingsJson(
+            steps = 20,
+            cfgScale = 7.5f,
+            seed = 42L,
+            negativePrompt = "blurry, \"bad\" hands\\",
+            inspectAllSteps = true,
+            width = 512,
+            height = 512,
+        )
+        val lines = ImagePanelDetails.linesFromJson(json)
+        assertEquals(
+            listOf(
+                "Steps: 20",
+                "CFG scale: 7.5",
+                "Seed: 42",
+                "Negative prompt: blurry, \"bad\" hands\\",
+                "Inspect all steps: true",
+                "Size: 512 × 512",
+            ),
+            lines,
+        )
+        val noNeg = ImagePanelDetails.linesFromJson(
+            ImagePanelDetails.settingsJson(4, 1f, 1L, null, false, 512, 512),
+        )
+        assertTrue(noNeg.contains("Negative prompt: (none)"))
+        assertTrue(noNeg.contains("CFG scale: 1"))
+    }
+
+    /** Sessions saved before typed image delivery still carry the legacy marker in text. */
+    @Test
+    fun extractsLegacySettingsMarkerLines() {
         val md =
             """
             <!--bindx:image-settings {"kind":"image","steps":20,"cfgScale":7.5,"seed":42,"negativePrompt":null,"inspectAllSteps":false,"width":512,"height":512} -->

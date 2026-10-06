@@ -3,8 +3,11 @@
 /**
  * Spoke Chat / Inspector image-panel details (`SPOKE-03.9`).
  *
- * Generated images carry a Hub marker:
- * `<!--bindx:image-settings {json} -->` (same JSON as Inspector `appliedParamsJson`).
+ * Generated images: settings arrive typed on
+ * `GeneratedImage.appliedParams` and are stored on `MessageNode.imageSettingsJson`
+ * via [settingsJson] (same keys as Inspector `appliedParamsJson`), never in the bubble text.
+ * [extractJson] / [stripMarkers] only read the legacy `<!--bindx:image-settings {json} -->`
+ * marker so sessions saved before typed image delivery still show details.
  * User-uploaded images use camera/gallery/folder labels from [AttachmentItem].
  *
  * Parsing is pure-JVM (no org.json) so unit tests run without Android stubs.
@@ -24,6 +27,44 @@ object ImagePanelDetails {
     }
 
     fun stripMarkers(markdown: String): String = MARKER.replace(markdown, "").trim()
+
+    /**
+     * Applied-settings JSON for [MessageNode.imageSettingsJson][org.bindx.chat.data.MessageNode.imageSettingsJson]
+     * built from typed `GeneratedImage` fields. Keys match Inspector `appliedParamsJson`.
+     */
+    fun settingsJson(
+        steps: Int,
+        cfgScale: Float,
+        seed: Long,
+        negativePrompt: String?,
+        inspectAllSteps: Boolean,
+        width: Int,
+        height: Int,
+    ): String = buildString {
+        append("{\"kind\":\"image\"")
+        append(",\"steps\":").append(steps)
+        append(",\"cfgScale\":").append(cfgScale.toString())
+        append(",\"seed\":").append(seed)
+        append(",\"negativePrompt\":")
+        if (negativePrompt == null) append("null") else append('"').append(escape(negativePrompt)).append('"')
+        append(",\"inspectAllSteps\":").append(inspectAllSteps)
+        append(",\"width\":").append(width)
+        append(",\"height\":").append(height)
+        append('}')
+    }
+
+    private fun escape(value: String): String = buildString {
+        for (c in value) {
+            when (c) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c < ' ') append(String.format(java.util.Locale.US, "\\u%04x", c.code)) else append(c)
+            }
+        }
+    }
 
     fun linesFromJson(json: String): List<String> = buildList {
         intField(json, "steps")?.let { add("Steps: $it") }

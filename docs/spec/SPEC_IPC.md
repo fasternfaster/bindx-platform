@@ -59,7 +59,7 @@ flowchart TD
 ### 2.2 Parameter Bags & Asked ≠ Provided Negotiation (`IPC-01.1.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
 *   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_IMAGE.md`](SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 / `ENG-05.2.3` for image bag fields and dial semantics).
 *   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions (`AST-06.1`). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md#gap-ast-01`](SPEC_GAP.md#gap-ast-01).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
 *   **Shield Acknowledgment (`onParamsAcknowledged`):**  
     When execution dials deviate from what the application requested, the daemon invokes:
     ```aidl
@@ -95,6 +95,17 @@ void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     v=1;modality=<MODALITY>;modelId=<ID>;swapFrom=<FROM_ID>;swapTo=<TO_ID>
     ```
     All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. `elapsedMillis` is milliseconds since the request started.
+### 2.3.1 Typed Diffusion Events (`ENG-05.2.1`)
+TEXT_TO_IMAGE turns write nothing on Lane 2 (open, then POSIX EOF). Progress, previews, and the final image are typed oneway callbacks on the same `IInferenceCallback`:
+```aidl
+void onDiffusionProgress(in DiffusionProgress progress); // step (1-based), totalSteps, percent, elapsedMillis
+void onDiffusionPreview(in DiffusionPreview preview);    // step, totalSteps, width, height, mimeType, byte[] bytes (JPEG, <= 256 KB)
+void onImageGenerated(in GeneratedImage image);          // filePath, mimeType, width, height, byteSize, appliedParams, imageFd
+```
+*   **Ordering:** `onImageGenerated` fires once, after the last progress/preview and before `onComplete(stats)`. The worker → daemon hop (`IInferenceWorkerCallback`) uses the same three methods; oneway calls on one binder are serialized, so the order holds end to end.
+*   **File Handoff:** `GeneratedImage.filePath` is the Hub-side path (audit/Inspector, same-UID readers). The daemon attaches `imageFd`, a read-only `ParcelFileDescriptor` of that file, for cross-app clients; the receiver must close it. `imageFd` is null on the internal worker hop.
+*   **SDK Mapping:** `InferenceEvent.DiffusionStep`, `InferenceEvent.PreviewFrame`, `InferenceEvent.ImageReady`. The token-only `prompt()` Flow ignores them and closes `imageFd`.
+
 *   **Invariants & Non-AIDL States:**
     *   Each status code is dispatched at most once per turn.
     *   Regressive phase transitions (e.g., code 3 after 4) are dropped; a later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
@@ -123,7 +134,7 @@ To prevent native runtime context collisions and KV cache corruption across conc
 *   **Centralized FIFO Queue:** All incoming calls to `streamInference()` and auxiliary execution pathways pass through a daemon-level `InferenceDispatcher`. Only one turn occupies the active native engine execution context at any time.
 *   **Importance-Gated Priority:** The dispatcher queries calling application importance via `ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND`. Foreground applications take priority over background workers.
 *   **Clean Preemption (`ERROR_PREEMPTED`):** When an active background turn is running and a foreground app initiates an interactive turn, the dispatcher cleanly preempts the background turn by delivering `IInferenceCallback.onError(BindXError.ERROR_PREEMPTED, "Turn preempted by foreground caller")` (error code 511), terminating its coroutine, resetting native state, and immediately scheduling the foreground caller without blocking Binder threads.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-03) Active implementation divergence (unsynchronized coroutine launches vs. importance-gated FIFO Request Dispatcher) is tracked in [`SPEC_GAP.md#gap-ipc-03`](SPEC_GAP.md#gap-ipc-03).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-03) Active implementation divergence (unsynchronized coroutine launches vs. importance-gated FIFO Request Dispatcher) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-03).
 
 ### 2.8 Authoritative UID & Package Session Namespacing (`IPC-01.8`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-01-8)
 To prevent cross-app session hijacking, uncoordinated namespace collisions, and shared one-shot audit sinkholes:
@@ -131,7 +142,7 @@ To prevent cross-app session hijacking, uncoordinated namespace collisions, and 
     $$\text{CanonicalSessionId} = \text{CallingUid} + \text{":"} + \text{CallingPackage} + \text{":"} + (\text{ClientSessionId.takeIf { isNotBlank } } \text{ or } \text{"ephemeral-" + UUID})$$
 *   **Unforgeable Identity Enforcement:** `callingUid` is resolved authoritatively from `Binder.getCallingUid()` and package identity is verified via `AppAuthenticator.authenticateCaller(callingUid)`. A client application cannot forge or spoof another application's prefix.
 *   **Elimination of the Empty Sinkhole:** Requests submitted without a `sessionId` (or null/blank) are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`) scoped strictly to that calling UID and package, preventing multiple apps or one-shot turns from pooling into a common empty string (`""`) audit record.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md#gap-ipc-05`](SPEC_GAP.md#gap-ipc-05).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 
 ---
 
@@ -165,7 +176,7 @@ To maximize throughput without causing UI stutter, generated `TEXT_LLM` tokens p
 ### 3.3 Outbound Token Streaming Pipe Protocol (`IPC-02.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3)
 Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the POSIX pipe as **pure, unframed payload bytes**:
 
-*   **Pure Data Payload:** The pipe carries solely generated UTF-8 text bytes (or binary preview bytes for image modalities). No in-band tag headers (`0x01`–`0x04`) or trailers are multiplexed into the byte stream.
+*   **Pure Data Payload:** The pipe carries solely generated UTF-8 text bytes. No in-band tag headers (`0x01`–`0x04`), trailers, `<!--bindx:…-->` wire tags, or Base64 images are multiplexed into the byte stream. TEXT_TO_IMAGE turns carry zero bytes; their output is typed Lane 1 events (§ 2.3.1).
 *   **Standard POSIX EOF:** Stream completion is indicated by standard POSIX EOF (`read()` returns `0`) when the write end of the descriptor closes.
 *   **Out-of-Band RPC Termination:** Terminal execution metrics (`promptTokens`, `completionTokens`, `durationMs`, `finishReason`) and error states are dispatched exclusively via Lane 1 AIDL:
     *   `IInferenceCallback.onComplete(InferenceStats stats)` delivers final token counts and timing.
@@ -173,7 +184,7 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
 *   **Kernel Backpressure & 5-Second Write Timeout:** Enforced directly by the ~64 KB Linux pipe buffer. To prevent infinite worker hangs on stalled client UIs, descriptor writes enforce non-blocking polling (`poll()` with `POLLOUT`) with a strict 5-second timeout. If a client stalls beyond 5s, the turn cleanly aborts with `ERROR_TIMEOUT` and engine context is reclaimed.
 *   **Native SIGPIPE Immunity:** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)`. Severed pipes (e.g. client crashed or swiped away) return `-1` with `EPIPE`, enabling clean error delivery and orphaned turn reclamation without triggering process termination (exit code 141).
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (blocking `write()` susceptible to 64 KB deadlock and unhandled `SIGPIPE` killing worker) is tracked in [`SPEC_GAP.md#gap-ipc-04`](SPEC_GAP.md#gap-ipc-04).
+*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (blocking `write()` susceptible to 64 KB deadlock and unhandled `SIGPIPE` killing worker) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-04).
 
 ### 3.4 Verification & Stress Validation
 *   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.
