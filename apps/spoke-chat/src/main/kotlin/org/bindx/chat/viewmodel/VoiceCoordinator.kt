@@ -28,6 +28,18 @@ class VoiceCoordinator(private val context: Context) {
     var isListening by mutableStateOf(false)
         private set
 
+    /** Gboard-style composer dictation (stage-for-review). Not Live Voice overlay. */
+    var isDictating by mutableStateOf(false)
+        private set
+    var isTranscribingDictation by mutableStateOf(false)
+        private set
+
+    /** Elapsed ms while batch/dictation mic is open (for scrubber). */
+    var dictationElapsedMs by mutableStateOf(0L)
+        private set
+
+    var onDictationStaged: ((text: String, wavBytes: ByteArray?) -> Unit)? = null
+
     var audioAssistant: AudioAssistant? = null
         private set
 
@@ -50,8 +62,16 @@ class VoiceCoordinator(private val context: Context) {
             hubClientProvider = hubClientProvider,
             onSpeechResult = { text ->
                 isListening = false
+                stopDictationTicker()
                 userVoiceTranscript = text
-                if (text.isNotBlank()) {
+                if (isDictating || isTranscribingDictation) {
+                    isDictating = false
+                    isTranscribingDictation = false
+                    val wav = audioAssistant?.consumeLastCaptureWav()
+                    if (text.isNotBlank()) {
+                        onDictationStaged?.invoke(text, wav)
+                    }
+                } else if (text.isNotBlank()) {
                     if (showVoiceOverlay) {
                         enterThinkingWithAck()
                     }
@@ -70,6 +90,11 @@ class VoiceCoordinator(private val context: Context) {
             },
             onError = { _ ->
                 isListening = false
+                stopDictationTicker()
+                if (isDictating || isTranscribingDictation) {
+                    isDictating = false
+                    isTranscribingDictation = false
+                }
                 if (showVoiceOverlay) {
                     voiceState = LiveVoiceState.LISTENING
                 }
@@ -88,6 +113,11 @@ class VoiceCoordinator(private val context: Context) {
         }
         audioAssistant?.onTranscribing = {
             isListening = false
+            if (isDictating) {
+                isDictating = false
+                isTranscribingDictation = true
+                stopDictationTicker()
+            }
             if (showVoiceOverlay) {
                 voiceState = LiveVoiceState.THINKING
                 startTranscribeTick()
@@ -102,6 +132,9 @@ class VoiceCoordinator(private val context: Context) {
         }
         audioAssistant?.onSttReady = {
             isListening = true
+            if (isDictating) {
+                startDictationTicker()
+            }
             if (showVoiceOverlay) {
                 voiceState = LiveVoiceState.LISTENING
                 workingHint = ""
@@ -114,7 +147,83 @@ class VoiceCoordinator(private val context: Context) {
     /** Optional host hook (e.g. clear message-level TTS playing id). */
     var onBargeIn: (() -> Unit)? = null
 
-    fun toggleVoiceListening(
+    
+    fun toggleDictation(
+        isHubInstalled: Boolean,
+        hasMicPermission: Boolean,
+        requestPermission: () -> Unit,
+    ) {
+        if (showVoiceOverlay) {
+            // Live Voice owns the mic while the overlay is up.
+            toggleMic()
+            return
+        }
+        if (!isHubInstalled) {
+            Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
+            BindXClient.openInstallPage(context)
+            return
+        }
+        if (!hasMicPermission) {
+            requestPermission()
+            return
+        }
+        when {
+            isDictating || audioAssistant?.isHubSttRecording == true -> {
+                // Stop capture; keep audio so transcription can finish (stage-for-review).
+                audioAssistant?.isContinuousMode = false
+                audioAssistant?.endHubUtterance()
+                isListening = false
+                isDictating = false
+                isTranscribingDictation = true
+                stopDictationTicker()
+            }
+            isTranscribingDictation || audioAssistant?.isHubSttBusy == true -> {
+                // Already finishing — wait.
+                isTranscribingDictation = true
+            }
+            else -> startDictation()
+        }
+    }
+
+    fun startDictation() {
+        // Gboard-style: no overlay, no barge-in, no auto-send.
+        audioAssistant?.isContinuousMode = false
+        isDictating = true
+        isTranscribingDictation = false
+        dictationElapsedMs = 0L
+        userVoiceTranscript = ""
+        syncAuditSessionId()
+        isListening = false
+        audioAssistant?.startListening()
+        // Platform / batch may call onSttReady immediately; streaming waits for load.
+        if (audioAssistant?.isHubSttRecording == true) {
+            isListening = true
+            startDictationTicker()
+        }
+    }
+
+    private var dictationTicker: Runnable? = null
+
+    private fun startDictationTicker() {
+        stopDictationTicker()
+        val started = System.currentTimeMillis() - dictationElapsedMs
+        val tick = object : Runnable {
+            override fun run() {
+                if (!isDictating && audioAssistant?.isHubSttRecording != true) return
+                dictationElapsedMs = (System.currentTimeMillis() - started).coerceAtLeast(0L)
+                mainHandler.postDelayed(this, 200L)
+            }
+        }
+        dictationTicker = tick
+        mainHandler.post(tick)
+    }
+
+    private fun stopDictationTicker() {
+        dictationTicker?.let { mainHandler.removeCallbacks(it) }
+        dictationTicker = null
+    }
+
+fun toggleVoiceListening(
         isHubInstalled: Boolean,
         hasMicPermission: Boolean,
         requestPermission: () -> Unit,

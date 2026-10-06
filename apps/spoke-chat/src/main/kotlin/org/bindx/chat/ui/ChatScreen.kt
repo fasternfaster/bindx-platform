@@ -54,8 +54,7 @@ fun ChatScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
-    var inputText by remember { mutableStateOf("") }
-
+    
     val currentClipboard = LocalClipboardManager.current
     val conversationalClipboard = remember(currentClipboard) {
         ConversationalClipboardManager(currentClipboard)
@@ -140,8 +139,8 @@ fun ChatScreen(
                     },
                     bottomBar = {
                         ChatInputDock(
-                            inputText = inputText,
-                            onInputChange = { inputText = it },
+                            inputText = viewModel.composerText,
+                            onInputChange = { viewModel.updateComposerText(it) },
                             attachments = viewModel.pendingAttachments,
                             onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
                             onAttachImageClick = {
@@ -169,14 +168,19 @@ fun ChatScreen(
                             onMicClick = onMicClick,
                             isGenerating = viewModel.isGenerating,
                             onSendClick = {
-                                val prompt = inputText.trim()
+                                val prompt = viewModel.composerText.trim()
                                 if (prompt.isNotBlank() || viewModel.pendingAttachments.isNotEmpty()) {
-                                    inputText = ""
+                                    viewModel.updateComposerText("")
                                     viewModel.sendMessage(prompt)
                                 }
                             },
                             onStopClick = { viewModel.stopGeneration() },
                             hasLocalVision = viewModel.hasLocalVision,
+                            isDictating = viewModel.isDictating,
+                            isTranscribing = viewModel.isTranscribingDictation,
+                            dictationElapsedMs = viewModel.dictationElapsedMs,
+                            showBatchScrubber = viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
+                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating),
                             modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
                     },

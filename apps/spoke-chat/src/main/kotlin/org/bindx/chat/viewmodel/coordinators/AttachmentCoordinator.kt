@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.BufferedReader
+import java.io.File
 import java.io.InputStreamReader
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.engine.ConversationEngine
@@ -232,6 +233,38 @@ class AttachmentCoordinator(
             return candidates.firstOrNull { !isGuidName(cleanDisplayName(it)) } ?: candidates.firstOrNull()
         }
         return null
+    }
+
+    
+    /** Persist a dictation clip and stage it as a pending audio attachment (SPOKE-07.14). */
+    fun attachDictationWav(wavBytes: ByteArray, displayName: String = "dictation.wav"): AttachmentItem? {
+        if (wavBytes.size <= 44) return null
+        if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+            try {
+                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            return null
+        }
+        return try {
+            val dir = File(filesDir, "dictation").apply { mkdirs() }
+            val file = File(dir, "dictation_${System.currentTimeMillis()}.wav")
+            file.writeBytes(wavBytes)
+            val item = AttachmentItem(
+                name = displayName,
+                mimeType = "audio/wav",
+                uriString = file.toURI().toString(),
+                sizeBytes = file.length(),
+                sourceKind = "dictation",
+                sourceLabel = "Dictation clip",
+            )
+            pendingAttachments.add(item)
+            item
+        } catch (e: Exception) {
+            try {
+                Toast.makeText(context, "Could not save dictation clip: ${e.message}", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            null
+        }
     }
 
     companion object {

@@ -90,7 +90,7 @@ internal class SttCapture(private val context: Context) {
     }
 
     private companion object {
-        /** ~12s of 16-bit/16kHz mono — stays under Binder 1MB after base64. */
-        private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 12
+        /** ~30s of 16-bit/16kHz mono — stays under Binder 1MB after base64. */
+        private const val MAX_STT_PCM_BYTES = 16_000 * 2 * 30
     }
 }

@@ -222,6 +222,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var lowTierBannerMessage: String by mutableStateOf("")
         private set
 
+    /** Composer draft (Gboard-style dictation stages here; Send posts the turn). */
+    var composerText by mutableStateOf("")
+        private set
+
+    /** Include dictation audio with Send when the center model reports audio support. */
+    var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
+        private set
+
+
     // Voice state pass-through - getters, safe
     val showVoiceOverlay: Boolean get() = voiceCoordinator.showVoiceOverlay
     val voiceState: LiveVoiceState get() = voiceCoordinator.voiceState
@@ -230,6 +239,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val aiVoiceTranscript: String get() = voiceCoordinator.aiVoiceTranscript
     val voiceWorkingHint: String get() = voiceCoordinator.workingHint
     val isListening: Boolean get() = voiceCoordinator.isListening
+    val isDictating: Boolean get() = voiceCoordinator.isDictating
+    val isTranscribingDictation: Boolean get() = voiceCoordinator.isTranscribingDictation
+    val dictationElapsedMs: Long get() = voiceCoordinator.dictationElapsedMs
     val audioAssistant get() = voiceCoordinator.audioAssistant
     val ttsPlaybackState get() = voiceCoordinator.ttsPlaybackState
     var ttsPlayingNodeId: String? by mutableStateOf<String?>(null)
@@ -266,6 +278,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
+        wireDictationStaging()
         voiceCoordinator.onBargeIn = {
             voicePlaybackCoordinator.stop()
             ttsPlayingNodeId = null
@@ -286,6 +299,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
+        wireDictationStaging()
     }
 
     fun onResume() {
@@ -443,12 +457,49 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    private fun wireDictationStaging() {
+        voiceCoordinator.onDictationStaged = { staged, wav ->
+            appendComposerDictation(staged)
+            if (wav != null) {
+                attachmentCoordinator.attachDictationWav(wav)
+            }
+        }
+    }
+
     // Voice delegation with privacy
     fun toggleVoiceListening(hasMicPermission: Boolean, requestPermission: () -> Unit) {
         privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
             voiceCoordinator.toggleVoiceListening(isHubInstalled, hasMicPermission, requestPermission)
         }
         showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
+    }
+
+    /** Composer mic: Gboard-style hold-for-review (stages text + clip; no auto-send). */
+    fun toggleDictation(hasMicPermission: Boolean, requestPermission: () -> Unit) {
+        privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
+            voiceCoordinator.toggleDictation(isHubInstalled, hasMicPermission, requestPermission)
+        }
+        showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
+    }
+
+    fun appendComposerDictation(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        composerText = when {
+            composerText.isBlank() -> trimmed
+            composerText.isNotEmpty() && composerText.last().isWhitespace() -> composerText + trimmed
+            else -> composerText + " " + trimmed
+        }
+    }
+
+    fun updateComposerText(value: String) {
+        composerText = value
+    }
+
+    fun updateIncludeDictationAudio(enabled: Boolean) {
+        includeDictationAudio = enabled
+        prefs.edit().putBoolean("include_dictation_audio", enabled).apply()
     }
     fun acceptPrivacyDegradation(dontAskAgain: Boolean) {
         privacyCoordinator.acceptPrivacyDegradation(dontAskAgain) {
@@ -596,6 +647,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.audioAssistant?.stopPlayback()
         voicePlaybackCoordinator.stop()
         ttsPlayingNodeId = null
+        if (!includeDictationAudio) {
+            sessionCoordinator.pendingAttachments.removeAll {
+                it.sourceKind == "dictation" || it.mimeType.startsWith("audio/")
+            }
+        }
         inferenceOrchestrator.sendMessage(
             rawPrompt = rawPrompt,
             pendingAttachments = sessionCoordinator.pendingAttachments,

@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
     private val requestRecordAudioLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
-                viewModel.startVoiceMode()
+                viewModel.toggleDictation(hasMicPermission = true, requestPermission = {})
             } else {
                 Toast.makeText(this, "Microphone permission required for speech dictation", Toast.LENGTH_SHORT).show()
             }
@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("*/*")) }
                     },
                     onMicClick = {
-                        viewModel.toggleVoiceListening(
+                        viewModel.toggleDictation(
                             hasMicPermission =
                                 ContextCompat.checkSelfPermission(
                                     this,

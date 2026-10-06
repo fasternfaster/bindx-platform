@@ -68,6 +68,11 @@ fun ChatInputDock(
     onSendClick: () -> Unit,
     onStopClick: () -> Unit,
     hasLocalVision: Boolean = true,
+    isDictating: Boolean = false,
+    isTranscribing: Boolean = false,
+    /** Batch dictation scrubber: elapsed ms; max 30_000. Null hides scrubber. */
+    dictationElapsedMs: Long? = null,
+    showBatchScrubber: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -132,6 +137,36 @@ fun ChatInputDock(
                         }
                     }
                 }
+            }
+        }
+
+
+        if (showBatchScrubber && (isDictating || isListening) && dictationElapsedMs != null) {
+            val elapsed = dictationElapsedMs.coerceIn(0L, 30_000L)
+            val remainingSec = ((30_000L - elapsed) / 1000L).toInt().coerceAtLeast(0)
+            val progress = (elapsed / 30_000f).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Batch capture", fontSize = 11.sp, color = Color(0xFF90A4AE))
+                    Text("${remainingSec}s left", fontSize = 11.sp, color = Color(0xFFFFB74D))
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = Color(0xFF64B5F6),
+                    trackColor = Color(0xFF333333),
+                )
             }
         }
 
@@ -218,11 +253,17 @@ fun ChatInputDock(
                     value = inputText,
                     onValueChange = onInputChange,
                     placeholder = {
-                        Text(
-                            if (isListening) "Listening..." else "Ask anything...",
-                            fontSize = 14.sp,
-                            color = if (isListening) Color(0xFF81C784) else Color(0xFF757575),
-                        )
+                        val hint = when {
+                            isTranscribing -> "Transcribing..."
+                            isDictating || isListening -> "Recording..."
+                            else -> "Ask anything..."
+                        }
+                        val tint = when {
+                            isTranscribing -> Color(0xFF64B5F6)
+                            isDictating || isListening -> Color(0xFF81C784)
+                            else -> Color(0xFF757575)
+                        }
+                        Text(hint, fontSize = 14.sp, color = tint)
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -250,12 +291,26 @@ fun ChatInputDock(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (isListening) Color(0xFF2E7D32) else Color.Transparent),
+                        .background(
+                            when {
+                                isTranscribing -> Color(0xFF1565C0)
+                                isDictating || isListening -> Color(0xFF2E7D32)
+                                else -> Color.Transparent
+                            },
+                        ),
                 ) {
                     Icon(
-                        if (isListening) Icons.Default.Mic else Icons.Default.MicNone,
-                        contentDescription = "Voice Input",
-                        tint = if (isListening) Color.White else Color(0xFFB0BEC5),
+                        when {
+                            isTranscribing -> Icons.Default.GraphicEq
+                            isDictating || isListening -> Icons.Default.Mic
+                            else -> Icons.Default.MicNone
+                        },
+                        contentDescription = when {
+                            isTranscribing -> "Transcribing"
+                            isDictating || isListening -> "Stop dictation"
+                            else -> "Dictate"
+                        },
+                        tint = if (isDictating || isListening || isTranscribing) Color.White else Color(0xFFB0BEC5),
                         modifier = Modifier.size(20.dp),
                     )
                 }

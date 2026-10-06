@@ -80,6 +80,10 @@ internal class VoiceModeStop(
         try {
             stream.pcmChannel?.close()
         } catch (_: Exception) {}
+        // Batch: hubRecording=false ends the record loop. Platform: request final results.
+        try {
+            platform.finishListening()
+        } catch (_: Exception) {}
     }
 
     /** Leave voice mode and throw away audio that has not been transcribed. */

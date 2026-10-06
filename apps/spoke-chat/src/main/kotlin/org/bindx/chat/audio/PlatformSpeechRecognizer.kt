@@ -366,6 +366,17 @@ internal class PlatformSpeechRecognizer(
         }
     }
 
+    /**
+     * Ask the recognizer for a final result without destroying the instance.
+     * Used by Gboard-style composer dictation stop (SPOKE-07.14).
+     */
+    fun finishListening() {
+        unmuteSystemBeep()
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {}
+    }
+
     /** Drop the live session and restore the system beep. Keeps a pre-warmed recognizer. */
     fun stop() {
         unmuteSystemBeep()

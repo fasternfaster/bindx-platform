@@ -567,7 +567,7 @@ class AudioAssistant(
         /** Energy silence can end utterance even if Silero stays open on noise. */
         internal const val HUB_STT_ENERGY_END_MS = 3200
         internal const val HUB_STT_NO_SPEECH_MS = 8_000
-        internal const val HUB_STT_MAX_MS = 12_000
+        internal const val HUB_STT_MAX_MS = 30_000
         internal const val HUB_STT_SPEECH_RMS = 700.0
     }
 
@@ -778,7 +778,20 @@ class AudioAssistant(
     private fun appendSttPcm(bytes: ByteArray) = sttCapture.append(bytes)
 
     /** Wrap the capture as WAV. Barge preroll is prepended and is not cleared here. */
-    private fun finalizeSttCaptureWav(): ByteArray? = sttCapture.finalizeWav(barge.lastBargeInPreroll)
+    private var lastCaptureWav: ByteArray? = null
+
+    private fun finalizeSttCaptureWav(): ByteArray? {
+        val wav = sttCapture.finalizeWav(barge.lastBargeInPreroll)
+        lastCaptureWav = wav
+        return wav
+    }
+
+    /** Dictation hold-for-review consumes the last captured clip once. */
+    fun consumeLastCaptureWav(): ByteArray? {
+        val wav = lastCaptureWav
+        lastCaptureWav = null
+        return wav
+    }
 
     fun release() {
         releaseVoipSession()
