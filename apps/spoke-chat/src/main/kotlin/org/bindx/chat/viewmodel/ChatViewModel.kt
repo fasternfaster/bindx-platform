@@ -18,6 +18,7 @@ import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
+import org.bindx.chat.data.LiveContextTokenThrottle
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -91,14 +92,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 InferenceOrchestrator.readTtsStreamOverrideStatic(application, sp)
             },
             prefs = prefs,
-            onDisplayRefresh = { sessionCoordinator.refreshDisplayMessages() },
+            onDisplayRefresh = { onInferenceDisplayRefresh() },
             onSessionSave = { sessionCoordinator.saveCurrentSession() },
             onGenerationStateChanged = { generating: Boolean ->
-                isGenerating = generating
-                if (!generating) {
-                    activeInferenceModality = null
-                    hubParkingStatus = null
-                }
+                onInferenceGenerationStateChanged(generating)
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
@@ -187,6 +184,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var isGenerating: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * Live used-token count for the context speedometer (SPOKE-02.3).
+     * Updated on a ~150ms throttle while tokens stream; snapped to
+     * [ConversationTree.calculateActiveTokens] at turn end / session switch.
+     */
+    var liveContextTokens: Int by mutableStateOf(0)
+        private set
+
+    private val liveContextThrottle = LiveContextTokenThrottle(minIntervalMs = 150L)
+
     /** Hub modality code for the in-flight turn (TEXT_LLM / TEXT_TO_IMAGE / VISION); drives parking chrome. */
     var activeInferenceModality: String? by mutableStateOf(null)
         private set
@@ -259,6 +266,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             stopGeneration()
         }
         checkHubInstallationAndConnect()
+        snapLiveContextTokens()
     }
 
     private fun onHubClientReadyInternal(client: BindXClient) {
@@ -348,14 +356,56 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Session delegation
-    fun startNewChat() = sessionCoordinator.startNewChat()
-    fun loadSession(sessionId: String) = sessionCoordinator.loadSession(sessionId)
+    fun startNewChat() {
+        sessionCoordinator.startNewChat()
+        snapLiveContextTokens()
+    }
+    fun loadSession(sessionId: String) {
+        sessionCoordinator.loadSession(sessionId)
+        snapLiveContextTokens()
+    }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
     fun copySessionText(sessionId: String, context: Context) = sessionCoordinator.copySessionText(sessionId)
-    fun selectBranch(parentId: String?, branchIndex: Int) = sessionCoordinator.selectBranch(parentId, branchIndex)
+    fun selectBranch(parentId: String?, branchIndex: Int) {
+        sessionCoordinator.selectBranch(parentId, branchIndex)
+        snapLiveContextTokens()
+    }
     fun refreshDisplayMessages() = sessionCoordinator.refreshDisplayMessages()
-    fun compressActiveContext() = sessionCoordinator.compressActiveContext()
+    fun compressActiveContext() {
+        sessionCoordinator.compressActiveContext()
+        snapLiveContextTokens()
+    }
+
+    /** Display refresh during inference: update transcript + throttled live gauge. */
+    private fun onInferenceDisplayRefresh() {
+        sessionCoordinator.refreshDisplayMessages()
+        publishLiveContextTokens(force = false)
+    }
+
+    private fun onInferenceGenerationStateChanged(generating: Boolean) {
+        isGenerating = generating
+        if (!generating) {
+            activeInferenceModality = null
+            hubParkingStatus = null
+            snapLiveContextTokens()
+        } else {
+            // Baseline at stream start so the gauge does not lag the first tokens.
+            snapLiveContextTokens()
+        }
+    }
+
+    private fun publishLiveContextTokens(force: Boolean) {
+        val estimate = sessionCoordinator.conversationTree.calculateActiveTokens()
+        val changed = if (force) liveContextThrottle.snap(estimate) else liveContextThrottle.consider(estimate)
+        if (changed) {
+            liveContextTokens = liveContextThrottle.published
+        }
+    }
+
+    private fun snapLiveContextTokens() {
+        publishLiveContextTokens(force = true)
+    }
 
     // Attachments - force lazy init
     fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
@@ -502,10 +552,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (needsSave) {
             sessionCoordinator.refreshDisplayMessages()
             sessionCoordinator.saveCurrentSession()
+            snapLiveContextTokens()
         } else {
             // Even if no generating nodes, ensure we save partial response
             // This fixes inspector not logging stopped generations
             sessionCoordinator.saveCurrentSession()
+            snapLiveContextTokens()
         }
         // Also stop voice if active
         voiceCoordinator.voiceState.let {
@@ -579,7 +631,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             currentModelName = hubCoordinator.currentModelName,
             availableModels = hubCoordinator.availableModels,
             customSystemPrompt = promptCoordinator.effectiveSystemPromptForRequest(),
-            onDisplayRefresh = { sessionCoordinator.refreshDisplayMessages() },
+            onDisplayRefresh = { onInferenceDisplayRefresh() },
             onVoiceTranscriptUpdated = { text: String -> if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text },
             onInferenceCompleted = { _, _: String ->
                 sessionCoordinator.saveCurrentSession()
@@ -595,11 +647,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
             onGenerationStateChanged = { generating: Boolean ->
-                isGenerating = generating
-                if (!generating) {
-                    activeInferenceModality = null
-                    hubParkingStatus = null
-                }
+                onInferenceGenerationStateChanged(generating)
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
@@ -629,7 +677,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             currentModelName = hubCoordinator.currentModelName,
             availableModels = hubCoordinator.availableModels,
             customSystemPrompt = promptCoordinator.effectiveSystemPromptForRequest(),
-            onDisplayRefresh = { sessionCoordinator.refreshDisplayMessages() },
+            onDisplayRefresh = { onInferenceDisplayRefresh() },
             onVoiceTranscriptUpdated = { text: String -> if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text },
             onInferenceCompleted = { _, _: String -> sessionCoordinator.saveCurrentSession() },
             onInferenceRetrying = { _, _, message: String ->
@@ -643,11 +691,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
             onGenerationStateChanged = { generating: Boolean ->
-                isGenerating = generating
-                if (!generating) {
-                    activeInferenceModality = null
-                    hubParkingStatus = null
-                }
+                onInferenceGenerationStateChanged(generating)
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },

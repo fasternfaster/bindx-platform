@@ -104,7 +104,7 @@ fun ChatScreen(
                             isHubInstalled = viewModel.isHubInstalled,
                             availableModelsCount = viewModel.availableModels.size,
                             isHubConnected = viewModel.hubClient != null,
-                            usedTokens = viewModel.conversationTree.calculateActiveTokens(),
+                            usedTokens = viewModel.liveContextTokens,
                             maxContextTokens = viewModel.selectedTextModel?.contextWindow?.takeIf { it > 0 } ?: 2048,
                             isLoadingModels = viewModel.isLoadingModels,
                             parkingSlots = rememberSpokeParkingSlots(
@@ -524,7 +524,7 @@ fun ChatScreen(
                         onInterruptPlayback = { viewModel.interruptVoicePlayback() },
                         modelName = viewModel.currentModelName,
                         isConnected = viewModel.hubClient != null,
-                        contextUsedTokens = viewModel.conversationTree.calculateActiveTokens(),
+                        contextUsedTokens = viewModel.liveContextTokens,
                         contextMaxTokens = 2048,
                         onAttachCamera = onTakePhotoClick,
                         onAttachDocument = onAttachFileClick,
