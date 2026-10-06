@@ -79,21 +79,22 @@ internal fun ConversationInspectorTranscriptPane(
     val sessionHeaderLabel =
         "Session: ${session.sessionTitle} (ID: ${session.sessionId.take(8)}, ${formatDateTime(session.startTimestamp)})"
 
-    val textTurnKeys = remember(displayTurns) {
-        displayTurns.mapIndexedNotNull { idx, turn ->
-            (turn as? ChatDisplayTurn.TextTurn)?.let { idx to it.log.id }
+    // Focus keys cover TextTurn AND VoiceTurn. Previously only TextTurn ids were tracked, so
+    // orphan TTS/STT VoiceTurns (e.g. "BindX neural speech synthesis is operational") could never
+    // bind the bottom metrics dock — metrics only appeared inside Voice-filter details.
+    val focusKeys = remember(displayTurns) {
+        displayTurns.mapIndexed { idx, turn -> turnFocusKey(turn, idx) }
+    }
+    var focusedKey by remember(session.sessionId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusKeys) {
+        if (focusedKey == null || focusKeys.none { it == focusedKey }) {
+            focusedKey = focusKeys.lastOrNull()
         }
     }
-    var focusedLogId by remember(session.sessionId) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(textTurnKeys) {
-        if (focusedLogId == null || textTurnKeys.none { it.second == focusedLogId }) {
-            focusedLogId = textTurnKeys.lastOrNull()?.second
-        }
-    }
-    val focusedTurn = remember(displayTurns, focusedLogId) {
-        displayTurns.filterIsInstance<ChatDisplayTurn.TextTurn>()
-            .firstOrNull { it.log.id == focusedLogId }
-            ?: displayTurns.filterIsInstance<ChatDisplayTurn.TextTurn>().lastOrNull()
+    val focusedTurn = remember(displayTurns, focusedKey) {
+        displayTurns.withIndex().firstOrNull { (idx, turn) ->
+            turnFocusKey(turn, idx) == focusedKey
+        }?.value ?: displayTurns.lastOrNull()
     }
 
     val listState = rememberLazyListState()
@@ -211,14 +212,10 @@ internal fun ConversationInspectorTranscriptPane(
                     ) {
                         itemsIndexed(
                             items = displayTurns,
-                            key = { index, turn ->
-                                when (turn) {
-                                    is ChatDisplayTurn.TextTurn -> "t-${turn.log.id}"
-                                    is ChatDisplayTurn.VoiceTurn ->
-                                        "v-${turn.chunks.firstOrNull()?.id ?: index}"
-                                }
-                            },
+                            key = { index, turn -> turnFocusKey(turn, index) },
                         ) { turnIdx, turn ->
+                            val turnKey = turnFocusKey(turn, turnIdx)
+                            val isFocused = turnKey == (focusedKey ?: focusKeys.lastOrNull())
                             when (turn) {
                                 is ChatDisplayTurn.TextTurn -> {
                                     val prevTurn =
@@ -230,7 +227,6 @@ internal fun ConversationInspectorTranscriptPane(
                                     val isSameSystem = prevTurn != null &&
                                         !turn.log.systemPrompt.isNullOrBlank() &&
                                         turn.log.systemPrompt == prevTurn.log.systemPrompt
-                                    val isFocused = turn.log.id == focusedTurn?.log?.id
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
                                         color = Color.Transparent,
@@ -241,7 +237,7 @@ internal fun ConversationInspectorTranscriptPane(
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { focusedLogId = turn.log.id },
+                                            .clickable { focusedKey = turnKey },
                                     ) {
                                         NormalChatTurnItem(
                                             log = turn.log,
@@ -260,12 +256,25 @@ internal fun ConversationInspectorTranscriptPane(
                                 }
 
                                 is ChatDisplayTurn.VoiceTurn -> {
-                                    CompactVoiceTurnItem(
-                                        chunks = turn.chunks,
-                                        showVoiceDetails = showVoiceDetails,
-                                        sessionId = session.sessionId,
-                                        sessionHeader = sessionHeaderLabel,
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color.Transparent,
+                                        border = if (isFocused) {
+                                            BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { focusedKey = turnKey },
+                                    ) {
+                                        CompactVoiceTurnItem(
+                                            chunks = turn.chunks,
+                                            showVoiceDetails = showVoiceDetails,
+                                            sessionId = session.sessionId,
+                                            sessionHeader = sessionHeaderLabel,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -280,7 +289,7 @@ internal fun ConversationInspectorTranscriptPane(
 }
 
 @Composable
-private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn.TextTurn?) {
+private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn?) {
     val auditActions = LocalInspectorAuditActions.current
     Surface(
         color = Color(0xFF121922),
@@ -303,9 +312,8 @@ private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn.TextTurn?) {
                     modifier = Modifier.weight(1f),
                 )
             } else {
-                val log = focusedTurn.log
-                val metrics = remember(log.id, log.appliedParamsJson, log.durationMs, log.completionTokens) {
-                    formatTurnDockMetrics(log)
+                val metrics = remember(focusedTurn) {
+                    formatDisplayTurnDockMetrics(focusedTurn)
                 }
                 Text(
                     text = metrics,
@@ -316,20 +324,61 @@ private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn.TextTurn?) {
                     modifier = Modifier.weight(1f),
                 )
                 if (auditActions != null) {
+                    val deleteLogs = remember(focusedTurn) { logsForDisplayTurn(focusedTurn) }
                     InspectorDeleteButton(
                         contentDescription = "Delete this message from Inspector",
                         confirmTitle = "Delete message?",
                         confirmText = "Removes this turn (prompt, response and attached voice/image files) from BindX Inspector history. Spoke apps keep their own copies.",
-                        onConfirm = {
-                            auditActions.deleteLogs(
-                                listOf(log) + focusedTurn.ttsChunks + listOfNotNull(focusedTurn.precedingStt),
-                            )
-                        },
+                        onConfirm = { auditActions.deleteLogs(deleteLogs) },
                         buttonSize = 28.dp,
                         iconSize = 16.dp,
                     )
                 }
             }
+        }
+    }
+}
+
+internal fun turnFocusKey(turn: ChatDisplayTurn, index: Int): String =
+    when (turn) {
+        is ChatDisplayTurn.TextTurn -> "t-${turn.log.id}"
+        is ChatDisplayTurn.VoiceTurn ->
+            "v-${turn.chunks.firstOrNull()?.id ?: index}"
+    }
+
+internal fun logsForDisplayTurn(turn: ChatDisplayTurn): List<InferenceAuditLog> =
+    when (turn) {
+        is ChatDisplayTurn.TextTurn ->
+            listOf(turn.log) + turn.ttsChunks + listOfNotNull(turn.precedingStt)
+        is ChatDisplayTurn.VoiceTurn -> turn.chunks
+    }
+
+internal fun formatDisplayTurnDockMetrics(turn: ChatDisplayTurn): String =
+    when (turn) {
+        is ChatDisplayTurn.TextTurn -> formatTurnDockMetrics(turn.log)
+        is ChatDisplayTurn.VoiceTurn -> formatVoiceTurnDockMetrics(turn.chunks)
+    }
+
+/** Aggregate common gen-time / t/s metrics for orphan TTS/STT VoiceTurns. */
+internal fun formatVoiceTurnDockMetrics(chunks: List<InferenceAuditLog>): String {
+    if (chunks.isEmpty()) return "Gen 0ms"
+    if (chunks.size == 1) return formatTurnDockMetrics(chunks.first())
+    val totalMs = chunks.sumOf { it.durationMs }
+    val totalCompletion = chunks.sumOf { it.completionTokens }
+    val totalPrompt = chunks.sumOf { it.promptTokens }
+    val isTts = chunks.first().modality.trim().equals("TTS", ignoreCase = true)
+    val tokensPerSec = if (totalMs > 0 && totalCompletion > 0) {
+        String.format(Locale.US, "%.1f t/s", (totalCompletion * 1000f) / totalMs)
+    } else {
+        null
+    }
+    return buildString {
+        append("Gen ${totalMs}ms")
+        if (tokensPerSec != null) append(" · ⚡$tokensPerSec")
+        if (isTts) {
+            append(" · ${chunks.size} chunks · $totalPrompt in / $totalCompletion out")
+        } else {
+            append(" · $totalPrompt in / $totalCompletion out")
         }
     }
 }

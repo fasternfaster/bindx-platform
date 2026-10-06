@@ -253,6 +253,92 @@ class InspectorUtilsTest {
         assertEquals(listOf("Alpha", "Bravo", "Charlie"), sortAppRollups(input, AppSessionsSort.TokenCount).map { it.appName })
     }
 
+    @Test
+    fun `turnFocusKey distinguishes TextTurn and VoiceTurn`() {
+        val textLog = org.bindx.runtime.data.db.InferenceAuditLog(
+            id = 42L,
+            requestId = "req-focus-t",
+            sessionId = "s-focus",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TEXT_LLM",
+            promptText = "hi",
+            responseText = "hello",
+            promptTokens = 1,
+            completionTokens = 2,
+            routeUsed = "Local Qwen",
+            durationMs = 100L,
+            timestamp = 1L,
+        )
+        val ttsLog = org.bindx.runtime.data.db.InferenceAuditLog(
+            id = 99L,
+            requestId = "req-focus-v",
+            sessionId = "s-focus",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TTS",
+            promptText = "BindX neural speech synthesis is operational",
+            responseText = null,
+            promptTokens = 8,
+            completionTokens = 8,
+            routeUsed = "Local Piper",
+            durationMs = 320L,
+            timestamp = 2L,
+        )
+        val textTurn = ChatDisplayTurn.TextTurn(textLog)
+        val voiceTurn = ChatDisplayTurn.VoiceTurn(listOf(ttsLog))
+        assertEquals("t-42", turnFocusKey(textTurn, 0))
+        assertEquals("v-99", turnFocusKey(voiceTurn, 1))
+    }
+
+    @Test
+    fun `formatDisplayTurnDockMetrics binds VoiceTurn gen time and throughput`() {
+        val ttsLog = org.bindx.runtime.data.db.InferenceAuditLog(
+            id = 7L,
+            requestId = "req-dock-v",
+            sessionId = "s-dock",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TTS",
+            promptText = "BindX neural speech synthesis is operational",
+            responseText = null,
+            promptTokens = 8,
+            completionTokens = 16,
+            routeUsed = "Local Piper",
+            durationMs = 400L,
+            timestamp = 5L,
+        )
+        val voiceTurn = ChatDisplayTurn.VoiceTurn(listOf(ttsLog))
+        val metrics = formatDisplayTurnDockMetrics(voiceTurn)
+        assertTrue(metrics.contains("Gen 400ms"))
+        assertTrue(metrics.contains("40.0 t/s"))
+        assertTrue(metrics.contains("8 in / 16 out"))
+    }
+
+    @Test
+    fun `formatVoiceTurnDockMetrics aggregates multi-chunk TTS`() {
+        fun chunk(id: Long, ms: Long, outTok: Int) = org.bindx.runtime.data.db.InferenceAuditLog(
+            id = id,
+            requestId = "req-c-$id",
+            sessionId = "s-chunks",
+            packageName = "org.bindx.chat",
+            appName = "Spoke Chat",
+            modality = "TTS",
+            promptText = "chunk $id",
+            responseText = null,
+            promptTokens = 3,
+            completionTokens = outTok,
+            routeUsed = "Local Piper",
+            durationMs = ms,
+            timestamp = id,
+        )
+        val metrics = formatVoiceTurnDockMetrics(listOf(chunk(1, 100, 10), chunk(2, 300, 30)))
+        assertTrue(metrics.contains("Gen 400ms"))
+        assertTrue(metrics.contains("100.0 t/s"))
+        assertTrue(metrics.contains("2 chunks"))
+        assertTrue(metrics.contains("6 in / 40 out"))
+    }
+
 }
 
 
