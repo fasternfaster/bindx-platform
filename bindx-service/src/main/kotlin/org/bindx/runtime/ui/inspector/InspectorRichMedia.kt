@@ -159,6 +159,15 @@ fun InspectorRichMediaContent(
             var detailsExpanded by remember(imageUrl) { mutableStateOf(false) }
             val globalCollapsed = LocalInspectorImagesCollapsed.current
             var imageCollapsed by remember(imageUrl, globalCollapsed) { mutableStateOf(globalCollapsed) }
+            // SPOKE-03.9: when callers omit detailLines (e.g. user attachment), still expose Info
+            // with file/URI metadata so Inspector matches Spoke Chat's details affordance.
+            val effectiveDetailLines = remember(detailLines, imageUrl, imageSpecs) {
+                if (detailLines.isNotEmpty()) {
+                    detailLines
+                } else {
+                    inspectorAttachmentDetailLines(imageUrl, imageSpecs)
+                }
+            }
             if (imageCollapsed) {
                 DisableSelection {
                     Row(
@@ -244,6 +253,9 @@ fun InspectorRichMediaContent(
                             )
                         }
 
+                        // SPOKE-03.9 parity with Spoke Chat: Info + copy + download.
+                        // Collapse keeps the chevron (Inspector-only). No eye/fullscreen icon ?
+                        // tapping the picture already opens fullscreen (same as Spoke).
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -259,7 +271,7 @@ fun InspectorRichMediaContent(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            if (detailLines.isNotEmpty()) {
+                            if (effectiveDetailLines.isNotEmpty()) {
                                 IconButton(
                                     onClick = { detailsExpanded = !detailsExpanded },
                                     modifier = Modifier.size(26.dp),
@@ -267,24 +279,12 @@ fun InspectorRichMediaContent(
                                     Icon(
                                         Icons.Default.Info,
                                         contentDescription = "Image details",
-                                        tint = Color(0xFFCE93D8),
+                                        tint = Color(0xFF80D8FF),
                                         modifier = Modifier.size(15.dp),
                                     )
                                 }
                             }
                             if (bitmap != null) {
-                                IconButton(
-                                    onClick = { openFullscreen() },
-                                    modifier = Modifier.size(26.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Visibility,
-                                        contentDescription = "View Fullscreen",
-                                        tint = Color(0xFF80D8FF),
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-
                                 IconButton(
                                     onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
                                     modifier = Modifier.size(26.dp),
@@ -311,7 +311,7 @@ fun InspectorRichMediaContent(
                             }
                         }
                     }
-                    AnimatedVisibility(visible = detailsExpanded && detailLines.isNotEmpty()) {
+                    AnimatedVisibility(visible = detailsExpanded && effectiveDetailLines.isNotEmpty()) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -324,7 +324,7 @@ fun InspectorRichMediaContent(
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color(0xFFCE93D8),
                             )
-                            for (line in detailLines) {
+                            for (line in effectiveDetailLines) {
                                 Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
                             }
                         }
@@ -357,5 +357,36 @@ fun InspectorRichMediaContent(
         baseTextColor = baseTextColor,
         fontSize = 12.sp,
         tagText = ::tagContent,
+    )
+}
+
+
+/**
+ * Fallback SPOKE-03.9 detail lines for Inspector image panels when typed diffusion /
+ * upload metadata was not passed in (common for user-attached audit images).
+ */
+internal fun inspectorAttachmentDetailLines(
+    imageUrl: String,
+    imageSpecs: String,
+): List<String> {
+    if (imageUrl.startsWith("data:image/")) {
+        return listOfNotNull(
+            imageSpecs.takeIf { it.isNotBlank() }?.let { "Specs: $it" },
+            "Source: inline data URI",
+        )
+    }
+    val pathStr = imageUrl.removePrefix("file://")
+    val cleanPath =
+        if (pathStr.startsWith("/") && pathStr.length > 2 && pathStr[2] == ':') {
+            pathStr.substring(1)
+        } else {
+            pathStr
+        }
+    val file = File(cleanPath)
+    val name = file.name.takeIf { it.isNotBlank() && it != "." && it != ".." }
+    return listOfNotNull(
+        name?.let { "File: $it" },
+        imageSpecs.takeIf { it.isNotBlank() }?.let { "Specs: $it" },
+        imageUrl.takeIf { it.isNotBlank() }?.let { "URI: $it" },
     )
 }

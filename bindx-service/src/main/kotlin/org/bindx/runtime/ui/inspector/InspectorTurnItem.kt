@@ -248,6 +248,12 @@ fun NormalChatTurnItem(
                         speakerLabel = "User",
                         sessionId = sessionId,
                         sessionHeader = sessionHeader,
+                        // SPOKE-03.9: attachment metadata for Info (i); RichMedia also falls back from URL.
+                        detailLines = if (hasAttachedImage) {
+                            inspectorAttachmentDetailLines(log.attachmentUri.orEmpty(), "")
+                        } else {
+                            emptyList()
+                        },
                     )
                     // User-turn STT: always attach chrome when coalesce found a preceding STT row.
                     // Speak bar when mic WAV exists; otherwise show retention hint (Keep user voice).
@@ -465,7 +471,7 @@ fun NormalChatTurnItem(
                         sessionId = sessionId,
                         sessionHeader = sessionHeader,
                         durationMs = log.durationMs,
-                        detailLines = if (isImageTurn) appliedImage?.toDisplayLines().orEmpty() else emptyList(),
+                        detailLines = appliedImage?.toDisplayLines().orEmpty(),
                     )
                 }
 
