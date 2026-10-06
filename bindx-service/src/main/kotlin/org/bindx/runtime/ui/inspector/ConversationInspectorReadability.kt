@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -43,6 +44,8 @@ internal fun InspectorReadabilityFilters(
     onHideNonTurnSttChange: (Boolean) -> Unit,
     showRawTokens: Boolean = false,
     onShowRawTokensChange: (Boolean) -> Unit = {},
+    showImages: Boolean = true,
+    onShowImagesChange: (Boolean) -> Unit = {},
 ) {
     Text(
         text = "Filters — colorful = shown; tap to toggle Think, System, Voice, Raw tokens, or Silence",
@@ -157,6 +160,26 @@ internal fun InspectorReadabilityFilters(
                 selectedLeadingIconColor = Color(0xFFFFB74D),
             ),
         )
+        FilterChip(
+            selected = showImages,
+            onClick = { onShowImagesChange(!showImages) },
+            label = { Text("Images", fontSize = 10.sp, maxLines = 1) },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Image,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+                containerColor = Color(0xFF121922),
+                labelColor = Color(0xFF90A4AE),
+                iconColor = Color(0xFF90A4AE),
+                selectedContainerColor = Color(0xFF241B2B),
+                selectedLabelColor = Color(0xFFCE93D8),
+                selectedLeadingIconColor = Color(0xFFCE93D8),
+            ),
+        )
     }
 }
 
@@ -185,6 +208,7 @@ internal fun InspectorSessionTurnList(
     hideVoiceModalities: Boolean,
     hideNonTurnStt: Boolean,
     showRawTokens: Boolean = false,
+    showImages: Boolean = true,
     spacedBy: Dp = 10.dp,
 ) {
     // Always coalesce with voice attachment; Voice chip toggles details only.
@@ -201,6 +225,7 @@ internal fun InspectorSessionTurnList(
             modifier = Modifier.padding(vertical = 4.dp),
         )
     } else {
+        CompositionLocalProvider(LocalInspectorImagesCollapsed provides !showImages) {
         Column(verticalArrangement = Arrangement.spacedBy(spacedBy)) {
             for ((turnIdx, turn) in displayTurns.withIndex()) {
                 when (turn) {
@@ -233,6 +258,7 @@ internal fun InspectorSessionTurnList(
                     }
                 }
             }
+        }
         }
     }
 }

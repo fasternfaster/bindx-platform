@@ -48,6 +48,9 @@ import java.io.FileOutputStream
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+/** True when the Inspector `Images` filter chip is off: images render as compact thumbnail bars (SPOKE-03.2.2). */
+val LocalInspectorImagesCollapsed = compositionLocalOf { false }
+
 @Composable
 fun InspectorRichMediaContent(
     text: String,
@@ -149,7 +152,46 @@ fun InspectorRichMediaContent(
             }
 
             var detailsExpanded by remember(imageUrl) { mutableStateOf(false) }
-            DisableSelection {
+            val globalCollapsed = LocalInspectorImagesCollapsed.current
+            var imageCollapsed by remember(imageUrl, globalCollapsed) { mutableStateOf(globalCollapsed) }
+            if (imageCollapsed) {
+                DisableSelection {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF151B22))
+                                .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(6.dp))
+                                .clickable(enabled = bitmap != null) { openFullscreen() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap = bitmap!!.asImageBitmap(),
+                                    contentDescription = altText.ifBlank { "Generated Image" },
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { imageCollapsed = false },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Expand image",
+                                tint = Color(0xFFB0BEC5),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            } else DisableSelection {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -161,7 +203,7 @@ fun InspectorRichMediaContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(240.dp)
+                            .height(if (imageCollapsed) 56.dp else 240.dp)
                             .clip(RoundedCornerShape(6.dp))
                             .background(Color(0xFF151B22))
                             .clickable(enabled = bitmap != null) { openFullscreen() },
@@ -201,6 +243,17 @@ fun InspectorRichMediaContent(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            IconButton(
+                                onClick = { imageCollapsed = !imageCollapsed },
+                                modifier = Modifier.size(26.dp),
+                            ) {
+                                Icon(
+                                    if (imageCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                    contentDescription = if (imageCollapsed) "Expand image" else "Collapse image",
+                                    tint = Color(0xFFB0BEC5),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                             if (detailLines.isNotEmpty()) {
                                 IconButton(
                                     onClick = { detailsExpanded = !detailsExpanded },

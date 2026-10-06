@@ -72,7 +72,7 @@ The deepest inspection level displays full multi-modal conversation turns:
     *   **Think Chip (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
     *   **System Chip (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
     *   **Voice Chip (`#81C784`):** Default **OFF** (hides timing panels and model tags; playback/speak controls remain visible). **ON** expands full spoken chunks, WAV file paths, and chunk durations.
-    *   **Images Chip (`#CE93D8` / `SPOKE-03.2.2` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-2-2)):** Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.
+    *   **Images Chip (`#CE93D8` / `SPOKE-03.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-2)):** Toggles visibility of inline generated and attached images. When collapsed, renders a compact thumbnail or single-line badge with tap-to-expand chevron, preventing large images from dominating vertical transcript scroll.
 *   **Permanent Playback Controls:** Play, pause, and restart controls for attached audio are never hidden by filter chips.
 *   **Session System Prompt Deduplication (`SPOKE-03.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) When consecutive turns within an audited session share an unchanged system prompt, the system instructions chip is suppressed on subsequent turns to reduce visual clutter.
 
