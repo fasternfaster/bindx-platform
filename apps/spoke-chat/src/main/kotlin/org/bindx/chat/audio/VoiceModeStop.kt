@@ -42,6 +42,8 @@ internal class VoiceModeStop(
         fun clearNomination()
         fun onPartial(text: String)
         fun onResult(text: String)
+        /** Snapshot buffered PCM into lastCaptureWav for dictation clip staging. */
+        fun finalizeCapture(): ByteArray? = null
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -73,6 +75,10 @@ internal class VoiceModeStop(
     fun endUtterance() {
         host.discarded = false
         host.recording = false
+        // Snapshot clip before closing the stream so dictation can attach dictation.wav.
+        try {
+            host.finalizeCapture()
+        } catch (_: Exception) {}
         // Streaming Lane 4: close PCM so Sherpa can emit Final (do not cancel collect).
         try {
             voip.current?.onPcmCaptured = null

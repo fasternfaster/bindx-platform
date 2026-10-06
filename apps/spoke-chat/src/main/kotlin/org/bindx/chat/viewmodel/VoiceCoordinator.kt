@@ -39,6 +39,8 @@ class VoiceCoordinator(private val context: Context) {
         private set
 
     var onDictationStaged: ((text: String, wavBytes: ByteArray?) -> Unit)? = null
+    /** Live partial while dictating (composer preview). */
+    var onDictationPartial: ((text: String) -> Unit)? = null
 
     var audioAssistant: AudioAssistant? = null
         private set
@@ -54,6 +56,7 @@ class VoiceCoordinator(private val context: Context) {
         sessionIdProvider: (() -> String?)? = null,
         hubSttEnabled: () -> Boolean = { true },
         hubSttMode: () -> HubSttMode = { HubSttMode.NONE },
+        preferredSttModelId: () -> String? = { null },
         onPromptCaptured: (String) -> Unit,
     ) {
         this.sessionIdProvider = sessionIdProvider
@@ -67,6 +70,7 @@ class VoiceCoordinator(private val context: Context) {
                 if (isDictating || isTranscribingDictation) {
                     isDictating = false
                     isTranscribingDictation = false
+                    audioAssistant?.autoEndpointOnSilence = { true }
                     val wav = audioAssistant?.consumeLastCaptureWav()
                     if (text.isNotBlank()) {
                         onDictationStaged?.invoke(text, wav)
@@ -84,6 +88,9 @@ class VoiceCoordinator(private val context: Context) {
                     aiVoiceTranscript = ""
                 }
                 userVoiceTranscript = partial
+                if ((isDictating || isTranscribingDictation) && partial.isNotBlank()) {
+                    onDictationPartial?.invoke(partial)
+                }
             },
             onRmsChanged = { rmsdB ->
                 rmsLevel = (rmsdB + 2f).coerceIn(0f, 10f)
@@ -94,6 +101,7 @@ class VoiceCoordinator(private val context: Context) {
                 if (isDictating || isTranscribingDictation) {
                     isDictating = false
                     isTranscribingDictation = false
+                    audioAssistant?.autoEndpointOnSilence = { true }
                 }
                 if (showVoiceOverlay) {
                     voiceState = LiveVoiceState.LISTENING
@@ -142,6 +150,9 @@ class VoiceCoordinator(private val context: Context) {
         }
         audioAssistant?.preferHubStt = hubSttEnabled
         audioAssistant?.preferHubSttMode = hubSttMode
+        audioAssistant?.preferredSttModelId = {
+            preferredSttModelId()?.takeUnless { it.isBlank() || it.startsWith("platform:") }
+        }
     }
 
     /** Optional host hook (e.g. clear message-level TTS playing id). */
@@ -188,6 +199,8 @@ class VoiceCoordinator(private val context: Context) {
     fun startDictation() {
         // Gboard-style: no overlay, no barge-in, no auto-send.
         audioAssistant?.isContinuousMode = false
+        // VAD gates chunk send only — mic stays open until user taps stop.
+        audioAssistant?.autoEndpointOnSilence = { false }
         isDictating = true
         isTranscribingDictation = false
         dictationElapsedMs = 0L

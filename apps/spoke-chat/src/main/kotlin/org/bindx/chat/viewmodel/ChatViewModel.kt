@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -223,7 +225,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /** Composer draft (Gboard-style dictation stages here; Send posts the turn). */
-    var composerText by mutableStateOf("")
+    var composerField by mutableStateOf(TextFieldValue(""))
+    val composerText: String get() = composerField.text
+    /** Snapshot of composer text when the current dictation press started (for live partials). */
+    private var dictationBaseText: String? = null
         private set
 
     /** Include dictation audio with Send when the center model reports audio support. */
@@ -275,6 +280,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
+            preferredSttModelId = { selectedSttModelId },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -296,6 +302,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sessionIdProvider = { sessionCoordinator.conversationTree.sessionId },
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
+            preferredSttModelId = { selectedSttModelId },
         ) { capturedText: String ->
             sendMessage(capturedText)
         }
@@ -460,11 +467,30 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun wireDictationStaging() {
         voiceCoordinator.onDictationStaged = { staged, wav ->
+            // Uses dictationBaseText so live partials are replaced (not double-appended).
             appendComposerDictation(staged)
             if (wav != null) {
                 attachmentCoordinator.attachDictationWav(wav)
             }
         }
+        voiceCoordinator.onDictationPartial = { partial ->
+            val base = dictationBaseText ?: composerText.also { dictationBaseText = it }
+            setComposerAtEnd(mergeDictation(base, partial))
+        }
+    }
+
+    private fun mergeDictation(base: String, addition: String): String {
+        val trimmed = addition.trim()
+        if (trimmed.isEmpty()) return base
+        return when {
+            base.isBlank() -> trimmed
+            base.isNotEmpty() && base.last().isWhitespace() -> base + trimmed
+            else -> base + " " + trimmed
+        }
+    }
+
+    private fun setComposerAtEnd(text: String) {
+        composerField = TextFieldValue(text, selection = TextRange(text.length))
     }
 
     // Voice delegation with privacy
@@ -477,6 +503,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Composer mic: Gboard-style hold-for-review (stages text + clip; no auto-send). */
     fun toggleDictation(hasMicPermission: Boolean, requestPermission: () -> Unit) {
+        if (!isDictating && !isTranscribingDictation) {
+            dictationBaseText = composerText
+        }
         privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
             voiceCoordinator.toggleDictation(isHubInstalled, hasMicPermission, requestPermission)
         }
@@ -484,17 +513,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun appendComposerDictation(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return
-        composerText = when {
-            composerText.isBlank() -> trimmed
-            composerText.isNotEmpty() && composerText.last().isWhitespace() -> composerText + trimmed
-            else -> composerText + " " + trimmed
-        }
+        val base = dictationBaseText ?: composerText
+        dictationBaseText = null
+        val merged = mergeDictation(base, text)
+        if (merged != composerText) setComposerAtEnd(merged)
+        else setComposerAtEnd(composerText) // still move cursor to end of transcribed region
     }
 
     fun updateComposerText(value: String) {
-        composerText = value
+        // Preserve caret when the user is typing; only replace text.
+        val sel = composerField.selection
+        val clamped = TextRange(
+            sel.start.coerceIn(0, value.length),
+            sel.end.coerceIn(0, value.length),
+        )
+        composerField = TextFieldValue(value, selection = clamped)
+    }
+
+    fun updateComposerField(value: TextFieldValue) {
+        composerField = value
+        // User edited mid-dictation — re-base live partials on the new draft.
+        if (isDictating || isTranscribingDictation) {
+            dictationBaseText = value.text
+        }
     }
 
     fun updateIncludeDictationAudio(enabled: Boolean) {

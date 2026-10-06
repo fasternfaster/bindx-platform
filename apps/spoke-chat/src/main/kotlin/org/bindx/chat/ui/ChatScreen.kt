@@ -141,6 +141,9 @@ fun ChatScreen(
                         ChatInputDock(
                             inputText = viewModel.composerText,
                             onInputChange = { viewModel.updateComposerText(it) },
+                            inputField = viewModel.composerField,
+                            onInputFieldChange = { viewModel.updateComposerField(it) },
+                            rmsLevel = viewModel.rmsLevel,
                             attachments = viewModel.pendingAttachments,
                             onRemoveAttachment = { id -> viewModel.pendingAttachments.removeAll { it.id == id } },
                             onAttachImageClick = {

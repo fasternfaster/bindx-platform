@@ -22,6 +22,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import android.media.MediaPlayer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +79,11 @@ fun ChatInputDock(
     /** Batch dictation scrubber: elapsed ms; max 30_000. Null hides scrubber. */
     dictationElapsedMs: Long? = null,
     showBatchScrubber: Boolean = false,
+    /** Live mic level 0..10 while recording (waveform). */
+    rmsLevel: Float = 0f,
+    /** Optional TextFieldValue for caret control (dictation places cursor at end). */
+    inputField: TextFieldValue? = null,
+    onInputFieldChange: ((TextFieldValue) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var showAttachMenu by remember { mutableStateOf(false) }
@@ -108,6 +118,48 @@ fun ChatInputDock(
                                     contentDescription = item.name,
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                     modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                                )
+                            } else if (item.mimeType.startsWith("audio/")) {
+                                var playing by remember(item.id) { mutableStateOf(false) }
+                                var player by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
+                                DisposableEffect(item.id) {
+                                    onDispose {
+                                        try { player?.release() } catch (_: Exception) {}
+                                        player = null
+                                    }
+                                }
+                                Icon(
+                                    if (playing) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                    contentDescription = if (playing) "Stop clip" else "Play clip",
+                                    tint = Color(0xFF81C784),
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable {
+                                            if (playing) {
+                                                try { player?.stop() } catch (_: Exception) {}
+                                                try { player?.release() } catch (_: Exception) {}
+                                                player = null
+                                                playing = false
+                                            } else {
+                                                val path = item.uriString?.removePrefix("file://") ?: return@clickable
+                                                try {
+                                                    val mp = MediaPlayer().apply {
+                                                        setDataSource(path)
+                                                        setOnCompletionListener {
+                                                            playing = false
+                                                            try { release() } catch (_: Exception) {}
+                                                            player = null
+                                                        }
+                                                        prepare()
+                                                        start()
+                                                    }
+                                                    player = mp
+                                                    playing = true
+                                                } catch (_: Exception) {
+                                                    playing = false
+                                                }
+                                            }
+                                        },
                                 )
                             } else {
                                 Icon(
@@ -168,6 +220,31 @@ fun ChatInputDock(
                     color = Color(0xFF64B5F6),
                     trackColor = Color(0xFF333333),
                 )
+            }
+        }
+
+        // Immediate mic level / waveform while recording (Streaming + Batch).
+        if ((isDictating || isListening) && !isTranscribing) {
+            val level = rmsLevel.coerceIn(0f, 10f) / 10f
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .padding(bottom = 6.dp),
+            ) {
+                val bars = 28
+                val gap = 3.dp.toPx()
+                val barW = ((size.width - gap * (bars - 1)) / bars).coerceAtLeast(2f)
+                for (i in 0 until bars) {
+                    val wave = ((i * 0.37f).let { kotlin.math.sin(it.toDouble() + level * 6.0) } + 1.0) / 2.0
+                    val h = (size.height * (0.15f + level * 0.85f * wave.toFloat())).coerceIn(2f, size.height)
+                    val x = i * (barW + gap)
+                    drawRect(
+                        color = Color(0xFF66BB6A),
+                        topLeft = Offset(x, (size.height - h) / 2f),
+                        size = Size(barW, h),
+                    )
+                }
             }
         }
 
@@ -249,7 +326,45 @@ fun ChatInputDock(
                     }
                 }
 
-                // Text Input
+                // Text Input — TextFieldValue keeps caret at end after dictation insert.
+                if (inputField != null && onInputFieldChange != null) {
+                    TextField(
+                        value = inputField,
+                        onValueChange = onInputFieldChange,
+                    placeholder = {
+                        val hint = when {
+                            isTranscribing -> "Transcribing..."
+                            isDictating || isListening -> "Recording..."
+                            else -> "Ask anything..."
+                        }
+                        val tint = when {
+                            isTranscribing -> Color(0xFF64B5F6)
+                            isDictating || isListening -> Color(0xFF81C784)
+                            else -> Color(0xFF757575)
+                        }
+                        Text(hint, fontSize = 14.sp, color = tint)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = 0.dp)
+                        .padding(horizontal = 4.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    maxLines = 5,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Send,
+                        keyboardType = KeyboardType.Text,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { onSendClick() },
+                    ),
+                )
+                } else {
                 TextField(
                     value = inputText,
                     onValueChange = onInputChange,
@@ -286,6 +401,7 @@ fun ChatInputDock(
                         onSend = { onSendClick() },
                     ),
                 )
+                }
 
                 // Trailing actions: fixed-size slots so mic / recording / transcribing never overlap send.
                 // Material3 IconButton enforces a 48dp min touch target that can collide in a tight pill.

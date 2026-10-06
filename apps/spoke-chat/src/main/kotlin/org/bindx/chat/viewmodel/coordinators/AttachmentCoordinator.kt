@@ -237,7 +237,7 @@ class AttachmentCoordinator(
 
     
     /** Persist a dictation clip and stage it as a pending audio attachment (SPOKE-07.14). */
-    fun attachDictationWav(wavBytes: ByteArray, displayName: String = "dictation.wav"): AttachmentItem? {
+    fun attachDictationWav(wavBytes: ByteArray, displayName: String? = null): AttachmentItem? {
         if (wavBytes.size <= 44) return null
         if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
             try {
@@ -247,10 +247,13 @@ class AttachmentCoordinator(
         }
         return try {
             val dir = File(filesDir, "dictation").apply { mkdirs() }
-            val file = File(dir, "dictation_${System.currentTimeMillis()}.wav")
+            val stamp = System.currentTimeMillis()
+            val file = File(dir, "dictation_${stamp}.wav")
             file.writeBytes(wavBytes)
+            val n = pendingAttachments.count { it.sourceKind == "dictation" } + 1
+            val label = displayName ?: if (n == 1) "dictation.wav" else "dictation_$n.wav"
             val item = AttachmentItem(
-                name = displayName,
+                name = label,
                 mimeType = "audio/wav",
                 uriString = file.toURI().toString(),
                 sizeBytes = file.length(),

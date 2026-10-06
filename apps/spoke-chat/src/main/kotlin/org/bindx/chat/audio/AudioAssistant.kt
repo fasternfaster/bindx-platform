@@ -159,6 +159,15 @@ class AudioAssistant(
     /** Streaming Sherpa vs batch Whisper; NONE falls back to platform SpeechRecognizer. */
     var preferHubSttMode: () -> HubSttMode = { HubSttMode.NONE }
 
+    /** Prefer this Whisper/Sherpa model id on Hub prompt(STT). */
+    var preferredSttModelId: () -> String? = { null }
+
+    /**
+     * When false (Gboard-style dictation), VAD/energy silence only gates chunk send —
+     * the mic stays open until the user taps stop. Live Voice keeps auto-endpoint.
+     */
+    var autoEndpointOnSilence: () -> Boolean = { true }
+
     private val sttCapture = SttCapture(context)
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -288,6 +297,11 @@ class AudioAssistant(
         override fun appendSttPcm(bytes: ByteArray) {
             this@AudioAssistant.appendSttPcm(bytes)
         }
+        override fun autoEndpointOnSilence(): Boolean = this@AudioAssistant.autoEndpointOnSilence()
+        override fun onRms(level: Float) {
+            this@AudioAssistant.onRmsChanged?.invoke(level)
+        }
+        override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
     }
     private val stream: HubStreamingStt = HubStreamingStt(
         context = context,
@@ -357,6 +371,8 @@ class AudioAssistant(
         }
         override fun finalizeSttCaptureWav(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
         override fun captureHasPcm(): Boolean = sttCapture.hasPcm()
+        override fun preferredSttModelId(): String? = this@AudioAssistant.preferredSttModelId()
+        override fun autoEndpointOnSilence(): Boolean = this@AudioAssistant.autoEndpointOnSilence()
     }
     private val hubBatch: HubBatchStt = HubBatchStt(
         scope = scope,
@@ -489,6 +505,7 @@ class AudioAssistant(
         override fun onResult(text: String) {
             onSpeechResult(text)
         }
+        override fun finalizeCapture(): ByteArray? = this@AudioAssistant.finalizeSttCaptureWav()
     }
     private val voiceStop: VoiceModeStop = VoiceModeStop(
         context = context,
@@ -782,8 +799,11 @@ class AudioAssistant(
 
     private fun finalizeSttCaptureWav(): ByteArray? {
         val wav = sttCapture.finalizeWav(barge.lastBargeInPreroll)
-        lastCaptureWav = wav
-        return wav
+        // Idempotent: a second finalize after chunks were drained must not wipe the clip.
+        if (wav != null && wav.size > 44) {
+            lastCaptureWav = wav
+        }
+        return lastCaptureWav
     }
 
     /** Dictation hold-for-review consumes the last captured clip once. */

@@ -59,6 +59,10 @@ internal class HubStreamingStt(
         fun startPlatformListening()
         fun beginSttCapture()
         fun appendSttPcm(bytes: ByteArray)
+        /** Hold-for-review dictation: VAD gates chunk send only; never auto-closes the mic. */
+        fun autoEndpointOnSilence(): Boolean = true
+        fun onRms(level: Float) {}
+        fun finalizeSttCaptureWav(): ByteArray? = null
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -185,6 +189,8 @@ internal class HubStreamingStt(
                     VoiceCapture.appendLane4Pcm(padBytes)
                     opened.trySend(padBytes)
                 }
+                // Persist clip for hold-for-review / Inspector playback before PCM channel closes.
+                host.finalizeSttCaptureWav()
                 Log.i(TAG, "Streaming STT close ($reason) padMs=$HUB_STT_TRAILING_PAD_MS")
                 opened.close()
             }
@@ -236,6 +242,9 @@ internal class HubStreamingStt(
                     val chunk = if (n == samples.size) samples else samples.copyOf(n)
                     val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
                     val rms = pcmRms(chunk, chunk.size)
+                    // Immediate level meter feedback (dictation + live voice).
+                    val rmsUi = ((rms / 2000.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
+                    host.onRms(rmsUi)
                     onsetLookback.push(chunk, chunk.size)
                     val forward = gate.acceptPcm16(chunk)
                     if (forward) {
@@ -267,7 +276,9 @@ internal class HubStreamingStt(
                                 }
                             }
                         }
+                        // VAD only gates chunk send for hold-for-review; never auto-stops the mic.
                         if (
+                            host.autoEndpointOnSilence() &&
                             energySilenceMs >= HUB_STT_ENERGY_END_MS &&
                             System.currentTimeMillis() - onsetAt >= minUtteranceMs
                         ) {
@@ -275,6 +286,10 @@ internal class HubStreamingStt(
                         }
                     } else if (sawSpeech && gate.stats.chunksForwarded > 0) {
                         energySilenceMs = 0
+                        if (!host.autoEndpointOnSilence()) {
+                            // Dictation: keep mic open; silence frames are simply not forwarded.
+                            return@pcm
+                        }
                         if (System.currentTimeMillis() - onsetAt < minUtteranceMs) {
                             return@pcm
                         }
@@ -338,6 +353,7 @@ internal class HubStreamingStt(
 
                         is AudioStreamEvent.FinalTranscript -> {
                             host.hubRecording = false
+                            host.finalizeSttCaptureWav()
                             val streamed = event.text.trim()
                             val confirmSeed = host.bargeConfirmText?.trim().orEmpty()
                             host.bargeConfirmText = null

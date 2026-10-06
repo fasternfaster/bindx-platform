@@ -48,6 +48,9 @@ internal class HubBatchStt(
         fun appendSttPcm(bytes: ByteArray)
         fun finalizeSttCaptureWav(): ByteArray?
         fun captureHasPcm(): Boolean
+        fun preferredSttModelId(): String? = null
+        /** When false, keep recording until user stop or max duration (dictation). */
+        fun autoEndpointOnSilence(): Boolean = true
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -163,11 +166,11 @@ internal class HubBatchStt(
                     }
                 } else if (heardSpeech) {
                     silenceMs += frameMs
-                    if (silenceMs >= HUB_STT_SILENCE_END_MS) {
+                    if (host.autoEndpointOnSilence() && silenceMs >= HUB_STT_SILENCE_END_MS) {
                         Log.i(TAG, "Hub STT silence endpoint after ${elapsed}ms")
                         break
                     }
-                } else if (elapsed >= HUB_STT_NO_SPEECH_MS) {
+                } else if (host.autoEndpointOnSilence() && elapsed >= HUB_STT_NO_SPEECH_MS) {
                     Log.i(TAG, "Hub STT no-speech timeout ${elapsed}ms")
                     break
                 }
@@ -205,6 +208,7 @@ internal class HubBatchStt(
             client.prompt(
                 dataUri,
                 modality = Modality.STT,
+                preferredModelId = host.preferredSttModelId(),
                 sessionId = session,
             ).collect { token -> buf.append(token) }
         } catch (e: CancellationException) {
