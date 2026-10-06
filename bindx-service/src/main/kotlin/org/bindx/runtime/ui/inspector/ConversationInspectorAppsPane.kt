@@ -34,26 +34,7 @@ internal fun ConversationInspectorAppsPane(
     appRollups: List<AppAuditRollup>,
     onOpenSessions: (packageName: String, appName: String) -> Unit,
 ) {
-    // LEVEL 1: List of Applications (Tree / Table)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = "Connected Applications (${appRollups.size})",
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            color = Color(0xFF80D8FF),
-        )
-        Text(
-            text = "Sorted by most recent",
-            fontSize = 10.sp,
-            color = Color(0xFF78909C),
-        )
-    }
-    Spacer(modifier = Modifier.height(8.dp))
-
+    // LEVEL 1: App cards (icon, name, session/message/token badges). Header chrome lives in TreeCard.
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (appItem in appRollups) {
             Card(
@@ -104,8 +85,9 @@ internal fun ConversationInspectorAppsPane(
                                 shape = RoundedCornerShape(4.dp),
                                 color = Color(0xFF18283A),
                             ) {
+                                val sessLabel = if (appItem.sessionCount == 1) "session" else "sessions"
                                 Text(
-                                    text = "💬 ${appItem.sessionCount} session${if (appItem.sessionCount == 1) "" else "s"}",
+                                    text = "💬 ${appItem.sessionCount} $sessLabel",
                                     fontSize = 10.sp,
                                     color = Color(0xFF80D8FF),
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
@@ -115,8 +97,9 @@ internal fun ConversationInspectorAppsPane(
                                 shape = RoundedCornerShape(4.dp),
                                 color = Color(0xFF1A2E22),
                             ) {
+                                val msgLabel = if (appItem.messageCount == 1) "msg" else "msgs"
                                 Text(
-                                    text = "📨 ${appItem.messageCount} msg${if (appItem.messageCount == 1) "" else "s"}",
+                                    text = "📨 ${appItem.messageCount} $msgLabel",
                                     fontSize = 10.sp,
                                     color = Color(0xFF00E676),
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),

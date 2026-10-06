@@ -1,7 +1,6 @@
 package org.bindx.runtime.ui.inspector
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,15 +13,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -42,10 +46,8 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 @Composable
 fun ConversationInspectorTreeCard(
     auditLogs: List<InferenceAuditLog>,
-    defaultExpanded: Boolean = true,
 ) {
     val context = LocalContext.current
-    var isExpanded by remember { mutableStateOf(defaultExpanded) }
     var navState by remember { mutableStateOf<InspectorNav>(InspectorNav.Apps) }
     var hideThinkingTraces by remember { mutableStateOf(false) }
     var hideSystemPrompts by remember { mutableStateOf(false) }
@@ -53,9 +55,15 @@ fun ConversationInspectorTreeCard(
     var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
     var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (SPOKE-03.2.6)
     var showImages by remember { mutableStateOf(true) } // SPOKE-03.2.2: off = compact thumbnail bars
+    var appSort by remember { mutableStateOf(AppSessionsSort.Latest) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var confirmingClearAll by remember { mutableStateOf(false) }
 
     val appRollups = remember(auditLogs) {
         groupAuditLogs(auditLogs)
+    }
+    val sortedAppRollups = remember(appRollups, appSort) {
+        sortAppRollups(appRollups, appSort)
     }
     val auditActions = rememberInspectorAuditActions()
 
@@ -74,81 +82,116 @@ fun ConversationInspectorTreeCard(
     }
 
     CompositionLocalProvider(LocalInspectorAuditActions provides auditActions) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF18202A)),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color(0xFF2C3847)),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Header: Always visible, shows rolled up count and expand toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF1E2E44),
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Forum,
-                                contentDescription = null,
-                                tint = Color(0xFF80D8FF),
-                                modifier = Modifier.size(20.dp),
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF18202A)),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color(0xFF2C3847)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                // Level 1 header: App Sessions + overflow (Clear all / Sort by). Not collapsible.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF1E2E44),
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Forum,
+                                    contentDescription = null,
+                                    tint = Color(0xFF80D8FF),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "App Sessions",
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontSize = 15.sp,
+                            )
+                            val totalSessions = sortedAppRollups.sumOf { it.sessions.size }
+                            val sessionsLabel = if (totalSessions == 1) "session" else "sessions"
+                            val appsLabel = if (sortedAppRollups.size == 1) "app" else "apps"
+                            Text(
+                                text = "$totalSessions $sessionsLabel across ${sortedAppRollups.size} $appsLabel",
+                                fontSize = 11.sp,
+                                color = Color(0xFF90A4AE),
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "Conversation Inspector",
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            fontSize = 15.sp,
-                        )
-                        val totalSessions = appRollups.sumOf { it.sessions.size }
-                        Text(
-                            text = "$totalSessions session${if (totalSessions == 1) "" else "s"} across ${appRollups.size} app${if (appRollups.size == 1) "" else "s"}",
-                            fontSize = 11.sp,
-                            color = Color(0xFF90A4AE),
-                        )
+
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "App Sessions menu",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Clear all") },
+                                enabled = auditActions != null && auditLogs.isNotEmpty(),
+                                onClick = {
+                                    menuExpanded = false
+                                    confirmingClearAll = true
+                                },
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        "Sort by",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF90A4AE),
+                                    )
+                                },
+                                onClick = {},
+                                enabled = false,
+                            )
+                            AppSessionsSort.entries.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            RadioButton(
+                                                selected = appSort == option,
+                                                onClick = null,
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text(option.label)
+                                        }
+                                    },
+                                    onClick = {
+                                        appSort = option
+                                        menuExpanded = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (auditActions != null && auditLogs.isNotEmpty()) {
-                        InspectorDeleteButton(
-                            contentDescription = "Delete all Inspector history",
-                            confirmTitle = "Delete all Inspector history?",
-                            confirmText = "Removes every recorded session, message and attached voice/image file from BindX Inspector. Models, settings and Spoke app chats are not affected.",
-                            onConfirm = {
-                                auditActions.clearAll()
-                                navState = InspectorNav.Apps
-                            },
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                    }
-                    Icon(
-                        if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
-            if (isExpanded) {
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = Color(0xFF253140))
                 Spacer(modifier = Modifier.height(10.dp))
 
-                if (appRollups.isEmpty()) {
+                if (sortedAppRollups.isEmpty()) {
                     Text(
                         text = "No conversation activity recorded yet. Inferences from spoke apps will be logged here.",
                         fontSize = 12.sp,
@@ -159,7 +202,7 @@ fun ConversationInspectorTreeCard(
                     when (val nav = navState) {
                         is InspectorNav.Apps -> {
                             ConversationInspectorAppsPane(
-                                appRollups = appRollups,
+                                appRollups = sortedAppRollups,
                                 onOpenSessions = { packageName, appName ->
                                     navState = InspectorNav.Sessions(packageName, appName)
                                 },
@@ -167,7 +210,7 @@ fun ConversationInspectorTreeCard(
                         }
 
                         is InspectorNav.Sessions -> {
-                            val targetApp = appRollups.firstOrNull { it.packageName == nav.packageName }
+                            val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
                             val sessions = targetApp?.sessions ?: emptyList()
                             ConversationInspectorSessionsPane(
                                 context = context,
@@ -193,6 +236,49 @@ fun ConversationInspectorTreeCard(
                 }
             }
         }
-    }
+
+        if (confirmingClearAll) {
+            AlertDialog(
+                onDismissRequest = { confirmingClearAll = false },
+                title = { Text("Delete all Inspector history?") },
+                text = {
+                    Text(
+                        "Removes every recorded session, message and attached voice/image file from BindX Inspector. Models, settings and Spoke app chats are not affected.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            confirmingClearAll = false
+                            auditActions?.clearAll()
+                            navState = InspectorNav.Apps
+                        },
+                    ) { Text("Delete", color = Color(0xFFEF5350)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmingClearAll = false }) { Text("Cancel") }
+                },
+            )
+        }
     }
 }
+
+private val AppSessionsSort.label: String
+    get() =
+        when (this) {
+            AppSessionsSort.Latest -> "Latest"
+            AppSessionsSort.Alphabetic -> "Alphabetic"
+            AppSessionsSort.MessageCount -> "# messages"
+            AppSessionsSort.TokenCount -> "# tokens"
+        }
+
+internal fun sortAppRollups(
+    rollups: List<AppAuditRollup>,
+    sort: AppSessionsSort,
+): List<AppAuditRollup> =
+    when (sort) {
+        AppSessionsSort.Latest -> rollups.sortedByDescending { it.lastUsedTimestamp }
+        AppSessionsSort.Alphabetic -> rollups.sortedBy { it.appName.lowercase() }
+        AppSessionsSort.MessageCount -> rollups.sortedByDescending { it.messageCount }
+        AppSessionsSort.TokenCount -> rollups.sortedByDescending { it.totalTokens }
+    }

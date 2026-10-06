@@ -216,6 +216,43 @@ class InspectorUtilsTest {
         assertEquals("python", code.language)
         assertTrue(code.code.contains("def compute():"))
     }
+
+    @Test
+    fun `sortAppRollups orders by latest alphabetic messages and tokens`() {
+        val a = AppAuditRollup(
+            packageName = "org.b",
+            appName = "Bravo",
+            lastUsedTimestamp = 100L,
+            sessionCount = 1,
+            messageCount = 10,
+            totalTokens = 50L,
+            sessions = emptyList(),
+        )
+        val b = AppAuditRollup(
+            packageName = "org.a",
+            appName = "Alpha",
+            lastUsedTimestamp = 200L,
+            sessionCount = 2,
+            messageCount = 3,
+            totalTokens = 900L,
+            sessions = emptyList(),
+        )
+        val c = AppAuditRollup(
+            packageName = "org.c",
+            appName = "Charlie",
+            lastUsedTimestamp = 150L,
+            sessionCount = 1,
+            messageCount = 30,
+            totalTokens = 10L,
+            sessions = emptyList(),
+        )
+        val input = listOf(a, b, c)
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), sortAppRollups(input, AppSessionsSort.Alphabetic).map { it.appName })
+        assertEquals(listOf("Alpha", "Charlie", "Bravo"), sortAppRollups(input, AppSessionsSort.Latest).map { it.appName })
+        assertEquals(listOf("Charlie", "Bravo", "Alpha"), sortAppRollups(input, AppSessionsSort.MessageCount).map { it.appName })
+        assertEquals(listOf("Alpha", "Bravo", "Charlie"), sortAppRollups(input, AppSessionsSort.TokenCount).map { it.appName })
+    }
+
 }
 
 

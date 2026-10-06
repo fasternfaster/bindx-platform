@@ -25,6 +25,14 @@ data class SessionAuditRollup(
     val sessionTitle: String = promptPreview,
 )
 
+/** Level 1 App Sessions list sort (Sprint 9 Task 1 / SPOKE-03.1). */
+enum class AppSessionsSort {
+    Latest,
+    Alphabetic,
+    MessageCount,
+    TokenCount,
+}
+
 sealed class InspectorNav {
     object Apps : InspectorNav()
 

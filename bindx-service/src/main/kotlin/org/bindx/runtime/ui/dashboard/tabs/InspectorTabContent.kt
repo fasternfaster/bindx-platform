@@ -23,7 +23,6 @@ fun InspectorTabContent(
         item {
             ConversationInspectorTreeCard(
                 auditLogs = auditLogs,
-                defaultExpanded = true,
             )
         }
     }
