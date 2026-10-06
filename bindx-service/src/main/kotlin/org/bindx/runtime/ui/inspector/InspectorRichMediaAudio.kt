@@ -3,7 +3,6 @@ package org.bindx.runtime.ui.inspector
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
@@ -35,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,10 +47,9 @@ import kotlinx.coroutines.delay
 @Composable
 fun InspectorAudioPlayerCard(
     modality: String,
-    audioText: String,
+    audioUri: String?,
 ) {
-    val context = LocalContext.current
-    val audioFile = remember(audioText) { resolveAudioFile(audioText, context) }
+    val audioFile = remember(audioUri) { auditAudioFile(audioUri) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableIntStateOf(0) }
@@ -241,72 +238,9 @@ fun InspectorAudioPlayerCard(
     }
 }
 
-internal fun resolveAudioFile(text: String, context: Context): File? {
-    val marker = "file:"
-    val at = text.indexOf(marker, ignoreCase = true)
-    if (at >= 0) {
-        var startIdx = at + marker.length
-        while (startIdx < text.length && text[startIdx].isWhitespace()) startIdx++
-        var endIdx = startIdx
-        while (endIdx < text.length) {
-            val c = text[endIdx]
-            if (c == ']' || c == ',') break
-            endIdx++
-        }
-        val raw = text.substring(startIdx, endIdx).trim()
-        if (raw.isNotEmpty()) {
-            val abs = File(raw)
-            if (abs.isAbsolute && abs.exists()) return abs
-            val byNameTts = File(File(context.cacheDir, "tts_audio"), File(raw).name)
-            if (byNameTts.exists()) return byNameTts
-            val byNameStt = File(File(context.cacheDir, "stt_audio"), File(raw).name)
-            if (byNameStt.exists()) return byNameStt
-            // Streaming STT retention writes under filesDir/stt_audio (not cacheDir).
-            val byNameSttFiles = File(File(context.filesDir, "stt_audio"), File(raw).name)
-            if (byNameSttFiles.exists()) return byNameSttFiles
-            val byNameTtsFiles = File(File(context.filesDir, "tts_audio"), File(raw).name)
-            if (byNameTtsFiles.exists()) return byNameTtsFiles
-            val direct = File(raw)
-            if (direct.exists()) return direct
-        }
-    }
-    if (text.startsWith("/") || text.trim().endsWith(".wav", ignoreCase = true)) {
-        val candidate = File(text.trim().substringBefore("]").trim())
-        if (candidate.exists()) return candidate
-    }
-    if (text.contains("data:audio/")) {
-        try {
-            val base64Data = text.substringAfter("base64,").trim()
-            val bytes = android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-            val temp = File.createTempFile("inspector_audio_", ".wav", context.cacheDir)
-            temp.writeBytes(bytes)
-            return temp
-        } catch (_: Exception) {}
-    }
-    try {
-        for (root in listOf(context.cacheDir, context.filesDir)) {
-            for (subdir in listOf("tts_audio", "stt_audio")) {
-                val dir = File(root, subdir)
-                if (dir.exists()) {
-                    val latest = dir.listFiles()?.filter { it.extension.equals("wav", true) }?.maxByOrNull { it.lastModified() }
-                    if (latest != null) return latest
-                }
-            }
-        }
-    } catch (_: Exception) {}
-    return null
-}
-
-internal fun resolveAudioFiles(hints: List<String>, context: Context): List<File> {
-    val files = mutableListOf<File>()
-    for (hint in hints) {
-        val f = resolveAudioFile(hint, context)
-        if (f != null && f.exists() && files.none { it.absolutePath == f.absolutePath }) {
-            files.add(f)
-        }
-    }
-    return files
-}
+/** Existing WAVs behind typed audit `audioUri` values, in order and de-duplicated. */
+internal fun auditAudioFiles(audioUris: List<String>): List<File> =
+    audioUris.mapNotNull(::auditAudioFile).distinctBy { it.absolutePath }
 
 private enum class SpeakUiState { Idle, Playing, Paused }
 
@@ -316,12 +250,11 @@ private enum class SpeakUiState { Idle, Playing, Paused }
  */
 @Composable
 fun InspectorSpeakBar(
-    audioHints: List<String>,
+    audioUris: List<String>,
     accent: Color = Color(0xFF29B6F6),
     idleTint: Color = Color(0xFF9E9E9E),
 ) {
-    val context = LocalContext.current
-    val files = remember(audioHints) { resolveAudioFiles(audioHints, context) }
+    val files = remember(audioUris) { auditAudioFiles(audioUris) }
     var uiState by remember(files) { mutableStateOf(SpeakUiState.Idle) }
     var chunkIndex by remember(files) { mutableIntStateOf(0) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
@@ -433,7 +366,7 @@ fun InspectorSpeakBar(
                     modifier = Modifier.size(16.dp),
                 )
             }
-            if (files.isEmpty() && audioHints.isNotEmpty()) {
+            if (files.isEmpty() && audioUris.isNotEmpty()) {
                 Text("Audio expired", fontSize = 10.sp, color = Color(0xFF78909C))
             } else if (files.size > 1 && uiState != SpeakUiState.Idle) {
                 Text("${chunkIndex + 1}/${files.size}", fontSize = 10.sp, color = Color(0xFF78909C))

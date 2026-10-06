@@ -278,15 +278,13 @@ class InferencePipeline(
         timestampMs: Long,
     ) {
         val modality = request.modality.ifBlank { "STT" }
-        val auditPrompt = if (modality.trim().equals(Modality.STT, ignoreCase = true)) {
-            if (request.prompt.isBlank()) {
-                ""
-            } else {
-                AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
-            }
+        val isStt = modality.trim().equals(Modality.STT, ignoreCase = true)
+        val sttInput = if (isStt && request.prompt.isNotBlank()) {
+            AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
         } else {
-            request.prompt
+            null
         }
+        val auditPrompt = if (isStt) sttInput?.promptText.orEmpty() else request.prompt
         val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
         val cachedAttachment = request.frameMemory?.let {
             org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
@@ -312,6 +310,8 @@ class InferencePipeline(
                 durationMs = durationMs,
                 timestamp = ts,
                 attachmentUri = cachedAttachment,
+                audioUri = sttInput?.audio?.uri,
+                audioBytes = sttInput?.audio?.bytes,
             ),
         )
         Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=${request.sessionId} dur=${durationMs}ms")

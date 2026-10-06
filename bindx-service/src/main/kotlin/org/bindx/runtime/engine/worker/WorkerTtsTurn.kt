@@ -99,7 +99,6 @@ internal class WorkerTtsTurn(
             val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
             val completionTokens = (audioBytes.size / 1024).coerceAtLeast(1)
             val durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
-            val response = "[WAV Audio: ${audioBytes.size} bytes, file: ${audioFile.absolutePath}]"
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
             writer.close()
             writer = null
@@ -108,7 +107,8 @@ internal class WorkerTtsTurn(
             } catch (_: Exception) {
             }
             val audit = JSONObject()
-                .put("responseText", response)
+                .put("audioFile", audioFile.absolutePath)
+                .put("audioBytes", audioBytes.size.toLong())
                 .put("promptTokens", promptTokens)
                 .put("completionTokens", completionTokens)
                 .put("modelId", modelId)

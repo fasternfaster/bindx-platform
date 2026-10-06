@@ -1,22 +1,24 @@
 package org.bindx.runtime.ui.inspector
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InspectorUtilsTest {
     @Test
-    fun `extractAudioPathHints skips space after file colon`() {
-        val hint = "[WAV Audio: 57388 bytes, file: /data/user/0/org.bindx.runtime/cache/stt_audio/stt_test.wav]"
-        val paths = extractAudioPathHints(hint)
-        assertEquals(1, paths.size)
-        assertEquals("/data/user/0/org.bindx.runtime/cache/stt_audio/stt_test.wav", paths[0])
+    fun `auditAudioFile resolves typed file uri`() {
+        val wav = java.io.File.createTempFile("tts_", ".wav").apply { writeBytes(ByteArray(64)); deleteOnExit() }
+        assertEquals(wav.absolutePath, auditAudioFile("file://${wav.absolutePath}")?.absolutePath)
     }
 
     @Test
-    fun `extractAudioPathHints empty when no file marker`() {
-        assertTrue(extractAudioPathHints("Hello from BindX.").isEmpty())
-        assertTrue(extractAudioPathHints(null).isEmpty())
+    fun `auditAudioFile is null for missing, relative, or absent uri`() {
+        assertNull(auditAudioFile(null))
+        assertNull(auditAudioFile(""))
+        assertNull(auditAudioFile("file:///does/not/exist.wav"))
+        assertNull(auditAudioFile("file://relative/a.wav"))
+        assertNull(auditAudioFile("[WAV Audio: 8 bytes, file: /tmp/a.wav]"))
     }
 
     @Test
@@ -28,7 +30,9 @@ class InspectorUtilsTest {
             appName = "Spoke Chat",
             modality = "TTS",
             promptText = "Good afternoon, how can I help you today?",
-            responseText = "[WAV Audio: 12345 bytes]",
+            responseText = null,
+            audioUri = "file:///data/user/0/org.bindx.runtime/cache/tts_audio/a.wav",
+            audioBytes = 12345L,
             promptTokens = 12,
             completionTokens = 0,
             routeUsed = "Local Piper",

@@ -45,6 +45,10 @@ internal class HubStreamingStt(
         fun onError(message: String)
         fun onSpeechPartial(text: String)
         fun onSpeechResult(text: String)
+        /** STT worker/model loading — UI should show Getting ready... (no mic yet). */
+        fun onSttGettingReady()
+        /** STT ready — open mic / accept speech. */
+        fun onSttReady()
         fun discardHubSttRecord()
         fun stopListeningInternal()
         fun destroyWarmedSpeechRecognizer()
@@ -118,12 +122,15 @@ internal class HubStreamingStt(
                 Log.w(TAG, "Streaming Hub STT VoIP failed and Hub STT unavailable; degrading to platform SpeechRecognizer")
                 host.startPlatformListening()
             }
+            // Leave Getting ready... — batch/platform mic is live.
+            scope.launch(Dispatchers.Main) { host.onSttReady() }
             return
         }
+        // Getting-ready phase: do NOT arm mic or push chunks until STT onReady.
         host.hubDiscarded = false
-        host.hubRecording = true
+        host.hubRecording = false
         host.speechStartTime = System.currentTimeMillis()
-        host.beginSttCapture()
+        scope.launch(Dispatchers.Main) { host.onSttGettingReady() }
         val opened = Channel<ByteArray>(capacity = Channel.BUFFERED)
         pcmChannel = opened
         val prerollRaw = host.bargePreroll ?: ShortArray(0)
@@ -136,45 +143,10 @@ internal class HubStreamingStt(
             mapOf(
                 "delayMs" to BARGE_IN_ARM_STT_DELAY_MS,
                 "prerollRawSamples" to prerollRaw.size,
+                "gatedUntilReady" to true,
             ),
         )
         streamJob = scope.launch(Dispatchers.IO) {
-            // Speech-gate barge preroll so TTS bleed is dropped but leading user words survive.
-            // Leading silence so Sherpa does not drop the first word.
-            run {
-                val lead = silencePadBytes(HUB_STT_LEADING_PAD_MS)
-                if (lead.isNotEmpty()) {
-                    host.appendSttPcm(lead)
-                    VoiceCapture.appendLane4Pcm(lead)
-                    opened.trySend(lead)
-                }
-            }
-            if (prerollRaw.isNotEmpty()) {
-                // Barge path already includes live bridge speech — do not speech-gate again (chops mid-phrase).
-                val speechPreroll = if (fromBargeListen) prerollRaw else speechGatedPreroll(prerollRaw)
-                if (speechPreroll.isNotEmpty()) {
-                    val bytes = shortsToLeBytes(speechPreroll)
-                    host.appendSttPcm(bytes)
-                    opened.trySend(bytes)
-                    VoiceCapture.writeWav("barge_preroll_gated.wav", bytes)
-                    VoiceCapture.appendLane4Pcm(bytes)
-                    VoiceCapture.event(
-                        "preroll_prepend",
-                        mapOf(
-                            "samples" to speechPreroll.size,
-                            "rawSamples" to prerollRaw.size,
-                            "fromBarge" to fromBargeListen,
-                        ),
-                    )
-                    Log.i(
-                        TAG,
-                        "Streaming Hub STT prepended speech preroll samples=${speechPreroll.size} (raw=${prerollRaw.size} fromBarge=$fromBargeListen)",
-                    )
-                } else {
-                    VoiceCapture.event("preroll_gated_empty", mapOf("rawSamples" to prerollRaw.size))
-                    Log.i(TAG, "Streaming Hub STT preroll empty after speech gate (raw=${prerollRaw.size})")
-                }
-            }
             val client = hubClientProvider?.invoke()
             if (client == null) {
                 host.hubRecording = false
@@ -198,8 +170,9 @@ internal class HubStreamingStt(
             var sawSpeech = false
             var firstPartialAt = -1L
             var energySilenceMs = 0
-            val onsetAt = System.currentTimeMillis()
+            var onsetAt = System.currentTimeMillis()
             val minUtteranceMs = if (fromBargeListen) 2500L else 1500L
+            var micArmed = false
             fun closeStreamingUtterance(reason: String) {
                 if (!host.hubRecording) return
                 host.hubRecording = false
@@ -217,57 +190,100 @@ internal class HubStreamingStt(
             }
             val onsetLookback = PcmRingBuffer(BARGE_IN_SAMPLE_RATE * HUB_STT_ONSET_LOOKBACK_MS / 1000)
             var onsetSeeded = prerollRaw.isNotEmpty() // barge preroll already carries onset
-            session.onPcmCaptured = pcm@{ samples, n ->
-                if (!host.hubRecording || host.hubDiscarded || n <= 0) return@pcm
-                val chunk = if (n == samples.size) samples else samples.copyOf(n)
-                val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
-                val rms = pcmRms(chunk, chunk.size)
-                onsetLookback.push(chunk, chunk.size)
-                val forward = gate.acceptPcm16(chunk)
-                if (forward) {
-                    sawSpeech = true
-                    if (rms < HUB_STT_SPEECH_RMS) {
-                        energySilenceMs += frameMs
-                    } else {
-                        energySilenceMs = 0
+            fun armMicAfterReady() {
+                if (micArmed) return
+                micArmed = true
+                host.beginSttCapture()
+                host.hubRecording = true
+                onsetAt = System.currentTimeMillis()
+                // Leading silence so Sherpa does not drop the first word — only after ready.
+                run {
+                    val lead = silencePadBytes(HUB_STT_LEADING_PAD_MS)
+                    if (lead.isNotEmpty()) {
+                        host.appendSttPcm(lead)
+                        VoiceCapture.appendLane4Pcm(lead)
+                        opened.trySend(lead)
                     }
-                    // Hangover quiet: wait on Silero timer but do NOT write silence into STT/WAV.
-                    val writeAudio = rms >= HUB_STT_SPEECH_RMS || !onsetSeeded
-                    if (writeAudio) {
-                        if (!onsetSeeded) {
-                            onsetSeeded = true
-                            val look = onsetLookback.snapshot()
-                            if (look.isNotEmpty()) {
-                                val lookBytes = shortsToLeBytes(look)
-                                host.appendSttPcm(lookBytes)
-                                VoiceCapture.appendLane4Pcm(lookBytes)
-                                opened.trySend(lookBytes)
-                                Log.i(TAG, "Streaming STT onset lookback samples=${look.size}")
-                            }
+                }
+                if (prerollRaw.isNotEmpty()) {
+                    // Barge path already includes live bridge speech — do not speech-gate again (chops mid-phrase).
+                    val speechPreroll = if (fromBargeListen) prerollRaw else speechGatedPreroll(prerollRaw)
+                    if (speechPreroll.isNotEmpty()) {
+                        val bytes = shortsToLeBytes(speechPreroll)
+                        host.appendSttPcm(bytes)
+                        opened.trySend(bytes)
+                        VoiceCapture.writeWav("barge_preroll_gated.wav", bytes)
+                        VoiceCapture.appendLane4Pcm(bytes)
+                        VoiceCapture.event(
+                            "preroll_prepend",
+                            mapOf(
+                                "samples" to speechPreroll.size,
+                                "rawSamples" to prerollRaw.size,
+                                "fromBarge" to fromBargeListen,
+                            ),
+                        )
+                        Log.i(
+                            TAG,
+                            "Streaming Hub STT prepended speech preroll samples=${speechPreroll.size} (raw=${prerollRaw.size} fromBarge=$fromBargeListen)",
+                        )
+                    } else {
+                        VoiceCapture.event("preroll_gated_empty", mapOf("rawSamples" to prerollRaw.size))
+                        Log.i(TAG, "Streaming Hub STT preroll empty after speech gate (raw=${prerollRaw.size})")
+                    }
+                }
+                session.onPcmCaptured = pcm@{ samples, n ->
+                    if (!host.hubRecording || host.hubDiscarded || n <= 0) return@pcm
+                    val chunk = if (n == samples.size) samples else samples.copyOf(n)
+                    val frameMs = chunk.size * 1000 / BARGE_IN_SAMPLE_RATE
+                    val rms = pcmRms(chunk, chunk.size)
+                    onsetLookback.push(chunk, chunk.size)
+                    val forward = gate.acceptPcm16(chunk)
+                    if (forward) {
+                        sawSpeech = true
+                        if (rms < HUB_STT_SPEECH_RMS) {
+                            energySilenceMs += frameMs
                         } else {
-                            val bytes = shortsToLeBytes(chunk)
-                            host.appendSttPcm(bytes)
-                            VoiceCapture.appendLane4Pcm(bytes)
-                            if (!opened.trySend(bytes).isSuccess) {
-                                Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
+                            energySilenceMs = 0
+                        }
+                        // Hangover quiet: wait on Silero timer but do NOT write silence into STT/WAV.
+                        val writeAudio = rms >= HUB_STT_SPEECH_RMS || !onsetSeeded
+                        if (writeAudio) {
+                            if (!onsetSeeded) {
+                                onsetSeeded = true
+                                val look = onsetLookback.snapshot()
+                                if (look.isNotEmpty()) {
+                                    val lookBytes = shortsToLeBytes(look)
+                                    host.appendSttPcm(lookBytes)
+                                    VoiceCapture.appendLane4Pcm(lookBytes)
+                                    opened.trySend(lookBytes)
+                                    Log.i(TAG, "Streaming STT onset lookback samples=${look.size}")
+                                }
+                            } else {
+                                val bytes = shortsToLeBytes(chunk)
+                                host.appendSttPcm(bytes)
+                                VoiceCapture.appendLane4Pcm(bytes)
+                                if (!opened.trySend(bytes).isSuccess) {
+                                    Log.w(TAG, "Streaming STT PCM channel full; dropping frame")
+                                }
                             }
                         }
+                        if (
+                            energySilenceMs >= HUB_STT_ENERGY_END_MS &&
+                            System.currentTimeMillis() - onsetAt >= minUtteranceMs
+                        ) {
+                            closeStreamingUtterance("energy_silence_stuck_open")
+                        }
+                    } else if (sawSpeech && gate.stats.chunksForwarded > 0) {
+                        energySilenceMs = 0
+                        if (System.currentTimeMillis() - onsetAt < minUtteranceMs) {
+                            return@pcm
+                        }
+                        closeStreamingUtterance("silero_hangover")
                     }
-                    if (
-                        energySilenceMs >= HUB_STT_ENERGY_END_MS &&
-                        System.currentTimeMillis() - onsetAt >= minUtteranceMs
-                    ) {
-                        closeStreamingUtterance("energy_silence_stuck_open")
-                    }
-                } else if (sawSpeech && gate.stats.chunksForwarded > 0) {
-                    energySilenceMs = 0
-                    if (System.currentTimeMillis() - onsetAt < minUtteranceMs) {
-                        return@pcm
-                    }
-                    closeStreamingUtterance("silero_hangover")
                 }
+                Log.i(TAG, "Streaming Hub STT listening on VoIP+Silero (post-ready)")
+                scope.launch(Dispatchers.Main) { host.onSttReady() }
             }
-            Log.i(TAG, "Streaming Hub STT listening on VoIP+Silero")
             try {
                 var seq = 0L
                 // After silence hangover closes the PCM channel, emit explicit isLast so Runtime finalizes.
@@ -300,6 +316,11 @@ internal class HubStreamingStt(
                 )
                 client.streamAudioEvents(chunkFlow, request).collect { event ->
                     when (event) {
+                        is AudioStreamEvent.Ready -> {
+                            Log.i(TAG, "Streaming Hub STT ready - arming mic")
+                            VoiceCapture.event("stt_ready")
+                            armMicAfterReady()
+                        }
                         is AudioStreamEvent.PartialToken -> {
                             if (event.text.isNotBlank()) {
                                 lastPartial = event.text.trim()

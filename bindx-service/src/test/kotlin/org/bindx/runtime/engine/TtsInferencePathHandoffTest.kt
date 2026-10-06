@@ -21,12 +21,13 @@ import org.bindx.runtime.service.PipedCallback
 import org.bindx.runtime.service.TtsInferencePath
 import org.bindx.runtime.service.TtsWarmState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TtsInferencePathHandoffTest {
     @Test
-    fun voiceChangeUnloadsThenHandsOffAndClosesTheWriteEnd() = runBlocking {
+    fun voiceChangeUnloadsThenHandsOffAndStoresTypedAudioColumns() = runBlocking {
         val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
         var dispatched = false
         var closedAfterDispatch = false
@@ -44,7 +45,7 @@ class TtsInferencePathHandoffTest {
                     2,
                     3,
                     15L,
-                    """{"responseText":"[WAV Audio: 8 bytes, file: /tmp/tts_audio/a.wav]","promptTokens":3,"completionTokens":1,"modelId":"piper"}""",
+                    """{"audioFile":"/tmp/tts_audio/a.wav","audioBytes":8,"promptTokens":3,"completionTokens":1,"modelId":"piper"}""",
                 )
             }
         }
@@ -58,7 +59,9 @@ class TtsInferencePathHandoffTest {
         )
         assertEquals(listOf("unload:TTS", "execute"), order)
         assertTrue(closedAfterDispatch)
-        assertEquals("[WAV Audio: 8 bytes, file: /tmp/tts_audio/a.wav]", audits.single().responseText)
+        assertEquals("file:///tmp/tts_audio/a.wav", audits.single().audioUri)
+        assertEquals(8L, audits.single().audioBytes)
+        assertNull(audits.single().responseText)
         assertEquals(3, audits.single().promptTokens)
         assertEquals("piper", warm.modelId)
     }

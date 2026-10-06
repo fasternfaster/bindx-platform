@@ -93,6 +93,20 @@ class VoiceCoordinator(private val context: Context) {
                 startTranscribeTick()
             }
         }
+        audioAssistant?.onSttGettingReady = {
+            isListening = false
+            if (showVoiceOverlay) {
+                voiceState = LiveVoiceState.GETTING_READY
+                workingHint = "Getting ready..."
+            }
+        }
+        audioAssistant?.onSttReady = {
+            isListening = true
+            if (showVoiceOverlay) {
+                voiceState = LiveVoiceState.LISTENING
+                workingHint = ""
+            }
+        }
         audioAssistant?.preferHubStt = hubSttEnabled
         audioAssistant?.preferHubSttMode = hubSttMode
     }
@@ -128,13 +142,14 @@ class VoiceCoordinator(private val context: Context) {
             return
         }
         showVoiceOverlay = true
-        voiceState = LiveVoiceState.LISTENING
+        // Streaming STT may take ~3s to load; show Getting ready... until onSttReady.
+        voiceState = LiveVoiceState.GETTING_READY
         userVoiceTranscript = ""
         aiVoiceTranscript = ""
-        workingHint = ""
+        workingHint = "Getting ready..."
         syncAuditSessionId()
         audioAssistant?.isContinuousMode = true
-        isListening = true
+        isListening = false
         audioAssistant?.startListening()
     }
 

@@ -11,6 +11,25 @@ import org.bindx.core.FrameMemoryHelper
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.data.db.AppDatabase
 
+/** A WAV kept on Hub storage, stored in the audit row's `audioUri` / `audioBytes` columns. */
+data class RetainedAudio(
+    val uri: String,
+    val bytes: Long,
+) {
+    companion object {
+        fun of(file: File): RetainedAudio = RetainedAudio(uri = "file://${file.absolutePath}", bytes = file.length())
+    }
+}
+
+/**
+ * STT audit input. [promptText] is human-readable (null when the mic WAV was retained, a
+ * redaction or failure notice otherwise); [audio] is the retained WAV, if any.
+ */
+data class SttAuditAudio(
+    val promptText: String?,
+    val audio: RetainedAudio?,
+)
+
 /**
  * Hub-side audit retention.
  *
@@ -18,7 +37,7 @@ import org.bindx.runtime.data.db.AppDatabase
  * for playback — they must not store user mic audio. Hub optionally retains
  * full audit + TTS WAVs for debugging, with a toggle to exclude user voice.
  * When Keep user voice is on, STT mic payloads are written under `stt_audio/`
- * and referenced by absolute `file:` path in the audit row (mirrors TTS).
+ * and referenced by the typed `audioUri` / `audioBytes` audit columns (mirrors TTS).
  */
 object AuditRetention {
     private const val TAG = "AuditRetention"
@@ -38,6 +57,8 @@ object AuditRetention {
 
     /** Default off: do not retain mic/STT audio payloads unless user opts in. */
     const val DEFAULT_KEEP_USER_VOICE = false
+
+    const val USER_VOICE_OMITTED = "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
 
     fun retentionDays(context: Context): Int = context
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -84,83 +105,68 @@ object AuditRetention {
                 prompt.length > 500 ||
                 prompt.contains("base64,", ignoreCase = true)
         return if (looksLikeAudio) {
-            "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
+            USER_VOICE_OMITTED
         } else {
             prompt
         }
     }
 
     /**
-     * Build the STT audit `promptText`: when Keep user voice is on, decode any
-     * `data:audio` payload into `stt_audio/` and store a TTS-style
-     * `[WAV Audio: N bytes, file: absPath]` hint so Inspector can replay.
-     * When off, redact via [sanitizeSttPromptForAudit] (transcript still in responseText).
+     * STT audit input for a `data:audio` prompt. When Keep user voice is on (or [forceRetain]),
+     * decodes the payload into `stt_audio/` and returns it as [SttAuditAudio.audio] with a null
+     * prompt text. When off, returns the [sanitizeSttPromptForAudit] notice and no audio.
      */
     fun retainSttAudioForAudit(
         context: Context,
         prompt: String,
         requestId: String,
         forceRetain: Boolean = false,
-    ): String {
+    ): SttAuditAudio {
         if (!forceRetain && !keepUserVoice(context)) {
-            return sanitizeSttPromptForAudit(context, prompt)
+            return SttAuditAudio(promptText = sanitizeSttPromptForAudit(context, prompt), audio = null)
         }
-        if (prompt.isBlank()) return "[Audio Stream Input]"
-        // Already a retained file hint from a prior pass
-        if (prompt.contains("file:") && prompt.contains("bytes", ignoreCase = true)) {
-            return prompt
-        }
-        val existing = File(prompt.trim())
-        if ((prompt.startsWith("/") || prompt.trim().endsWith(".wav", ignoreCase = true)) &&
-            existing.isFile && existing.exists()
-        ) {
-            return "[WAV Audio: ${existing.length()} bytes, file: ${existing.absolutePath}]"
-        }
+        if (prompt.isBlank()) return SttAuditAudio(promptText = "[Audio Stream Input]", audio = null)
         val decoded = decodeAudioPayloadBytes(prompt)
-        if (decoded == null) {
-            // Non-audio / short text STT prompts — keep as-is for audit
-            return if (prompt.length > 500) "[Audio Stream Input — unrecognized payload]" else prompt
-        }
-        return try {
-            val dir = File(context.cacheDir, STT_AUDIO_DIR).also { it.mkdirs() }
-            val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
-            val file = File(dir, "stt_${safeId}_${System.currentTimeMillis()}.wav")
-            file.writeBytes(decoded)
-            Log.i(TAG, "Retained STT audio ${decoded.size} bytes → ${file.absolutePath}")
-            "[WAV Audio: ${decoded.size} bytes, file: ${file.absolutePath}]"
-        } catch (e: Exception) {
-            Log.w(TAG, "STT audio retain failed: ${e.message}")
-            "[Audio Stream Input — retention failed]"
-        }
+            ?: return SttAuditAudio(
+                promptText = if (prompt.length > 500) "[Audio Stream Input — unrecognized payload]" else prompt,
+                audio = null,
+            )
+        return writeRetainedWav(File(context.cacheDir, STT_AUDIO_DIR), "stt", requestId, decoded)
     }
 
     /**
-     * Build the streaming STT audit `promptText`: writes raw linear PCM (wrapped with 16 kHz WAV header)
-     * to `files/stt_audio/session_*.wav` when Keep user voice is on (or forceRetain), returning
-     * `[WAV Audio: N bytes, file: absPath]`. When off, returns redacted user voice notice.
+     * Streaming STT audit input: wraps raw 16 kHz mono PCM in a WAV header and writes it to
+     * `files/stt_audio/session_*.wav` when Keep user voice is on (or [forceRetain]).
      */
     fun retainPcmAudioForAudit(
         context: Context,
         pcmBytes: ByteArray,
         requestId: String,
         forceRetain: Boolean = false,
-    ): String {
+    ): SttAuditAudio {
         if (!forceRetain && !keepUserVoice(context)) {
-            return "[User voice omitted — enable Keep user voice in Hub Settings to retain]"
+            return SttAuditAudio(promptText = USER_VOICE_OMITTED, audio = null)
         }
-        if (pcmBytes.isEmpty()) return "[Audio Stream Input]"
+        if (pcmBytes.isEmpty()) return SttAuditAudio(promptText = "[Audio Stream Input]", audio = null)
         val wavBytes = WavPcm.wrapPcmWithWavHeader(pcmBytes, sampleRate = 16_000, channels = 1, bitsPerSample = 16)
-        return try {
-            val dir = File(context.filesDir, STT_AUDIO_DIR).also { it.mkdirs() }
-            val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
-            val file = File(dir, "session_${safeId}_${System.currentTimeMillis()}.wav")
-            file.writeBytes(wavBytes)
-            Log.i(TAG, "Retained STT streaming audio ${wavBytes.size} bytes → ${file.absolutePath}")
-            "[WAV Audio: ${wavBytes.size} bytes, file: ${file.absolutePath}]"
-        } catch (e: Exception) {
-            Log.w(TAG, "STT streaming audio retain failed: ${e.message}")
-            "[Audio Stream Input — retention failed]"
-        }
+        return writeRetainedWav(File(context.filesDir, STT_AUDIO_DIR), "session", requestId, wavBytes)
+    }
+
+    private fun writeRetainedWav(
+        dir: File,
+        prefix: String,
+        requestId: String,
+        wavBytes: ByteArray,
+    ): SttAuditAudio = try {
+        dir.mkdirs()
+        val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "stt" }
+        val file = File(dir, "${prefix}_${safeId}_${System.currentTimeMillis()}.wav")
+        file.writeBytes(wavBytes)
+        Log.i(TAG, "Retained STT audio ${wavBytes.size} bytes → ${file.absolutePath}")
+        SttAuditAudio(promptText = null, audio = RetainedAudio.of(file))
+    } catch (e: Exception) {
+        Log.w(TAG, "STT audio retain failed: ${e.message}")
+        SttAuditAudio(promptText = "[Audio Stream Input — retention failed]", audio = null)
     }
 
     /** Decode data:audio/...;base64 payloads; wrap raw PCM as 16 kHz mono WAV when needed. */
@@ -242,6 +248,25 @@ object AuditRetention {
         }
     }
 
+    /**
+     * Every directory Hub writes audit media into; retention pruning and Inspector Clear All both
+     * sweep this list so they stay aligned with the actual write paths:
+     * - `cacheDir/tts_audio` (Piper TTS output)
+     * - `cacheDir/stt_audio` (`data:audio` prompt STT, [retainSttAudioForAudit])
+     * - `filesDir/stt_audio` (streaming mic STT, [retainPcmAudioForAudit])
+     * - `cacheDir/attachment_cache` (Lane 3 frames, [getOrPersistAttachedFrame])
+     * - `externalFilesDir/generated_images` (worker image output)
+     *
+     * Each root is resolved independently so one unavailable root never hides the others.
+     */
+    fun auditMediaDirs(context: Context): List<File> = listOf<() -> File?>(
+        { File(context.cacheDir, TTS_AUDIO_DIR) },
+        { File(context.cacheDir, STT_AUDIO_DIR) },
+        { File(context.filesDir, STT_AUDIO_DIR) },
+        { File(context.cacheDir, ATTACHMENT_CACHE_DIR) },
+        { context.getExternalFilesDir(null)?.let { File(it, GENERATED_IMAGES_DIR) } },
+    ).mapNotNull { runCatching(it).getOrNull() }
+
     suspend fun pruneIfNeeded(
         context: Context,
         database: AppDatabase,
@@ -251,10 +276,7 @@ object AuditRetention {
         val cutoff = System.currentTimeMillis() - days * 24L * 60L * 60L * 1000L
         try {
             database.inferenceAuditDao().pruneLogsOlderThan(cutoff)
-            pruneAudioDir(File(context.cacheDir, TTS_AUDIO_DIR), cutoff)
-            pruneAudioDir(File(context.cacheDir, STT_AUDIO_DIR), cutoff)
-            pruneAudioDir(File(context.cacheDir, ATTACHMENT_CACHE_DIR), cutoff)
-            context.getExternalFilesDir(null)?.let { pruneAudioDir(File(it, GENERATED_IMAGES_DIR), cutoff) }
+            auditMediaDirs(context).forEach { pruneAudioDir(it, cutoff) }
             Log.i(TAG, "Pruned audit older than $days days (cutoff=$cutoff)")
         } catch (e: Exception) {
             Log.w(TAG, "Prune failed: ${e.message}")

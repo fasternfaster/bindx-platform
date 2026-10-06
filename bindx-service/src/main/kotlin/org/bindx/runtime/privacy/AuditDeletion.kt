@@ -5,7 +5,6 @@ import android.util.Log
 import java.io.File
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.InferenceAuditLog
-import org.bindx.runtime.ui.inspector.extractAudioPathHints
 
 /**
  * SPOKE-03.10: user-initiated deletion of Inspector history (single turn, session, or everything)
@@ -46,12 +45,7 @@ object AuditDeletion {
         database: AppDatabase,
     ) {
         database.inferenceAuditDao().clearAllLogs()
-        val dirs = listOfNotNull(
-            File(context.cacheDir, AuditRetention.TTS_AUDIO_DIR),
-            File(context.cacheDir, AuditRetention.STT_AUDIO_DIR),
-            File(context.cacheDir, AuditRetention.ATTACHMENT_CACHE_DIR),
-            context.getExternalFilesDir(null)?.let { File(it, AuditRetention.GENERATED_IMAGES_DIR) },
-        )
+        val dirs = AuditRetention.auditMediaDirs(context)
         var deleted = 0
         for (dir in dirs) {
             dir.listFiles()?.forEach { if (it.isFile && runCatching { it.delete() }.getOrDefault(false)) deleted++ }
@@ -60,7 +54,7 @@ object AuditDeletion {
     }
 
     /**
-     * Files referenced by [logs] (attachment URIs, `file://` links, audio path hints) that resolve
+     * Files referenced by [logs] (attachment URIs, typed `audioUri`, `file://` links) that resolve
      * inside one of [roots]. Relative names resolve against [attachmentDir] like the Inspector does.
      */
     fun referencedMediaFiles(
@@ -72,11 +66,10 @@ object AuditDeletion {
         val candidates = linkedSetOf<String>()
         for (log in logs) {
             log.attachmentUri?.let { candidates += it }
+            log.audioUri?.let { candidates += it }
             for (text in listOfNotNull(log.responseText, log.promptText)) {
                 fileUriRegex.findAll(text).forEach { candidates += it.groupValues[1] }
             }
-            extractAudioPathHints(log.responseText).forEach { if (!it.startsWith("data:")) candidates += it }
-            extractAudioPathHints(log.promptText).forEach { if (!it.startsWith("data:")) candidates += it }
         }
         return candidates.mapNotNull { raw ->
             val path = raw.removePrefix("file://").trim()

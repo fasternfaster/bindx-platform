@@ -69,6 +69,8 @@ class AudioStreamHandler(
         var workerJob: Job? = null,
         val bargeConfirm: Boolean = false,
         val retainVoice: Boolean = false,
+        @Volatile var ready: Boolean = false,
+        @Volatile var readySignaled: Boolean = false,
     )
 
     fun handleStartAudioStream(
@@ -166,6 +168,11 @@ class AudioStreamHandler(
             Log.w(TAG, "advanceAudioWritePointer received for unknown or closed session: $requestId")
             return
         }
+        if (!session.ready) {
+            // Drop pre-ready writes: cold-start PCM must not fill the 64KB ring during model load.
+            Log.d(TAG, "Dropping pre-ready audio pointer for $requestId bytesWritten=$bytesWritten")
+            return
+        }
         val result = session.pointerChannel.trySend(bytesWritten)
         if (result.isFailure) {
             Log.w(TAG, "Audio pointer buffer full or closed for requestId: $requestId (dropped=${result.isClosed})")
@@ -209,6 +216,17 @@ class AudioStreamHandler(
                 if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
                     app.workerResidency.mark("STT")
                 }
+                // WARMING_UP (3) is emitted after Sherpa load+reset — open the mic/chunk gate.
+                if ((statusCode == 3 || statusCode == 4) && !session.readySignaled) {
+                    session.readySignaled = true
+                    session.ready = true
+                    try {
+                        session.callback.onReady()
+                        Log.i(TAG, "TEST_AUDIO_STREAM_READY: requestId=${session.requestId} status=$statusCode elapsedMs=$elapsedMillis")
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to dispatch onReady: ${e.message}")
+                    }
+                }
             }
 
             override fun onPartialTranscript(requestId: String?, text: String?) {
@@ -250,8 +268,15 @@ class AudioStreamHandler(
             val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
             worker.startAudioSession(request, session.audioMemory, workerCallback)
             for (bytesWritten in session.pointerChannel) {
-                val available = (bytesWritten - session.totalBytesRead).toInt()
+                var available = (bytesWritten - session.totalBytesRead).toInt()
                 if (available <= 0) continue
+                // Defense: never read more than the ring can hold (matches worker overrun skip).
+                if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
+                    val skipped = available - AudioRingMemoryHelper.BUFFER_SIZE
+                    Log.w(TAG, "Audio ring buffer overrun (service): skipping $skipped bytes")
+                    session.totalBytesRead = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
+                    available = AudioRingMemoryHelper.BUFFER_SIZE
+                }
                 session.totalBytesReceived = bytesWritten
                 session.chunkCount++
                 if (session.retainVoice) {
@@ -338,11 +363,11 @@ class AudioStreamHandler(
     ) {
         val durationMs = if (workerDurationMs > 0L) workerDurationMs else System.currentTimeMillis() - session.startTimeMs
         val pcmBytes = if (session.retainVoice) session.pcmOutputStream.toByteArray() else ByteArray(0)
-        val auditPromptHint = AuditRetention.retainPcmAudioForAudit(
+        val auditInput = AuditRetention.retainPcmAudioForAudit(
             context = context,
             pcmBytes = pcmBytes,
             requestId = session.requestId,
-            forceRetain = false,
+            forceRetain = session.retainVoice,
         )
         val promptTokens = if (workerPromptTokens > 0) {
             workerPromptTokens
@@ -360,12 +385,14 @@ class AudioStreamHandler(
             packageName = session.appInfo?.packageName ?: "org.bindx.chat",
             appName = session.appInfo?.appName ?: "Sample Spoke Chat",
             modality = Modality.STT,
-            promptText = auditPromptHint,
+            promptText = auditInput.promptText,
             responseText = finalTranscript,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
             routeUsed = route,
             durationMs = durationMs,
+            audioUri = auditInput.audio?.uri,
+            audioBytes = auditInput.audio?.bytes,
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)
@@ -380,7 +407,11 @@ class AudioStreamHandler(
             TAG,
             "TEST_STREAM_STT_CALLBACK_EMITTED: tokens=${if (finalTranscript.isNotEmpty()) 1 else 0} transcript='$finalTranscript'",
         )
-        Log.i(TAG, "TEST_AUDIT_STT_HINT: path=$auditPromptHint")
+        Log.i(
+            TAG,
+            "TEST_AUDIT_STT_AUDIO: uri=${auditInput.audio?.uri ?: "none"} bytes=${auditInput.audio?.bytes ?: 0} " +
+                "prompt=${auditInput.promptText.orEmpty()}",
+        )
     }
 
     private fun sessionRoute(session: ActiveAudioSession): String {

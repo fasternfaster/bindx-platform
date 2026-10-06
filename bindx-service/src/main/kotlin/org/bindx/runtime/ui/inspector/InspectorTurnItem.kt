@@ -242,6 +242,7 @@ fun NormalChatTurnItem(
                     InspectorRichMediaContent(
                         text = userPromptToRender,
                         modality = log.modality,
+                        audioUri = log.audioUri.takeIf { log.modality.trim().equals("STT", ignoreCase = true) },
                         baseTextColor = Color.White,
                         bubbleId = "user_${log.id}",
                         speakerLabel = "User",
@@ -457,6 +458,7 @@ fun NormalChatTurnItem(
                     InspectorRichMediaContent(
                         text = cleanResponse.ifBlank { if (rawResponse.isBlank()) "(No response text)" else "(Response generated via streaming)" },
                         modality = log.modality,
+                        audioUri = log.audioUri.takeIf { !log.modality.trim().equals("STT", ignoreCase = true) },
                         baseTextColor = Color(0xFFE8F5E9),
                         bubbleId = "ai_${log.id}",
                         speakerLabel = cleanModel,
@@ -612,7 +614,7 @@ fun CompactVoiceTurnItem(
         chunks.mapNotNull { it.promptText?.trim()?.takeIf { t -> t.isNotEmpty() } }.joinToString(" ")
     } else {
         (primary.responseText ?: primary.promptText ?: "").trim()
-            .takeIf { !it.startsWith("[WAV", ignoreCase = true) && !it.startsWith("data:audio", ignoreCase = true) }
+            .takeIf { !it.startsWith("data:audio", ignoreCase = true) }
             ?: (primary.promptText ?: "").trim()
     }
     val bg = if (isTts) Color(0xFF152019) else Color(0xFF152029)
@@ -700,7 +702,7 @@ fun TtsVoiceChrome(
     showDetails: Boolean,
 ) {
     if (ttsChunks.isEmpty()) return
-    val hints = ttsChunks.flatMap { extractAudioPathHints(it.responseText) }
+    val audioUris = ttsChunks.mapNotNull { it.audioUri }
     val model = shortModelTag(ttsChunks.first().routeUsed)
     val totalMs = ttsChunks.sumOf { it.durationMs }
     val totalTok = ttsChunks.sumOf { it.completionTokens }
@@ -731,9 +733,7 @@ fun TtsVoiceChrome(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            InspectorSpeakBar(
-                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } },
-            )
+            InspectorSpeakBar(audioUris = audioUris)
         }
         val avgLabel = if (ttsChunks.size > 1) "Avg tokens/sec" else "Tokens/sec"
         InspectorVoiceDetailsPanel(
@@ -748,7 +748,7 @@ fun TtsVoiceChrome(
                     val spoken = (c.promptText ?: "").trim()
                     add("Chunk ${idx + 1}: ${c.durationMs}ms · ${formatAuditTokensPerSec(c.completionTokens, c.durationMs)}")
                     if (spoken.isNotEmpty()) add("  text: $spoken")
-                    extractAudioPathHints(c.responseText).forEach { add("  file: $it") }
+                    c.audioUri?.let { add("  audio: $it (${c.audioBytes ?: 0} bytes)") }
                 }
             },
         )
@@ -758,9 +758,7 @@ fun TtsVoiceChrome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
         ) {
-            InspectorSpeakBar(
-                audioHints = hints.ifEmpty { ttsChunks.mapNotNull { it.responseText } },
-            )
+            InspectorSpeakBar(audioUris = audioUris)
         }
     }
 }
@@ -770,23 +768,10 @@ fun SttVoiceChrome(
     stt: InferenceAuditLog,
     showDetails: Boolean,
 ) {
-    val hints = extractAudioPathHints(stt.promptText) + extractAudioPathHints(stt.responseText)
-    val hasReplay = hints.isNotEmpty()
+    val audioUri = stt.audioUri
+    val hasReplay = audioUri != null
     if (!showDetails && !hasReplay) return
     val model = shortModelTag(stt.routeUsed)
-    val audioText = when {
-        !stt.promptText.isNullOrBlank() && (
-            extractAudioPathHints(stt.promptText).isNotEmpty() ||
-                stt.promptText!!.contains("data:audio")
-            ) -> stt.promptText!!
-
-        !stt.responseText.isNullOrBlank() && (
-            extractAudioPathHints(stt.responseText).isNotEmpty() ||
-                stt.responseText!!.contains("data:audio")
-            ) -> stt.responseText!!
-
-        else -> hints.joinToString(" ") { "file:$it" }
-    }
     if (showDetails) {
         // Voice details ON: full Listen/scrub player + meta (not icon-only SpeakBar).
         Row(
@@ -817,7 +802,7 @@ fun SttVoiceChrome(
         }
         if (hasReplay) {
             Spacer(modifier = Modifier.height(6.dp))
-            InspectorAudioPlayerCard(modality = "STT", audioText = audioText)
+            InspectorAudioPlayerCard(modality = "STT", audioUri = audioUri)
         }
         val transcript = (stt.responseText ?: "").trim()
         val retainedNote = if (hasReplay) {
@@ -834,7 +819,7 @@ fun SttVoiceChrome(
                 add("Tokens/sec: ${formatAuditTokensPerSec(stt.completionTokens, stt.durationMs)}")
                 add("Prompt tokens: ${stt.promptTokens} · Completion tokens: ${stt.completionTokens}")
                 if (transcript.isNotEmpty()) add("Transcript: $transcript")
-                hints.forEach { add("file: $it") }
+                audioUri?.let { add("audio: $it (${stt.audioBytes ?: 0} bytes)") }
                 add("Note: $retainedNote")
             },
         )
@@ -845,7 +830,7 @@ fun SttVoiceChrome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.End,
         ) {
-            InspectorSpeakBar(audioHints = hints)
+            InspectorSpeakBar(audioUris = listOfNotNull(audioUri))
         }
     }
 }

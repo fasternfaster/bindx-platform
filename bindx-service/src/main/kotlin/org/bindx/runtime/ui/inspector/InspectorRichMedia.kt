@@ -55,6 +55,8 @@ val LocalInspectorImagesCollapsed = compositionLocalOf { false }
 fun InspectorRichMediaContent(
     text: String,
     modality: String,
+    /** Typed audit `audioUri` for this bubble (TTS output or STT input); drives the audio player. */
+    audioUri: String? = null,
     baseTextColor: Color = Color(0xFFE8F5E9),
     bubbleId: String? = null,
     speakerLabel: String? = null,
@@ -333,26 +335,17 @@ fun InspectorRichMediaContent(
         return
     }
 
-    // 2. Audio Detection: Modality contains TTS, STT, or AUDIO, or text has audio URI
-    val isAudio = modality.contains("TTS", ignoreCase = true) ||
-        modality.contains("STT", ignoreCase = true) ||
-        modality.contains("AUDIO", ignoreCase = true) ||
-        text.contains("data:audio/") ||
-        text.endsWith(".wav") || text.endsWith(".mp3") || text.endsWith(".pcm")
-
-    if (isAudio) {
+    // 2. Audio: the typed audit audioUri column, never text sniffing.
+    if (audioUri != null) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val displayText = if (text.startsWith("data:audio/")) "(Synthesized audio payload)" else text
-            if (displayText.isNotBlank() && !displayText.startsWith("data:audio/")) {
-                CommonMarkdownRenderer(
-                    markdown = displayText,
-                    baseTextColor = baseTextColor,
-                    fontSize = 12.sp,
-                    tagText = ::tagContent,
-                )
-            }
+            CommonMarkdownRenderer(
+                markdown = text,
+                baseTextColor = baseTextColor,
+                fontSize = 12.sp,
+                tagText = ::tagContent,
+            )
             DisableSelection {
-                InspectorAudioPlayerCard(modality = modality, audioText = text)
+                InspectorAudioPlayerCard(modality = modality, audioUri = audioUri)
             }
         }
         return

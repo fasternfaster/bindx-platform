@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.sin
 
 enum class LiveVoiceState {
+    /** STT worker/model loading — mic not accepting audio yet. */
+    GETTING_READY,
     LISTENING,
     THINKING,
     SPEAKING,
@@ -78,6 +80,7 @@ fun LiveVoiceOverlay(
     )
 
     val targetGlowColor = when (voiceState) {
+        LiveVoiceState.GETTING_READY -> Color(0xFFFFB74D)
         LiveVoiceState.LISTENING -> Color(0xFF00E676)
         LiveVoiceState.THINKING -> Color(0xFF448AFF)
         LiveVoiceState.SPEAKING -> Color(0xFF00E5FF)
@@ -278,6 +281,9 @@ fun LiveVoiceOverlay(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = when (voiceState) {
+                        LiveVoiceState.GETTING_READY ->
+                            if (workingHint.isNotBlank()) workingHint else "Getting ready..."
+
                         LiveVoiceState.LISTENING ->
                             if (userTranscript.isNotBlank()) {
                                 "Live \u2022 Listening…"
@@ -354,10 +360,16 @@ fun LiveVoiceOverlay(
             // Status pill above already shows workingHint — do not duplicate here.
 
             // Empty state hint when no transcript
-            if (userTranscript.isBlank() && aiTranscript.isBlank() && voiceState == LiveVoiceState.LISTENING) {
+            if (userTranscript.isBlank() && aiTranscript.isBlank() &&
+                (voiceState == LiveVoiceState.LISTENING || voiceState == LiveVoiceState.GETTING_READY)
+            ) {
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Speak — a live caption appears as we transcribe",
+                    text = if (voiceState == LiveVoiceState.GETTING_READY) {
+                        "Hang on - speech recognition is loading…"
+                    } else {
+                        "Speak — a live caption appears as we transcribe"
+                    },
                     color = Color(0xFF546E7A),
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
@@ -388,6 +400,7 @@ fun LiveVoiceOverlay(
                 val midY = height / 2f
 
                 val baseAmplitude = when (voiceState) {
+                    LiveVoiceState.GETTING_READY -> 4.dp.toPx()
                     LiveVoiceState.LISTENING -> 8.dp.toPx() + (rmsLevel * 3.dp.toPx())
                     LiveVoiceState.SPEAKING -> 14.dp.toPx()
                     LiveVoiceState.THINKING -> 5.dp.toPx()

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    On-device streaming STT integration test (Sherpa-ONNX streaming chunk receiver & audit hint).
+    On-device streaming STT integration test (Sherpa-ONNX streaming chunk receiver & typed audit audio).
 .DESCRIPTION
     Tests the IPC-04.1 audio chunk stream receiver over Binder (TestControlReceiver -> BindXService).
     Asserts chunk ingestion, partial token emission, final transcript, and Room WAV audit retention (SPOKE-03).
@@ -20,7 +20,9 @@ param(
     [int]$MaxChunks = 100,
     [int]$ChunkIntervalMs = 20,
     [int]$TimeoutSec = 60,
-    [switch]$KeepUserVoice = $true
+    [switch]$KeepUserVoice = $true,
+    # Optional: require transcript to start with this phrase (cold-start regression).
+    [string]$GroundTruthStart = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,11 +67,13 @@ $fail = $false
 $errorDetail = ""
 $receivedChunks = 0
 $totalBytes = 0
-$auditHint = ""
+$auditAudioUri = ""
+$auditAudioBytes = 0
 $partials = 0
 $finalTranscript = ""
+$sawReady = $false
 
-$logTags = "TestControlReceiver AudioStreamHandler BindXService SherpaSttEngine"
+$logTags = "TestControlReceiver AudioStreamHandler BindXService SherpaSttEngine InferenceWorker"
 
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 2
@@ -81,13 +85,18 @@ while ((Get-Date) -lt $deadline) {
         break
     }
 
+    if ($logs -match "TEST_AUDIO_STREAM_READY") {
+        $sawReady = $true
+    }
+
     if ($logs -match "TEST_STREAM_STT_RECEIVED_CHUNKS: count=(\d+) totalBytes=(\d+)") {
         $receivedChunks = [int]$Matches[1]
         $totalBytes = [int]$Matches[2]
     }
 
-    if ($logs -match "TEST_AUDIT_STT_HINT: path=(.+)") {
-        $auditHint = $Matches[1].Trim()
+    if ($logs -match "TEST_AUDIT_STT_AUDIO: uri=(\S+) bytes=(\d+)") {
+        $auditAudioUri = $Matches[1].Trim()
+        $auditAudioBytes = [long]$Matches[2]
     }
 
     if ($logs -match "TEST_AUDIO_STREAM_SUCCESS: chunks=(\d+) partials=(\d+) transcript='(.*)'") {
@@ -110,13 +119,38 @@ if (-not $pass) {
 }
 
 Write-Host "Audio Stream Ingestion & STT Verified Successfully!" -ForegroundColor Green
+Write-Host "  STT Ready seen: $sawReady" -ForegroundColor Gray
 Write-Host "  Chunks Received: $receivedChunks" -ForegroundColor Gray
 Write-Host "  Total PCM Bytes: $totalBytes" -ForegroundColor Gray
 Write-Host "  Partials Emitted: $partials" -ForegroundColor Gray
 Write-Host "  Final Transcript: '$finalTranscript'" -ForegroundColor White
-Write-Host "  Audit Audio Hint: $auditHint" -ForegroundColor Yellow
+Write-Host "  Audit audioUri: $auditAudioUri ($auditAudioBytes bytes)" -ForegroundColor Yellow
+
+# Ordering: the probe's onReady must land before any partial, and the Hub must not drop pre-ready PCM.
+$logLines = @($logs -split "`n")
+function Get-FirstLineIndex([string[]]$Lines, [string]$Pattern) {
+    for ($i = 0; $i -lt $Lines.Count; $i++) { if ($Lines[$i] -match $Pattern) { return $i } }
+    return -1
+}
+$clientReadyIdx = Get-FirstLineIndex $logLines "TestControlReceiver.*TEST_AUDIO_STREAM_READY"
+$hubReadyIdx = Get-FirstLineIndex $logLines "AudioStreamHandler.*TEST_AUDIO_STREAM_READY"
+$firstPartialIdx = Get-FirstLineIndex $logLines "TEST_STREAM_CALLBACK_PARTIAL"
+$preReadyDrops = @($logLines | Where-Object { $_ -match "Dropping pre-ready audio pointer" }).Count
+Write-Host "  Ordering: hubReady=$hubReadyIdx clientReady=$clientReadyIdx firstPartial=$firstPartialIdx preReadyDrops=$preReadyDrops" -ForegroundColor Gray
 
 # Assertions
+if (-not $sawReady -or $clientReadyIdx -lt 0) {
+    Write-Host "ASSERTION FAILED: Never saw probe-side TEST_AUDIO_STREAM_READY (chunks must wait for STT ready)" -ForegroundColor Red
+    exit 1
+}
+if ($firstPartialIdx -ge 0 -and $firstPartialIdx -lt $clientReadyIdx) {
+    Write-Host "ASSERTION FAILED: Partial transcript (line $firstPartialIdx) arrived before probe onReady (line $clientReadyIdx)" -ForegroundColor Red
+    exit 1
+}
+if ($preReadyDrops -gt 0) {
+    Write-Host "ASSERTION FAILED: Hub dropped $preReadyDrops pre-ready audio pointer(s); probe streamed before STT ready" -ForegroundColor Red
+    exit 1
+}
 if ($receivedChunks -lt 1) {
     Write-Host "ASSERTION FAILED: No chunks received" -ForegroundColor Red
     exit 1
@@ -125,8 +159,16 @@ if ($partials -lt 1) {
     Write-Host "ASSERTION FAILED: No partial callbacks emitted" -ForegroundColor Red
     exit 1
 }
-if (-not $auditHint.Contains("stt_audio")) {
-    Write-Host "ASSERTION FAILED: Audit hint does not reference stt_audio directory" -ForegroundColor Red
+if ($GroundTruthStart -and -not ($finalTranscript.StartsWith($GroundTruthStart, [System.StringComparison]::OrdinalIgnoreCase))) {
+    Write-Host "ASSERTION FAILED: Transcript does not start with ground truth '$GroundTruthStart' (got '$finalTranscript') - possible cold-start clip" -ForegroundColor Red
+    exit 1
+}
+if (-not ($auditAudioUri.StartsWith("file://") -and $auditAudioUri.Contains("stt_audio"))) {
+    Write-Host "ASSERTION FAILED: Audit audioUri is not a file:// URI under stt_audio (Keep user voice on?)" -ForegroundColor Red
+    exit 1
+}
+if ($auditAudioBytes -le 44) {
+    Write-Host "ASSERTION FAILED: Audit audioBytes ($auditAudioBytes) is not larger than a WAV header" -ForegroundColor Red
     exit 1
 }
 

@@ -1,5 +1,6 @@
 package org.bindx.runtime.service
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -90,7 +91,7 @@ internal object TestControlAudioProbes {
                 val requestId = "stt-test-${System.currentTimeMillis()}"
                 val sessionId = "whisper-test"
                 val promptUri = json.optString("promptUri")
-                val auditPrompt = AuditRetention.retainSttAudioForAudit(
+                val auditInput = AuditRetention.retainSttAudioForAudit(
                     app,
                     promptUri,
                     requestId,
@@ -105,12 +106,14 @@ internal object TestControlAudioProbes {
                         packageName = "org.bindx.chat",
                         appName = "Sample Spoke Chat",
                         modality = Modality.STT,
-                        promptText = auditPrompt,
+                        promptText = auditInput.promptText,
                         responseText = transcript,
                         promptTokens = promptTokens,
                         completionTokens = completionTokens,
                         routeUsed = "${sttModel.displayName} (whisper.cpp)",
                         durationMs = dur,
+                        audioUri = auditInput.audio?.uri,
+                        audioBytes = auditInput.audio?.bytes,
                     ),
                 )
             } catch (e: Exception) {
@@ -135,7 +138,13 @@ internal object TestControlAudioProbes {
         }
     }
 
-    fun runTestAudioStream(context: Context, app: BindXApplication, intent: Intent, scope: CoroutineScope) {
+    fun runTestAudioStream(
+        context: Context,
+        app: BindXApplication,
+        intent: Intent,
+        scope: CoroutineScope,
+        pendingResult: BroadcastReceiver.PendingResult,
+    ) {
         val fixturePath = intent.getStringExtra("fixture") ?: "/sdcard/Documents/LLM Models/benchmark_fixture.wav"
         val preferredModelId = intent.getStringExtra("modelId")
         scope.launch {
@@ -203,6 +212,7 @@ internal object TestControlAudioProbes {
                 var finalTranscript = ""
                 var streamError: String? = null
                 val completionLatch = java.util.concurrent.CountDownLatch(1)
+                val readyLatch = java.util.concurrent.CountDownLatch(1)
 
                 val callback = object : org.bindx.core.IAudioStreamCallback.Stub() {
                     override fun onPartialToken(token: String) {
@@ -219,7 +229,13 @@ internal object TestControlAudioProbes {
                     override fun onError(errorCode: Int, errorMessage: String) {
                         streamError = "[$errorCode] $errorMessage"
                         Log.e(TAG, "TEST_STREAM_CALLBACK_ERROR: $streamError")
+                        readyLatch.countDown()
                         completionLatch.countDown()
+                    }
+
+                    override fun onReady() {
+                        Log.i(TAG, "TEST_AUDIO_STREAM_READY: requestId=$requestId")
+                        readyLatch.countDown()
                     }
                 }
 
@@ -260,6 +276,12 @@ internal object TestControlAudioProbes {
                 val mapped = org.bindx.core.AudioRingMemoryHelper.mapReadWrite(memory)
                 var seq = 0L
                 try {
+                    val ready = readyLatch.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                    if (!ready) {
+                        Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Timeout waiting for STT onReady (model load)")
+                        try { app.unbindService(conn) } catch (_: Exception) {}
+                        return@launch
+                    }
                     val chunkSize = 3200
                     var offset = 0
                     var bytesWritten = 0L
@@ -309,6 +331,10 @@ internal object TestControlAudioProbes {
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: ${e.message}", e)
+            } finally {
+                try {
+                    pendingResult.finish()
+                } catch (_: Exception) {}
             }
         }
     }

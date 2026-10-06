@@ -20,6 +20,8 @@ import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.service.AudioStreamHandler
 import org.bindx.runtime.service.ConsentNotificationManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioStreamHandlerHandoffTest {
@@ -79,6 +81,9 @@ class AudioStreamHandlerHandoffTest {
         val request = InferenceRequest(requestId = "mic", prompt = "", modality = Modality.STT, sessionId = "s")
         val memory = handler.handleStartAudioStream(callingUid = 1, request = request, callback = client)
         advanceUntilIdle()
+        // WARMING_UP opens the pre-ready write gate (IAudioStreamCallback.onReady).
+        callback?.onStatusUpdate(3, "STT", 0L)
+        advanceUntilIdle()
 
         AudioRingMemoryHelper.mapReadWrite(memory).use { mapped ->
             AudioRingMemoryHelper.writeCircular(
@@ -92,6 +97,7 @@ class AudioStreamHandlerHandoffTest {
         advanceUntilIdle()
 
         assertEquals("mic", started.captured.requestId)
+        io.mockk.verify { client.onReady() }
         assertEquals(listOf(4L), pointers)
         assertEquals("mic", ended)
         assertEquals(listOf("hel"), partials)
@@ -132,6 +138,8 @@ class AudioStreamHandlerHandoffTest {
         every { app.lifecycleManager } returns lifecycle
         val context = mockk<Context>(relaxed = true)
         every { context.applicationContext } returns app
+        val filesDir = java.nio.file.Files.createTempDirectory("bindx-stream-audit").toFile()
+        every { context.filesDir } returns filesDir
         val handler = AudioStreamHandler(
             context = context,
             consentManager = mockk<ConsentNotificationManager>(relaxed = true),
@@ -143,6 +151,8 @@ class AudioStreamHandlerHandoffTest {
         val request = InferenceRequest(requestId = "mic-retention", prompt = "", modality = Modality.STT, sessionId = "s2")
         val client = mockk<IAudioStreamCallback>(relaxed = true)
         val memory = handler.handleStartAudioStream(callingUid = 1, request = request, callback = client)
+        advanceUntilIdle()
+        callback?.onStatusUpdate(3, "STT", 0L)
         advanceUntilIdle()
 
         val samplePcm = ByteArray(320) { (it % 128).toByte() }
@@ -158,6 +168,13 @@ class AudioStreamHandlerHandoffTest {
         advanceUntilIdle()
 
         assertEquals(1, audits.size)
-        assertEquals("test voice", audits.single().responseText)
+        val row = audits.single()
+        assertEquals("test voice", row.responseText)
+        assertNull(row.promptText)
+        val audioUri = row.audioUri.orEmpty()
+        val wav = java.io.File(audioUri.removePrefix("file://"))
+        assertTrue(audioUri, audioUri.startsWith("file://") && wav.isFile)
+        assertEquals(java.io.File(filesDir, "stt_audio").canonicalFile, wav.parentFile?.canonicalFile)
+        assertEquals(320L + 44L, row.audioBytes)
     }
 }

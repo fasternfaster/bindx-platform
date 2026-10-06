@@ -372,7 +372,7 @@ onExecutionFinished(
 ```
 
 * **Daemon Persistence:**
-The daemon receives `auditJson` (carrying response text and completion count), unmarshals performance metrics, injects caller UID/package provenance, and executes the database insert into `AuditLogEntity` asynchronously on its I/O dispatcher. For image runs, `auditJson` names the PNG file under `generated_images/`; the daemon stores a `![prompt](file://...)` reference to that PNG in Room (never inline Base64), and completion tokens stay 4.
+The daemon receives `auditJson` (carrying response text and completion count), unmarshals performance metrics, injects caller UID/package provenance, and executes the database insert into `InferenceAuditLog` asynchronously on its I/O dispatcher. For image runs, `auditJson` names the PNG file under `generated_images/`; the daemon stores a `![prompt](file://...)` reference to that PNG in Room (never inline Base64), and completion tokens stay 4.
 
 ---
 
@@ -427,7 +427,7 @@ Batch STT executes via `executeInference` with modality `STT`: Whisper writes tr
 Prior to launching Hexagon NPU image diffusion, the daemon evaluates dynamic headroom via `PermissibleFootprint` and pre-flight graph size queries: if the candidate diffusion footprint exceeds permissible headroom, the daemon issues an explicit `unloadResident("TEXT")` to guarantee that text LLM weights and multi-graph UNet binaries never collide in memory (`ENG-07.1`, `ENG-07.2`, `ENG-07.2.1`). Complete image generation, token delivery, and preview specifications are canonically defined in [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
 
 * **Neural TTS Warm Sessions:**
-TTS maintains a warm `OrtSession` across sentence chunks of the same voice (`ENG-06.2`), requires the adjacent `.onnx.json` sidecar, and records audio hints (`[WAV Audio: N bytes, file: /path/to/tts_audio/...]`). Switching voices triggers `unloadResident("TTS")`. Frame tag `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written.
+TTS maintains a warm `OrtSession` across sentence chunks of the same voice (`ENG-06.2`), requires the adjacent `.onnx.json` sidecar, and reports the synthesized WAV in `auditJson` (`audioFile`, `audioBytes`), which the daemon stores as the typed `audioUri` / `audioBytes` audit columns (no bracketed audio text in `responseText`). Switching voices triggers `unloadResident("TTS")`. Frame tag `0x03 COMPLETE` sets `completionTokens` to the number of `0x01` chunks written.
 
 * **Memory Trimming & Native Flags:**
 On `ComponentCallbacks2.onTrimMemory()` at `TRIM_MEMORY_RUNNING_LOW` or above, the daemon calls `unloadResident("ALL")` and `trimMemory` only if the worker is bound. `stable-diffusion.cpp` stays gated behind `bindx.buildSd=false` (`INFRA-10`).

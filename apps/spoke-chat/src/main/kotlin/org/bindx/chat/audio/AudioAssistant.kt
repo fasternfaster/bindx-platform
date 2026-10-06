@@ -60,6 +60,12 @@ class AudioAssistant(
     /** Final utterance handed to Hub Whisper — overlay should show transcribing. */
     var onTranscribing: (() -> Unit)? = null
 
+    /** Streaming STT model/worker loading — UI shows Getting ready... (mic not open yet). */
+    var onSttGettingReady: (() -> Unit)? = null
+
+    /** Streaming STT ready — mic may open / user may speak. */
+    var onSttReady: (() -> Unit)? = null
+
     /** Live VoIP session. [VoipSessionHolder.ensure] opens it; [VoipSessionHolder.release] closes it. */
     private val voip = VoipSessionHolder(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -251,6 +257,12 @@ class AudioAssistant(
         }
         override fun onSpeechResult(text: String) {
             this@AudioAssistant.onSpeechResult(text)
+        }
+        override fun onSttGettingReady() {
+            this@AudioAssistant.onSttGettingReady?.invoke()
+        }
+        override fun onSttReady() {
+            this@AudioAssistant.onSttReady?.invoke()
         }
         override fun discardHubSttRecord() {
             this@AudioAssistant.discardHubSttRecord()
@@ -651,8 +663,9 @@ class AudioAssistant(
             Log.i(TAG, "Hub STT transcribe in flight; not reopening mic")
             return
         }
-        if (stream.streamJob?.isActive == true && hubSttRecording) {
-            Log.i(TAG, "Streaming Hub STT already listening; skip re-open")
+        // Skip while getting-ready OR listening (hubRecording may still be false during load).
+        if (stream.streamJob?.isActive == true) {
+            Log.i(TAG, "Streaming Hub STT session in flight; skip re-open")
             return
         }
         when (preferHubSttMode()) {
@@ -664,14 +677,17 @@ class AudioAssistant(
             HubSttMode.BATCH -> {
                 Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch (Whisper fallback)")
                 hubBatch.start()
+                onSttReady?.invoke()
             }
 
             HubSttMode.NONE -> {
                 if (hubSttAvailable()) {
                     // Hub STT preferred but no streaming mode advertised → batch Whisper path.
                     hubBatch.start()
+                    onSttReady?.invoke()
                 } else {
                     platform.start()
+                    onSttReady?.invoke()
                 }
             }
         }

@@ -144,7 +144,9 @@ internal class WorkerAudioHub(
             return
         }
         sherpa().reset()
+        // WARMING_UP fans out as IAudioStreamCallback.onReady — clients must wait before pushing PCM.
         status(callback, InferenceStatus.WARMING_UP, request, System.currentTimeMillis() - session.startedMs)
+        Log.i(tag, "TEST_AUDIO_STREAM_READY: requestId=${request.requestId} modelDir=${dir.absolutePath}")
         var bytes = 0L
         var lastPartial = ""
         var sawPartial = false
@@ -153,7 +155,13 @@ internal class WorkerAudioHub(
                 var available = (bytesWritten - session.workerReadOffset).toInt()
                 if (available <= 0) continue
                 if (available > AudioRingMemoryHelper.BUFFER_SIZE) {
-                    Log.w(tag, "Audio ring buffer overrun: skipping ${available - AudioRingMemoryHelper.BUFFER_SIZE} bytes")
+                    val skipped = available - AudioRingMemoryHelper.BUFFER_SIZE
+                    Log.w(
+                        tag,
+                        "Audio ring buffer overrun: skipping $skipped bytes " +
+                            "(readOffset=${session.workerReadOffset} write=$bytesWritten capacity=${AudioRingMemoryHelper.BUFFER_SIZE})",
+                    )
+                    // Advance past overwritten samples; only the last BUFFER_SIZE bytes remain valid.
                     session.workerReadOffset = bytesWritten - AudioRingMemoryHelper.BUFFER_SIZE
                     available = AudioRingMemoryHelper.BUFFER_SIZE
                 }

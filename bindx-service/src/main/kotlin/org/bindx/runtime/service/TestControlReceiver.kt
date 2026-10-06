@@ -147,7 +147,10 @@ class TestControlReceiver : BroadcastReceiver() {
             }
 
             ACTION_TEST_AUDIO_STREAM, ACTION_TEST_AUDIO_STREAM_ALT -> {
-                TestControlAudioProbes.runTestAudioStream(context, app, intent, scope)
+                // goAsync keeps the Hub process out of the cached/frozen state while the
+                // probe waits on cold-start STT load (emulator freezer otherwise stalls it).
+                val pendingResult = goAsync()
+                TestControlAudioProbes.runTestAudioStream(context, app, intent, scope, pendingResult)
             }
 
             ACTION_TEST_INFERENCE -> {

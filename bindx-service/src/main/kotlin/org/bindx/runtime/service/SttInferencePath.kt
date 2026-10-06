@@ -20,6 +20,7 @@ import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.privacy.AuditRetention
+import org.bindx.runtime.privacy.SttAuditAudio
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
 
@@ -63,7 +64,7 @@ internal class SttInferencePath(
             callback.onError(BindXError.ERROR_INTERNAL, "STT prompt must be a data:audio/wav;base64, payload.")
             return
         }
-        val auditPrompt = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        val auditInput = AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
         var writeClosed = false
         var largeClosed = false
         var handedOff = false
@@ -198,7 +199,7 @@ internal class SttInferencePath(
                 is WorkerTurnEnd.Failed -> {
                     app.workerResidency.clearKind("STT")
                     writeAudit(
-                        request, appInfo, auditPrompt, "[ERROR] ${end.message}",
+                        request, appInfo, auditInput, "[ERROR] ${end.message}",
                         (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1), 0, route,
                         (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                     )
@@ -220,7 +221,7 @@ internal class SttInferencePath(
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: false
                     writeAudit(
-                        request, appInfo, auditPrompt, response, promptTokens, completionTokens, route, end.durationMs,
+                        request, appInfo, auditInput, response, promptTokens, completionTokens, route, end.durationMs,
                     )
                     try {
                         val tokens = (promptTokens + completionTokens).toLong()
@@ -258,7 +259,7 @@ internal class SttInferencePath(
     private suspend fun writeAudit(
         request: InferenceRequest,
         appInfo: AuthorizedApp,
-        prompt: String,
+        input: SttAuditAudio,
         response: String,
         promptTokens: Int,
         completionTokens: Int,
@@ -271,13 +272,15 @@ internal class SttInferencePath(
             packageName = appInfo.packageName,
             appName = appInfo.appName,
             modality = request.modality,
-            promptText = prompt,
+            promptText = input.promptText,
             responseText = response,
             systemPrompt = request.systemPrompt,
             promptTokens = promptTokens,
             completionTokens = completionTokens,
             routeUsed = route,
             durationMs = durationMs,
+            audioUri = input.audio?.uri,
+            audioBytes = input.audio?.bytes,
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

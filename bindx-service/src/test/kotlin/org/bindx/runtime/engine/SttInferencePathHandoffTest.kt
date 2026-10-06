@@ -25,7 +25,7 @@ import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.service.PipedCallback
 import org.bindx.runtime.service.SttInferencePath
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,9 +57,14 @@ class SttInferencePathHandoffTest {
             tokenWriteEnd = writeEnd,
         )
         assertEquals("", seen.captured.prompt)
-        assertNotEquals("", audits.single().promptText)
-        val hint = audits.single().promptText.orEmpty()
-        assertTrue(hint, hint.contains("file:"))
+        val row = audits.single()
+        assertNull(row.promptText)
+        val audioUri = row.audioUri.orEmpty()
+        assertTrue(audioUri, audioUri.startsWith("file://"))
+        val wav = java.io.File(audioUri.removePrefix("file://"))
+        assertTrue(wav.isFile)
+        assertEquals("stt_audio", wav.parentFile?.name)
+        assertEquals(wav.length(), row.audioBytes)
         assertEquals("hello there", audits.single().responseText)
         assertEquals(12, audits.single().promptTokens)
         assertTrue(closedAfterDispatch)

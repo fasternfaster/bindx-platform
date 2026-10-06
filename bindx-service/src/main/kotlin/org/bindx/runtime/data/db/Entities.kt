@@ -85,4 +85,12 @@ data class InferenceAuditLog(
      * Stored in attachment_cache/req_<requestId>.jpg under 14-day retention (SPOKE-08.2, SPOKE-08.2.1).
      */
     val attachmentUri: String? = null,
+    /**
+     * `file://` URI of the WAV this row produced or consumed: synthesized output for TTS,
+     * retained mic input for STT (only when Keep user voice is on). Null when no audio is kept.
+     * Inspector replay and audit deletion read this column, never `responseText`/`promptText`.
+     */
+    val audioUri: String? = null,
+    /** Size in bytes of the WAV behind [audioUri]. Null when [audioUri] is null. */
+    val audioBytes: Long? = null,
 )

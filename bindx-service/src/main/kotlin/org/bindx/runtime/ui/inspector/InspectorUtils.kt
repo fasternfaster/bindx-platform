@@ -1,5 +1,6 @@
 package org.bindx.runtime.ui.inspector
 
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -387,7 +388,7 @@ fun formatInspectorTranscript(
                         } else {
                             (primary.responseText ?: primary.promptText ?: "")
                                 .trim()
-                                .takeIf { !it.startsWith("[WAV", ignoreCase = true) && !it.startsWith("data:audio", ignoreCase = true) }
+                                .takeIf { !it.startsWith("data:audio", ignoreCase = true) }
                                 ?: (primary.promptText ?: "").trim()
                         }
                     if (spokenText.isNotBlank()) {
@@ -418,28 +419,14 @@ fun formatAuditTokensPerSec(
     "N/A"
 }
 
-fun extractAudioPathHints(responseText: String?): List<String> {
-    if (responseText.isNullOrBlank()) return emptyList()
-    val out = mutableListOf<String>()
-    val marker = "file:"
-    var idx = 0
-    while (true) {
-        val at = responseText.indexOf(marker, idx, ignoreCase = true)
-        if (at < 0) break
-        var start = at + marker.length
-        while (start < responseText.length && responseText[start].isWhitespace()) start++
-        var end = start
-        while (end < responseText.length) {
-            val c = responseText[end]
-            if (c == ']' || c == ',') break
-            end++
-        }
-        val path = responseText.substring(start, end).trim()
-        if (path.isNotEmpty()) out.add(path)
-        idx = end.coerceAtLeast(at + marker.length)
-    }
-    if (responseText.contains("data:audio")) out.add(responseText)
-    return out
+/**
+ * Hub-local WAV behind an audit row's typed `audioUri` column, or null when the row has no audio
+ * or the file has expired. Only absolute `file://` URIs (or absolute paths) resolve.
+ */
+fun auditAudioFile(audioUri: String?): File? {
+    val path = audioUri?.trim()?.removePrefix("file://").orEmpty()
+    if (path.isEmpty()) return null
+    return File(path).takeIf { it.isAbsolute && it.isFile }
 }
 
 /**

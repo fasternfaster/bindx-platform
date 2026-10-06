@@ -20,10 +20,12 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
+import org.bindx.runtime.privacy.RetainedAudio
 import org.json.JSONObject
 
 /**
  * TTS broker. The worker keeps the warm OrtSession and writes WAV chunks on Lane 2.
+ * The audit row stores the synthesized WAV in the typed `audioUri` / `audioBytes` columns.
  */
 internal class TtsInferencePath(
     private val app: BindXApplication,
@@ -200,7 +202,7 @@ internal class TtsInferencePath(
                         ttsWarm.modelId = null
                         app.workerResidency.clearKind("TTS")
                         writeAudit(
-                            request, appInfo, "[ERROR] ${end.message}",
+                            request, appInfo, "[ERROR] ${end.message}", null,
                             (request.prompt.length / 4).coerceAtLeast(1), 0, route,
                             (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         )
@@ -210,7 +212,11 @@ internal class TtsInferencePath(
                     is WorkerTurnEnd.Finished -> {
                         val bridgeResult = supervisor?.finish()
                         val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                        val response = audit?.optString("responseText").orEmpty()
+                        val audio = audit?.let { a ->
+                            a.optString("audioFile").takeIf { it.isNotBlank() }?.let { path ->
+                                RetainedAudio(uri = "file://$path", bytes = a.optLong("audioBytes"))
+                            }
+                        }
                         val promptTokens = audit?.optInt("promptTokens", end.promptTokens) ?: end.promptTokens
                         val completionTokens = audit?.optInt("completionTokens", 1) ?: 1
                         val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
@@ -218,7 +224,7 @@ internal class TtsInferencePath(
                         val coldLoad = audit?.optBoolean("coldLoad") ?: false
                         ttsWarm.modelId = audit?.optString("modelId").orEmpty().ifBlank { modelId }
                         writeAudit(
-                            request, appInfo, response, promptTokens, completionTokens, route, end.durationMs,
+                            request, appInfo, null, audio, promptTokens, completionTokens, route, end.durationMs,
                         )
                         try {
                             val tokens = (promptTokens + completionTokens).toLong()
@@ -254,6 +260,7 @@ internal class TtsInferencePath(
                             request,
                             appInfo,
                             "[TTS stopped by user]\n\n[ABORTED: user cancelled]",
+                            null,
                             (request.prompt.length / 4).coerceAtLeast(1),
                             1,
                             "$route (ABORTED)",
@@ -284,7 +291,8 @@ internal class TtsInferencePath(
     private suspend fun writeAudit(
         request: InferenceRequest,
         appInfo: AuthorizedApp,
-        response: String,
+        response: String?,
+        audio: RetainedAudio?,
         promptTokens: Int,
         completionTokens: Int,
         route: String,
@@ -303,6 +311,8 @@ internal class TtsInferencePath(
             completionTokens = completionTokens,
             routeUsed = route,
             durationMs = durationMs,
+            audioUri = audio?.uri,
+            audioBytes = audio?.bytes,
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)
