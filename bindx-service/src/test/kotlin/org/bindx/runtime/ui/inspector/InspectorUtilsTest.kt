@@ -339,6 +339,18 @@ class InspectorUtilsTest {
         assertTrue(metrics.contains("6 in / 40 out"))
     }
 
+    @Test
+    fun `inspectorNavBackStep walks Transcript to Sessions to Apps`() {
+        val transcript = InspectorNav.Transcript("org.bindx.chat", "Spoke Chat", "sess-1")
+        val sessions = inspectorNavBackStep(transcript)
+        assertTrue(sessions is InspectorNav.Sessions)
+        sessions as InspectorNav.Sessions
+        assertEquals("org.bindx.chat", sessions.packageName)
+        assertEquals("Spoke Chat", sessions.appName)
+        assertEquals(InspectorNav.Apps, inspectorNavBackStep(sessions))
+        assertNull(inspectorNavBackStep(InspectorNav.Apps))
+    }
+
 }
 
 

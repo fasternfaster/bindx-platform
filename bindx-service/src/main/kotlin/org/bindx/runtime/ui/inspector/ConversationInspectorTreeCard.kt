@@ -1,5 +1,6 @@
 package org.bindx.runtime.ui.inspector
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,6 +68,12 @@ fun ConversationInspectorTreeCard(
         sortAppRollups(appRollups, appSort)
     }
     val auditActions = rememberInspectorAuditActions()
+
+    // SPOKE-03.1.2 Task 4: system back walks Transcript -> Sessions -> App Sessions
+    // instead of leaving the Manager dashboard. Disabled on Apps so outer back still works.
+    BackHandler(enabled = navState !is InspectorNav.Apps) {
+        inspectorNavBackStep(navState)?.let { navState = it }
+    }
 
     // After audit clear / prune, stay on a deleted session shows an empty transcript.
     // Fall back to Apps so the latest TEXT_LLM conversation is reachable.
@@ -314,6 +321,15 @@ private val AppSessionsSort.label: String
             AppSessionsSort.MessageCount -> "# messages"
             AppSessionsSort.TokenCount -> "# tokens"
         }
+
+
+/** One step up the Inspector drill: Transcript -> Sessions -> Apps. Null on Apps (caller disables BackHandler). */
+internal fun inspectorNavBackStep(nav: InspectorNav): InspectorNav? =
+    when (nav) {
+        is InspectorNav.Transcript -> InspectorNav.Sessions(nav.packageName, nav.appName)
+        is InspectorNav.Sessions -> InspectorNav.Apps
+        is InspectorNav.Apps -> null
+    }
 
 internal fun sortAppRollups(
     rollups: List<AppAuditRollup>,
