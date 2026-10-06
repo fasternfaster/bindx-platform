@@ -213,10 +213,15 @@ fun ModelTuningSheet(
     var temperatureImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), false))
     }
+    val modelFormat = remember(model.fileUriString, model.modality) {
+        detectModelFormat(model.fileUriString, model.modality)
+    }
     val savedAccel = remember(model.modelId) {
         ModelTuningPrefs.resolveAccelerationPreference(prefs, model.modelId)
     }
-    var selectedAccel by remember { mutableStateOf(savedAccel) }
+    var selectedAccel by remember(model.modelId, modelFormat) {
+        mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat))
+    }
     var advancedExpanded by remember { mutableStateOf(false) }
 
     val ram = estimateModelRam(app, model.sizeBytes, contextSize)
@@ -339,6 +344,7 @@ fun ModelTuningSheet(
                             ModelAccelerationCards(
                                 selected = selectedAccel,
                                 onSelected = { selectedAccel = it },
+                                modelFormat = modelFormat,
                             )
                         } else {
                             // Dedicated NPU Card (ENG-05.2.2)
@@ -534,7 +540,7 @@ fun ModelTuningSheet(
                             val editor = prefs.edit()
                                 .putInt(ModelTuningPrefs.ctxKey(model.modelId), contextSize)
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
-                                .putString(ModelTuningPrefs.accelKey(model.modelId), selectedAccel.name)
+                                .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat).name)
                             if (isTextLikeSampling) {
                                 editor
                                     .putInt(ModelTuningPrefs.maxTokensKey(model.modelId), maxTokens.toInt())
