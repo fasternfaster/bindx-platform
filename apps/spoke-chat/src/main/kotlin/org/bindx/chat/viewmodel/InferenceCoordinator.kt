@@ -287,8 +287,9 @@ class InferenceCoordinator(private val context: Context) {
                     }
 
                     fun markHubGenerating() {
+                        // Parking GENERATING waits for Hub status code 4 — do not invent from tokens.
                         val generated = reduceHubParkingOnToken(hubParking)
-                        if (generated != hubParking) {
+                        if (generated != null && generated != hubParking) {
                             hubParking = generated
                             onHubParkingStatus?.invoke(generated)
                         }

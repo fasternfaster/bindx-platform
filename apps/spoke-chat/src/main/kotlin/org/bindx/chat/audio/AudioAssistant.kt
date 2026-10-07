@@ -102,6 +102,9 @@ class AudioAssistant(
         override fun postToMain(block: () -> Unit) {
             mainHandler.post(block)
         }
+        override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
+            this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
+        }
     }
     private val tts: TtsPlayback = TtsPlayback(
         context = context,

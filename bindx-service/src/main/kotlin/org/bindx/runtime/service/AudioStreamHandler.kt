@@ -216,6 +216,12 @@ class AudioStreamHandler(
                 if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
                     app.workerResidency.mark("STT")
                 }
+                // Forward Hub InferenceStatus to Spoke parking (IPC-01.2) — do not invent client-side.
+                try {
+                    session.callback.onStatusUpdate(statusCode, detailMessage.orEmpty(), elapsedMillis)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to dispatch onStatusUpdate: ${e.message}")
+                }
                 // WARMING_UP (3) is emitted after Sherpa load+reset — open the mic/chunk gate.
                 if ((statusCode == 3 || statusCode == 4) && !session.readySignaled) {
                     session.readySignaled = true

@@ -63,25 +63,28 @@ class HubParkingStatusTest {
     }
 
     @Test
-    fun tokenThenLateWarmup_doesNotDowngrade() {
-        val loading = reduceHubParkingStatus(
+    fun tokenDoesNotInventGenerating_waitForStatusCode4() {
+        val warming = reduceHubParkingStatus(
             null,
             InferenceStatus.WARMING_UP,
             InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
         )
-        val generating = reduceHubParkingOnToken(loading)
+        // Tokens must not invent GENERATING — Hub status code 4 is the source of truth.
+        assertSame(warming, reduceHubParkingOnToken(warming))
+        assertNull(reduceHubParkingOnToken(null))
+
+        val generating = reduceHubParkingStatus(
+            warming,
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
+        )
         val late = reduceHubParkingStatus(
             generating,
             InferenceStatus.WARMING_UP,
             InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
         )
-        val again = reduceHubParkingStatus(
-            generating,
-            InferenceStatus.GENERATING,
-            InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
-        )
         assertEquals(InferenceStatus.GENERATING, late?.code)
-        assertSame(generating, again)
+        assertSame(generating, late)
     }
 
     @Test
@@ -97,30 +100,40 @@ class HubParkingStatusTest {
     }
 
     @Test
-    fun ttsPaused_setsStatusToIdle() {
-        val targetPaused = resolveSpokeParkingTarget(
-            hubConnected = true,
-            currentModelName = "Qwen",
-            selectedTextModel = null,
-            isGenerating = false,
-            isLoadingModels = false,
-            isListening = false,
-            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.PAUSED,
-        )
-        assertEquals(ParkingModality.TTS, targetPaused?.modality)
-        assertEquals(ModelChromeStatus.IDLE, targetPaused?.status)
+    fun ttsPlaybackState_parksIdlePresenceOnly() {
+        for (state in listOf(
+            org.bindx.chat.audio.TtsPlaybackState.LOADING,
+            org.bindx.chat.audio.TtsPlaybackState.PLAYING,
+            org.bindx.chat.audio.TtsPlaybackState.PAUSED,
+        )) {
+            val target = resolveSpokeParkingTarget(
+                hubConnected = true,
+                currentModelName = "Qwen",
+                selectedTextModel = null,
+                isGenerating = false,
+                isLoadingModels = false,
+                isListening = false,
+                ttsPlaybackState = state,
+            )
+            assertEquals(ParkingModality.TTS, target?.modality)
+            assertEquals(ModelChromeStatus.IDLE, target?.status)
+        }
+    }
 
-        val targetPlaying = resolveSpokeParkingTarget(
+    @Test
+    fun isGenerating_parksIdleUntilHubStatus() {
+        val target = resolveSpokeParkingTarget(
             hubConnected = true,
             currentModelName = "Qwen",
             selectedTextModel = null,
-            isGenerating = false,
+            isGenerating = true,
             isLoadingModels = false,
             isListening = false,
-            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.PLAYING,
+            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.IDLE,
+            activeInferenceModality = Modality.TEXT_LLM,
         )
-        assertEquals(ParkingModality.TTS, targetPlaying?.modality)
-        assertEquals(ModelChromeStatus.GENERATING, targetPlaying?.status)
+        assertEquals(ParkingModality.TEXT, target?.modality)
+        assertEquals(ModelChromeStatus.IDLE, target?.status)
     }
 
 

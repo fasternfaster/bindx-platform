@@ -97,6 +97,7 @@ class AudioStreamHandlerHandoffTest {
         advanceUntilIdle()
 
         assertEquals("mic", started.captured.requestId)
+        io.mockk.verify { client.onStatusUpdate(3, "STT", 0L) }
         io.mockk.verify { client.onReady() }
         assertEquals(listOf(4L), pointers)
         assertEquals("mic", ended)

@@ -22,7 +22,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import java.util.UUID
 
 /**
  * Neural (Piper) and platform TTS playback for Spoke.
@@ -50,6 +55,8 @@ internal class TtsPlayback(
         fun ensureVoipSession(): VoipSessionManager?
         fun startListeningAfterDelay()
         fun postToMain(block: () -> Unit)
+        /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from playback state. */
+        fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -477,11 +484,38 @@ internal class TtsPlayback(
         preferredVoice: String?,
         myGeneration: Long,
     ): String? {
+        if (client == null) return null
         val audioBuffer = StringBuilder()
-        client?.prompt(chunk, modality = Modality.TTS, preferredModelId = preferredVoice, sessionId = host.auditSessionId)?.collect { token ->
-            currentCoroutineContext().ensureActive()
-            if (myGeneration != ttsGeneration) return@collect
-            audioBuffer.append(token)
+        // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
+        val request = InferenceRequest(
+            requestId = UUID.randomUUID().toString(),
+            sessionId = host.auditSessionId,
+            prompt = chunk,
+            modality = Modality.TTS,
+            preferredModelId = preferredVoice,
+            executionMode = ExecutionMode.INTERACTIVE,
+            allowCloudFallback = false,
+            textParams = TextGenerationParams(maxTokens = 1024),
+        )
+        try {
+            client.streamEvents(request).collect { event ->
+                currentCoroutineContext().ensureActive()
+                if (myGeneration != ttsGeneration) return@collect
+                when (event) {
+                    is InferenceEvent.StatusUpdate -> {
+                        withContext(Dispatchers.Main) {
+                            host.onHubStatusUpdate(event.statusCode, event.detailMessage)
+                        }
+                    }
+                    is InferenceEvent.Token -> audioBuffer.append(event.text)
+                    is InferenceEvent.Error -> {
+                        Log.w(TAG, "TTS streamEvents error: ${event.message}")
+                    }
+                    else -> Unit
+                }
+            }
+        } finally {
+            withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
         }
         val fullPayload = audioBuffer.toString()
         return if (fullPayload.startsWith("data:audio")) fullPayload else null

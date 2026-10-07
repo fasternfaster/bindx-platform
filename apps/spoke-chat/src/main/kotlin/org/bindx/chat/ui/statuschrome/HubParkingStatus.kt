@@ -24,7 +24,7 @@ data class HubParkingStatus(
 /**
  * Later phases replace earlier ones. Code 0 clears the override.
  * Once generating, a late warming/loading/shader event is ignored, and another
- * code 4 is a no-op. The first token uses [reduceHubParkingOnToken] for the same rank.
+ * code 4 is a no-op. Tokens must not invent GENERATING — wait for Hub status code 4.
  */
 fun reduceHubParkingStatus(
     current: HubParkingStatus?,
@@ -46,17 +46,11 @@ fun reduceHubParkingStatus(
     return incoming
 }
 
-/** Lane 2 can deliver the first token before Lane 1 delivers code 4. */
-fun reduceHubParkingOnToken(current: HubParkingStatus?): HubParkingStatus {
-    if (current?.code == InferenceStatus.GENERATING) return current
-    return HubParkingStatus(
-        code = InferenceStatus.GENERATING,
-        modality = current?.modality.orEmpty(),
-        modelId = current?.modelId.orEmpty(),
-        swapFrom = "",
-        swapTo = "",
-    )
-}
+/**
+ * No-op: parking GENERATING must come from Hub status code 4 (IPC-01.2).
+ * Kept so call sites can drop invents without wider churn; returns [current] unchanged.
+ */
+fun reduceHubParkingOnToken(current: HubParkingStatus?): HubParkingStatus? = current
 
 /**
  * Hub phase wins while [hub] is set. A cross-modality code 1 plays the corridor

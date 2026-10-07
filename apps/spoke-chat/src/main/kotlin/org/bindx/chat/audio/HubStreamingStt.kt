@@ -16,8 +16,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
-import org.bindx.core.InferenceStatus
-import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
@@ -51,7 +49,7 @@ internal class HubStreamingStt(
         fun onSttGettingReady()
         /** STT ready — open mic / accept speech. */
         fun onSttReady()
-        /** IPC-01.2-ish phases mirrored into parking (Ready←WARMING, Partial←GENERATING). */
+        /** Forward Hub IPC-01.2 InferenceStatus into parking - never invent from Ready/Partial/Final. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
         fun discardHubSttRecord()
         fun stopListeningInternal()
@@ -139,11 +137,8 @@ internal class HubStreamingStt(
         host.hubRecording = false
         host.speechStartTime = System.currentTimeMillis()
         scope.launch(Dispatchers.Main) {
+            // Dock "Getting ready..." is local UX; parking waits for Hub onStatusUpdate.
             host.onSttGettingReady()
-            host.onHubStatusUpdate(
-                InferenceStatus.LOADING_WEIGHTS,
-                InferenceStatusDetail.encode(Modality.STT, ""),
-            )
         }
         val opened = Channel<ByteArray>(capacity = Channel.BUFFERED)
         pcmChannel = opened
@@ -367,15 +362,15 @@ internal class HubStreamingStt(
                 )
                 client.streamAudioEvents(chunkFlow, request).collect { event ->
                     when (event) {
+                        is AudioStreamEvent.StatusUpdate -> {
+                            withContext(Dispatchers.Main) {
+                                host.onHubStatusUpdate(event.statusCode, event.detailMessage)
+                            }
+                        }
                         is AudioStreamEvent.Ready -> {
                             Log.i(TAG, "Streaming Hub STT ready - arming mic")
                             VoiceCapture.event("stt_ready")
-                            withContext(Dispatchers.Main) {
-                                host.onHubStatusUpdate(
-                                    InferenceStatus.WARMING_UP,
-                                    InferenceStatusDetail.encode(Modality.STT, ""),
-                                )
-                            }
+                            // Parking phase comes from StatusUpdate (Hub), not Ready.
                             armMicAfterReady()
                         }
                         is AudioStreamEvent.PartialToken -> {
@@ -387,12 +382,7 @@ internal class HubStreamingStt(
                                         TAG,
                                         "TEST_STT_PARTIAL_LATENCY: durationMs=${firstPartialAt - onsetAt}",
                                     )
-                                    withContext(Dispatchers.Main) {
-                                        host.onHubStatusUpdate(
-                                            InferenceStatus.GENERATING,
-                                            InferenceStatusDetail.encode(Modality.STT, ""),
-                                        )
-                                    }
+                                    // GENERATING comes from Hub status code 4 — do not invent here.
                                 }
                                 VoiceCapture.event("partial", mapOf("text" to event.text))
                                 withContext(Dispatchers.Main) { host.onSpeechPartial(event.text) }
@@ -427,14 +417,14 @@ internal class HubStreamingStt(
                             VoiceCapture.endTurn(context, "final")
                             if (text.isNotBlank()) {
                                 withContext(Dispatchers.Main) {
-                                    host.onHubStatusUpdate(InferenceStatus.IDLE, InferenceStatusDetail.encode(Modality.STT, ""))
+                                    host.onHubStatusUpdate(0, null)
                                     utteranceDelivered = true
                                     host.onSpeechPartial(text)
                                     host.onSpeechResult(text)
                                 }
                             } else {
                                 withContext(Dispatchers.Main) {
-                                    host.onHubStatusUpdate(InferenceStatus.IDLE, InferenceStatusDetail.encode(Modality.STT, ""))
+                                    host.onHubStatusUpdate(0, null)
                                     host.onError("No speech recognized.")
                                 }
                             }
@@ -449,7 +439,7 @@ internal class HubStreamingStt(
                             )
                             VoiceCapture.endTurn(context, "error")
                             withContext(Dispatchers.Main) {
-                                host.onHubStatusUpdate(InferenceStatus.IDLE, InferenceStatusDetail.encode(Modality.STT, ""))
+                                host.onHubStatusUpdate(0, null)
                                 host.onError(event.message.ifBlank { "Hub streaming STT failed." })
                             }
                         }

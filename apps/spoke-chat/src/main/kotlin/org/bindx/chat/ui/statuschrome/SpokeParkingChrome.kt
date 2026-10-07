@@ -54,27 +54,28 @@ fun resolveSpokeParkingTarget(
             ?: currentModelName.takeIf { it.isNotBlank() && it != "No AI Engine" }
 
     return when {
+        // Client generate flag is not Hub InferenceStatus - park resident IDLE until HubParkingStatus.
         isGenerating -> {
             val mod = ParkingModality.fromHubCode(activeInferenceModality) ?: ParkingModality.TEXT
             SpokeParkingTarget(
                 modality = mod,
-                status = ModelChromeStatus.GENERATING,
+                status = ModelChromeStatus.IDLE,
                 modelId = selectedTextModel?.id.takeIf { mod == ParkingModality.TEXT },
                 modelName = textName.takeIf { mod == ParkingModality.TEXT },
             )
         }
-        // Mic arm alone is not inference — keep STT IDLE until Hub InferenceStatus arrives.
+        // Mic arm alone is presence - keep STT IDLE until Hub InferenceStatus arrives.
         isListening -> SpokeParkingTarget(ParkingModality.STT, ModelChromeStatus.IDLE)
-        ttsPlaybackState == TtsPlaybackState.LOADING ->
-            SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.LOADING_WEIGHTS)
-        ttsPlaybackState == TtsPlaybackState.PLAYING ->
-            SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.GENERATING)
-        ttsPlaybackState == TtsPlaybackState.PAUSED ->
+        // TTS playback state is local UX; parking phases come only from Hub InferenceStatus.
+        ttsPlaybackState == TtsPlaybackState.LOADING ||
+            ttsPlaybackState == TtsPlaybackState.PLAYING ||
+            ttsPlaybackState == TtsPlaybackState.PAUSED ->
             SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.IDLE)
+        // Model-list refresh is not Hub InferenceStatus - park TEXT IDLE until Hub drives phases.
         isLoadingModels ->
             SpokeParkingTarget(
                 ParkingModality.TEXT,
-                ModelChromeStatus.LOADING_WEIGHTS,
+                ModelChromeStatus.IDLE,
                 selectedTextModel?.id,
                 textName,
             )

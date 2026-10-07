@@ -237,6 +237,10 @@ internal object TestControlAudioProbes {
                         Log.i(TAG, "TEST_AUDIO_STREAM_READY: requestId=$requestId")
                         readyLatch.countDown()
                     }
+
+                    override fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+                        Log.i(TAG, "TEST_STREAM_CALLBACK_STATUS: code=$statusCode detail=$detailMessage elapsedMs=$elapsedMillis")
+                    }
                 }
 
                 val bindIntent = Intent(context, BindXService::class.java)
