@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -144,6 +145,12 @@ fun ChatInputDock(
                                                 val path = item.uriString?.removePrefix("file://") ?: return@clickable
                                                 try {
                                                     val mp = MediaPlayer().apply {
+                                                        setAudioAttributes(
+                                                            AudioAttributes.Builder()
+                                                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                                                .build(),
+                                                        )
                                                         setDataSource(path)
                                                         setOnCompletionListener {
                                                             playing = false

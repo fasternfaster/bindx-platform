@@ -695,8 +695,17 @@ class AudioAssistant(
             }
 
             HubSttMode.BATCH -> {
-                Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch (Whisper fallback)")
-                hubBatch.start()
+                // Linked multimodal should not Whisper; VAD-off dictation keeps full hold via continuous MIC.
+                if (preferCaptureOnly()) {
+                    Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: sttMode=capture_only (linked speech-in under BATCH)")
+                    hubBatch.startCaptureOnly()
+                } else {
+                    Log.i(
+                        TAG,
+                        "TEST_VOICE_LOOP_ENGAGED: usesHubStt=true sttMode=batch continuous=${!autoEndpointOnSilence()}",
+                    )
+                    hubBatch.start()
+                }
                 onSttReady?.invoke()
             }
 
@@ -798,7 +807,10 @@ class AudioAssistant(
     }
 
     /** Drop buffered PCM and any recognizer URI. [SttCapture.clearChunks] leaves the URI. */
-    private fun beginSttCapture() = sttCapture.begin()
+    private fun beginSttCapture() {
+        lastCaptureWav = null
+        sttCapture.begin()
+    }
 
     private fun appendSttPcm(bytes: ByteArray) = sttCapture.append(bytes)
 
@@ -808,8 +820,12 @@ class AudioAssistant(
     private fun finalizeSttCaptureWav(): ByteArray? {
         val wav = sttCapture.finalizeWav(barge.lastBargeInPreroll)
         // Idempotent: a second finalize after chunks were drained must not wipe the clip.
+        // Prefer the longer snapshot so a post-stop short tail cannot replace the full hold.
         if (wav != null && wav.size > 44) {
-            lastCaptureWav = wav
+            val prev = lastCaptureWav
+            if (prev == null || wav.size >= prev.size) {
+                lastCaptureWav = wav
+            }
         }
         return lastCaptureWav
     }

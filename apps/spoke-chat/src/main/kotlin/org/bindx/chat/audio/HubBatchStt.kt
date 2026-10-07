@@ -87,14 +87,14 @@ internal class HubBatchStt(
         host.speechStartTime = System.currentTimeMillis()
         listenJob = scope.launch(Dispatchers.IO) {
             try {
-                val heard = recordHubUtterance()
+                val heard = recordHubUtterance(continuous = true)
                 if (host.hubDiscarded || !isActive) return@launch
                 val wav = host.finalizeSttCaptureWav()
                 host.hubRecording = false
                 withContext(Dispatchers.Main) { host.onTranscribing() }
                 val ok = wav != null && wav.size > 44
                 val dur = (System.currentTimeMillis() - host.speechStartTime).coerceAtLeast(1L)
-                Log.i(TAG, "Capture-only done heard=$heard wav=${wav?.size ?: 0}B")
+                Log.i(TAG, "Capture-only done heard=$heard wav=${wav?.size ?: 0}B dur=${dur}ms")
                 submitCaptureOnlyAudit(wav, ok, dur)
                 withContext(Dispatchers.Main) {
                     if (ok) {
@@ -131,14 +131,16 @@ internal class HubBatchStt(
         host.hubDiscarded = false
         host.hubRecording = true
         host.speechStartTime = System.currentTimeMillis()
+        // Dictation / VAD-off: keep full hold duration until user stop (same as Sherpa continuous).
+        val continuous = !host.autoEndpointOnSilence()
         listenJob = scope.launch(Dispatchers.IO) {
             try {
-                val heard = recordHubUtterance()
+                val heard = recordHubUtterance(continuous = continuous)
                 if (host.hubDiscarded || !isActive) return@launch
                 val wav = host.finalizeSttCaptureWav()
                 host.hubRecording = false
                 if (wav == null || wav.size <= 44) {
-                    Log.w(TAG, "Hub STT captured empty WAV (heard=$heard)")
+                    Log.w(TAG, "Hub STT captured empty WAV (heard=$heard continuous=$continuous)")
                     withContext(Dispatchers.Main) {
                         host.onError("No speech recognized.")
                     }
@@ -161,7 +163,14 @@ internal class HubBatchStt(
         }
     }
 
-    private fun recordHubUtterance(): Boolean {
+    /**
+     * Record PCM into [host] until user stop (continuous) or energy silence (live).
+     *
+     * Uses [MediaRecorder.AudioSource.MIC] — not VOICE_RECOGNITION — because OEM recognition
+     * sources often hardware-endpoint or starve the buffer after ~1s when no SpeechRecognizer
+     * is attached (Whisper batch + linked Gemma capture-only).
+     */
+    private fun recordHubUtterance(continuous: Boolean): Boolean {
         val channelConfig = AudioFormat.CHANNEL_IN_MONO
         val encoding = AudioFormat.ENCODING_PCM_16BIT
         val minBuf = AudioRecord.getMinBufferSize(BARGE_IN_SAMPLE_RATE, channelConfig, encoding)
@@ -169,13 +178,14 @@ internal class HubBatchStt(
             Log.w(TAG, "Hub STT AudioRecord minBuf invalid: $minBuf")
             return false
         }
+        val bufBytes = (minBuf * 2).coerceAtLeast(BARGE_IN_SAMPLE_RATE / 5 * 2) // ≥100ms
         val record = try {
             AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC,
                 BARGE_IN_SAMPLE_RATE,
                 channelConfig,
                 encoding,
-                minBuf * 2,
+                bufBytes,
             )
         } catch (e: SecurityException) {
             Log.w(TAG, "Hub STT AudioRecord permission denied: ${e.message}")
@@ -191,17 +201,29 @@ internal class HubBatchStt(
             } catch (_: Exception) {}
             return false
         }
-        val buf = ShortArray((minBuf / 2).coerceAtLeast(320))
+        val buf = ShortArray((bufBytes / 2).coerceAtLeast(320))
         var heardSpeech = host.captureHasPcm()
         var signaledSpeech = heardSpeech
         var silenceMs = 0
+        var consecutiveErrors = 0
         val started = System.currentTimeMillis()
         try {
             record.startRecording()
-            Log.i(TAG, "Hub STT AudioRecord listening")
+            Log.i(
+                TAG,
+                "Hub STT AudioRecord listening continuous=$continuous source=MIC",
+            )
             while (host.hubRecording && !Thread.currentThread().isInterrupted) {
                 val n = record.read(buf, 0, buf.size)
-                if (n <= 0) continue
+                if (n <= 0) {
+                    consecutiveErrors++
+                    if (consecutiveErrors >= 8) {
+                        Log.w(TAG, "Hub STT AudioRecord read failed repeatedly (n=$n); ending capture")
+                        break
+                    }
+                    continue
+                }
+                consecutiveErrors = 0
                 host.appendSttPcm(shortsToLeBytes(buf.copyOf(n)))
                 val rms = pcmRms(buf, n)
                 val rmsUi = ((rms / 1200.0).toFloat() * 8f).coerceIn(0f, 10f) - 2f
@@ -215,21 +237,24 @@ internal class HubBatchStt(
                         signaledSpeech = true
                         host.postToMain { host.onSpeechPartial("…") }
                     }
-                } else if (heardSpeech) {
+                } else if (!continuous && heardSpeech) {
                     silenceMs += frameMs
-                    if (host.autoEndpointOnSilence() && silenceMs >= HUB_STT_SILENCE_END_MS) {
+                    if (silenceMs >= HUB_STT_SILENCE_END_MS) {
                         Log.i(TAG, "Hub STT silence endpoint after ${elapsed}ms")
                         break
                     }
-                } else if (host.autoEndpointOnSilence() && elapsed >= HUB_STT_NO_SPEECH_MS) {
+                } else if (!continuous && !heardSpeech && elapsed >= HUB_STT_NO_SPEECH_MS) {
                     Log.i(TAG, "Hub STT no-speech timeout ${elapsed}ms")
                     break
                 }
+                // Continuous (dictation / linked): never silence-endpoint — only user stop or max.
                 if (elapsed >= HUB_STT_MAX_MS) {
-                    Log.i(TAG, "Hub STT max utterance ${elapsed}ms")
+                    Log.i(TAG, "Hub STT max utterance ${elapsed}ms continuous=$continuous")
                     break
                 }
             }
+            val held = System.currentTimeMillis() - started
+            Log.i(TAG, "Hub STT record loop end continuous=$continuous held=${held}ms heard=$heardSpeech")
         } catch (e: Exception) {
             Log.w(TAG, "Hub STT record loop: ${e.message}")
         } finally {
@@ -240,7 +265,7 @@ internal class HubBatchStt(
                 record.release()
             } catch (_: Exception) {}
         }
-        return heardSpeech
+        return heardSpeech || continuous
     }
 
     suspend fun transcribe(dataUri: String, fromTest: Boolean, partialOnly: Boolean = false) {

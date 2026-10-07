@@ -60,8 +60,10 @@ internal class TtsAudioFocus(
         val am = audioManager ?: return true
         if (hasAudioFocus) return true
         return try {
+            // USAGE_MEDIA routes chat/dictation playback to Bluetooth A2DP headphones
+            // (USAGE_ASSISTANT / VOICE often force speakerphone).
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -97,7 +99,7 @@ internal class TtsAudioFocus(
         try {
             player.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
