@@ -24,6 +24,8 @@ import kotlinx.coroutines.withContext
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -55,7 +57,7 @@ internal class TtsPlayback(
         fun ensureVoipSession(): VoipSessionManager?
         fun startListeningAfterDelay()
         fun postToMain(block: () -> Unit)
-        /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from playback state. */
+        /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from local playback state; first stream token may deduce GENERATING ahead of code 4. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
 
@@ -486,6 +488,7 @@ internal class TtsPlayback(
     ): String? {
         if (client == null) return null
         val audioBuffer = StringBuilder()
+        var sawToken = false
         // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
@@ -507,7 +510,19 @@ internal class TtsPlayback(
                             host.onHubStatusUpdate(event.statusCode, event.detailMessage)
                         }
                     }
-                    is InferenceEvent.Token -> audioBuffer.append(event.text)
+                    is InferenceEvent.Token -> {
+                        audioBuffer.append(event.text)
+                        if (!sawToken && event.text.isNotBlank()) {
+                            sawToken = true
+                            // Hub stream token can race ahead of Lane 1 status code 4 — deduce GENERATING.
+                            withContext(Dispatchers.Main) {
+                                host.onHubStatusUpdate(
+                                    InferenceStatus.GENERATING,
+                                    InferenceStatusDetail.encode(Modality.TTS, ""),
+                                )
+                            }
+                        }
+                    }
                     is InferenceEvent.Error -> {
                         Log.w(TAG, "TTS streamEvents error: ${event.message}")
                     }

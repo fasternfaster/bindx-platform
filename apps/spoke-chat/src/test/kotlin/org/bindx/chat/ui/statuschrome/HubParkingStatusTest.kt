@@ -63,28 +63,38 @@ class HubParkingStatusTest {
     }
 
     @Test
-    fun tokenDoesNotInventGenerating_waitForStatusCode4() {
-        val warming = reduceHubParkingStatus(
+    fun tokenThenLateWarmup_doesNotDowngrade() {
+        val loading = reduceHubParkingStatus(
             null,
             InferenceStatus.WARMING_UP,
             InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
         )
-        // Tokens must not invent GENERATING — Hub status code 4 is the source of truth.
-        assertSame(warming, reduceHubParkingOnToken(warming))
-        assertNull(reduceHubParkingOnToken(null))
+        // Lane 2 first token may promote GENERATING before Lane 1 status code 4.
+        val generating = reduceHubParkingOnToken(loading)
+        assertEquals(InferenceStatus.GENERATING, generating.code)
+        assertEquals("TEXT_LLM", generating.modality)
+        assertEquals("qwen", generating.modelId)
+        assertEquals("", generating.swapFrom)
+        assertEquals("", generating.swapTo)
+        assertSame(generating, reduceHubParkingOnToken(generating))
 
-        val generating = reduceHubParkingStatus(
-            warming,
-            InferenceStatus.GENERATING,
-            InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
-        )
+        val fromNull = reduceHubParkingOnToken(null)
+        assertEquals(InferenceStatus.GENERATING, fromNull.code)
+        assertEquals("", fromNull.modality)
+        assertEquals("", fromNull.modelId)
+
         val late = reduceHubParkingStatus(
             generating,
             InferenceStatus.WARMING_UP,
             InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
         )
+        val again = reduceHubParkingStatus(
+            generating,
+            InferenceStatus.GENERATING,
+            InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", ""),
+        )
         assertEquals(InferenceStatus.GENERATING, late?.code)
-        assertSame(generating, late)
+        assertSame(generating, again)
     }
 
     @Test

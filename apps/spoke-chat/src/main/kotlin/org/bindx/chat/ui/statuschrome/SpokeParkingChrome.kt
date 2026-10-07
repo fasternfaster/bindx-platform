@@ -54,7 +54,7 @@ fun resolveSpokeParkingTarget(
             ?: currentModelName.takeIf { it.isNotBlank() && it != "No AI Engine" }
 
     return when {
-        // Client generate flag is not Hub InferenceStatus - park resident IDLE until HubParkingStatus.
+        // Client generate flag is not Hub InferenceStatus — park resident IDLE until Hub status or first stream token.
         isGenerating -> {
             val mod = ParkingModality.fromHubCode(activeInferenceModality) ?: ParkingModality.TEXT
             SpokeParkingTarget(
@@ -134,7 +134,7 @@ fun deriveSpokeParkingSlots(
     // ENG-02.8: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
     // Mic chrome must not unload/hide the parked text engine (Sherpa/Whisper are separate engines).
     // Prefer keeping STT parked (IDLE) when warm/selected so arming does not POP.
-    // Active LOADING/WARMING/GENERATING come only from HubParkingStatus (IPC-01.2).
+    // Active LOADING/WARMING/GENERATING come from HubParkingStatus (IPC-01.2 status and/or first Hub stream token).
     if (hubConnected && (isListening || sttParked)) {
         val hasStt = slots.any { it.modality == ParkingModality.STT }
         if (!hasStt) {
@@ -355,7 +355,7 @@ internal fun ensureTextIdleBesideStt(
     if (!hubConnected || !keepStt) return slots
     val out = slots.toMutableList()
     if (out.none { it.modality == ParkingModality.STT }) {
-        // Resident park only — never invent GENERATING without a Hub status callback.
+        // Resident park only — never invent GENERATING from mic/presence; Hub status or first stream token sets it.
         out += ResidentModalitySlot(ParkingModality.STT, status = ModelChromeStatus.IDLE)
     }
     if (out.none { it.modality == ParkingModality.TEXT } &&

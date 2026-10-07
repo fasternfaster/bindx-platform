@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
@@ -49,7 +51,7 @@ internal class HubStreamingStt(
         fun onSttGettingReady()
         /** STT ready — open mic / accept speech. */
         fun onSttReady()
-        /** Forward Hub IPC-01.2 InferenceStatus into parking - never invent from Ready/Partial/Final. */
+        /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from Ready/Final/mic; first Partial may deduce GENERATING ahead of code 4. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
         fun discardHubSttRecord()
         fun stopListeningInternal()
@@ -382,7 +384,13 @@ internal class HubStreamingStt(
                                         TAG,
                                         "TEST_STT_PARTIAL_LATENCY: durationMs=${firstPartialAt - onsetAt}",
                                     )
-                                    // GENERATING comes from Hub status code 4 — do not invent here.
+                                    // Hub PartialToken can race ahead of Lane 1 status code 4 — deduce GENERATING.
+                                    withContext(Dispatchers.Main) {
+                                        host.onHubStatusUpdate(
+                                            InferenceStatus.GENERATING,
+                                            InferenceStatusDetail.encode(Modality.STT, ""),
+                                        )
+                                    }
                                 }
                                 VoiceCapture.event("partial", mapOf("text" to event.text))
                                 withContext(Dispatchers.Main) { host.onSpeechPartial(event.text) }

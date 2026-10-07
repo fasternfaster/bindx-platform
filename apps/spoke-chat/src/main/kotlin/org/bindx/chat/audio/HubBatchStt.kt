@@ -17,6 +17,8 @@ import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -288,6 +290,7 @@ internal class HubBatchStt(
         val t0 = System.currentTimeMillis()
         val buf = StringBuilder()
         var failed: String? = null
+        var sawToken = false
         try {
             // streamEvents (not token-only prompt) so LOADING/WARMING/GENERATING reach parking chrome.
             val request = InferenceRequest(
@@ -307,7 +310,19 @@ internal class HubBatchStt(
                             host.onHubStatusUpdate(event.statusCode, event.detailMessage)
                         }
                     }
-                    is InferenceEvent.Token -> buf.append(event.text)
+                    is InferenceEvent.Token -> {
+                        buf.append(event.text)
+                        if (!sawToken && event.text.isNotBlank()) {
+                            sawToken = true
+                            // Lane 2 token can race ahead of Lane 1 status code 4 — deduce GENERATING.
+                            withContext(Dispatchers.Main) {
+                                host.onHubStatusUpdate(
+                                    InferenceStatus.GENERATING,
+                                    InferenceStatusDetail.encode(Modality.STT, ""),
+                                )
+                            }
+                        }
+                    }
                     is InferenceEvent.Error -> failed = event.message
                     else -> Unit
                 }

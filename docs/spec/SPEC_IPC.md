@@ -109,6 +109,7 @@ void onImageGenerated(in GeneratedImage image);          // filePath, mimeType, 
 *   **Invariants & Non-AIDL States:**
     *   Each status code is dispatched at most once per turn.
     *   Regressive phase transitions (e.g., code 3 after 4) are dropped; a later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
+    *   Client parking may also promote to `STATUS_GENERATING` from the first Lane 2 token/partial when that stream races ahead of the Lane 1 code 4 callback (same rank as code 4; not an invent from Ready/mic/local playback).
     *   Chrome `SWAPPING` and `UNLOADING` are client-side / in-process, not AIDL codes. Idle unload and a tuning reload with no request stay on the in-process bus.
 
 ### 2.4 Lifecycle-Gated Reconnection Discipline (`IPC-01.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-3)
