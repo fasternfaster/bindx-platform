@@ -28,7 +28,7 @@ Image checkpoints are not part of this starter pack. Their task order is in [`IM
 1. Open a PowerShell / terminal session in the repository root.
 2. Run `install-and-run.bat`.
 3. Select option `[15] Download & Push Curated Mobile Starter Pack`.
-4. The script automatically downloads verified binaries via `curl`, mints JSON metadata sidecars, and pushes them directly to `/sdcard/Android/data/org.bindx.runtime/files/models/` via ADB.
+4. The script automatically downloads verified binaries via `curl`, mints JSON metadata sidecars where a format still needs one, and pushes them directly to `/sdcard/Android/data/org.bindx.runtime/files/models/` via ADB. Whisper GGML `.bin` is pushed alone (`AST-02.2.5`).
 
 ---
 
@@ -61,9 +61,10 @@ If you have downloaded GGUF models via LM Studio on your computer:
 > **When is a `.json` sidecar required?**
 > * **Required:** Piper ONNX voice models (`voice.onnx.json` containing phoneme mappings and sample rates).
 > * **Optional:** `.gguf` and `.litertlm` models. If missing, BindX automatically extracts architecture defaults and generates local cache data under internal app storage.
+> * **Not used:** whisper.cpp GGML `.bin`. The scanner reads the file header and indexes it as batch STT (`WHISPER_CPP`, format `GGML`) with no sidecar (`AST-02.2.5`). An adjacent `.json` may still override the display name or tier.
 > * **Sherpa STT packs:** No Piper-style mandatory `.onnx.json`. Keep the pack folder complete (`AST-01.5`); an optional BindX JSON may set display name / tier only (`AST-02.2.3`).
 
-BindX automatically detects and indexes `.gguf` and `.litertlm` models even without sidecars. However, you can attach an adjacent `.json` file matching the model file stem to configure capabilities, context windows, and execution engines:
+BindX automatically detects and indexes `.gguf`, `.litertlm`, and whisper.cpp GGML `.bin` models even without sidecars. However, you can attach an adjacent `.json` file matching the model file stem to configure capabilities, context windows, and execution engines:
 
 ### Example: `qwen2.5-0.5b-instruct-q4_k_m.json`
 ```json

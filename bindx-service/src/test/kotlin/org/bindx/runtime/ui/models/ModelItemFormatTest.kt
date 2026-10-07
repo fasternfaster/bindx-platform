@@ -37,6 +37,8 @@ class ModelItemFormatTest {
         )
         // Whisper batch .bin stays GGML
         assertEquals("GGML", detectModelFormat("file:///storage/models/whisper-tiny.bin", "STT"))
+        // Header-detected Whisper (no "whisper" in the name, SAF-encoded URI) is still GGML (AST-02.2.5)
+        assertEquals("GGML", detectModelFormat("content://x/document/primary%3AModels%2Fggml-tiny.en-q5_1.bin", "STT"))
     }
 
     @Test

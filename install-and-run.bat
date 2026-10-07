@@ -674,8 +674,8 @@ set "PIPER_AMY_JSON=%~dp0en_US-amy-medium.onnx.json"
 set "PIPER_RYAN_ONNX=%~dp0en_US-ryan-medium.onnx"
 set "PIPER_RYAN_JSON=%~dp0en_US-ryan-medium.onnx.json"
 
+REM Whisper GGML .bin is classified from its header; no sidecar is needed (AST-02.2.5).
 set "WHISPER_BIN=%~dp0models\whisper-tiny.en.bin"
-set "WHISPER_JSON=%~dp0models\whisper-tiny.en.json"
 
 echo Discovered Local Models on your PC:
 if exist "%LM_BONSAI%"        echo  [1] Bonsai-1.7B-Q1_0.gguf [236 MB - Prism ML LLM]
@@ -794,12 +794,8 @@ if not exist "%WHISPER_BIN%" (
     if not exist "%~dp0models" mkdir "%~dp0models"
     echo Whisper model not found locally. Downloading Whisper Tiny [75 MB] via curl...
     curl -L --fail -o "%WHISPER_BIN%" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
-    if not exist "%WHISPER_JSON%" (
-        echo {"id":"whisper-tiny.en","display_name":"Whisper Tiny English STT","modality":"STT","tier":"NANO","context_window":0,"engine":"WHISPER_CPP"} > "%WHISPER_JSON%"
-    )
 )
 call :deploy_file "%WHISPER_BIN%" "whisper-tiny.en.bin"
-if exist "%WHISPER_JSON%" call :deploy_file "%WHISPER_JSON%" "whisper-tiny.en.json"
 goto push_done
 
 :push_tri_modal
@@ -818,12 +814,8 @@ echo [3/3] Deploying Whisper Tiny STT...
 if not exist "%WHISPER_BIN%" (
     if not exist "%~dp0models" mkdir "%~dp0models"
     curl -L --fail -o "%WHISPER_BIN%" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
-    if not exist "%WHISPER_JSON%" (
-        echo {"id":"whisper-tiny.en","display_name":"Whisper Tiny English STT","modality":"STT","tier":"NANO","context_window":0,"engine":"WHISPER_CPP"} > "%WHISPER_JSON%"
-    )
 )
 call :deploy_file "%WHISPER_BIN%" "whisper-tiny.en.bin"
-if exist "%WHISPER_JSON%" call :deploy_file "%WHISPER_JSON%" "whisper-tiny.en.json"
 echo Full tri-modal suite installed!
 goto push_done
 
@@ -956,10 +948,8 @@ echo [1/2] Downloading Whisper Tiny STT via curl...
 if not exist "%~dp0models\ggml-tiny.en.bin" (
     curl -L --fail --output "%~dp0models\ggml-tiny.en.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
 )
-echo {"id":"ggml-tiny.en","display_name":"Whisper Tiny English","modality":"STT","tier":"NANO","context_window":0,"engine":"WHISPER_CPP"} > "%~dp0models\ggml-tiny.en.json"
-echo [2/2] Deploying model and sidecar to /Documents/LLM Models...
+echo [2/2] Deploying model to /Documents/LLM Models...
 call :deploy_file "%~dp0models\ggml-tiny.en.bin" "ggml-tiny.en.bin"
-call :deploy_file "%~dp0models\ggml-tiny.en.json" "ggml-tiny.en.json"
 goto dl_done
 
 :dl_sdm

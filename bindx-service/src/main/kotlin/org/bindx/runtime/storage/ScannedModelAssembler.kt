@@ -228,7 +228,7 @@ internal object ScannedModelAssembler {
                 )
 
             val tier =
-                sidecar?.tier ?: when {
+                sidecar?.tier ?: weightInfo?.tier ?: when {
                     aggregatedLength < 800_000_000L -> ModelTier.NANO
                     aggregatedLength < 2_000_000_000L -> ModelTier.SMALL
                     aggregatedLength < 4_500_000_000L -> ModelTier.MEDIUM

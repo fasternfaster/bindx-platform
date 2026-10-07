@@ -11,6 +11,7 @@ import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 import org.bindx.core.Modality
+import org.bindx.core.ModelTier
 import org.json.JSONObject
 
 /**
@@ -25,6 +26,14 @@ internal object WeightFileInspector {
     private const val MAX_SAFETENSORS_HEADER = 1_000_000
     private val LITERTLM_MAGIC = "LITERTLM".toByteArray(StandardCharsets.US_ASCII)
 
+    /** whisper.cpp legacy container magic: `GGML_FILE_MAGIC` 0x67676d6c ("ggml"; bytes `6c 6d 67 67`). */
+    private const val GGML_FILE_MAGIC = 0x67676d6c
+    private const val GGML_QNT_VERSION_FACTOR = 1000
+    private const val GGML_FTYPE_MAX = 24 // GGML_FTYPE_MOSTLY_BF16
+
+    /** [WeightFileInfo.architecture] for header-detected whisper.cpp GGML weights. */
+    const val WHISPER_ARCHITECTURE = "whisper"
+
     /**
      * Structured weight file metadata including primary modality and multi-modality capability sets.
      */
@@ -32,7 +41,58 @@ internal object WeightFileInspector {
         val primaryModality: String = Modality.TEXT_LLM,
         val modalities: Set<String> = emptySet(),
         val architecture: String? = null,
+        /** Header-derived tier when the format encodes a size class (Whisper `n_audio_layer`); null → size bands. */
+        val tier: String? = null,
     )
+
+    /**
+     * whisper.cpp GGML hparams, read in loader order after [GGML_FILE_MAGIC]
+     * (`whisper_model_load`: n_vocab … n_mels, ftype). All fields are int32 little-endian.
+     */
+    data class WhisperGgmlHeader(
+        val nVocab: Int,
+        val nAudioCtx: Int,
+        val nAudioState: Int,
+        val nAudioHead: Int,
+        val nAudioLayer: Int,
+        val nTextCtx: Int,
+        val nTextState: Int,
+        val nTextHead: Int,
+        val nTextLayer: Int,
+        val nMels: Int,
+        val ftype: Int,
+    ) {
+        /**
+         * True only for Whisper-shaped hparams, so other legacy GGML blobs stay unclassified:
+         * 80/128 mel bins, encoder ctx ≤ 1500 frames, decoder ctx ≤ 1024, audio/text state equal
+         * (the loader asserts it) and divisible by head counts, sane layer/head counts, a Whisper-sized
+         * vocab, and a known ggml ftype.
+         */
+        fun isWhisperShaped(): Boolean {
+            val baseFtype = if (ftype >= 0) ftype % GGML_QNT_VERSION_FACTOR else -1
+            return nMels in setOf(80, 128) &&
+                nAudioCtx in 1..1500 &&
+                nTextCtx in 1..1024 &&
+                nVocab in 50_000..60_000 &&
+                nAudioState in 64..8192 &&
+                nTextState == nAudioState &&
+                nAudioHead in 1..64 && nAudioState % nAudioHead == 0 &&
+                nTextHead in 1..64 && nTextState % nTextHead == 0 &&
+                nAudioLayer in 1..64 &&
+                nTextLayer in 1..64 &&
+                baseFtype in 0..GGML_FTYPE_MAX
+        }
+
+        /** whisper.cpp model type from `n_audio_layer`: tiny 4 / base 6 → NANO, small 12, medium 24, large 32. */
+        val tier: String
+            get() =
+                when {
+                    nAudioLayer <= 6 -> ModelTier.NANO
+                    nAudioLayer <= 12 -> ModelTier.SMALL
+                    nAudioLayer <= 24 -> ModelTier.MEDIUM
+                    else -> ModelTier.LARGE
+                }
+    }
 
     /**
      * Structured GGUF header metadata used for projector pairing.
@@ -59,7 +119,8 @@ internal object WeightFileInspector {
 
     /**
      * Returns the routing modality for the given file, or null if not determinable.
-     * Handles .gguf, .safetensors, and .litertlm; returns null for all other extensions.
+     * Handles .gguf, .safetensors, .litertlm, and whisper.cpp GGML .bin (header-validated);
+     * returns null for all other extensions.
      */
     fun inspect(
         input: InputStream,
@@ -87,6 +148,10 @@ internal object WeightFileInspector {
                     inspectWeightFile(input, fileName)?.primaryModality
                 }
 
+                "bin" -> {
+                    inspectWhisperGgml(input)?.let { Modality.STT }
+                }
+
                 else -> {
                     null
                 }
@@ -98,7 +163,7 @@ internal object WeightFileInspector {
 
     /**
      * Inspects a weight file or bundle for modality and capability metadata.
-     * Supports .gguf, .safetensors, and .litertlm containers.
+     * Supports .gguf, .safetensors, .litertlm, and whisper.cpp GGML .bin containers.
      */
     fun inspectWeightFile(
         input: InputStream,
@@ -135,6 +200,18 @@ internal object WeightFileInspector {
                         WeightFileInfo(
                             primaryModality = it,
                             modalities = setOf(it),
+                        )
+                    }
+                }
+
+                // .bin is shared with QNN/Genie context binaries; only a Whisper-shaped GGML header classifies.
+                "bin" -> {
+                    inspectWhisperGgml(input)?.let {
+                        WeightFileInfo(
+                            primaryModality = Modality.STT,
+                            modalities = setOf(Modality.STT),
+                            architecture = WHISPER_ARCHITECTURE,
+                            tier = it.tier,
                         )
                     }
                 }
@@ -210,6 +287,35 @@ internal object WeightFileInspector {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Reads the whisper.cpp GGML header (magic + 11 int32 hparams, 48 bytes). Returns null when the
+     * magic differs (GGUF, QNN context binaries, random bytes), the file is truncated, or the hparams
+     * are not Whisper-shaped ([WhisperGgmlHeader.isWhisperShaped]).
+     */
+    fun inspectWhisperGgml(input: InputStream): WhisperGgmlHeader? = try {
+        val reader = LittleEndianReader(input)
+        if (reader.readU32().toInt() != GGML_FILE_MAGIC) {
+            null
+        } else {
+            val f = IntArray(11) { reader.readU32().toInt() }
+            WhisperGgmlHeader(
+                nVocab = f[0],
+                nAudioCtx = f[1],
+                nAudioState = f[2],
+                nAudioHead = f[3],
+                nAudioLayer = f[4],
+                nTextCtx = f[5],
+                nTextState = f[6],
+                nTextHead = f[7],
+                nTextLayer = f[8],
+                nMels = f[9],
+                ftype = f[10],
+            ).takeIf { it.isWhisperShaped() }
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun inspectGguf(input: InputStream): GgufInfo? {

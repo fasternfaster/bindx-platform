@@ -254,6 +254,10 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
 
         clean.endsWith(".onnx") -> "ONNX"
 
+        // STT on a .bin/.ggml only comes from a Whisper GGML header or a Whisper sidecar (AST-02.2.5).
+        modality.equals(Modality.STT, ignoreCase = true) &&
+            (leaf.endsWith(".bin") || leaf.endsWith(".ggml")) -> "GGML"
+
         modality.equals(Modality.STT, ignoreCase = true) &&
             !clean.contains("whisper") -> "ONNX"
 
