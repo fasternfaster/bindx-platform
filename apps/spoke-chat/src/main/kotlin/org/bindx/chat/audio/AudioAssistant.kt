@@ -66,6 +66,9 @@ class AudioAssistant(
     /** Streaming STT ready — mic may open / user may speak. */
     var onSttReady: (() -> Unit)? = null
 
+    /** Hub InferenceStatus (IPC-01.2) for STT parking chrome. */
+    var onHubStatusUpdate: ((statusCode: Int, detailMessage: String?) -> Unit)? = null
+
     /** Live VoIP session. [VoipSessionHolder.ensure] opens it; [VoipSessionHolder.release] closes it. */
     private val voip = VoipSessionHolder(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -276,6 +279,9 @@ class AudioAssistant(
         override fun onSttReady() {
             this@AudioAssistant.onSttReady?.invoke()
         }
+        override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
+            this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
+        }
         override fun discardHubSttRecord() {
             this@AudioAssistant.discardHubSttRecord()
         }
@@ -376,6 +382,9 @@ class AudioAssistant(
         override fun captureHasPcm(): Boolean = sttCapture.hasPcm()
         override fun preferredSttModelId(): String? = this@AudioAssistant.preferredSttModelId()
         override fun autoEndpointOnSilence(): Boolean = this@AudioAssistant.autoEndpointOnSilence()
+        override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
+            this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
+        }
     }
     private val hubBatch: HubBatchStt = HubBatchStt(
         scope = scope,

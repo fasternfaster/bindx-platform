@@ -15,10 +15,15 @@ import kotlinx.coroutines.withContext
 import org.bindx.audio.duplex.pcmRms
 import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.BindXClient
+import org.bindx.client.InferenceEvent
+import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
+import org.bindx.core.TextGenerationParams
+import java.util.UUID
 
 /**
- * Batch Hub STT: record one utterance, then Whisper `prompt(STT)`.
+ * Batch Hub STT: record one utterance, then Whisper via `streamEvents(STT)`.
  * Streaming Sherpa lives in [HubStreamingStt]. Extracted from [AudioAssistant] for INFRA-03.
  * Log tag stays SpokeAudioAssistant so existing logcat filters keep matching.
  */
@@ -51,6 +56,8 @@ internal class HubBatchStt(
         fun preferredSttModelId(): String? = null
         /** When false, keep recording until user stop or max duration (dictation). */
         fun autoEndpointOnSilence(): Boolean = true
+        /** IPC-01.2 Hub InferenceStatus for parking chrome (LOADING/WARMING/GENERATING/IDLE). */
+        fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -58,7 +65,7 @@ internal class HubBatchStt(
     /** In-flight mic capture. [discardHubSttRecord] cancels this and leaves a running Whisper job alone. */
     internal var listenJob: Job? = null
 
-    /** In-flight Whisper `prompt(STT)`. Not cancelled when the mic stops. */
+    /** In-flight Whisper STT. Not cancelled when the mic stops. */
     internal var transcribeJob: Job? = null
 
     /**
@@ -280,17 +287,37 @@ internal class HubBatchStt(
         val session = host.auditSessionId
         val t0 = System.currentTimeMillis()
         val buf = StringBuilder()
+        var failed: String? = null
         try {
-            client.prompt(
-                dataUri,
+            // streamEvents (not token-only prompt) so LOADING/WARMING/GENERATING reach parking chrome.
+            val request = InferenceRequest(
+                requestId = UUID.randomUUID().toString(),
+                sessionId = session,
+                prompt = dataUri,
                 modality = Modality.STT,
                 preferredModelId = host.preferredSttModelId(),
-                sessionId = session,
-            ).collect { token -> buf.append(token) }
+                executionMode = ExecutionMode.INTERACTIVE,
+                allowCloudFallback = false,
+                textParams = TextGenerationParams(maxTokens = 1024),
+            )
+            client.streamEvents(request).collect { event ->
+                when (event) {
+                    is InferenceEvent.StatusUpdate -> {
+                        withContext(Dispatchers.Main) {
+                            host.onHubStatusUpdate(event.statusCode, event.detailMessage)
+                        }
+                    }
+                    is InferenceEvent.Token -> buf.append(event.text)
+                    is InferenceEvent.Error -> failed = event.message
+                    else -> Unit
+                }
+            }
         } catch (e: CancellationException) {
+            withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
             if (partialOnly) return
             throw e
         } catch (e: Exception) {
+            withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
             if (partialOnly) return
             val msg = e.message ?: "Hub STT failed"
             if (msg.contains("cancelled", ignoreCase = true)) {
@@ -301,9 +328,17 @@ internal class HubBatchStt(
             withContext(Dispatchers.Main) { host.onError(msg) }
             return
         }
+        if (failed != null) {
+            withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
+            if (partialOnly) return
+            Log.e(TAG, if (fromTest) "TEST_CHAT_STT_FAILED: $failed" else "Hub STT failed: $failed")
+            withContext(Dispatchers.Main) { host.onError(failed!!) }
+            return
+        }
         val transcript = buf.toString().trim()
         val dur = System.currentTimeMillis() - t0
         if (transcript.isBlank()) {
+            withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
             if (partialOnly) return
             val msg = "empty transcript after ${dur}ms"
             Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
@@ -312,7 +347,10 @@ internal class HubBatchStt(
         }
         if (partialOnly) {
             Log.i(TAG, "Hub STT partial (${dur}ms): '$transcript'")
-            withContext(Dispatchers.Main) { host.onSpeechPartial(transcript) }
+            withContext(Dispatchers.Main) {
+                host.onHubStatusUpdate(0, null)
+                host.onSpeechPartial(transcript)
+            }
             return
         }
         Log.i(
@@ -320,6 +358,7 @@ internal class HubBatchStt(
             "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'",
         )
         withContext(Dispatchers.Main) {
+            host.onHubStatusUpdate(0, null)
             host.onSpeechPartial(transcript)
             host.onSpeechResult(transcript)
         }

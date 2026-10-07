@@ -63,7 +63,8 @@ fun resolveSpokeParkingTarget(
                 modelName = textName.takeIf { mod == ParkingModality.TEXT },
             )
         }
-        isListening -> SpokeParkingTarget(ParkingModality.STT, ModelChromeStatus.GENERATING)
+        // Mic arm alone is not inference — keep STT IDLE until Hub InferenceStatus arrives.
+        isListening -> SpokeParkingTarget(ParkingModality.STT, ModelChromeStatus.IDLE)
         ttsPlaybackState == TtsPlaybackState.LOADING ->
             SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.LOADING_WEIGHTS)
         ttsPlaybackState == TtsPlaybackState.PLAYING ->
@@ -131,19 +132,15 @@ fun deriveSpokeParkingSlots(
     }
     // ENG-02.8: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
     // Mic chrome must not unload/hide the parked text engine (Sherpa/Whisper are separate engines).
-    // Prefer keeping STT parked (IDLE) when warm/selected so arming uses generating animation, not POP.
+    // Prefer keeping STT parked (IDLE) when warm/selected so arming does not POP.
+    // Active LOADING/WARMING/GENERATING come only from HubParkingStatus (IPC-01.2).
     if (hubConnected && (isListening || sttParked)) {
         val hasStt = slots.any { it.modality == ParkingModality.STT }
         if (!hasStt) {
             slots += ResidentModalitySlot(
                 modality = ParkingModality.STT,
-                status = if (isListening) ModelChromeStatus.GENERATING else ModelChromeStatus.IDLE,
+                status = ModelChromeStatus.IDLE,
             )
-        } else if (isListening) {
-            val sttIdx = slots.indexOfFirst { it.modality == ParkingModality.STT }
-            if (sttIdx >= 0) {
-                slots[sttIdx] = slots[sttIdx].copy(status = ModelChromeStatus.GENERATING)
-            }
         }
         // Ensure TEXT stays visible as IDLE when present but not the active generate.
         val textIdx = slots.indexOfFirst { it.modality == ParkingModality.TEXT }
@@ -357,7 +354,8 @@ internal fun ensureTextIdleBesideStt(
     if (!hubConnected || !keepStt) return slots
     val out = slots.toMutableList()
     if (out.none { it.modality == ParkingModality.STT }) {
-        out += ResidentModalitySlot(ParkingModality.STT, status = ModelChromeStatus.GENERATING)
+        // Resident park only — never invent GENERATING without a Hub status callback.
+        out += ResidentModalitySlot(ParkingModality.STT, status = ModelChromeStatus.IDLE)
     }
     if (out.none { it.modality == ParkingModality.TEXT } &&
         (selectedTextModel != null || currentModelName.isNotBlank())

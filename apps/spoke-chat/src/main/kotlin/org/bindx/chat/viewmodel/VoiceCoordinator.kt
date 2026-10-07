@@ -156,7 +156,13 @@ class VoiceCoordinator(private val context: Context) {
             preferredSttModelId()?.takeUnless { it.isBlank() || it.startsWith("platform:") }
         }
         audioAssistant?.preferCaptureOnly = preferCaptureOnly
+        audioAssistant?.onHubStatusUpdate = { code, detail ->
+            onHubStatusUpdate?.invoke(code, detail)
+        }
     }
+
+    /** Hub STT InferenceStatus for parking chrome (from BindX status callbacks). */
+    var onHubStatusUpdate: ((statusCode: Int, detailMessage: String?) -> Unit)? = null
 
     /** Optional host hook (e.g. clear message-level TTS playing id). */
     var onBargeIn: (() -> Unit)? = null

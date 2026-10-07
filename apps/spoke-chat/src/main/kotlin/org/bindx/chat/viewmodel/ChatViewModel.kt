@@ -26,6 +26,9 @@ import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.chat.engine.SpeechInCatalog
@@ -290,6 +293,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sendMessage(capturedText)
         }
         wireDictationStaging()
+        voiceCoordinator.onHubStatusUpdate = { code, detailMsg ->
+            if (code == InferenceStatus.IDLE) {
+                hubParkingStatus = null
+            } else {
+                val detail = detailMsg?.let { InferenceStatusDetail.decode(it) }
+                    ?: InferenceStatusDetail(Modality.STT, "", "", "")
+                hubParkingStatus = reduceHubParkingStatus(hubParkingStatus, code, detail)
+            }
+        }
         voiceCoordinator.onBargeIn = {
             voicePlaybackCoordinator.stop()
             ttsPlayingNodeId = null

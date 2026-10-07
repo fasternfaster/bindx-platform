@@ -123,6 +123,62 @@ class HubParkingStatusTest {
         assertEquals(ModelChromeStatus.GENERATING, targetPlaying?.status)
     }
 
+
+    @Test
+    fun listeningWithoutHubStatus_keepsSttIdleNotGenerating() {
+        val target = resolveSpokeParkingTarget(
+            hubConnected = true,
+            currentModelName = "Qwen",
+            selectedTextModel = null,
+            isGenerating = false,
+            isLoadingModels = false,
+            isListening = true,
+            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.IDLE,
+        )
+        assertEquals(ParkingModality.STT, target?.modality)
+        assertEquals(ModelChromeStatus.IDLE, target?.status)
+
+        val slots = deriveSpokeParkingSlots(
+            hubConnected = true,
+            currentModelName = "Qwen",
+            selectedTextModel = null,
+            isGenerating = false,
+            isLoadingModels = false,
+            isListening = true,
+            ttsPlaybackState = org.bindx.chat.audio.TtsPlaybackState.IDLE,
+            sttParked = true,
+        )
+        val stt = slots.first { it.modality == ParkingModality.STT }
+        assertEquals(ModelChromeStatus.IDLE, stt.status)
+        assertEquals(ModelChromeStatus.IDLE, slots.first { it.modality == ParkingModality.TEXT }.status)
+    }
+
+    @Test
+    fun hubSttLoading_overlaysGeneratingHardcode() {
+        val hub = hub(InferenceStatus.LOADING_WEIGHTS, Modality.STT, "", "")
+        val slots = overlayHubParking(client, hub, swapProgress = 1f)
+        assertEquals(ParkingModality.STT, slots.single().modality)
+        assertEquals(ModelChromeStatus.LOADING_WEIGHTS, slots.single().status)
+
+        val warming = hub(InferenceStatus.WARMING_UP, Modality.STT, "", "")
+        assertEquals(
+            ModelChromeStatus.WARMING_UP,
+            overlayHubParking(client, warming, swapProgress = 1f).single().status,
+        )
+    }
+
+    @Test
+    fun ensureTextIdleBesideStt_parksIdleNotGenerating() {
+        val out = ensureTextIdleBesideStt(
+            slots = emptyList(),
+            hubConnected = true,
+            currentModelName = "Qwen",
+            selectedTextModel = null,
+            keepStt = true,
+        )
+        assertEquals(ModelChromeStatus.IDLE, out.first { it.modality == ParkingModality.STT }.status)
+    }
+
     private fun hub(code: Int, modality: String, from: String, to: String) = HubParkingStatus(
         code = code,
         modality = modality,
