@@ -80,6 +80,23 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
     target_link_options(bindx_llama PRIVATE -Wl,-z,max-page-size=16384)
 endif()
 
+# Lane 2 SIGPIPE mask (GAP-IPC-04 phase 1). No llama dependency.
+add_library(
+    bindx_ipc
+    SHARED
+    pipe_signal.cpp
+)
+
+target_link_libraries(
+    bindx_ipc
+    PRIVATE
+    ${log-lib}
+)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
+    target_link_options(bindx_ipc PRIVATE -Wl,-z,max-page-size=16384)
+endif()
+
 # Target 2: bindx_qnn (libbindx_qnn.so)
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/qnn/include/QnnInterface.h")
     message(FATAL_ERROR

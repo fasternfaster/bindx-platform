@@ -97,7 +97,7 @@ internal class WorkerBatchSttTurn(
                 return
             }
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
-            writer.writeRaw(transcript)
+            writer.writeLane2(transcript)
             val chunksWritten = 1
             val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
             val completionTokens = (transcript.length / 4).coerceAtLeast(1)
@@ -116,6 +116,9 @@ internal class WorkerBatchSttTurn(
                 .put("route", spec.displayName)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
+        } catch (e: Lane2PipeClosedException) {
+            Log.w(tag, "stt lane 2 closed: ${e.message}")
+            fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
         } catch (e: Exception) {
             Log.e(tag, "batch stt failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Whisper worker failed")

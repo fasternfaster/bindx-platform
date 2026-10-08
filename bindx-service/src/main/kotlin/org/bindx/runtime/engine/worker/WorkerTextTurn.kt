@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
@@ -159,10 +160,16 @@ internal class WorkerTextTurn(
             val response = StringBuilder()
             var ttftMs = -1L
             val genStarted = System.currentTimeMillis()
+            val pipeClosed = AtomicReference<String?>(null)
             val batcher = AdaptiveTokenMicroBatcher { chunk ->
-                pipe.writeRaw(chunk)
-                chunksWritten++
-                true
+                try {
+                    pipe.writeLane2(chunk)
+                    chunksWritten++
+                    true
+                } catch (closed: Lane2PipeClosedException) {
+                    pipeClosed.compareAndSet(null, closed.message ?: LANE2_EPIPE_MESSAGE)
+                    false
+                }
             }
             var generated = false
             val listener = TokenListener { token ->
@@ -177,6 +184,11 @@ internal class WorkerTextTurn(
             }
             val success = generate(activeLiteRt, activeLlama, engine, prompt, system, spec, frame, listener)
             batcher.flush()
+            val closed = pipeClosed.get()
+            if (closed != null) {
+                fail(pipe, events, BindXError.ERROR_PIPE_TRUNCATED, closed)
+                return
+            }
             if (!success || !generated || response.isEmpty()) {
                 val message = when {
                     frame != null && activeLiteRt != null -> "Could not read the attached image with the LiteRT vision encoder."
@@ -214,6 +226,8 @@ internal class WorkerTextTurn(
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: CancellationException) {
             fail(writer, events, BindXError.ERROR_CANCELLED, "Generation stopped by user")
+        } catch (e: Lane2PipeClosedException) {
+            fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
         } catch (e: HardwareDelegateFault) {
             Log.e(tag, "HARDWARE_DELEGATE_FAULT tier=${e.tier} ${e.message}", e)
             val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, "", "")

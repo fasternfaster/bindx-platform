@@ -86,13 +86,13 @@ internal class WorkerTtsTurn(
             val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
             emit(events, InferenceStatus.GENERATING, spec, "", "", started)
             var chunksWritten = 0
-            writer.writeRaw("data:audio/wav;base64,")
+            writer.writeLane2("data:audio/wav;base64,")
             chunksWritten++
             val chunkSize = 32768
             var offset = 0
             while (offset < base64Audio.length) {
                 val end = (offset + chunkSize).coerceAtMost(base64Audio.length)
-                writer.writeRaw(base64Audio.substring(offset, end))
+                writer.writeLane2(base64Audio.substring(offset, end))
                 chunksWritten++
                 offset = end
             }
@@ -115,6 +115,9 @@ internal class WorkerTtsTurn(
                 .put("route", spec.displayName)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
+        } catch (e: Lane2PipeClosedException) {
+            Log.w(tag, "tts lane 2 closed: ${e.message}")
+            fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
         } catch (e: Exception) {
             Log.e(tag, "tts turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS worker failed")

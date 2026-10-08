@@ -220,6 +220,7 @@ class InferenceWorkerService : Service() {
                 callback.onError(BindXError.ERROR_INTERNAL, "Worker load spec was rejected: ${e.message}")
                 return
             }
+            WorkerSignalMask.install()
             val events = eventsFor(callback)
             val modality = request.modality
             val job = scope.launch {

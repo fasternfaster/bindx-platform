@@ -9,6 +9,7 @@
 #include "llama.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
+#include "pipe_signal.h"
 
 #define TAG "BindXLlama"
 
@@ -28,6 +29,7 @@ static std::mutex g_active_mutex;
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
     llama_backend_init();
+    bindx_ignore_sigpipe();
     __android_log_print(ANDROID_LOG_INFO, TAG, "llama_backend_init() completed successfully.");
     return JNI_VERSION_1_6;
 }
@@ -760,9 +762,21 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                 utf8_stream_buf.erase(0, ready_str.size());
 
                 jstring jpiece = env->NewStringUTF(ready_str.c_str());
+                if (env->ExceptionCheck()) {
+                    keep_going = false;
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener setup threw; stopping generation");
+                    break;
+                }
                 if (jpiece != nullptr) {
                     keep_going = env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
                     env->DeleteLocalRef(jpiece);
+                    if (env->ExceptionCheck()) {
+                        // Leave the exception pending so the Java caller sees EPIPE.
+                        // No further JNI calls on this path.
+                        keep_going = false;
+                        __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw; stopping generation");
+                        break;
+                    }
                     if (!keep_going) {
                         __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client at step %d", step);
                         break;
@@ -789,9 +803,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         }
         if (!utf8_stream_buf.empty()) {
             jstring jpiece = env->NewStringUTF(utf8_stream_buf.c_str());
-            if (jpiece != nullptr) {
+            if (env->ExceptionCheck()) {
+                __android_log_print(ANDROID_LOG_WARN, TAG, "Token flush setup threw; stopping generation");
+            } else if (jpiece != nullptr) {
                 env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
                 env->DeleteLocalRef(jpiece);
+                if (env->ExceptionCheck()) {
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw while flushing; stopping");
+                }
             }
             utf8_stream_buf.clear();
         }
@@ -799,6 +818,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     auto t_gen_end = std::chrono::steady_clock::now();
     llama_sampler_free(smpl);
+    if (env->ExceptionCheck()) {
+        return JNI_FALSE;
+    }
 
     int gen_tokens = n_cur - n_tokens;
     double gen_ms = std::chrono::duration<double, std::milli>(t_gen_end - t_gen_start).count();

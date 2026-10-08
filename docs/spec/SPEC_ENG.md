@@ -267,7 +267,7 @@ The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Superv
   6. The native engine in the worker writes pure payload bytes (`IPC-02.3`). Out-of-band completion metrics are sent directly to the daemon via `workerFinished()`.
 
 * **Native SIGPIPE Immunity & 5-Second Write Guard (`IPC-02.3`):** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)` to prevent worker exit 141 if a client process dies mid-stream. Descriptor writes in `TokenPipeWriter` enforce non-blocking `poll()` bounded by a 5-second timeout, aborting stalled turns with `ERROR_TIMEOUT` and preventing engine deadlock.
-* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (unbounded blocking pipe write deadlock and unhandled SIGPIPE crash) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-04).
+* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (unbounded blocking pipe write can still freeze the worker; SIGPIPE is ignored and EPIPE ends the turn) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-04).
 
 * **Lane 4 Ashmem Audio Ring Buffer (`IPC-04.1`):**
   Audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, ~2 seconds of 16 kHz 16-bit mono PCM) shared between Spoke and Daemon, with a read-only descriptor forwarded to `:inference_worker`. Spoke writes PCM into the ring buffer and pings the daemon via lightweight index updates (<1 KB synchronous AIDL), eliminating double-hop Binder parcel forwarding.

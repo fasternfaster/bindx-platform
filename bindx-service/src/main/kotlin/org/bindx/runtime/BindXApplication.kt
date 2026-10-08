@@ -15,6 +15,7 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.LifecycleManager
 import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.engine.WorkerResidencyMirror
+import org.bindx.runtime.engine.worker.WorkerSignalMask
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.storage.ModelModalityClassifier
@@ -107,6 +108,8 @@ class BindXApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Daemon splice and worker Lane 2 writes both hit a closed client pipe.
+        WorkerSignalMask.install()
         if (getProcessNameCompat(this).endsWith(":inference_worker")) {
             return
         }
