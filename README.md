@@ -85,6 +85,7 @@ BindX's own platform code is GPL-3. See [LICENSE](LICENSE). Qualcomm QNN and the
 
 ### Platform Documentation Chapters
 
+*   **[Verification Matrix (`docs/TESTING.md`)](docs/TESTING.md):** Test gates for security, IPC, engines, models, and spokes.
 *   **[System Specifications (`docs/spec/SPEC_MAIN.md`)](docs/spec/SPEC_MAIN.md):** Deep-dive technical specifications, algorithms, hardware adaptations, and architectural gotchas organized hierarchically by domain tag.
     *   [Security & Isolation Specification (`SPEC_SEC.md`)](docs/spec/SPEC_SEC.md)
     *   [IPC Transport Lanes Specification (`SPEC_IPC.md`)](docs/spec/SPEC_IPC.md)

@@ -61,11 +61,9 @@ NDK `libomp.so` defaults to 4 KB alignment and triggers system loader crashes. B
 
 ## 4. Shared Debug Signing Architecture
 
-Debug APKs (local `./gradlew assembleDebug` and GitHub Actions Alpha workflows) are signed with the **same committed keystore** under `keystore/` (`bindx-debug.keystore` + `debug.properties`).
+Sideload builds can share one debug certificate so `adb install -r` updates an existing install. That keystore is not in this repository. When `keystore/debug-signing.gradle` is present on the machine, `:bindx-service`, `:apps:spoke-chat`, `:bindx-ui`, and `:apps:smart-notes` use it for debug and release sideload builds. When it is absent, Gradle uses the ordinary Android debug key.
 
-*   Local builds pick up signing configuration automatically via `keystore/debug-signing.gradle` applied in each app module (`:bindx-service`, `:apps:spoke-chat`, `:bindx-ui`, `:apps:smart-notes`).
-*   Ensures that local developer workstations, Minisforum build boxes, and GitHub Actions CI VMs produce APKs with identical cryptographic certificates, enabling smooth `-r` updates without signature collision.
-*   **DEBUG ONLY:** Never use this keystore for Google Play Store production distribution.
+Do not use a sideload debug key for a Play Store upload.
 
 ### One-Time Uninstall When Switching Certificates
 If a device has previously installed apps signed with Android's default debug key (or any other certificate), updates will fail with `"App not installed"` due to certificate mismatch. Perform a one-time uninstall:

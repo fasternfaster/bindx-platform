@@ -139,8 +139,11 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
 }
 
-// Shared sideload signing (debug + release). See keystore/README.md — NOT a Play upload key.
-apply(from = rootProject.file("keystore/debug-signing.gradle"))
+// Local sideload key, when present. Not a Play upload key. The keystore directory is not in git.
+val sideloadSigning = rootProject.file("keystore/debug-signing.gradle")
+if (sideloadSigning.exists()) {
+    apply(from = sideloadSigning)
+}
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().configureEach {
     compilerOptions {

@@ -1,0 +1,434 @@
+# BindX Verification Matrix & Test Strategy (`TESTING.md`)
+
+This document outlines the testing strategy, automated test matrix, execution commands, throughput benchmarks, and verification criteria across on-device inference engines, hardware backends, IPC transport lanes, and spoke applications.
+
+Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, and Physical Hardware-in-the-Loop (HIL) Tests.
+
+---
+
+## 1. Test Matrix Architecture
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│                               Automated Test Matrix                                    │
+│                                                                                        │
+│   ┌─────────────────────┐   ┌───────────────────────────┐   ┌──────────────────────┐   │
+│   │   Engine Tier       │   │  Acceleration Preference  │   │   Sampling Profile   │   │
+│   ├─────────────────────┤   ├───────────────────────────┤   ├──────────────────────┤   │
+│   │ • LiteRtLlmEngine   │   │ • AUTO (Adaptive)         │   │ • Greedy (k=1, t=0)  │   │
+│   │ • LlamaEngine       │   │ • PREFER_GPU (OpenCL)     │   │ • Creative (k=40)    │   │
+│   │ • QnnEngine         │   │ • PREFER_NPU (Hexagon)    │   │ • Long Context (4K)  │   │
+│   │ • Sherpa / Piper    │   │ • CPU_ONLY (NEON)         │   │ • Short Prompt (128) │   │
+│   └─────────────────────┘   └───────────────────────────┘   └──────────────────────┘   │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+> **Diagram Alt-Text:**  
+> Test matrix structure evaluating four inference engines (LiteRT, Llama, QNN, Sherpa/Piper) across four hardware acceleration preferences (AUTO, GPU, NPU, CPU) and four sampling profiles.
+
+---
+
+## 2. Test Cases Organized by Function & Domain
+
+### <a id="1-security--authentication-test-cases-sec" name="1-security--authentication-test-cases-sec"></a><a id="1-security-authentication-test-cases-sec" name="1-security-authentication-test-cases-sec"></a>1. Security & Authentication Test Cases (`SEC`)
+
+| Test ID | Function / Area | Verification Objective | Primary Gate / Assertions |
+| :--- | :--- | :--- | :--- |
+| **`TC-SEC-001`** | Manifest Audit | Confirm zero internet permissions in daemon. | Package manifest audit: `aapt dump permissions bindx-service.apk`. |
+| **`TC-SEC-002`** | App Authenticator | Reject callers with invalid or forged signatures. | Mock untrusted UID certificate; assert `SecurityException`. |
+| **`TC-SEC-003`** | Consent Escalation | Verify dynamic prompts on new modality access. | Trigger image generation from text-only app; assert modal blocks IPC until approved. |
+| **`TC-SEC-004`** | Cloud Bridge Perm | Ensure signature isolation on cloud gateway. | Bind from differently signed APK; assert bind rejection. |
+| **`TC-SEC-005`** | Modality Defaults | Verify grant-all vs ask-each modality toggle. | Toggle `consent_default_grant_all`; assert modal defaults. |
+| **`TC-SEC-006`** | Web Route Adapters | Map BindX prompt to web chat API without giving daemon internet sockets. | See [Detailed Specification](#tc-sec-006-web-route-adapters--socketless-daemon-boundary) below. |
+
+#### TC-SEC-006: Web Route Adapters & Socketless Daemon Boundary
+* **Target Requirements:** `SEC-04.1`, `SEC-04.2`
+* **Verification Objective:** Map a BindX prompt onto a web chat API without giving the daemon process a network socket.
+* **Verification Assertions:**
+  * **Gemini Adapter (Manager-Only):** Gemini `generateContent` with a free-tier key returns streamed `onToken` text and displays an amber cloud badge.
+  * **OpenAI-Compatible Adapter:** `POST {baseUrl}/v1/chat/completions` streams tokens against a LAN base URL without an API key.
+  * **Daemon Security Boundary:** `aapt dump permissions` on packaged `bindx-service.apk` confirms `android.permission.INTERNET` remains completely absent.
+
+---
+
+### <a id="2-ipc-transport-test-cases-ipc" name="2-ipc-transport-test-cases-ipc"></a>2. IPC Transport Test Cases (`IPC`)
+
+| Test ID | Function / Area | Target Scope / Objective | Primary Verification Gate |
+| :--- | :--- | :--- | :--- |
+| **`TC-IPC-001`** | Control AIDL | Synchronous state handshakes (<5ms, <1KB), tuned n_ctx discovery, lifecycle events. | See [Detailed Specification](#tc-ipc-001-control-aidl-protocol--state-handshakes) below. |
+| **`TC-IPC-002`** | POSIX Pipe | Symmetric 800KB+ prompt pipe, streaming token pipe, adaptive 25ms micro-batching. | See [Detailed Specification](#tc-ipc-002-posix-prompt--token-pipe-streaming) below. |
+| **`TC-IPC-003`** | SharedMemory | Zero-copy transfer of 4K bitmap buffers via `PROT_READ` Ashmem. | See [Detailed Specification](#tc-ipc-003-sharedmemory-zero-copy-frame-streaming) below. |
+| **`TC-IPC-004`** | Audio Chunks | Low-jitter 16 kHz mono PCM sliding buffer streaming via `IAudioStreamCallback`. | HIL: packet jitter < 15ms across 100 turns. |
+
+#### TC-IPC-001: Control AIDL Protocol & State Handshakes
+* **Target Requirements:** `IPC-01`, `IPC-01.1`, `IPC-01.2`, `IPC-01.3`, `IPC-01.4`, `IPC-01.5`
+* **Verification Objectives:** Validate synchronous AIDL state handshakes complete under 5ms with payload < 1 KB, verify lifecycle state transitions, and ensure dynamically tuned context discovery.
+* **Execution & Verification Assertions:**
+  * **Handshake Latency & Payload:** Ping `BindXService` with `getSystemCapabilityManifest()`; verify execution latency < 5ms and return payload < 1 KB.
+  * **Tuned Context Discovery (`IPC-01.5`):** Tune the context window in BindX Manager, switch back to Spoke while the process stays bound, and confirm the gauge shows the tuned value via `getAvailableModelsJson` and an `onResume` re-pull.
+  * **Lifecycle State Notifications (`IPC-01.2`):** Daemon logs `TEST_IPC_01_2_STATUS code=<n> modality=<code>` from `PipedCallback.onStatusUpdate`.
+  * **Emulator cold start:** Cold start `qwen2.5-0.5b-instruct-q4_k_m` emits status codes 1, 3, 4, and 0 once each, does not emit code 2, and finishes with `TEST_INFERENCE_COMPLETE` reason `STOP`.
+  * **Warmup:** The warmup indicator runs until the first token. A text-to-text model swap unloads, then loads the one icon.
+
+#### TC-IPC-002: POSIX Prompt & Token Pipe Streaming
+* **Target Requirements:** `IPC-02`, `IPC-02.1`, `IPC-02.2`, `IPC-02.3`
+* **Verification Objectives:** Stream > 2MB tokens without IPC buffer faults; support length-prefixed inbound prompts >= 800 KB; assert adaptive 25ms micro-batching.
+* **Automated Test Suites (JVM & Scripts):**
+  * **Stress Test Suite:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.IpcPipeStressTest` (7 tests, passes).
+  * **Outbound Wire Pipe & Drain Assertion:** `:spec:test` and `:sdk:test` (`TokenPipeHelperTest`, `BindXClientTest`).
+  * **Scripted Integration Suite (`powershell scripts/test_sprint5_ipc.ps1`):**
+    * `TC-S5-01`: Normal pipe stream.
+    * `TC-S5-02`: Truncation detection (error 508).
+    * `TC-S5-03`: Token count mismatch (error 508).
+    * `TC-S5-04`: Mid-turn service death (error 509).
+    * `TC-S5-05`: Background clean death (`rebind_attempts=0`).
+    * `TC-S5-06`: Low memory notification ID 1001 verified via dumpsys and direct screencap.
+  * **Adaptive Micro-Batching:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.AdaptiveTokenMicroBatcherTest` (25ms quiet gap or 4-token burst aggregation).
+
+#### TC-IPC-003: SharedMemory Zero-Copy Frame Streaming
+* **Target Requirements:** `IPC-03`, `IPC-03.1`, `IPC-03.2`, `IPC-03.3`
+* **Verification Objectives:** Zero-copy transfer of 4K bitmap buffers mapped read-only in native inference worker.
+* **Automated Test Suites (JVM & Emulator):**
+  * **JVM Unit Tests:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.FrameMemoryTest` (direct read-only view, 3840x2160 checksum, reject buffers exceeding 4K ceiling).
+  * **Emulator verification:**
+    ```powershell
+    adb shell am broadcast -a org.bindx.TEST_IPC_003 -n org.bindx.runtime/.service.TestControlReceiver
+    ```
+    *Assertions:* 3840x2160 `PROT_READ` map was direct and read-only; 8x8 frame crossed Binder (`FRAME_MAPPED`, `TEST_IPC_003_SUCCESS`).
+* **Future Scope (`IPC-03.3`, Not Implemented):**
+  * `BXF2` (`0x42584632`) represents a count plus packed `BXF1` frames in a single region.
+  * One region holds up to 331,776,000 pixel bytes.
+  * A frame larger than 3840×2160 is accepted at its own size when it fits within the region budget.
+  * A frame larger than the region is downscaled to fit and the call succeeds.
+  * A longer list of frames continues across subsequent requests within that conversation.
+
+---
+
+### <a id="3-native-engine--hardware-alignment-test-cases-eng" name="3-native-engine--hardware-alignment-test-cases-eng"></a><a id="3-native-engine-hardware-alignment-test-cases-eng" name="3-native-engine-hardware-alignment-test-cases-eng"></a>3. Native Engine & Hardware Alignment Test Cases (`ENG`)
+
+| Test ID | Function / Area | Verification Objective | Primary Verification Gate |
+| :--- | :--- | :--- | :--- |
+| **`TC-ENG-001`** | `mmap` Loader | Validate zero-copy virtual memory mapping from uncompressed FDs. | Ingest 3.8GB GGUF; assert RSS does not increase by full file size. |
+| **`TC-ENG-002`** | Hardware Accel | Validate LiteRT GPU and QNN NPU routing. | See [Detailed Specification](#tc-eng-002-hardware-acceleration-routing--lifecycle) below. |
+| **`TC-ENG-003`** | Streaming STT | Verify partial transcription token latency. | Stream audio into Sherpa-ONNX; assert partial tokens emit within 250ms. |
+| **`TC-ENG-004`** | Memory Stager | RAM ceiling preservation during modality switch. | Evict LLM when memory constrained; keep peak RSS under 2.5 GB ceiling. |
+| **`TC-ENG-005`** | Stable Diffusion on NPU | Generate an image over AIDL via QNN NPU, delivered as typed Lane 1 events (`onDiffusionProgress` / `onImageGenerated` file path + fd; Lane 2 empty). | See [Detailed Specification](#tc-eng-005-stable-diffusion-on-npu-qnn-hexagon-v79) below. |
+| **`TC-ENG-006`** | Piper TTS Audio | Validate warm session and phoneme map deserialization. | Synthesize sentence via SAF; verify warm session eliminates pause. |
+| **`TC-ENG-007`** | Idle Eviction | Purge native models after 60s inactivity. | Assert model unloads and memory is reclaimed at $T + 60,000$ms. |
+| **`TC-ENG-008`** | 16KB Alignment | Verify Android 15 / S25 ELF 16KB page size compliance. | Assert `LOAD` segments report `Align == 0x4000` via `llvm-readelf -l`. |
+| **`TC-ENG-009`** | Wake Lock | Ensure inference survives screen sleep without CEM suspension. | Initiate 500-token generation; sleep screen via ADB; assert completion. |
+| **`TC-ENG-010`** | Vector Embeddings | Validate local semantic search dense float embeddings. | Pass text to `bge-micro`; verify 384-dimensional dense float output < 50ms. |
+| **`TC-ENG-011`** | Guard Watchdog | Throttle runaway inference loops on thermal/battery limit. | Continuous generation loop triggers watchdog throttle threshold. |
+| **`TC-ENG-012`** | Vision Projector | Validate visual token evaluation (`mmproj`). | See [Detailed Specification](#tc-eng-012-vision-projector--multimodal-evaluation-mmproj) below. |
+| **`TC-ENG-013`** | Benchmark Harness | Execute serial comparative model benchmarks. | Manager benchmark suite: verify load/unload, TTFT, tok/s, peak RAM. |
+| **`TC-ENG-014`** | System 1 / Laya | Typed decision outputs without generated prose. | Offline checkpoint: verify `choice`, `score`, and `noul` outputs. |
+| **`TC-ENG-015`** | Inference Worker Process | Daemon stays bound when worker dies; planned recycle suppression. | See [Detailed Specification](#tc-eng-015-inference-worker-process-lifecycle--crash-resilience) below. |
+
+#### TC-ENG-002: Hardware Acceleration Routing & Lifecycle
+* **Target Requirements:** `ENG-02`, `ENG-02.1`, `ENG-02.1.4`, `ENG-02.2`, `ENG-02.4`, `ENG-02.5`
+* **Verification Objective:** Validate execution routing across Adreno OpenCL GPU and Hexagon NPU backends, ensuring client notification dispatch and affordance margin calibration.
+* **Execution & Assertions:**
+  * **Backend Library Loading:** Execute test broadcasts for `PREFER_GPU` and `PREFER_NPU`; verify `libOpenCL.so` is loaded on Adreno and `libQnnHtp.so` on Hexagon.
+  * **Lifecycle Notifications (`ENG-02.5`):** The Spoke client UI follows `onStatusUpdate` lifecycle callbacks (see `TC-IPC-001` for the emulator status log).
+  * **GPU Memory Affordance Margin (`ENG-02.1.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
+
+#### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
+* **Target Requirements:** `ENG-05`, `ENG-05.2.1`, `ENG-05.2.3`, `ENG-05.2.4`, `IPC-01.1.1`
+* **Verification Objective:** Generate a 512x512 image over AIDL via Qualcomm QNN NPU within memory and latency targets, delivered as a typed `GeneratedImage` (file path + read-only fd) on `IInferenceCallback.onImageGenerated` before `onComplete`, with no wire tags or Base64 on Lane 2. `scripts/test_sprint6_sd.ps1` asserts `TEST_ENG_05_2_IMAGE` and a clean Lane 2.
+* **Physical Device Baseline (Samsung Galaxy S25 Ultra / Snapdragon 8 Elite):**
+  * **Latency:** Measured latency 4.4s.
+  * **Memory:** Peak RSS 1220 MB (< 2.5 GB design ceiling).
+  * **Payload Delivery:** An older baseline delivered a PNG as a base64 data URI on `onToken`. Current delivery is a typed `onImageGenerated` file path.
+  * **Test Script:** Automated verification script `powershell scripts/test_sprint6_sd.ps1` passes all assertions.
+
+##### ENG-05.2.1 Progressive Denoising Previews & Progress (Shipped)
+* **Hub / Native Layer:**
+  * Emits progress updates on every DDIM step.
+  * Generates sparse VAE JPEG previews (~steps/5) by default.
+  * When `inspectAllSteps` is enabled (via parameter bag or Hub Model Tuning), emits previews on every step.
+  * Progress, preview JPEG bytes, and the final PNG file path arrive as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview` / `onImageGenerated`, logcat `TEST_ENG_05_2_1_PROGRESS`, `TEST_ENG_05_2_1_PREVIEW`, `TEST_ENG_05_2_IMAGE` from `TestControlInferenceProbe`). Lane 2 stays empty (no `TEST_INFERENCE_TOKEN` lines, no `<!--bindx:` tags, no `data:image/`).
+* **Spoke Application Layer:**
+  * Live replace-preview directly within the chat message bubble.
+  * Displays progress percentage and step counts in the bubble only (never overwriting model title).
+  * Displays generation duration when *Show Performance Metrics* is toggled on.
+  * Automatically hides Speak / Replay actions on image-only bubbles (`SPOKE-07.10`).
+* **Hardware Verification:** Confirm progressive previews and step progress on a Qualcomm device. The emulator has no QNN hardware.
+
+##### ENG-05.2.4 Diffusion Quality & Step Schedule (Shipped)
+* **Native Tuning:**
+  * Eliminated redundant `/0.18215` factor into AI Hub VAE.
+  * Configured `clip_sample=false`.
+  * Enforced CLIP `</w>` vocabulary order.
+  * Implemented HuggingFace trailing DDIM schedule with TE/UNet/VAE quantization metadata.
+  * Logcat verification: `BindXQnn` / `ENG-05.2.4 VAE in`.
+* **Hardware Verification:** On a Qualcomm device, confirm natural color and contrast and stable subject appearance across step counts.
+* **Step Limit Configuration:**
+  * Hub `DIFFUSION_STEPS_MAX` ceiling raised from 50 to 100 (SharedPreferences coercion only; no QNN hard limit).
+
+##### ENG-05.2.3 Parameter Bags, Important! Locks, and Acknowledgment
+* **Architecture & Precedence:**
+  * Precedence hierarchy (`User -> App -> Hub`), Important! Hub locks, and `InferenceAckReason` codes are defined in [`SPEC_IMAGE.md`](spec/SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 (`ENG-05.2.3`) and mirrored in [`SPEC_IPC.md`](spec/SPEC_IPC.md) (`IPC-01.1.1`).
+* **Automated JVM Unit Tests (Host / No GPU Required):**
+  * `ModelTuningPrefsResolutionTest`: Verifies App -> Hub parameter resolution and Important! dial overrides.
+  * `InferenceParamBagsTest` (in `bindx-open`): Verifies parameter bag sentinels and acknowledgment CSV parsing without hardware dependencies.
+* **Device check:** Run diffusion end to end with `ImageGenerationParams`, Important! Hub locks, and `TEST_INFERENCE_PARAMS_ACK` / Spoke `PARAMS_ACK`.
+
+#### TC-ENG-012: Vision Projector & Multimodal Evaluation (`mmproj`)
+* **Target Requirements:** `ENG-12`, `ENG-12.3`
+* **Verification Objective:** Validate visual token evaluation by coupling text GGUF models with multimodal projectors (`mmproj`) via `libmtmd`.
+* **Execution Procedure & Assertions:**
+  * Load text GGUF and its paired `mmproj` through `libmtmd`.
+  * Dispatch a text prompt with one Lane 3 frame (no voice session active) and verify the response references visual features.
+  * Broadcast command:
+    ```powershell
+    adb shell am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId '<id>' --es prompt 'What is in this image?' --ez frame true -p org.bindx.runtime
+    ```
+  * Assert logcat emits: `TEST_ENG_12_3_FRAME`, `TEST_ENG_12_3_INGEST`, and `TEST_ENG_12_3_EVAL`.
+  * Assert a model lacking a projector emits `TEST_ENG_12_3_NO_PROJECTOR`.
+  * *Status:* Emulator lacks paired `mmproj`; physical device test open.
+
+#### TC-ENG-015: Inference Worker Process Lifecycle & Crash Resilience
+* **Target Requirements:** `ENG-15`, `ENG-15.1`, `ENG-15.2`, `ENG-15.3`, `ENG-15.4`, `ENG-15.5`, `ENG-15.6`, `ENG-15.7`
+* **Verification Objective:** Daemon remains bound and functional when `:inference_worker` crashes; planned worker recycles suppress error 510; recovery rebind succeeds seamlessly.
+* **Automated Test Suites (JVM & SDK):**
+  * **Worker Lifecycle:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.engine.WorkerProcessManagerTest` (`DISCONNECTED` to `READY` to death emits error 510; all registered listeners notified; `recycleWorker` sets `RECYCLING` state before `killProcess` and suppresses 510 emission).
+  * **Hardware Fault Handling:** `hardwareFaultRecyclesWithForceKillAndSkipsCpu` verifies simulated GPU faults invoke `recycleWorker(forceKill = true)` and cleanly skip CPU fallback.
+  * **Failure Reporting:** `HardwareFailureReportTest` verifies Lane 2 pipe closure with error 510 and `STATUS_IDLE`.
+  * **IPC Handoff:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.engine.TextInferencePathHandoffTest` validates Lane 2 write-end closure, 800 KB `largePromptPipe` handling, and Room database metrics from `onExecutionFinished`.
+  * **SDK Client Resilience:** `:sdk:test --tests org.bindx.client.BindXClientTest.testWorkerCrashedFailsTurnAndKeepsDaemonConnection` verifies client retains `CONNECTED` status and active Binder stub.
+  * **Runtime Purity:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.*` passed (158 tests, 0 failures), covering image, TTS, batch STT, Lane 4, and daemon purity handoffs. NPU/GPU failure recycle verified (161 runtime tests, 0 failures).
+* **Device check (`ENG-15.7`):** On a phone, confirm the daemon and worker stay up across Piper, Sherpa, QNN, and Whisper turns, and that daemon logs do not contain those engines' symbols.
+* **Emulator check:** `adb shell kill -9` and `run-as org.bindx.runtime kill -9` are denied on a production image. Broadcast `ACTION_TEST_WORKER_SELF_TERMINATE` on the first token. The worker exits, the daemon stays up, logcat shows `TEST_IPC_01_2_STATUS code=0` and `SPOKE_TURN_FAILED code=510 connection=CONNECTED`, and the Spoke error badge reads `Inference Error (510): Inference worker process died` without flipping the model pill to disconnected. Retry starts a new worker and finishes the answer. Native weights stay in `:inference_worker`.
+* **Future Scope (`ENG-15.6`, Not Implemented):**
+  * `sessionId` scopes an active multi-turn conversation within the calling app; sequential turns append to KV state.
+  * Second conversation within the same app swaps snapshot.
+  * Model unload flushes `session_kv/` directory before releasing native weights; resumes restore state when weight length and content hash match.
+  * Explicit `empty` re-evaluates transcript and saved images.
+  * Unscoped requests without `sessionId` clear state without disk serialization; apps cannot access foreign session states.
+  * Silent requests neither append nor modify cache snapshots; if the engine requires appending, pre-request cache is restored.
+  * Automatic LRU eviction prunes caches unaccessed for > 7 days or exceeding 4 GiB storage cap.
+
+---
+
+### <a id="4-model-assets--storage-test-cases-ast" name="4-model-assets--storage-test-cases-ast"></a><a id="4-model-assets-storage-test-cases-ast" name="4-model-assets-storage-test-cases-ast"></a>4. Model Assets & Storage Test Cases (`AST`)
+
+| Test ID | Function / Area | Verification Objective | Method / Assertions |
+| :--- | :--- | :--- | :--- |
+| **`TC-AST-001`** | SAF Rescan | Multi-directory dynamic discovery. | Add external folder via SAF `ACTION_OPEN_DOCUMENT_TREE`; tap Rescan; assert newly placed GGUFs appear in catalog. |
+| **`TC-AST-002`** | Sidecar Parser | JSON metadata deserialization into SQLite. | Place `.json` next to `.gguf`; assert `LocalModelEntity` parses tier, context window, engine, and modality chips. A whisper.cpp GGML `.bin` with no sidecar is available STT (batch, GGML, tier from `n_audio_layer`); non-Whisper GGML and QNN `.bin` are not STT (`AST-02.2.5`). JVM: `WeightFileInspectorWhisperTest`, `SafModelLoaderTest`, `ModelItemFormatTest`. |
+| **`TC-AST-003`** | ADB Ingestion | Automated starter suite acquisition. | Execute `install-and-run.bat [15]`; verify verified models and sidecars deployed to `/sdcard/Android/data/...`. |
+| **`TC-AST-004`** | Recipe Onboarding | SDK declarative `AiRecipe` fulfillment. | Call `HubClient.ensureReady(recipe)` when model missing; verify `FULFILL_RECIPE` sheet opens and returns `RESULT_OK`. |
+| **`TC-AST-005`** | Model Governance | Explicit model filtering and per-app toggles. | Dispatch `ModelAssigned` request; disable model in Settings; verify disabled model is rejected and never auto-assigned. |
+| **`TC-AST-006`** | System Prompts | Layered system prompt override precedence. | Inject per-app and per-model system prompts; verify prompt composer applies: spoke > per-app > per-model > engine. |
+
+---
+
+### <a id="5-spoke-ux--observability-test-cases-spk" name="5-spoke-ux--observability-test-cases-spk"></a><a id="5-spoke-ux-observability-test-cases-spk" name="5-spoke-ux-observability-test-cases-spk"></a>5. Spoke UX & Observability Test Cases (`SPK`)
+
+| Test ID | Function / Area | Target Scope / Objective | Primary Verification Gate |
+| :--- | :--- | :--- | :--- |
+| **`TC-SPK-001`** | Branching Tree | Non-destructive edits, in-place token streaming recomposition, frame retention. | See [Detailed Specification](#tc-spk-001-branching-tree--streaming-recomposition) below. |
+| **`TC-SPK-002`** | Context Anchor & Typography | Context compression at 70% threshold; inline math and markdown typography. | See [Detailed Specification](#tc-spk-002-context-anchor--typography-verification) below. |
+| **`TC-SPK-003`** | Inspector Audit | Typed audio replay (`audioUri`); image settings disclosure; stats; raw view toggle. | See [Detailed Specification](#tc-spk-003-inspector-audit-collapsible-ui--image-disclosure) below. |
+| **`TC-SPK-004`** | AEC Barge-In & Speech Synthesis | Hardware AEC echo cancellation, TTS acronyms, multilingual fallback, active cancel. | See [Detailed Specification](#tc-spk-004-voice-hardware-aec-barge-in--piper-tts-synthesis) below. |
+| **`TC-SPK-005`** | Session Lineage | Multi-turn parent/branch tracking across AIDL. | Assert parent session ID and branch ID propagate to Room audit records. |
+| **`TC-SPK-006`** | Client-Side VAD | Silence suppression before Binder transmission. | Silero VAD drops silence frames; reduces IPC bandwidth > 60%. |
+| **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`SPOKE-07.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
+| **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set retention window to 7 days; advance clock; verify expired WAVs deleted. |
+| **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
+
+#### TC-SPK-001: Branching Tree & Streaming Recomposition
+* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-07.2`
+* **Verification Objectives:** Non-destructive branching edits across conversation history; live in-place streaming recomposition; frame retention across branches.
+* **Core Verification Procedure:**
+  * Edit turn index 3 of 10 in conversation tree.
+  * Assert sibling node is created and navigation `< 2 / 2 >` switcher renders.
+  * Assert original turns 4–10 remain completely intact in primary branch.
+* **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
+
+#### TC-SPK-002: Context Anchor & Typography Verification
+* **Target Requirements:** `SPOKE-02.3`, `SPOKE-02.9`
+* **Verification Objectives:** Automatic context compression trigger at > 70% window capacity; correct rendering of complex mathematical notations and markdown tables.
+* **Core Verification Procedure:**
+  * Inject synthetic conversation history exceeding 70% of model context window.
+  * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
+* **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
+* **Remediation:**
+  * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
+  * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
+
+#### TC-SPK-003: Inspector Audit, Collapsible UI & Image Disclosure
+* **Target Requirements:** `SPOKE-03.2.4`, `SPOKE-03.2.5`, `SPOKE-03.2.6`, `SPOKE-03.3.1`, `SPOKE-03.8`, `SPOKE-03.9`
+* **Verification Objectives:** Speak controls bound to the typed `audioUri` audit column and persistently visible; full disclosure of image generation hyperparameters; collapsible token statistics; raw unformatted token view.
+* **Typed Audio Replay:**
+  * Run a TTS turn and an STT turn with Keep user voice ON; verify the Inspector replays both from `audioUri`, details list the `file://` URI and byte size, and `responseText`/`promptText` contain no `[WAV Audio`.
+  * Delete the WAV under `tts_audio/` or `stt_audio/`; verify the speak bar shows "Audio expired" and does not fall back to another file.
+* **Image Generation Disclosure (`SPOKE-03.8`, `SPOKE-03.9`):**
+  * Following a `TEXT_TO_IMAGE` turn, Inspector Level 3 image panel provides a details chevron displaying applied Steps, CFG scale, Seed, Negative prompt, Inspect all steps, and Size (512x512).
+  * Spoke Chat image panel renders the matching disclosure chevron.
+  * User-uploaded Camera/Gallery images display Source/Folder.
+  * Preview slot maintains fixed layout height while loading (no UI jumping).
+  * Inspector must record every Hub run without deduplicating follow-up turns.
+  * *Automated Suites:* `AppliedImageGenSettingsTest`, `ImagePanelDetailsTest`.
+* **Device check:** Metric chevrons, character-count badges, and the two-row performance line do not clip. Media specs under an image icon wrap. The token row has a `<> Fmt` / `<> Raw` toggle, and block markdown renders headers, tables, and code.
+
+#### TC-SPK-004: Voice Hardware AEC Barge-In & Piper TTS Synthesis
+* **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.9`
+* **Verification Objectives:** Full-duplex voice interaction with hardware Acoustic Echo Cancellation (AEC); letter-by-letter acronym reading; multilingual script fallback; natural speech pacing; immediate playback cancellation on regenerate.
+* **AEC Hardware-in-the-Loop Assertions:**
+  * **Emulator:** Verify session pairing (`MODE_IN_COMMUNICATION`, shared `audioSessionId`), `AudioTrack` PCM streaming, and graceful AEC fallback.
+  * **Physical Device (Mandatory Gate):** Play 80dB TTS output through speaker via `AudioTrack` while microphone is actively recording with hardware AEC. Assert recorded speaker echo drops $\ge 15\text{ dB}$, active TTS playback terminates immediately upon user speech, and state switches to listening without feedback squeal.
+* **Device check:** Acronyms such as `QFT`, `AEC`, `LLM`, `TTS`, and `STT` are spelled letter by letter. An expanded thinking bubble reads the reasoning, then the answer. Cyrillic sentences use platform `TextToSpeech` and do not overlap Piper.
+* **Speech normalization:**
+  * `EnglishG2P` splits compounds such as "spacetime" into "space-time". `SpeechTextSanitizer` expands scientific notation. `TtsPlayback` pauses 300ms between sentence chunks. Covered by `EnglishG2PTest`, `SpeechTextSanitizerTest`, and `TtsPlaybackTest`.
+  * Mixed Latin and Cyrillic sentences keep both scripts, split at the script boundary, and pause 300ms between sentences.
+  * **Phonetics:**
+    1. `SpeechTextSanitizer` normalizes base 10 powers ("5.3 x10^22" -> "five point three times ten to the twenty-two") without ^2 squared collisions and normalizes ASCII `x` multiplication prefixes.
+    2. Decimals expand to "point" words ("5.3" -> "five point three", "-5.3" -> "negative five point three").
+    3. Large numbers with commas or trailing zeros expand to scale words ("100,000,000,000,000" -> "one hundred trillion", up to quintillions).
+    4. Sequential lines without terminal punctuation treat linebreaks as pause boundaries with period insertion and 300ms inter-sentence pauses.
+    5. `EnglishG2P` emits pause tokens (`spaceId` + `padId`) for colons `:`.
+    6. `SpokeParkingChrome` resolves `ModelChromeStatus.IDLE` on `TtsPlaybackState.PAUSED` to halt generating animation ring.
+    7. `ChatMessageItem` deduplicates "Thinking Process" headings.
+    *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
+  * **Active TTS cancellation (`SPOKE-04.9`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
+
+#### TC-SPK-007: Voice Action HUD, Multimodal Persistence & Image Follow-Up
+* **Target Requirements:** `SPOKE-07.2`, `SPOKE-07.11`, `SPOKE-07.12`, `SPOKE-07.12.1`, `SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`
+* **Verification Objectives:** Multimodal attachment in voice overlay; image persistence and branching; plain text follow-up turns after image generation (`SPOKE-07.11`); decoupled vision execution timeout resilience (`SPOKE-07.12.1`).
+* **Automated Test Suites (JVM):**
+  * **Frame Buffers:** `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.frame.RgbaFrameTest` (RGBA packing, 4K fit, dual attaches on single buffer).
+  * **Routing & Retry:** `ImageGenTurnTest`, `ModalityIntentRouterTest`, `LlmRetryPolicyTest` (verifies text follow-up is not treated as slash command; error 508 remains retryable).
+* **Hardware Broadcast & Ingestion:**
+  * From live voice overlay, capture a camera photo and pick an image via SAF.
+  * Expected logcat tags: `TEST_SPOKE_07_VOICE_HELD`, `TEST_SPOKE_07_VOICE_RESUMED`, and `TEST_SPOKE_07_FRAME` reporting width and height (native tensor ingest covered by `TC-ENG-012`).
+* **Follow-Up Turn Handling (`SPOKE-07.11`):**
+  * Following `/image …`, send a standard text follow-up question.
+  * Assert single `COMPLETE` status (no false error 508); chat shows one user + one assistant turn; apps remain responsive.
+  * Inspector Level 3 appends exactly one new Q/A record.
+  * Logcat verifies `BindXPerf` metrics (load, TTFT, gen) and residency policy (`diffusion decision=KEEP|EVICT`). High RAM preserves both models warm; low RAM unloads QNN diffusion before loading text LLM.
+  * Spoke performance metrics display load duration separately when cold; generation speed reports tok/s exclusively.
+* **Pipeline Architecture (`SPOKE-07.12`, `SPOKE-07.12.1`):**
+  * Top bar reflects text engine name.
+  * Request carries one frame and worker clears cache.
+  * Linked vision models describe within thinking process; unlinked vision models describe first, followed by text engine response without frame forwarding.
+  * Vision bubble header displays `Name · Vision`.
+  * **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns.
+* **Device check:** Reopening chat after a restart keeps the attached image thumbnail. A branch keeps the attached image. The composer shows a draft thumbnail, persisted bitmaps honor EXIF orientation, and photo names drop GUID prefixes. `AttachmentCoordinatorTest` covers the naming rules.
+* **Future Scope (`SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`, Not Implemented):**
+  * Conversation answering from cached image sessions (`SPOKE-07.13`).
+  * Dedicated pickers separating Streaming STT and Batch STT; platform STT/TTS labeled as external without privacy guarantees.
+  * Hold-for-review mode filling composer until Send is confirmed.
+  * Batch capture audio scrubber displaying elapsed time and remaining seconds (30s cap).
+  * Persistent toggle for dictation audio on text cards (30s limit).
+  * Sequential chunking of long Gemma recordings with system prompt (`SPOKE-07.14.1`).
+
+#### TC-SPK-009: Attachment Cache & Inspector Audit Linkage
+* **Target Requirements:** `SPOKE-08.2`, `SPOKE-08.2.1`
+* **Verification Objectives:** Image attachments persist to dedicated runtime cache; audit logs bind local file URIs; scheduled retention policies purge expired media.
+* **Core Verification Procedure:**
+  * Dispatch an image request.
+  * Assert file is created in runtime attachment cache (`attachment_cache/req_<requestId>.jpg`).
+  * Assert Room audit entity records file URI (`InferenceAuditLog.attachmentUri`).
+  * Verify Inspector displays thumbnail link that opens the cached image.
+  * Advance system clock past `audit_retention_days`; assert image file is deleted while metadata records and other caches persist.
+  * Assert *Keep User Voice* preference remains disabled.
+* **Automated checks:** `AuditRetentionAttachmentTest` covers JPEG frame extraction, memory preservation, idempotent recall, and 14-day cutoff pruning. `TextInferencePathHandoffTest.attachedFramePersistsToCacheAndBindsAuditUri` covers the daemon cache write, audit URI binding, and markdown prompt prefix.
+
+---
+
+### Voice Pipeline & Hardware AEC Test Procedures
+
+The following procedures verify physical microphone, acoustic echo cancellation, and voice capture harnesses directly on hardware:
+
+#### TC-SPOKE-004: VoIP AEC Echo Isolation (`SPOKE-04.1`, `SPOKE-04.2`)
+* **Emulator Verification:** Confirm logcat emits `TEST_VOIP_SESSION_OPEN` with matching `sessionId` and graceful `aecAvailable=false` fallback.
+* **Physical Device Verification:**
+  ```powershell
+  adb shell am broadcast -a org.bindx.chat.TEST_AEC_ECHO_ISOLATION -n org.bindx.chat/.audio.AecEchoIsolationReceiver
+  adb logcat -d -s AecEchoIsolation:I VoipAudioSession:I | Select-String "TEST_AEC"
+  ```
+  *Assertion:* `TEST_AEC_ECHO_ISOLATION: ... deltaDb>=15 pass=true` when hardware AEC is active. This path needs `onnxruntime-android` 1.28.0 aligned with `jniLibs/libonnxruntime.so`.
+
+#### TEST_VAD_BARGE_IN (Step 2.5 Scripted Gate)
+Scripted client-side Silero VAD and barge-in exit verification (does not require live human vocalization):
+```powershell
+adb shell am broadcast -a org.bindx.chat.TEST_VAD_BARGE_IN -n org.bindx.chat/.audio.VadBargeInReceiver
+adb logcat -d -s VadBargeIn:I | Select-String "TEST_VAD_BARGE_IN"
+```
+* **Assertions:** `silenceFwd=0`, `speechFwd>0`, `firstFwdMs<200`, `bargeMs<250`, and `pass=true`.
+* **Execution Details:** Production barge path uses `VoipAudioSession.onPcmCaptured` post-AEC PCM and avoids opening a redundant second `AudioRecord`. The receiver injects deterministic speech-like PCM directly into `SileroVadGate`; full Hub STT Binder forwarding remains Step 2.6.
+
+---
+
+### <a id="6-action-harness-test-cases-act" name="6-action-harness-test-cases-act"></a>6. Action Harness Test Cases (`ACT`)
+
+| Test ID | Function / Area | Verification Objective | Method / Assertions |
+| :--- | :--- | :--- | :--- |
+| **`TC-ACT-001`** | Harness Sandbox | Isolate high-privilege accessibility permissions. | Audit `:bindx-service` and `:bindx-ui` manifests; assert zero accessibility permissions. Verify permissions exist only in `:ai-action-harness`. |
+| **`TC-ACT-002`** | Floating HUD Pill | Floating HUD state transitions and kill switch. | Display `SYSTEM_ALERT_WINDOW` pill; cycle OBSERVING/THINKING/CONFIRMING/EXECUTING; tap HUD; assert gesture aborts. |
+| **`TC-ACT-003`** | Screen Ingestion | Structured node extraction via Assistant API. | Trigger screen capture via `VoiceInteractionSession`; verify structured hierarchy extracted without raw video recording. |
+| **`TC-ACT-004`** | Gesture Drivers | Tap and swipe simulation via Shizuku / ADB. | Dispatch `input tap 500 500` via Shizuku wireless ADB; verify click event registered on target UI element. |
+
+---
+
+### <a id="7-infrastructure--hygiene-test-cases-inf" name="7-infrastructure--hygiene-test-cases-inf"></a><a id="7-infrastructure-hygiene-test-cases-inf" name="7-infrastructure-hygiene-test-cases-inf"></a>7. Infrastructure & Hygiene Test Cases (`INF`)
+
+| Test ID | Function / Area | Verification Objective | Method / Assertions |
+| :--- | :--- | :--- | :--- |
+| **`TC-INF-001`** | CI Distribution | Rolling Alpha and versioned Stable releases. | Trigger GitHub Actions release workflow; verify Alpha cuts `bindx-service` and `sample-spoke-chat` with shared keystore. |
+| **`TC-INF-002`** | Identifier Scrub | Purge legacy `ai_hub` keys and packages. | Grep codebase for `ai_hub`; assert legacy SharedPreferences keys and package names are migrated to `bindx`. |
+| **`TC-INF-003`** | Large-File Split | Ensure extracted modules preserve behavior and compile cleanly. | See [Detailed Specification](#tc-inf-003-large-file-split-verification-gate) below. |
+| **`TC-INF-004`** | Submodule Upstream Sync | Native submodules compile and pass verification tests before advancing pointer. | `./gradlew :bindx-service:assembleDebug` + smoke inference test on emulator before committing submodule pointer bump. |
+
+#### TC-INF-003: Large-File Split Verification Gate
+* **Target Requirements:** `INFRA-03.2`
+* **Verification Objective:** Verify that each large-file architectural extraction retains complete behavioral parity and compiles cleanly across all targets.
+* **Compilation Gates:**
+  * **Daemon Service Extract:** `./gradlew :bindx-service:compileDebugKotlin`
+  * **Spoke Application Extract:** `./gradlew :apps:spoke-chat:compileDebugKotlin :apps:spoke-chat:testDebugUnitTest`
+#### Duplication & Static Analysis Guidelines
+* **Local & CI Clone Detection:** Managed via **PMD CPD** (`./gradlew cpdCheck`; see `scripts/README.md`, `INFRA-11`).
+* **SonarQube Static Analysis:** SonarQube duplication is separate: requires SonarScanner executed against an analysis server with duplication rules enabled and adequate Kotlin coverage. CPD serves as the fast local/CI gate; Sonar is utilized when server profiles are wired.
+
+---
+
+## 3. Automated Test Execution Commands (ADB Broadcasts)
+
+Run these automated verification broadcasts via ADB to exercise native inference pipelines directly on physical hardware or emulators:
+
+### 1. Test LiteRT GPU Acceleration (Adreno 830)
+```powershell
+adb shell "am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId 'gemma-4-E2B-it' --es prompt 'Explain quantum physics in one sentence.' --es accel 'PREFER_GPU' -p org.bindx.runtime"
+```
+
+### 2. Test LiteRT CPU Fallback
+```powershell
+adb shell "am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId 'gemma-4-E2B-it' --es prompt 'Explain quantum physics in one sentence.' --es accel 'CPU_ONLY' -p org.bindx.runtime"
+```
+
+### 3. Test GGUF Multi-Core CPU Execution (ARM NEON)
+```powershell
+adb shell "am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId 'qwen2.5-0.5b-instruct-q4_k_m' --es prompt 'List 3 prime numbers.' -p org.bindx.runtime"
+```
+
+### 4. Monitor Real-Time Throughput & Lifecycle
+```powershell
+adb shell "logcat -c"
+adb shell "logcat" | Select-String "LiteRtLlmEngine|Backend|TestControlReceiver|LifecycleManager|TEST_INFERENCE|NativeEngine"
+```
+
+---
+
+## 4. Throughput Benchmarks (Snapdragon 8 Elite / SM8750 Baseline)
+
+| Engine / Pipeline | Model Target | Hardware Backend | Target Throughput | Target Latency |
+| :--- | :--- | :--- | :--- | :--- |
+| **LiteRtLlmEngine** | `gemma-4-E2B-it.litertlm` | Adreno 830 GPU (`libOpenCL.so`) | **40-45 tok/s** | ~23 ms / token |
+| **LiteRtLlmEngine** | `gemma-4-E2B-it.litertlm` | Multi-core ARM CPU | **30-35 tok/s** | ~31 ms / token |
+| **LiteRtLlmEngine** | `gemma-4-E2B-it.litertlm` | Hexagon NPU (compiler plugin) | **15.5 tok/s** | ~64 ms / token |
+| **LlamaEngine** | `qwen2.5-0.5b-instruct-q4_k_m.gguf` | ARM NEON CPU | **80-85 tok/s** | ~12 ms / token |
+| **LlamaEngine** | `Bonsai-1.7B-Q1_0.gguf` | ARM NEON CPU | **40-45 tok/s** | ~23 ms / token |
+| **LlamaEngine** | `gemma-4-E2B_q4_0-it.gguf` | ARM NEON CPU | **28-35 tok/s** | ~30 ms / token |
+| **PiperTtsEngine** | `en_US-ryan-medium.onnx` | ARM CPU (ONNX Runtime) | Real-time factor < 0.15 | Mid-gen streaming |
+| **WhisperEngine** | `whisper-tiny.en.bin` | ARM CPU (NEON) | Batch transcription | < 1.2s per 5s audio |

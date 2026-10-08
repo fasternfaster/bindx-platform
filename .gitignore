@@ -91,11 +91,17 @@ TODO.md
 *BACKLOG.md
 *SPRINT*.md
 docs/sprints/
-docs/TESTING.md
+docs/TESTING_PRIVATE.md
 docs/TRACE.md
+docs/VOICE_CAPTURE_HARNESS.md
 docs/spec/SPEC_GAP.md
 docs/multi_chipset_ai_inference_verification_plan.md
 scripts/generate_sprints_index.py
 scripts/sync_trace_badges.py
 scripts/test_sprint5_ipc.ps1
 scripts/test_sprint6_sd.ps1
+
+# Local-only signing key, agent notes, and runbook.
+/keystore/
+/.agents/
+/AGENTS.md
