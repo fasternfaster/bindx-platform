@@ -1,6 +1,6 @@
 # BindX Platform: The On-Device AI Daemon & Ecosystem
 
-[![License](https://img.shields.io/badge/License-Proprietary_Commercial-red.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Zero Network Permission](https://img.shields.io/badge/Network_Access-ZERO_PERMISSIONS-00E676.svg)](docs/spec/SPEC_SEC.md)
 [![Platform](https://img.shields.io/badge/Platform-Android_8.0+_(API_26+)-00B0FF.svg)](https://developer.android.com)
 [![16KB Page Aligned](https://img.shields.io/badge/Android_15-16KB_Aligned-blueviolet.svg)](docs/DEVICE_DEPLOY.md)
@@ -74,10 +74,12 @@ flowchart TD
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **BindX SDK & Spec** | `:spec`, `:sdk` | `bindx-open` | Public | Apache 2.0 | AIDL contracts, IPC stubs, and Kotlin client library for 3rd-party integration. |
 | **BindX Chat Sample** | `:sample-chat` | `bindx-open` | Public | Apache 2.0 | Minimal reference implementation demonstrating client connection in < 200 lines. |
-| **BindX Service Daemon** | `:bindx-service` | `bindx-platform` | Private | Proprietary / Dual | System daemon, AIDL service, GGUF scheduler, mmap engine, and audit database. |
-| **BindX Manager UI** | `:bindx-ui` | `bindx-platform` | Private | Proprietary Commercial | Model management console, HuggingFace marketplace, background downloader, and cloud bridge. |
-| **Spoke Chat (Flagship)** | `:apps:spoke-chat` | `bindx-platform` | Private | Proprietary Commercial | Flagship consumer app with multi-turn vector memory, conversation branching, and neural TTS. |
-| **Smart Notes** | `:apps:smart-notes` | `bindx-platform` | Private | Proprietary Commercial | Ambient smart note-taking spoke app demonstration. |
+| **BindX Service Daemon** | `:bindx-service` | `bindx-platform` | Private | GPL-3 | System daemon, AIDL service, GGUF scheduler, mmap engine, and audit database. |
+| **BindX Manager UI** | `:bindx-ui` | `bindx-platform` | Private | GPL-3 | Model management console, HuggingFace marketplace, background downloader, and cloud bridge. |
+| **Spoke Chat (Flagship)** | `:apps:spoke-chat` | `bindx-platform` | Private | GPL-3 | Flagship consumer app with multi-turn vector memory, conversation branching, and neural TTS. |
+| **Smart Notes** | `:apps:smart-notes` | `bindx-platform` | Private | GPL-3 | Ambient smart note-taking spoke app demonstration. |
+
+BindX's own platform code is GPL-3. See [LICENSE](LICENSE). Qualcomm QNN and the other third-party components keep their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [NOTICE.txt](NOTICE.txt).
 
 ---
 
@@ -90,9 +92,6 @@ flowchart TD
     *   [Model Catalog & Asset Specification (`SPEC_AST.md`)](docs/spec/SPEC_AST.md)
     *   [Spoke UX & Observability Specification (`SPEC_SPOKE.md`)](docs/spec/SPEC_SPOKE.md)
     *   [Agentic Action Harness Specification (`SPEC_ACT.md`)](docs/spec/SPEC_ACT.md)
-*   **[Requirements Traceability Matrix (`docs/TRACE.md`)](docs/TRACE.md):** Status tracking of all specifications to implementation and regression test verification.
-*   **[Engineering Roadmap & Sprints (`docs/ROADMAP.md`)](docs/ROADMAP.md):** Active milestones, priority tiers, hardware targets, and Sprint 2 execution plan.
-*   **[Testing & Verification Strategy (`docs/TESTING.md`)](docs/TESTING.md):** Functional unit, IPC integration, and hardware-in-the-loop (HIL) test suites.
 *   **[Device Deployment & Sideloading (`docs/DEVICE_DEPLOY.md`)](docs/DEVICE_DEPLOY.md):** ADB push, shared debug signing, 16 KB ELF page alignment, and storage layouts.
 *   **[Mobile Model Acquisition Guide (`docs/MODEL_GUIDE.md`)](docs/MODEL_GUIDE.md):** Starter pack model downloads, format constraints, and sidecar metadata structures.
 

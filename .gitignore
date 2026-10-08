@@ -33,6 +33,9 @@ local.properties
 # cmake copies libbindx_whisper.so here; *.so already ignores the binaries
 bindx-service/src/main/jniLibs/
 
+# Qualcomm AI Runtime SDK headers. Local build input only. See bindx-service/src/main/cpp/qnn/README.md
+bindx-service/src/main/cpp/qnn/include/
+
 # Unused leftovers from the whisper.cpp clone (we only vendor cmake/ggml/include/src)
 bindx-service/src/main/cpp/whisper.cpp/.devops/
 bindx-service/src/main/cpp/whisper.cpp/.dockerignore
@@ -80,3 +83,19 @@ piper-*.json
 
 # Generated documentation bundles
 BINDX_ALL_DOCS.md
+
+# Private planning notes. They stay on this machine and are not published.
+IN_PROGRESS.md
+TODO.md
+*ROADMAP.md
+*BACKLOG.md
+*SPRINT*.md
+docs/sprints/
+docs/TESTING.md
+docs/TRACE.md
+docs/spec/SPEC_GAP.md
+docs/multi_chipset_ai_inference_verification_plan.md
+scripts/generate_sprints_index.py
+scripts/sync_trace_badges.py
+scripts/test_sprint5_ipc.ps1
+scripts/test_sprint6_sd.ps1

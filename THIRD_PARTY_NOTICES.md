@@ -1,0 +1,58 @@
+# Third-party notices
+
+BindX's own code in this repository is licensed under the GNU General Public License, version 3. The full text is [LICENSE](LICENSE).
+
+This file does not change that license. Third-party components keep their own licenses. Upstream `LICENSE` files inside vendored trees stay where they are. [NOTICE.txt](NOTICE.txt) is Qualcomm's notice. Leave that file as Qualcomm shipped it.
+
+This is an inventory of what is in the tree on 7 October 2026. It is not a legal opinion.
+
+## Qualcomm AI Engine Direct (QNN)
+
+QAIRT 2.50.0.260828 `LICENSE.pdf` section 1 allows copying the SDK to develop an application, and distributing it only as object code incorporated in that application. It does not allow distributing the SDK on its own. The headers are source, so they stay off git. The runtime `.so` files may be inside the BindX APK. Placement steps are in [qnn/README.md](bindx-service/src/main/cpp/qnn/README.md).
+
+`bindx-service/src/main/cpp/qnn/include/` is gitignored. `jniLibs/` is gitignored. [NOTICE.txt](NOTICE.txt) stays in the repo. The GPL does not cover the Qualcomm files.
+
+BindX's own QNN glue is GPL-3 and lives in:
+
+* `bindx-service/src/main/cpp/qnn/qnn_engine.cpp`
+* `bindx-service/src/main/cpp/qnn/clip_tokenizer_fast.hpp`
+* `bindx-service/src/main/cpp/qnn/ddim_scheduler.hpp`
+
+`CMakeLists.txt` points `bindx_qnn` at `qnn/include` and stops if `QnnInterface.h` is missing.
+
+LiteRT-LM does not compile against those headers. `LiteRtLlmEngine` loads `libQnn*.so` from the APK native-library directory through `Backend.NPU`. A `.litertlm` built by Qualcomm needs the runtime libraries from the same QAIRT version, not a newer copy of the headers.
+
+`NOTICE.txt` also carries notices that arrived with the Qualcomm drop: SIL Open Font License fonts, LLVM with exceptions, RapidJSON (MIT), Eigen (MPL-2.0, with some LGPL-2.1 files), a Microsoft MIT notice, and the Unlicense. Those texts stay in `NOTICE.txt`. This audit did not find them as separate BindX compile targets.
+
+## Components
+
+| Component | Where it lives | License | Named in the old BindX license |
+| :--- | :--- | :--- | :--- |
+| llama.cpp and ggml | `bindx-service/src/main/cpp/llama.cpp/LICENSE` | MIT. Copyright (c) 2023-2026 The ggml authors | Yes |
+| whisper.cpp and ggml | `bindx-service/src/main/cpp/whisper.cpp/LICENSE` | MIT. Copyright (c) 2023-2024 The ggml authors | Yes |
+| stable-diffusion.cpp and ggml | `bindx-service/src/main/cpp/stable-diffusion.cpp/LICENSE` | MIT. Copyright (c) 2023 leejet | No |
+| Piper | Not vendored. Voices are model files | Upstream Piper code is MIT. Voice files keep their own licenses | Yes, on the same line as ONNX Runtime |
+| ONNX Runtime 1.28.0 | Maven `com.microsoft.onnxruntime:onnxruntime-android`. Also used by `bindx-open` | MIT. Copyright (c) Microsoft Corporation | Yes, on the Piper line |
+| sherpa-onnx | `bindx-service/src/main/cpp/sherpa-onnx/include/c-api.h`. `libsherpa-onnx-c-api.so` is local and not in git | Apache-2.0 upstream (Xiaomi Corporation and the k2-fsa authors). This tree has the C header and does not have the upstream LICENSE file beside it | No |
+| LiteRT-LM 0.12.0 | Maven `com.google.ai.edge.litertlm:litertlm-android` | Apache-2.0 | No |
+| Vulkan-Hpp | `bindx-service/src/main/cpp/vulkan_include/` | Apache-2.0 OR MIT. Copyright 2015-2022 The Khronos Group Inc. | No |
+| AndroidX, Kotlin, coroutines, OkHttp, Compose | Gradle version catalog | Apache-2.0 | No |
+| Qualcomm QNN SDK | Local `qnn/include/` and `jniLibs/arm64-v8a/libQnn*.so`. Both gitignored. See `qnn/README.md` | Qualcomm proprietary. Object code may ship inside the APK. Headers stay off git | No |
+| bindx-open | Sibling repository, Gradle `includeBuild("../bindx-open")` | Apache-2.0. The platform build does not relicense it | Yes, as the separate open-source SDK |
+
+Nested third-party files inside llama.cpp, whisper.cpp, and stable-diffusion.cpp keep the license files in those trees. That includes stb, nlohmann/json, cpp-httplib, miniaudio, utf8proc, and oniguruma. They are not copied into this table.
+
+## Not shipped in the app
+
+* `org.json:json` is `testImplementation` only. Its JSON license is not in the APK.
+* JUnit, Espresso, MockK, and Turbine are test dependencies.
+
+## Model weights
+
+Files under `models/` are gitignored (`/models/`, `*.bin`, `*.gguf`, `*.safetensors`). They are not covered by the GPL. Each weight file keeps the license from its publisher.
+
+## Gaps still open
+
+* The sherpa-onnx upstream LICENSE file is not stored next to the vendored header.
+* `NOTICE.txt` includes font, LLVM, RapidJSON, and Eigen notices that this audit could not tie to a BindX compile target. The file stays because it is Qualcomm's required notice.
+* The Manager "Open Source Licenses & Attributions" dialog used to name only QNN and llama.cpp, and the llama.cpp line did not match the vendored LICENSE. That dialog now follows this inventory.

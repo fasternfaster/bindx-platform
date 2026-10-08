@@ -81,6 +81,11 @@ if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
 endif()
 
 # Target 2: bindx_qnn (libbindx_qnn.so)
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/qnn/include/QnnInterface.h")
+    message(FATAL_ERROR
+        "Qualcomm QNN headers are missing at qnn/include/QnnInterface.h. "
+        "Copy them from the QAIRT SDK. See qnn/README.md.")
+endif()
 add_library(
     bindx_qnn
     SHARED

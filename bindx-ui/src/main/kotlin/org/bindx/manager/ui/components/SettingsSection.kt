@@ -114,34 +114,23 @@ fun SettingsSection(
                                         .verticalScroll(rememberScrollState()),
                                 ) {
                                     Column {
-                                        Text(
-                                            "Qualcomm® AI Engine Direct (QNN)",
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF00B0FF),
-                                            fontSize = 13.sp,
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            "Copyright (c) 2020-2024 Qualcomm Technologies, Inc. All rights reserved.\n\n" +
-                                                "Qualcomm is a trademark of Qualcomm Incorporated, registered in the United States and other countries. " +
-                                                "All Qualcomm Incorporated trademarks are used with permission. Other products and brand names may be trademarks or registered trademarks of their respective owners.\n\n" +
-                                                "Portions of this software are subject to the terms of the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).",
-                                            fontSize = 11.sp,
-                                            color = Color(0xFFCCCCCC),
-                                        )
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Text(
-                                            "llama.cpp",
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFF00B0FF),
-                                            fontSize = 13.sp,
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            "Copyright (c) 2023-2024 Georgi Gerganov. Licensed under the MIT License.",
-                                            fontSize = 11.sp,
-                                            color = Color(0xFFCCCCCC),
-                                        )
+                                        openSourceNotices.forEachIndexed { index, (title, body) ->
+                                            if (index > 0) {
+                                                Spacer(modifier = Modifier.height(12.dp))
+                                            }
+                                            Text(
+                                                title,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF00B0FF),
+                                                fontSize = 13.sp,
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                body,
+                                                fontSize = 11.sp,
+                                                color = Color(0xFFCCCCCC),
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -158,3 +147,38 @@ fun SettingsSection(
         }
     }
 }
+
+private val openSourceNotices =
+    listOf(
+        "BindX platform code" to
+            "BindX's own platform source is licensed under the GNU General Public License, version 3. " +
+            "The full text is the LICENSE file in the bindx-platform repository. " +
+            "Third-party components listed here keep their own licenses.",
+        "BindX Open SDK" to
+            "Apache License 2.0. AIDL contracts and the Kotlin client live in the bindx-open repository.",
+        "Qualcomm AI Engine Direct (QNN)" to
+            "Copyright (c) 2020-2024 Qualcomm Technologies, Inc. All rights reserved.\n\n" +
+            "Qualcomm is a trademark of Qualcomm Incorporated, registered in the United States and other countries. " +
+            "All Qualcomm Incorporated trademarks are used with permission. Other products and brand names may be " +
+            "trademarks or registered trademarks of their respective owners.\n\n" +
+            "The QNN headers and libraries are Qualcomm confidential and proprietary. They are not covered by the GPL. " +
+            "See NOTICE.txt.",
+        "llama.cpp and ggml" to
+            "Copyright (c) 2023-2026 The ggml authors. MIT License.",
+        "whisper.cpp" to
+            "Copyright (c) 2023-2024 The ggml authors. MIT License.",
+        "stable-diffusion.cpp" to
+            "Copyright (c) 2023 leejet. MIT License.",
+        "sherpa-onnx" to
+            "Apache License 2.0. Xiaomi Corporation and the k2-fsa sherpa-onnx authors. " +
+            "The C header is vendored. The upstream LICENSE file is not stored beside it.",
+        "ONNX Runtime" to
+            "Copyright (c) Microsoft Corporation. MIT License. Piper voices run through this runtime. " +
+            "Piper's own code is MIT and is not vendored here.",
+        "LiteRT-LM" to
+            "Apache License 2.0. Google.",
+        "Vulkan-Hpp" to
+            "Copyright 2015-2022 The Khronos Group Inc. Apache License 2.0 or the MIT License.",
+        "AndroidX, Kotlin, OkHttp, and Compose" to
+            "Apache License 2.0.",
+    )
