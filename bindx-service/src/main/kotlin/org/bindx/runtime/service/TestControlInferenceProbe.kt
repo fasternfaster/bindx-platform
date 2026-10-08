@@ -1,8 +1,10 @@
 package org.bindx.runtime.service
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.system.Os
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -61,7 +63,9 @@ internal object TestControlInferenceProbe {
         } else {
             null
         }
-        Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra")
+        val readerMode = intent.getStringExtra("reader") ?: "drain"
+        val readerDone = java.util.concurrent.CountDownLatch(1)
+        Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra, reader=$readerMode")
 
         scope.launch {
             try {
@@ -103,10 +107,15 @@ internal object TestControlInferenceProbe {
                     expiresAt = 0L,
                 )
                 val attachFrame = intent.getBooleanExtra("frame", false)
+                val requestPrompt = if (readerMode == "stall" || readerMode == "close") {
+                    "\u0000BINDX_LANE2_FILL"
+                } else {
+                    prompt
+                }
                 var request = org.bindx.core.InferenceRequest(
                     requestId = "test-infer-${System.currentTimeMillis()}",
                     sessionId = "automated-test-session",
-                    prompt = prompt,
+                    prompt = requestPrompt,
                     systemPrompt = systemPrompt,
                     modality = modality,
                     preferredModelId = modelId,
@@ -126,9 +135,13 @@ internal object TestControlInferenceProbe {
                     }
                     override fun onComplete(stats: org.bindx.core.InferenceStats?) {
                         Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens}")
+                        logReaderOutcome(readerMode, 0, context)
+                        readerDone.countDown()
                     }
                     override fun onError(errorCode: Int, errorMessage: String?) {
                         Log.e(TAG, "TEST_INFERENCE_ERROR: code=$errorCode message='$errorMessage'")
+                        logReaderOutcome(readerMode, errorCode, context)
+                        readerDone.countDown()
                     }
                     override fun onConsentRequired(consentIntent: Intent?) {
                         Log.w(TAG, "TEST_INFERENCE_CONSENT_REQUIRED: intent='$consentIntent'")
@@ -153,19 +166,32 @@ internal object TestControlInferenceProbe {
                     }
                 }
                 val pipe = TokenPipeHelper.createPipe()
-                Thread {
-                    try {
-                        val inputStream = TokenPipeHelper.openInputStream(pipe[0])
-                        while (true) {
-                            val chunk = TokenPipeHelper.readRawChunk(inputStream) ?: break
-                            Log.i(TAG, "TEST_INFERENCE_TOKEN: '$chunk'")
+                if (readerMode == "stall") {
+                    shrinkPipe(pipe[0])
+                    Lane2PipeTestHooks.capacityBytes = 4096
+                }
+                if (readerMode == "stall" || readerMode == "close") {
+                    Log.i(TAG, "TEST_IPC_02_3_PIPE_BYTES=${pipeCapacity(pipe[0])} workerPid=${workerPid(context)}")
+                }
+                if (readerMode != "stall") {
+                    Thread {
+                        try {
+                            val inputStream = TokenPipeHelper.openInputStream(pipe[0])
+                            while (true) {
+                                val chunk = TokenPipeHelper.readRawChunk(inputStream) ?: break
+                                Log.i(TAG, "TEST_INFERENCE_TOKEN: '$chunk'")
+                                if (readerMode == "close") {
+                                    Log.i(TAG, "TEST_IPC_02_3_READER_CLOSED")
+                                    break
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Pipe reader error: ${e.message}")
+                        } finally {
+                            TokenPipeHelper.closePipe(pipe[0])
                         }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Pipe reader error: ${e.message}")
-                    } finally {
-                        TokenPipeHelper.closePipe(pipe[0])
-                    }
-                }.start()
+                    }.start()
+                }
                 val pipeline = InferencePipeline(context, ConsentNotificationManager(context))
                 pipeline.executeApprovedInference(
                     appInfo = appInfo,
@@ -177,12 +203,20 @@ internal object TestControlInferenceProbe {
                     frame = mappedFrame,
                     tokenPipe = pipe[1],
                 )
+                if (readerMode == "stall" || readerMode == "close") {
+                    val signaled = readerDone.await(20, java.util.concurrent.TimeUnit.SECONDS)
+                    val pid = workerPid(context)
+                    val label = if (readerMode == "stall") "STALL" else "KILL_READER"
+                    Log.i(TAG, "TEST_IPC_02_3_${label}_DONE signaled=$signaled workerPid=$pid")
+                    if (readerMode == "stall") TokenPipeHelper.closePipe(pipe[0])
+                }
             } catch (e: Exception) {
                 try {
                     mappedFrame?.close()
                 } catch (_: Exception) {}
                 Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
             } finally {
+                Lane2PipeTestHooks.capacityBytes = 0
                 try {
                     context.startService(
                         Intent(context, BindXService::class.java).apply {
@@ -201,4 +235,48 @@ internal object TestControlInferenceProbe {
             }
         }
     }
+
+    private fun logReaderOutcome(mode: String, code: Int, context: Context) {
+        if (mode != "stall" && mode != "close") return
+        val tag = if (mode == "stall") "TEST_IPC_02_3_STALL" else "TEST_IPC_02_3_KILL_READER"
+        Log.i(TAG, "$tag code=$code workerPid=${workerPid(context)}")
+    }
+
+    private fun workerPid(context: Context): Int {
+        val manager = context.getSystemService(ActivityManager::class.java) ?: return -1
+        return manager.runningAppProcesses
+            ?.firstOrNull { it.processName.endsWith(":inference_worker") }
+            ?.pid
+            ?: -1
+    }
+
+    /** Linux `F_SETPIPE_SZ`. A 4 KB pipe fills during a short Qwen turn. */
+    private fun shrinkPipe(pfd: android.os.ParcelFileDescriptor) {
+        val fd = try {
+            pfd.fileDescriptor
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        try {
+            Os.fcntlInt(fd, F_SETPIPE_SZ, 4096)
+        } catch (error: Exception) {
+            Log.w(TAG, "F_SETPIPE_SZ skipped: ${error.message}")
+        }
+    }
+
+    private fun pipeCapacity(pfd: android.os.ParcelFileDescriptor): Int {
+        val fd = try {
+            pfd.fileDescriptor
+        } catch (_: Throwable) {
+            null
+        } ?: return -1
+        return try {
+            Os.fcntlInt(fd, F_GETPIPE_SZ, 0)
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private const val F_GETPIPE_SZ = 1032
+    private const val F_SETPIPE_SZ = 1031
 }

@@ -84,7 +84,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     * `TC-S5-05`: Background clean death (`rebind_attempts=0`).
     * `TC-S5-06`: Low memory notification ID 1001 verified via dumpsys and direct screencap.
   * **Adaptive Micro-Batching:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.AdaptiveTokenMicroBatcherTest` (25ms quiet gap or 4-token burst aggregation).
-  * **Lane 2 stall timeout (JVM):** `:spec:testDebugUnitTest --tests org.bindx.core.Lane2WriteTest` and `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.KernelPipeSupervisorTest`. A reader that does not drain fails the write with `ERROR_TIMEOUT` (408). Device stall and mid-turn kill are not part of this run.
+  * **Lane 2 stall timeout (JVM):** `:spec:testDebugUnitTest --tests org.bindx.core.Lane2WriteTest` and `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.KernelPipeSupervisorTest`. A reader that does not drain fails the write with `ERROR_TIMEOUT` (408).
+  * **Lane 2 stall and closed reader (emulator-5554, 2026-10-08):** Pass the whole `am` command as one `adb shell` string. `reader=stall` keeps the read end open and does not drain. `reader=close` closes it after the first chunk.
+    ```powershell
+    adb -s emulator-5554 shell "am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE -n org.bindx.runtime/.service.TestControlReceiver --es modelId qwen2.5-0.5b-instruct-q4_k_m --es prompt hello --ei maxTokens 64 --es reader stall"
+    adb -s emulator-5554 shell "am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE -n org.bindx.runtime/.service.TestControlReceiver --es modelId qwen2.5-0.5b-instruct-q4_k_m --es prompt hello --ei maxTokens 64 --es reader close"
+    ```
+    Stall logged `TEST_IPC_02_3_STALL code=408` and `TEST_IPC_02_3_STALL_DONE signaled=true workerPid=5411`. Close logged `TEST_IPC_02_3_READER_CLOSED`, `TEST_IPC_02_3_KILL_READER code=508`, and `TEST_IPC_02_3_KILL_READER_DONE signaled=true workerPid=5411`. The worker process stayed in `ps` for both. Logcat had no signal 13, exit 141, or `has died`. `Os.splice` is hidden on this image, so the daemon used the stream `poll()` path for the 408.
 
 #### TC-IPC-003: SharedMemory Zero-Copy Frame Streaming
 * **Target Requirements:** `IPC-03`, `IPC-03.1`, `IPC-03.2`, `IPC-03.3`

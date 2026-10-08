@@ -186,7 +186,6 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
 *   **Kernel Backpressure & 5-Second Write Timeout:** Enforced directly by the ~64 KB Linux pipe buffer. To prevent infinite worker hangs on stalled client UIs, descriptor writes enforce non-blocking polling (`poll()` with `POLLOUT`) with a strict 5-second timeout. If a client stalls beyond 5s, the turn cleanly aborts with `ERROR_TIMEOUT` (408) and engine context is reclaimed.
 *   **Native SIGPIPE Immunity:** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)`. Severed pipes (e.g. client crashed or swiped away) return `-1` with `EPIPE`, enabling clean error delivery and orphaned turn reclamation without triggering process termination (exit code 141).
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-04) Active implementation divergence (5s `poll()` guard is in tree and JVM-checked; a device stall and a mid-turn kill are still open) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-04).
 
 ### 3.4 Verification & Stress Validation
 *   `IpcPipeStressTest` round-trips a 2 MB payload on the JVM.

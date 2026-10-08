@@ -282,6 +282,7 @@ class KernelPipeSupervisor(
         private const val SPLICE_BUFFER_BYTES = 64L * 1024L // 64 KB Linux pipe capacity
         private const val SPLICE_F_NONBLOCK = 2
         private const val STREAM_BUFFER_BYTES = 8 * 1024
+        private const val F_SETPIPE_SZ = 1031
 
         /**
          * Provisions a new worker pipe pair and constructs a [KernelPipeSupervisor] bridging
@@ -289,6 +290,14 @@ class KernelPipeSupervisor(
          */
         fun create(clientWriteEnd: ParcelFileDescriptor): KernelPipeSupervisor {
             val workerPipe = TokenPipeHelper.createPipe()
+            val cap = Lane2PipeTestHooks.capacityBytes
+            if (cap > 0) {
+                try {
+                    val fd = workerPipe[0].fileDescriptor
+                    if (fd != null) Os.fcntlInt(fd, F_SETPIPE_SZ, cap)
+                } catch (_: Exception) {
+                }
+            }
             return KernelPipeSupervisor(
                 workerReadEnd = workerPipe[0],
                 workerWriteEnd = workerPipe[1],
@@ -317,4 +326,9 @@ class KernelPipeSupervisor(
             }
         }
     }
+}
+
+/** Device probes set this so a short turn can fill the worker pipe. Production stays 0. */
+internal object Lane2PipeTestHooks {
+    @Volatile var capacityBytes: Int = 0
 }

@@ -155,6 +155,9 @@ internal class WorkerTextTurn(
                 return
             }
             val pipe = writer ?: return
+            if (org.bindx.runtime.BuildConfig.DEBUG && prompt.startsWith("\u0000BINDX_LANE2_FILL")) {
+                pipe.writeLane2("x".repeat(8192))
+            }
             emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
             var chunksWritten = 0
             var completionTokens = 0
