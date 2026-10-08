@@ -53,7 +53,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 *   **Instantaneous Revocation Semantics:**
     *   Users can revoke authorization per package name in BindX Settings ("Connected Applications").
     *   Revocation immediately deletes the database record, terminates active POSIX streaming pipes, invalidates tokens, and rejects subsequent IPC calls with `ERROR_UNAUTHORIZED` (401).
-    *   **Client UX is SDK-owned (`SEC-07`):** After a prior grant is revoked, the BindX client SDK—not each spoke app—detects the loss, surfaces the re-ask popup, and fail-stops active turns. See [`SEC-07`](#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
+    *   **Client UX is SDK-owned (`SEC-07`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07) After a prior grant is revoked, the BindX client SDK—not each spoke app—detects the loss, surfaces the re-ask popup, and fail-stops active turns. See [`SEC-07`](#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
 
 ---
 
@@ -93,7 +93,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 
 ---
 
-## 7. SDK-Owned Permission Revoke & Re-Ask Across Modalities (`SEC-07`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)
+## 7. SDK-Owned Permission Revoke & Re-Ask Across Modalities (`SEC-07`)
 
 Permission revoke handling for **every modality** lives in the BindX client SDK (`:hub-client-sdk` / `BindXClient`). Spoke apps must not reimplement revoke detection, re-ask popups, or `hadGrantedThenRevoked` tracking.
 
@@ -101,7 +101,7 @@ Permission revoke handling for **every modality** lives in the BindX client SDK 
 
 ### 7.1 Ownership Boundary
 *   **SDK owns:** Detecting that a previously granted OS runtime permission or BindX modality consent is no longer held; persisting `hadGrantedThenRevoked` per modality (and per required OS permission); showing a consistent "access was lost — send a request again" popup; providing an easy ask-again path when the user switches from platform STT/TTS onto a BindX engine; fail-stopping active streams so the UI is never stuck in Transcribing / Generating / Speaking.
-*   **SDK does not own:** First-launch / never-granted smooth onboarding (app UX, Hub recipes `AST-04`, Sprint 11). Cold first grant remains the onboarding path.
+*   **SDK does not own:** First-launch / never-granted smooth onboarding (app UX, Hub recipes `AST-04`, Sprint 12). Cold first grant remains the onboarding path.
 *   **App owns (via SDK callback only):** Reacting to the degraded-capability callback—for example falling back to platform `SpeechRecognizer` / `TextToSpeech`, disabling a BindX-only control, or waiting for the user to approve the re-ask. Apps must not invent their own revoke dialogs or re-ask state machines.
 
 ### 7.2 Grant / Revoke Distinctions (All Modalities)
@@ -115,19 +115,19 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 | **Had granted, then revoked** | **SDK** | Detect loss (resume, bind, or pre-flight before a BindX turn). Persist `hadGrantedThenRevoked = true` for that modality/permission. Show popup: access was lost and the app needs to send a request again. Offer primary **Request again** (and settings deep-link when OS permanently denied). |
 | **On platform STT/TTS, then switch to BindX engine** | **SDK** | Easy ask-again path using the same revoke/re-ask machinery when BindX mic/consent is missing—not a dead end and not first-launch onboarding chrome. |
 
-### 7.3 Never Stuck in Transcribing / Generating (`SEC-07.1`)
+### 7.3 Never Stuck in Transcribing / Generating (`SEC-07.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-1)
 *   If OS permission or BindX modality consent is revoked (or discovered missing after a prior grant) **during** an active turn, the SDK must immediately:
     *   Cancel / close the active inference or audio stream (pipes, Lane 4 session, capture).
     *   Emit a typed fail-fast error / `InferenceEvent` (or dedicated permission callback) so chrome leaves Transcribing / Generating / Speaking.
     *   Leave the connection in a usable degraded state rather than spinning or retry-looping permission prompts mid-stream.
 *   Permanent "Transcribing…", "Generating…", or mute mic-on without progress is a spec violation.
 
-### 7.4 `hadGrantedThenRevoked` Tracking (`SEC-07.2`)
+### 7.4 `hadGrantedThenRevoked` Tracking (`SEC-07.2`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-2)
 *   The SDK persists, per calling app install (and per modality / OS permission key), whether the user previously granted and later revoked.
 *   That flag selects **re-ask / access-lost** copy and flow instead of first-launch onboarding copy.
 *   Clearing app data may reset the flag; a fresh install is first-launch again.
 
-### 7.5 Regular SDK Callback for Degraded State (`SEC-07.3`)
+### 7.5 Regular SDK Callback for Degraded State (`SEC-07.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-3)
 *   After revoke detection (and alongside or after the re-ask popup), the SDK notifies the app through the **normal** client callback / Flow surface (capability or permission state)—not a one-off ad-hoc channel each app invents.
 *   Apps use that callback to degrade gracefully (e.g. switch Speech-In to platform STT, Speech-Out to platform TTS, or disable BindX-only actions) until the user grants again.
 *   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §6 (`SPOKE-07.15`).

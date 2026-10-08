@@ -89,12 +89,14 @@ void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
 | `2` | `STATUS_COMPILING_SHADERS` | Cold `.litertlm` / `.tflite` GPU load; program cache is compiling (acceleration is not `CPU_ONLY`, and GPU program cache is absent: `LiteRtModelCache.hasProgramCache`; file name contains `mldrift_program_cache`, not aggregate cache bytes). | No |
 | `3` | `STATUS_WARMING_UP` | Prompt ingestion, KV prefill, or latent allocation. | No |
 | `4` | `STATUS_GENERATING` | First token produced; outbound pipe actively streaming. | No |
+| `5` | `STATUS_WORKER_ALIVE` | Repeatable liveness heartbeat while the turn is non-terminal (`IPC-01.2.1`). | No |
 
 *   **Detail Message Envelope Format:** Formatted as a strict key-value string with percent-encoded values:
     ```
     v=1;modality=<MODALITY>;modelId=<ID>;swapFrom=<FROM_ID>;swapTo=<TO_ID>
     ```
     All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. `elapsedMillis` is milliseconds since the request started.
+*   **Worker liveness heartbeat (`IPC-01.2.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ipc-01-2-1) While a turn is non-terminal, the inference worker emits `STATUS_WORKER_ALIVE` (code `5`) about every 10s, including during native weight load, shader compile, prefill, thinking, and generate. The beat carries `elapsedMillis` since the request started and uses the same detail envelope. It is sent from a path that still runs when the engine thread is inside a long native call, so a live load is distinguishable from a hang. Spoke treats each beat as activity on its silence watchdog (`SPOKE-01.8`). Code `5` does not change parking phase and must not demote `STATUS_GENERATING`.
 ### 2.3.1 Typed Diffusion Events (`ENG-05.2.1`)
 TEXT_TO_IMAGE turns write nothing on Lane 2 (open, then POSIX EOF). Progress, previews, and the final image are typed oneway callbacks on the same `IInferenceCallback`:
 ```aidl
@@ -107,7 +109,7 @@ void onImageGenerated(in GeneratedImage image);          // filePath, mimeType, 
 *   **SDK Mapping:** `InferenceEvent.DiffusionStep`, `InferenceEvent.PreviewFrame`, `InferenceEvent.ImageReady`. The token-only `prompt()` Flow ignores them and closes `imageFd`.
 
 *   **Invariants & Non-AIDL States:**
-    *   Each status code is dispatched at most once per turn.
+    *   Status codes `0`–`4` are dispatched at most once per turn. Code `5` may repeat.
     *   Regressive phase transitions (e.g., code 3 after 4) are dropped; a later explicit code 4 is a no-op, and a later lower code does not downgrade the client.
     *   Client parking may also promote to `STATUS_GENERATING` from the first Lane 2 token/partial when that stream races ahead of the Lane 1 code 4 callback (same rank as code 4; not an invent from Ready/mic/local playback).
     *   Chrome `SWAPPING` and `UNLOADING` are client-side / in-process, not AIDL codes. Idle unload and a tuning reload with no request stay on the in-process bus.

@@ -225,7 +225,7 @@ Spoke Chat dispatches the decomposed parameters directly to `InferenceRequest`.
 ## 6. Generation Execution, Timeout & Error Resilience (`SPOKE-07.5`, `SPOKE-07.6`, `SPOKE-07.11`)
 
 ### 6.1 Timeout Ceiling & Zero Blind Retries (`SPOKE-07.5`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-5)
-*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs.
+*   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (Lev 2026-10-08, `SPOKE-01.8`): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
 *   **Strict Retry Suppression:** `LlmRetryPolicy.shouldRetry` strictly returns `false` for `TEXT_TO_IMAGE`. Diffusion failures never enter automatic 3x retry loops, preventing duplicate Inspector runs and UI flashing. Slash commands apply strictly to the composer turn that submitted them.
 
 ### 6.2 Context Token Sanitization (`SPOKE-07.6`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-6)

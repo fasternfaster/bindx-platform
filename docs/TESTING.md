@@ -61,12 +61,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-IPC-004`** | Audio Chunks | Low-jitter 16 kHz mono PCM sliding buffer streaming via `IAudioStreamCallback`. | HIL: packet jitter < 15ms across 100 turns. |
 
 #### TC-IPC-001: Control AIDL Protocol & State Handshakes
-* **Target Requirements:** `IPC-01`, `IPC-01.1`, `IPC-01.2`, `IPC-01.3`, `IPC-01.4`, `IPC-01.5`
+* **Target Requirements:** `IPC-01`, `IPC-01.1`, `IPC-01.2`, `IPC-01.2.1`, `IPC-01.3`, `IPC-01.4`, `IPC-01.5`
 * **Verification Objectives:** Validate synchronous AIDL state handshakes complete under 5ms with payload < 1 KB, verify lifecycle state transitions, and ensure dynamically tuned context discovery.
 * **Execution & Verification Assertions:**
   * **Handshake Latency & Payload:** Ping `BindXService` with `getSystemCapabilityManifest()`; verify execution latency < 5ms and return payload < 1 KB.
   * **Tuned Context Discovery (`IPC-01.5`):** Tune the context window in BindX Manager, switch back to Spoke while the process stays bound, and confirm the gauge shows the tuned value via `getAvailableModelsJson` and an `onResume` re-pull.
   * **Lifecycle State Notifications (`IPC-01.2`):** Daemon logs `TEST_IPC_01_2_STATUS code=<n> modality=<code>` from `PipedCallback.onStatusUpdate`.
+  * **Worker heartbeat (`IPC-01.2.1`, not implemented):** During a long load with no tokens, code `5` repeats about every 10s. Codes `0`–`4` still fire once each. A silent worker still trips the Spoke idle window (`SPOKE-01.8`).
   * **Emulator cold start:** Cold start `qwen2.5-0.5b-instruct-q4_k_m` emits status codes 1, 3, 4, and 0 once each, does not emit code 2, and finishes with `TEST_INFERENCE_COMPLETE` reason `STOP`.
   * **Warmup:** The warmup indicator runs until the first token. A text-to-text model swap unloads, then loads the one icon.
 
@@ -245,27 +246,31 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
 
 #### TC-SPK-001: Branching Tree & Streaming Recomposition
-* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-07.2`
+* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `SPOKE-07.2`
 * **Verification Objectives:** Non-destructive branching edits across conversation history; live in-place streaming recomposition; frame retention across branches.
 * **Core Verification Procedure:**
   * Edit turn index 3 of 10 in conversation tree.
   * Assert sibling node is created and navigation `< 2 / 2 >` switcher renders.
   * Assert original turns 4–10 remain completely intact in primary branch.
 * **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
+* **Follow stream (`SPOKE-01.7`, not implemented):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position.
+* **Liveness watchdog (`SPOKE-01.8`, not implemented):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up.
 
 #### TC-SPK-002: Context Anchor & Typography Verification
-* **Target Requirements:** `SPOKE-02.3`, `SPOKE-02.9`
+* **Target Requirements:** `SPOKE-02.3`, `SPOKE-02.4`, `SPOKE-02.4.1`, `SPOKE-02.9`
 * **Verification Objectives:** Automatic context compression trigger at > 70% window capacity; correct rendering of complex mathematical notations and markdown tables.
 * **Core Verification Procedure:**
   * Inject synthetic conversation history exceeding 70% of model context window.
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
 * **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
+* **Phone check (Lev 2026-10-08, `SPOKE-02.3`):** Compress lowered the context shown from 15% to 8%.
+* **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That same compress destroyed the chat. The anchor must be the next bubble on a new root branch, the previous messages must remain, and `< N / M >` must switch back to them.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
 
 #### TC-SPK-003: Inspector Audit, Collapsible UI & Image Disclosure
-* **Target Requirements:** `SPOKE-03.2.4`, `SPOKE-03.2.5`, `SPOKE-03.2.6`, `SPOKE-03.3.1`, `SPOKE-03.8`, `SPOKE-03.9`
+* **Target Requirements:** `SPOKE-03.2.4`, `SPOKE-03.2.5`, `SPOKE-03.2.6`, `SPOKE-03.3.1`, `SPOKE-03.3.2`, `SPOKE-03.8`, `SPOKE-03.9`
 * **Verification Objectives:** Speak controls bound to the typed `audioUri` audit column and persistently visible; full disclosure of image generation hyperparameters; collapsible token statistics; raw unformatted token view.
 * **Typed Audio Replay:**
   * Run a TTS turn and an STT turn with Keep user voice ON; verify the Inspector replays both from `audioUri`, details list the `file://` URI and byte size, and `responseText`/`promptText` contain no `[WAV Audio`.
@@ -278,9 +283,10 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inspector must record every Hub run without deduplicating follow-up turns.
   * *Automated Suites:* `AppliedImageGenSettingsTest`, `ImagePanelDetailsTest`.
 * **Device check:** Metric chevrons, character-count badges, and the two-row performance line do not clip. Media specs under an image icon wrap. The token row has a `<> Fmt` / `<> Raw` toggle, and block markdown renders headers, tables, and code.
+* **Live timer (`SPOKE-03.3.2`, not implemented):** The in-bubble loading row starts a load timer immediately. When loading ends, that slot switches to a generating timer and runs until generation finishes.
 
 #### TC-SPK-004: Voice Hardware AEC Barge-In & Piper TTS Synthesis
-* **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.9`
+* **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.8`, `SPOKE-04.9`
 * **Verification Objectives:** Full-duplex voice interaction with hardware Acoustic Echo Cancellation (AEC); letter-by-letter acronym reading; multilingual script fallback; natural speech pacing; immediate playback cancellation on regenerate.
 * **AEC Hardware-in-the-Loop Assertions:**
   * **Emulator:** Verify session pairing (`MODE_IN_COMMUNICATION`, shared `audioSessionId`), `AudioTrack` PCM streaming, and graceful AEC fallback.
@@ -299,6 +305,12 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     7. `ChatMessageItem` deduplicates "Thinking Process" headings.
     *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
   * **Active TTS cancellation (`SPOKE-04.9`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
+  * **Phone failure (Lev 2026-10-08, `ENG-06.6`, `SPOKE-04.8`):** Piper read-aloud of this reply garbled the second line. The first line was intelligible.
+    ```
+    Sample Phone Number: (555) 123-4567
+    Sample IP Address: 192.168.1.1
+    ```
+    `EnglishG2PTest` and `SpeechTextSanitizerTest` still expect `192.168.1.1` to expand to digit-by-digit octets with pauses. The spoken audio did not.
 
 #### TC-SPK-007: Voice Action HUD, Multimodal Persistence & Image Follow-Up
 * **Target Requirements:** `SPOKE-07.2`, `SPOKE-07.11`, `SPOKE-07.12`, `SPOKE-07.12.1`, `SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`
@@ -320,7 +332,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Request carries one frame and worker clears cache.
   * Linked vision models describe within thinking process; unlinked vision models describe first, followed by text engine response without frame forwarding.
   * Vision bubble header displays `Name · Vision`.
-  * **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns.
+  * **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
 * **Device check:** Reopening chat after a restart keeps the attached image thumbnail. A branch keeps the attached image. The composer shows a draft thumbnail, persisted bitmaps honor EXIF orientation, and photo names drop GUID prefixes. `AttachmentCoordinatorTest` covers the naming rules.
 * **Future Scope (`SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`, Not Implemented):**
   * Conversation answering from cached image sessions (`SPOKE-07.13`).
