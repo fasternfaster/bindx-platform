@@ -32,6 +32,12 @@ class LlmRetryPolicyTest {
     }
 
     @Test
+    fun doesNotRetryLane2WriteTimeout() {
+        assertFalse(LlmRetryPolicy.shouldRetry(1, org.bindx.core.BindXError.ERROR_TIMEOUT))
+        assertFalse(LlmRetryPolicy.shouldRetry(2, 408))
+    }
+
+    @Test
     fun doesNotRetryTextToImage() {
         assertFalse(LlmRetryPolicy.shouldRetry(1, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))
         assertFalse(LlmRetryPolicy.shouldRetry(2, 500, org.bindx.core.Modality.TEXT_TO_IMAGE))

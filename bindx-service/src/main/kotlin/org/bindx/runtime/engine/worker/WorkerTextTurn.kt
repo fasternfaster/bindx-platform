@@ -14,6 +14,7 @@ import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.engine.AccelerationPreference
@@ -21,8 +22,8 @@ import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EngineConfig
 import org.bindx.runtime.engine.EnginePrompt
 import org.bindx.runtime.engine.HardwareDelegateFault
-import org.bindx.runtime.engine.LlamaEngine
 import org.bindx.runtime.engine.LiteRtLlmEngine
+import org.bindx.runtime.engine.LlamaEngine
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.TokenListener
@@ -97,7 +98,7 @@ internal class WorkerTextTurn(
                 fail(null, events, BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
                 return
             }
-            writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(outboundTokenPipe))
+            writer = TokenPipeHelper.openWriter(outboundTokenPipe)
             frame = request.frameMemory?.let { memory ->
                 val mapped = FrameMemoryHelper.map(memory)
                 Log.i(tag, "FRAME_MAPPED width=${mapped.width} height=${mapped.height}")
@@ -161,11 +162,16 @@ internal class WorkerTextTurn(
             var ttftMs = -1L
             val genStarted = System.currentTimeMillis()
             val pipeClosed = AtomicReference<String?>(null)
+            val pipeStalled = AtomicReference<String?>(null)
             val batcher = AdaptiveTokenMicroBatcher { chunk ->
+                if (pipeStalled.get() != null || pipeClosed.get() != null) return@AdaptiveTokenMicroBatcher false
                 try {
                     pipe.writeLane2(chunk)
                     chunksWritten++
                     true
+                } catch (stalled: Lane2WriteTimeoutException) {
+                    pipeStalled.compareAndSet(null, stalled.message ?: "Lane 2 write timed out")
+                    false
                 } catch (closed: Lane2PipeClosedException) {
                     pipeClosed.compareAndSet(null, closed.message ?: LANE2_EPIPE_MESSAGE)
                     false
@@ -173,6 +179,7 @@ internal class WorkerTextTurn(
             }
             var generated = false
             val listener = TokenListener { token ->
+                if (pipeStalled.get() != null || pipeClosed.get() != null) return@TokenListener false
                 generated = true
                 response.append(token)
                 completionTokens++
@@ -180,10 +187,16 @@ internal class WorkerTextTurn(
                     ttftMs = System.currentTimeMillis() - genStarted
                     emit(events, InferenceStatus.GENERATING, spec, "", "", started)
                 }
-                batcher.offer(token)
+                batcher.offer(token) && pipeStalled.get() == null && pipeClosed.get() == null
             }
             val success = generate(activeLiteRt, activeLlama, engine, prompt, system, spec, frame, listener)
             batcher.flush()
+            val stalled = pipeStalled.get()
+            if (stalled != null) {
+                Log.w(tag, "TEST_IPC_02_3_WRITE_TIMEOUT")
+                fail(pipe, events, BindXError.ERROR_TIMEOUT, stalled)
+                return
+            }
             val closed = pipeClosed.get()
             if (closed != null) {
                 fail(pipe, events, BindXError.ERROR_PIPE_TRUNCATED, closed)
@@ -226,6 +239,9 @@ internal class WorkerTextTurn(
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: CancellationException) {
             fail(writer, events, BindXError.ERROR_CANCELLED, "Generation stopped by user")
+        } catch (e: Lane2WriteTimeoutException) {
+            Log.w(tag, "TEST_IPC_02_3_WRITE_TIMEOUT")
+            fail(writer, events, BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
         } catch (e: Lane2PipeClosedException) {
             fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
         } catch (e: HardwareDelegateFault) {
@@ -291,33 +307,31 @@ internal class WorkerTextTurn(
         spec: WorkerLoadSpec,
         frame: FrameMemoryHelper.MappedFrame?,
         listener: TokenListener,
-    ): Boolean {
-        return if (liteRt != null && frame != null) {
-            liteRt.streamWithImage(prompt, frame.pixels, frame.width, frame.height, listener, system)
-        } else if (liteRt != null) {
-            liteRt.streamText(prompt, system, listener)
-        } else if (llama != null) {
-            llama.generate(
-                prompt = EnginePrompt.join(prompt, system),
-                maxTokens = spec.maxTokens,
-                temperature = spec.temperature,
-                topK = spec.topK,
-                topP = spec.topP,
-                frame = frame?.pixels,
-                frameWidth = frame?.width ?: 0,
-                frameHeight = frame?.height ?: 0,
-                applyChatTemplate = spec.applyChatTemplate,
-                listener = listener,
-            )
-        } else {
-            val joined = EnginePrompt.join(prompt, system)
-            var any = false
-            engine.streamInference(joined) { token ->
-                any = true
-                listener.onToken(token)
-            }
-            any
+    ): Boolean = if (liteRt != null && frame != null) {
+        liteRt.streamWithImage(prompt, frame.pixels, frame.width, frame.height, listener, system)
+    } else if (liteRt != null) {
+        liteRt.streamText(prompt, system, listener)
+    } else if (llama != null) {
+        llama.generate(
+            prompt = EnginePrompt.join(prompt, system),
+            maxTokens = spec.maxTokens,
+            temperature = spec.temperature,
+            topK = spec.topK,
+            topP = spec.topP,
+            frame = frame?.pixels,
+            frameWidth = frame?.width ?: 0,
+            frameHeight = frame?.height ?: 0,
+            applyChatTemplate = spec.applyChatTemplate,
+            listener = listener,
+        )
+    } else {
+        val joined = EnginePrompt.join(prompt, system)
+        var any = false
+        engine.streamInference(joined) { token ->
+            any = true
+            listener.onToken(token)
         }
+        any
     }
 
     private fun emit(

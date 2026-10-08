@@ -19,7 +19,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import org.bindx.core.LANE2_WRITE_TIMEOUT_MS
+import org.bindx.core.Lane2Poll
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
+import org.bindx.core.pollFd
+import org.bindx.core.writeFdFully
+import org.bindx.core.writeStreamFully
 import org.bindx.runtime.engine.DaemonWriteEnd
 
 /**
@@ -38,6 +44,7 @@ class KernelPipeSupervisor(
     val workerReadEnd: ParcelFileDescriptor,
     val clientWriteEnd: ParcelFileDescriptor,
     val workerWriteEnd: ParcelFileDescriptor? = null,
+    private val writeTimeoutMs: Int = LANE2_WRITE_TIMEOUT_MS,
 ) : AutoCloseable {
 
     data class BridgeResult(
@@ -49,6 +56,7 @@ class KernelPipeSupervisor(
     private val totalBytesTransferred = AtomicLong(0L)
     private val isStarted = AtomicBoolean(false)
     private val isClosed = AtomicBoolean(false)
+    private val keepWorkerReadOpen = AtomicBoolean(false)
     private val completion = CompletableDeferred<BridgeResult>()
 
     private val daemonEnd = object : DaemonWriteEnd {
@@ -111,14 +119,23 @@ class KernelPipeSupervisor(
         } catch (e: CancellationException) {
             failure = e
             cleanEof = false
+        } catch (e: Lane2WriteTimeoutException) {
+            failure = e
+            cleanEof = false
+            // The worker's own poll must observe the stall and report 408.
+            // Closing the read end here would turn that into EPIPE / 508.
+            keepWorkerReadOpen.set(true)
+            Log.w(TAG, "Lane 2 client stalled: ${e.message}")
         } catch (e: Throwable) {
             failure = e
             cleanEof = false
             Log.w(TAG, "Lane 2 pipe bridge encountered error: ${e.message}")
         } finally {
-            try {
-                TokenPipeHelper.closePipe(workerReadEnd)
-            } catch (_: Exception) {}
+            if (!keepWorkerReadOpen.get()) {
+                try {
+                    TokenPipeHelper.closePipe(workerReadEnd)
+                } catch (_: Exception) {}
+            }
 
             completion.complete(
                 BridgeResult(
@@ -148,39 +165,83 @@ class KernelPipeSupervisor(
         val outFd = clientWriteEnd.fileDescriptor ?: return streamFallbackLoop()
 
         while (!isClosed.get()) {
+            when (pollFd(inFd, OsConstants.POLLIN, -1)) {
+                Lane2Poll.READY -> Unit
+                Lane2Poll.TIMEOUT -> if (isClosed.get()) return false else continue
+                Lane2Poll.CLOSED -> return if (isClosed.get()) false else closeClientAndReportEof()
+            }
+            if (isClosed.get()) return false
+            when (pollFd(outFd, OsConstants.POLLOUT, writeTimeoutMs)) {
+                Lane2Poll.READY -> Unit
+                Lane2Poll.CLOSED -> throw IOException("EPIPE")
+                Lane2Poll.TIMEOUT -> throw Lane2WriteTimeoutException(writeTimeoutMs)
+            }
+            if (isClosed.get()) return false
             val spliced = try {
-                val result = method.invoke(null, inFd, null, outFd, null, SPLICE_BUFFER_BYTES, 0)
+                val result = method.invoke(
+                    null,
+                    inFd,
+                    null,
+                    outFd,
+                    null,
+                    SPLICE_BUFFER_BYTES,
+                    SPLICE_F_NONBLOCK,
+                )
                 (result as? Number)?.toLong() ?: 0L
             } catch (ite: InvocationTargetException) {
                 val target = ite.targetException
                 if (target is ErrnoException) {
-                    if (target.errno == OsConstants.EINTR) {
+                    if (target.errno == OsConstants.EINTR || target.errno == OsConstants.EAGAIN) {
                         continue
                     }
                     if (target.errno == OsConstants.EPIPE || target.errno == OsConstants.EBADF) {
-                        // Client disconnected or pipe closed
-                        return false
+                        throw IOException("EPIPE", target)
                     }
                 }
                 throw target
+            } catch (error: IOException) {
+                throw error
             } catch (_: Throwable) {
-                // JVM test fallback if native Os.splice symbol is absent or inaccessible
+                // JVM test fallback if native Os.splice is absent.
                 return streamFallbackLoop()
             }
 
-            if (spliced == 0L) {
-                // POSIX EOF from worker: close clientWriteEnd so reader sees EOF
-                try {
-                    clientWriteEnd.close()
-                } catch (_: Exception) {}
-                return true
-            }
-            totalBytesTransferred.addAndGet(spliced)
+            if (spliced == 0L) return closeClientAndReportEof()
+            if (spliced > 0L) totalBytesTransferred.addAndGet(spliced)
         }
         return false
     }
 
+    private fun closeClientAndReportEof(): Boolean {
+        try {
+            clientWriteEnd.close()
+        } catch (_: Exception) {}
+        return true
+    }
+
     private fun streamFallbackLoop(): Boolean {
+        val fd = try {
+            val candidate = clientWriteEnd.fileDescriptor
+            if (candidate != null && candidate.valid()) candidate else null
+        } catch (_: Throwable) {
+            null
+        }
+        return if (fd != null) streamPolled(fd) else streamBuffered()
+    }
+
+    private fun streamPolled(outFd: FileDescriptor): Boolean {
+        val input = TokenPipeHelper.openInputStream(workerReadEnd)
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        while (!isClosed.get()) {
+            val read = input.read(buffer)
+            if (read == -1) return closeClientAndReportEof()
+            writeFdFully(outFd, buffer, 0, read, writeTimeoutMs)
+            totalBytesTransferred.addAndGet(read.toLong())
+        }
+        return false
+    }
+
+    private fun streamBuffered(): Boolean {
         return try {
             val input = TokenPipeHelper.openInputStream(workerReadEnd)
             val output = TokenPipeHelper.openOutputStream(clientWriteEnd)
@@ -188,14 +249,12 @@ class KernelPipeSupervisor(
             while (!isClosed.get()) {
                 val read = input.read(buffer)
                 if (read == -1) {
-                    output.flush()
                     try {
                         output.close()
                     } catch (_: Exception) {}
                     return true
                 }
-                output.write(buffer, 0, read)
-                output.flush()
+                writeStreamFully(output, buffer, 0, read, writeTimeoutMs)
                 totalBytesTransferred.addAndGet(read.toLong())
             }
             false
@@ -221,6 +280,7 @@ class KernelPipeSupervisor(
     companion object {
         private const val TAG = "KernelPipeSupervisor"
         private const val SPLICE_BUFFER_BYTES = 64L * 1024L // 64 KB Linux pipe capacity
+        private const val SPLICE_F_NONBLOCK = 2
         private const val STREAM_BUFFER_BYTES = 8 * 1024
 
         /**

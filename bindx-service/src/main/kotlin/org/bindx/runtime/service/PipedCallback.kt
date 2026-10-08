@@ -3,6 +3,8 @@ package org.bindx.runtime.service
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
 import org.bindx.core.GeneratedImage
@@ -10,6 +12,7 @@ import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceStats
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 
@@ -23,8 +26,10 @@ class PipedCallback(
      */
     var workerOwnsPipe: Boolean = false
 
+    private val pipeFailed = AtomicBoolean(false)
+
     private val pipeWriter: TokenPipeWriter? by lazy {
-        tokenPipe?.let { TokenPipeWriter(TokenPipeHelper.openOutputStream(it)) }
+        tokenPipe?.let { TokenPipeHelper.openWriter(it) }
     }
 
     private fun activeWriter(): TokenPipeWriter? = if (workerOwnsPipe) null else pipeWriter
@@ -47,10 +52,16 @@ class PipedCallback(
     }
 
     fun onToken(token: String) {
+        if (pipeFailed.get()) return
         val w = activeWriter() ?: return
         try {
             w.writeRaw(token)
             chunksWritten++
+        } catch (error: Lane2WriteTimeoutException) {
+            if (pipeFailed.compareAndSet(false, true)) {
+                Log.w("InferencePipeline", "TEST_IPC_02_3_WRITE_TIMEOUT")
+                onError(BindXError.ERROR_TIMEOUT, error.message ?: "Lane 2 write timed out")
+            }
         } catch (e: Exception) {
             Log.w("InferencePipeline", "Pipe writeRaw error: ${e.message}")
         }

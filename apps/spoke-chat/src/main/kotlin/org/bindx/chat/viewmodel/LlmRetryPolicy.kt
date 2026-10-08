@@ -46,6 +46,8 @@ object LlmRetryPolicy {
         if (attemptIndex >= MAX_ATTEMPTS) return false
         // Do not retry user cancel
         if (errorCode == 499) return false
+        // A stalled Lane 2 reader would block the worker again.
+        if (errorCode == BindXError.ERROR_TIMEOUT) return false
         // Worker death keeps the daemon binding. The turn card offers a manual Retry.
         if (errorCode == BindXError.ERROR_WORKER_CRASHED) return false
         return true

@@ -11,8 +11,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.bindx.core.BindXError
 import org.bindx.core.IInferenceCallback
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
-import org.bindx.core.TokenPipeWriter
 import org.json.JSONObject
 
 class CloudStreamer(
@@ -24,7 +24,7 @@ class CloudStreamer(
         callback: IInferenceCallback,
         writePipe: ParcelFileDescriptor,
     ) {
-        val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(writePipe))
+        val writer = TokenPipeHelper.openWriter(writePipe)
         val apiKey =
             vault.getApiKey("GEMINI") ?: run {
                 try {
@@ -108,6 +108,14 @@ class CloudStreamer(
                             }
                             durationMs = System.currentTimeMillis() - startTime
                             writer.close()
+                        } catch (e: Lane2WriteTimeoutException) {
+                            try {
+                                writer.close()
+                            } catch (_: Exception) {
+                            }
+                            TokenPipeHelper.closePipe(writePipe)
+                            callback.onError(BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
+                            return@let
                         } catch (e: Exception) {
                             try {
                                 writer.close()

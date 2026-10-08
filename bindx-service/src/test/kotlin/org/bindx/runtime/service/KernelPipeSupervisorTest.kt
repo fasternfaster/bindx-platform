@@ -1,12 +1,14 @@
 package org.bindx.runtime.service
 
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -108,5 +110,27 @@ class KernelPipeSupervisorTest {
         val result = supervisor.awaitCompletion()
         // Bridges terminates after close
         assertTrue(result.totalBytes >= 0)
+    }
+
+    @Test
+    fun stalledClientAbortsTheBridge() = runBlocking {
+        withTimeout(3_000) {
+            val workerPipe = TokenPipeHelper.createPipe()
+            val clientPipe = TokenPipeHelper.createPipe()
+            val supervisor = KernelPipeSupervisor(
+                workerReadEnd = workerPipe[0],
+                clientWriteEnd = clientPipe[1],
+                writeTimeoutMs = 200,
+            )
+            supervisor.start(this)
+            val writer = TokenPipeHelper.openWriter(workerPipe[1], writeTimeoutMs = 200)
+            try {
+                writer.writeRaw(ByteArray(256 * 1024))
+            } catch (_: Lane2WriteTimeoutException) {
+            }
+            val result = supervisor.awaitCompletion()
+            assertFalse(result.isCleanEof)
+            assertTrue(result.error is Lane2WriteTimeoutException)
+        }
     }
 }

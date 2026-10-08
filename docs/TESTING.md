@@ -84,6 +84,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     * `TC-S5-05`: Background clean death (`rebind_attempts=0`).
     * `TC-S5-06`: Low memory notification ID 1001 verified via dumpsys and direct screencap.
   * **Adaptive Micro-Batching:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.AdaptiveTokenMicroBatcherTest` (25ms quiet gap or 4-token burst aggregation).
+  * **Lane 2 stall timeout (JVM):** `:spec:testDebugUnitTest --tests org.bindx.core.Lane2WriteTest` and `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.service.KernelPipeSupervisorTest`. A reader that does not drain fails the write with `ERROR_TIMEOUT` (408). Device stall and mid-turn kill are not part of this run.
 
 #### TC-IPC-003: SharedMemory Zero-Copy Frame Streaming
 * **Target Requirements:** `IPC-03`, `IPC-03.1`, `IPC-03.2`, `IPC-03.3`

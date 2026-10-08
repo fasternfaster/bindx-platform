@@ -8,6 +8,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.engine.OnnxEngine
@@ -50,7 +51,7 @@ internal class WorkerTtsTurn(
                 events.onError(BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
                 return
             }
-            writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(outboundTokenPipe))
+            writer = TokenPipeHelper.openWriter(outboundTokenPipe)
             opened = true
             if (warmModelId != null && warmModelId != modelId) {
                 try {
@@ -115,6 +116,9 @@ internal class WorkerTtsTurn(
                 .put("route", spec.displayName)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
+        } catch (e: Lane2WriteTimeoutException) {
+            Log.w(tag, "TEST_IPC_02_3_WRITE_TIMEOUT")
+            fail(writer, events, BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
         } catch (e: Lane2PipeClosedException) {
             Log.w(tag, "tts lane 2 closed: ${e.message}")
             fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)

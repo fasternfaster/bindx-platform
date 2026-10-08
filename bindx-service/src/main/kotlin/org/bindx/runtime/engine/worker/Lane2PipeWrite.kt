@@ -4,6 +4,7 @@ import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.Log
 import java.io.IOException
+import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeWriter
 
 internal const val LANE2_EPIPE_MESSAGE = "Lane 2 pipe closed (EPIPE)"
@@ -52,11 +53,17 @@ internal fun isLane2ReaderGone(error: IOException): Boolean {
     return false
 }
 
-/** Re-asserts SIGPIPE ignore, then writes. A closed reader throws [Lane2PipeClosedException]. */
+/**
+ * Re-asserts SIGPIPE ignore, then writes.
+ * A closed reader throws [Lane2PipeClosedException].
+ * A reader that stays open but does not drain throws [Lane2WriteTimeoutException].
+ */
 internal fun TokenPipeWriter.writeLane2(text: String) {
     WorkerSignalMask.install()
     try {
         writeRaw(text)
+    } catch (timeout: Lane2WriteTimeoutException) {
+        throw timeout
     } catch (error: IOException) {
         if (isLane2ReaderGone(error)) throw Lane2PipeClosedException(error)
         throw error
