@@ -935,10 +935,8 @@ echo [1/2] Downloading Qwen 2.5 0.5B Instruct via curl...
 if not exist "%~dp0models\qwen2.5-0.5b-instruct-q4_k_m.gguf" (
     curl -L --fail --output "%~dp0models\qwen2.5-0.5b-instruct-q4_k_m.gguf" "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 )
-echo {"id":"qwen2.5-0.5b-instruct-q4_k_m","display_name":"Qwen 2.5 0.5B Instruct","modality":"TEXT_LLM","tier":"NANO","context_window":4096,"engine":"LLAMA_CPP"} > "%~dp0models\qwen2.5-0.5b-instruct-q4_k_m.json"
-echo [2/2] Deploying model and sidecar to /Documents/LLM Models...
+echo [2/2] Deploying model to /Documents/LLM Models...
 call :deploy_file "%~dp0models\qwen2.5-0.5b-instruct-q4_k_m.gguf" "qwen2.5-0.5b-instruct-q4_k_m.gguf"
-call :deploy_file "%~dp0models\qwen2.5-0.5b-instruct-q4_k_m.json" "qwen2.5-0.5b-instruct-q4_k_m.json"
 goto dl_done
 
 :dl_whisper
@@ -959,10 +957,8 @@ echo [1/2] Downloading BK-SDM-Tiny LCM Image Gen via curl...
 if not exist "%~dp0models\bk-sdm-tiny-lcm.safetensors" (
     curl -L --fail --output "%~dp0models\bk-sdm-tiny-lcm.safetensors" "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"
 )
-echo {"id":"bk-sdm-tiny-lcm","display_name":"BK-SDM-Tiny LCM (Image Gen)","modality":"TEXT_TO_IMAGE","tier":"SMALL","context_window":77,"engine":"STABLE_DIFFUSION_CPP"} > "%~dp0models\bk-sdm-tiny-lcm.json"
-echo [2/2] Deploying model and sidecar to /Documents/LLM Models...
+echo [2/2] Deploying model to /Documents/LLM Models...
 call :deploy_file "%~dp0models\bk-sdm-tiny-lcm.safetensors" "bk-sdm-tiny-lcm.safetensors"
-call :deploy_file "%~dp0models\bk-sdm-tiny-lcm.json" "bk-sdm-tiny-lcm.json"
 goto dl_done
 
 :dl_all
