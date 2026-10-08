@@ -18,6 +18,19 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Checkout bindx-open
+        env:
+          BINDX_OPEN_TOKEN: ${{ secrets.BINDX_OPEN_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BINDX_OPEN_TOKEN}" ]; then
+            echo "Missing Actions secret BINDX_OPEN_TOKEN. It needs read access to fasternfaster/bindx-open."
+            exit 1
+          fi
+          git clone --depth 1 --branch master \
+            "https://x-access-token:${BINDX_OPEN_TOKEN}@github.com/fasternfaster/bindx-open.git" \
+            "${GITHUB_WORKSPACE}/../bindx-open"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -39,14 +52,14 @@ jobs:
         run: >
           ./gradlew
           :bindx-service:testDebugUnitTest
-          :samples:spoke-chat:testDebugUnitTest
+          :apps:spoke-chat:testDebugUnitTest
           --stacktrace
 
       - name: Assemble Debug (bindx-service + spoke-chat)
         run: >
           ./gradlew
           :bindx-service:assembleDebug
-          :samples:spoke-chat:assembleDebug
+          :apps:spoke-chat:assembleDebug
           --stacktrace
 
       - name: Stage clearly named APK assets
@@ -55,7 +68,7 @@ jobs:
           mkdir -p release-apks
           cp bindx-service/build/outputs/apk/debug/bindx-service-debug.apk \
             release-apks/bindx-service-daemon-alpha-debug.apk
-          cp samples/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
+          cp apps/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk \
             release-apks/spoke-chat-alpha-debug.apk
           ls -la release-apks/
 
