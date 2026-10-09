@@ -25,8 +25,11 @@ import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
 import org.bindx.chat.routing.ImageGenTurn
 import org.bindx.chat.routing.ModalityIntentRouter
+import org.bindx.chat.ui.components.BubbleTurnTimer
 import org.bindx.chat.ui.components.ImagePanelDetails
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.bubbleTimerMarks
+import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
@@ -82,6 +85,8 @@ class InferenceCoordinator(private val context: Context) {
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
+        // SPOKE-03.3.2: the in-bubble slot starts counting as soon as the turn is waiting.
+        conversationTree.nodes[aiNodeId]?.shiftBubbleTimer(BubbleTurnTimer.beginLoad(startTime))
 
         fun setGenerating(active: Boolean) {
             onGenerationStateChanged(active)
@@ -93,6 +98,7 @@ class InferenceCoordinator(private val context: Context) {
 
         cancelActiveJob()
         setGenerating(true)
+        onDisplayRefresh()
 
         activeJob = scope.launch {
             val aiNode = conversationTree.nodes[aiNodeId] ?: return@launch
@@ -263,6 +269,7 @@ class InferenceCoordinator(private val context: Context) {
                         aiNode.isGenerating = true
                         aiNode.text = msg
                         aiNode.thinkingText = descriptions
+                        aiNode.shiftBubbleTimer(BubbleTurnTimer.beginLoad(System.currentTimeMillis()))
                         onVoiceTranscriptUpdated(msg)
                         onDisplayRefresh()
                         setGenerating(true)
@@ -360,6 +367,12 @@ class InferenceCoordinator(private val context: Context) {
                                             hubParking = next
                                             onHubParkingStatus?.invoke(next)
                                         }
+                                        val marks = BubbleTurnTimer.onHubStatus(
+                                            aiNode.bubbleTimerMarks(),
+                                            event.statusCode,
+                                            System.currentTimeMillis(),
+                                        )
+                                        if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
                                     }
 
                                     is InferenceEvent.DiffusionStep -> {
@@ -428,6 +441,11 @@ class InferenceCoordinator(private val context: Context) {
                                     is InferenceEvent.Token -> {
                                         val token = event.text
                                         markHubGenerating()
+                                        val marks = BubbleTurnTimer.onFirstToken(
+                                            aiNode.bubbleTimerMarks(),
+                                            System.currentTimeMillis(),
+                                        )
+                                        if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
                                         tokenCount++
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                                 // Image turns leave Lane 2 empty; ignore stray bytes.
