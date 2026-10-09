@@ -288,10 +288,9 @@ Inbound token pipe drain asserts completion tokens against actual written `0x01`
 ###### req-spoke-07-8
 Fullscreen preview dialog applies window insets (`navigationBarsPadding()`) ensuring that bottom Save and Copy action buttons remain fully visible and clickable above Android gesture bars and 3-button navigation bars.
 
-### 7.3 Clipboard Cross-App Sharing ([`SPOKE-07.9`](#req-spoke-07-9)) [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-07-9)
+### 7.3 Clipboard Cross-App Sharing ([`SPOKE-07.9`](#req-spoke-07-9)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-9)
 ###### req-spoke-07-9
 *   **Sharing Contract:** Copying an image to the Android clipboard must supply a `FileProvider` content URI with `FLAG_GRANT_READ_URI_PERMISSION` and standard MIME type `image/png`.
-*   *Defect Remediation:* Resolves clipboard paste failures in external third-party applications (messaging apps, notes) by ensuring `ClipData` includes explicit read grants.
 
 ### 7.4 Image-Only Bubble Action Gating ([`SPOKE-07.10`](#req-spoke-07-10)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-10)
 ###### req-spoke-07-10
