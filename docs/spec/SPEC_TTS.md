@@ -6,10 +6,10 @@ The BindX Text-to-Speech (TTS) pipeline transforms conversational markdown and L
 
 As multimodal runtimes scale across text, vision, audio, and diffusion, the speech synthesis domain is formally decoupled into this dedicated specification to govern:
 1. **Neural Speech Synthesis Runtime (`ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)):** On-device Piper ONNX inference, warm session management, Lane 2 POSIX pipe streaming, and raw PCM audio production.
-2. **Streaming Memory Budget & Scheduling (`ENG-07.4`):** Dynamic proportional headroom calculations balancing concurrent LLM token generation with mid-generation sentence synthesis.
+2. **Streaming Memory Budget & Scheduling (`ENG-07.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)):** Dynamic proportional headroom calculations balancing concurrent LLM token generation with mid-generation sentence synthesis.
 3. **Deterministic Engine Invariants (`TTS-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01)):** Hardcoded tokenization safeguards that protect phonological integrity and prevent catastrophic pronunciation bugs.
 4. **Contextual Pronunciation User Preferences (`TTS-02` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02)):** Configurable settings flags that tailor speech output to distinct listener contexts (e.g. casual audio-reader, gaming chat, code auditing, or screen-reader accessibility).
-5. **Spoke Playback & Fallback Orchestration (`SPOKE-04`):** Inter-sentence prosodic pacing, intra-sentence mixed script segmentation, and hardware AEC full-duplex VoIP barge-in playback.
+5. **Spoke Playback & Fallback Orchestration (`SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)):** Inter-sentence prosodic pacing, intra-sentence mixed script segmentation, and hardware AEC full-duplex VoIP barge-in playback.
 
 ```
 Raw Response Tokens (TEXT_LLM / Markdown)
@@ -61,6 +61,7 @@ Raw Response Tokens (TEXT_LLM / Markdown)
 ---
 
 ## 2. Neural Speech Synthesis Core Runtime (`ENG-06`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)
 
 Offline neural speech synthesis in BindX operates as a pure transform engine ($\text{Text in} \rightarrow \text{PCM out}$) utilizing Piper ONNX models:
 
@@ -69,14 +70,15 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 *   **Audit Audio Hints (`ENG-06.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-3) Saves audit audio under `tts_audio/`. In the target architecture, audio file URIs and byte counts are stored as structured columns on the Room `InferenceAuditLog` entity (`audioUri`, `audioBytes`) rather than parsed from bracketed text strings in the conversational response transcript.
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) Remaining burn-down (typed `audioUri`/`audioBytes` columns replacing `[WAV Audio: N bytes, file: ...]` audit text, pending phone re-check) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-02).
 *   **Multi-Language Neural TTS & Script Model/Dictionary Support (`ENG-06.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-06-4) Extends on-device neural speech synthesis beyond English by supporting modular multi-language G2P dictionaries and language-specific Piper models/phoneme maps (e.g., Russian Cyrillic, CJK, Arabic). Enables dynamic dictionary switching or multi-model runtime dispatching so non-Latin scripts synthesize through local neural ONNX models without degrading to platform `TextToSpeech` fallback.
-*   **Permission revoke / re-ask (`SEC-07`):** Switching from platform TTS onto a BindX Piper voice uses the SDK ask-again / had-granted-then-revoked path; apps degrade via the regular SDK callback only. See [`SPEC_SEC.md`](SPEC_SEC.md#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
+*   **Permission revoke / re-ask (`SEC-07` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)):** Switching from platform TTS onto a BindX Piper voice uses the SDK ask-again / had-granted-then-revoked path; apps degrade via the regular SDK callback only. See [`SPEC_SEC.md`](SPEC_SEC.md#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
 *   **Markdown Table Text Speech Synthesis Support (`ENG-06.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-5) Preserves text within markdown table rows during speech synthesis preprocessing. Replaces pipe delimiters with prosodic pause separators (commas and sentence periods) rather than discarding the table lines, preventing tabular information from being silently omitted.
 *   **Alphanumeric Acronym & IP Address Normalization (`ENG-06.6`):** [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-eng-06-6) Extends `EnglishG2P` acronym evaluation to recognize alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) and spell them letter-by-letter without hardcoded dictionary entries. Injects comma/pause prosody tokens between IPv4 address octets to produce natural spoken cadence instead of continuous monotone digit slurring. Phone 2026-10-08, Piper read-aloud of the second line `192.168.1.1` was completely garbled (`SPOKE-04.8`). The string normalizer tests for that address are still the expected octet wording.
-*   **Sidecar Deserialization Requirement (`AST-02.2.1`):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
+*   **Sidecar Deserialization Requirement (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 
 ---
 
 ## 3. Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
 
 ```
 LLM tokens (hub TEXT_LLM)
@@ -139,6 +141,7 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 ---
 
 ## 4. Deterministic Engine Invariants & Hardcoded Safeguards (`TTS-01`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01)
 
 Handling non-dictionary tokens (Out-of-Vocabulary / OOV words) requires a clean separation between **deterministic engine safeguards** (which prevent nonsensical pronunciation bugs) and **contextual user preferences** (which depend on whether the listener is an audio-reader user, a gamer, or a programmer debugging code).
 
@@ -174,6 +177,7 @@ These rules protect basic linguistic integrity and prevent catastrophic misinter
 ---
 
 ## 5. Configurable Pronunciation Rules & User Settings Flags (`TTS-02`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02)
 
 Different listening contexts require different handling. These rules are exposed as user preferences or preset profiles (e.g., *Casual Audio*, *Screen Reader / Accessibility*, *Developer / Technical*) in the Spoke and Manager runtime settings.
 
@@ -238,16 +242,17 @@ To simplify user configuration, the platform groups individual flags into 3 cano
 ---
 
 ## 6. Spoke Playback Orchestration, Segmentation & Pacing (`SPOKE-04`)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)
 
 Speech output rendered by Spoke applications interacts tightly with conversational UI and VoIP audio streams:
 
-*   **Streaming Synthesis Fallback Synchronization (`SPOKE-04.1`):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
+*   **Streaming Synthesis Fallback Synchronization (`SPOKE-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1)):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
     *   *Natural Inter-Sentence Pacing:* Between consecutive spoken sentence items, `TtsPlayback` inserts a 250–350ms silence pause before dispatching the next `MediaPlayer` playback or platform speech utterance, preventing rushed, unnatural pacing.
-*   **Intra-Sentence Mixed Script Segmentation (`SPOKE-04.5`):** Segments mixed-language sentences at script boundaries (e.g., Russian Cyrillic words within Latin English sentences) into script-homogeneous fragments via `SpeechTextSanitizer.segmentByScript` and `splitSentencesAndScripts`. Latin spans stream through Piper neural TTS while Cyrillic/non-Latin spans route directly to platform `TextToSpeech` with auto-detected locale (`Locale("ru")`, etc.) without skipping words, preserving natural 300ms inter-sentence pacing.
-*   **Speech Sanitization, Normalization & Pacing (`SPOKE-04.6`):** `EnglishG2P` resolves English compound terms (e.g. `spacetime` -> `space-time`, `wormhole`, `timescale`) via recursive subword decomposition without hardcoded UI dictionaries. `SpeechTextSanitizer` expands decimals (e.g. `5.3` -> "five point three"), large numbers with commas or trailing zeros (e.g. `100,000,000,000,000` -> "one hundred trillion"), scientific notation with positive/negative exponents and ASCII/LaTeX multiplication (e.g. `5.3 x10^22` -> "five point three times ten to the twenty-two", `$10^{-35}$` / `10⁻³⁵` -> "ten to the negative thirty-five"), and Unicode superscripts (`⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻`). `TtsPlayback` inserts a natural 300ms pause (`INTER_SENTENCE_PAUSE_MS = 300L`) between consecutive sentence chunks and treats linebreaks as pause boundaries.
-*   **Markdown Table Row-by-Row Speech Formatting (`SPOKE-04.7`):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
-*   **Alphanumeric Acronym & IP Address Speech Normalization (`SPOKE-04.8`):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with comma pauses between octets (e.g., `"one nine two, dot one six eight, dot one, dot one."` - `Option A`) to eliminate monotone slurring.
-*   **Spoke Regenerate Active TTS Immediate Cancellation (`SPOKE-04.9`):** Immediately halts active TTS playback and purges in-flight synthesized sentence chunks via `audioAssistant.stopPlayback()` whenever turn regeneration is initiated or a new turn is submitted in Spoke Chat.
+*   **Intra-Sentence Mixed Script Segmentation (`SPOKE-04.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-5)):** Segments mixed-language sentences at script boundaries (e.g., Russian Cyrillic words within Latin English sentences) into script-homogeneous fragments via `SpeechTextSanitizer.segmentByScript` and `splitSentencesAndScripts`. Latin spans stream through Piper neural TTS while Cyrillic/non-Latin spans route directly to platform `TextToSpeech` with auto-detected locale (`Locale("ru")`, etc.) without skipping words, preserving natural 300ms inter-sentence pacing.
+*   **Speech Sanitization, Normalization & Pacing (`SPOKE-04.6` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-6)):** `EnglishG2P` resolves English compound terms (e.g. `spacetime` -> `space-time`, `wormhole`, `timescale`) via recursive subword decomposition without hardcoded UI dictionaries. `SpeechTextSanitizer` expands decimals (e.g. `5.3` -> "five point three"), large numbers with commas or trailing zeros (e.g. `100,000,000,000,000` -> "one hundred trillion"), scientific notation with positive/negative exponents and ASCII/LaTeX multiplication (e.g. `5.3 x10^22` -> "five point three times ten to the twenty-two", `$10^{-35}$` / `10⁻³⁵` -> "ten to the negative thirty-five"), and Unicode superscripts (`⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻`). `TtsPlayback` inserts a natural 300ms pause (`INTER_SENTENCE_PAUSE_MS = 300L`) between consecutive sentence chunks and treats linebreaks as pause boundaries.
+*   **Markdown Table Row-by-Row Speech Formatting (`SPOKE-04.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-7)):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
+*   **Alphanumeric Acronym & IP Address Speech Normalization (`SPOKE-04.8` [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-04-8)):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with comma pauses between octets (e.g., `"one nine two, dot one six eight, dot one, dot one."` - `Option A`) to eliminate monotone slurring.
+*   **Spoke Regenerate Active TTS Immediate Cancellation (`SPOKE-04.9` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-9)):** Immediately halts active TTS playback and purges in-flight synthesized sentence chunks via `audioAssistant.stopPlayback()` whenever turn regeneration is initiated or a new turn is submitted in Spoke Chat.
 
 ---
 

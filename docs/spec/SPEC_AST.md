@@ -30,6 +30,7 @@ flowchart LR
     *   **Persistence:** Read permissions (`FLAG_GRANT_READ_URI_PERMISSION`) persist permanently across device reboots via `ContentResolver.takePersistableUriPermission()`.
 
 ### 1.2 Discovery, Catalog Rescanning & Deletion (`AST-01.2`, `AST-01.3`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3)
 *   **Concurrent Multi-Tier Scanning (`AST-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-2) The catalog scanner traverses internal and external directories concurrently, aggregating disk metrics (e.g., `"1 active • 3 models (705 MB)"`) and surfacing 1-tap **Add Model Folder** and **Rescan** actions.
 *   **Symmetric Deletion Management (`AST-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3) Users can view disk footprints and delete model assets with confirmation modals in both `bindx-service` (Runtime Settings) and `bindx-ui` (Manager).
 
@@ -171,6 +172,7 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 *   **Manual Download Links:** Direct download URLs and manual setup instructions are maintained in [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
 
 ### 3.2 Acquisition Pipelines (`AST-03.2`, `AST-03.3`, `AST-03.4`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4)
 *   **Automated ADB Starter Ingestion (`install-and-run.bat`) (`AST-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) Option `[15]` downloads verified starter weight files via `curl` and pushes those files to app storage. The script is a developer convenience and does not write BindX metadata JSON. End users place files in a SAF folder themselves. Option `[14]` scans PC LM Studio paths (`~/.lmstudio/models/` or `C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
 *   **In-App Manager (`bindx-ui`) (`AST-03.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) 1-tap download cards for starter models, live Hugging Face marketplace browser, and background download progress notifications (`FOREGROUND_SERVICE_DATA_SYNC`).
 *   **Folder-Organized Companion Isolation (`AST-03.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4) When downloading models with companion artifacts (multimodal projectors `mmproj*.gguf`, speculative draft models `mtp*.gguf`, Piper `.onnx.json` configs, or multi-shard STT/vision components), the acquisition engine must isolate the bundle into a dedicated model subdirectory (e.g., `models/<model-id>/` or `models/<family-scale>/`) to guarantee unambiguous auto-pairing and prevent filename collisions or combinatorial pollution.
@@ -206,6 +208,7 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
 
 ### 4.2 Cross-App Recipe Fulfillment (`AST-04.2`, `AST-04.3`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-3)
 *   **Case A: Manager Installed (Direct Intent) (`AST-04.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2)):** Spoke dispatches `org.bindx.manager.action.FULFILL_RECIPE` via `activityResultLauncher`. BindX Manager surfaces the fulfillment bottom sheet, executes model download, and returns `RESULT_OK`:
     ```kotlin
     val intent = Intent("org.bindx.manager.action.FULFILL_RECIPE").apply {
@@ -283,6 +286,7 @@ Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local
 ## 6. System Prompt Override Governance (`AST-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
 
 ### 6.1 Hierarchical Precedence Layering (`AST-06.1`)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1)
 System instructions and inference knobs resolve through a unified 4-tier cascading hierarchy:
 
 $$\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$$
@@ -299,7 +303,7 @@ flowchart TD
 
 *   **Unified Cascading Invariant:** Prompt templates and generation dials follow the identical resolution engine: Engine Default $\rightarrow$ Model Default $\rightarrow$ App Request $\rightarrow$ User Hub Override.
 *   **Hub Override & Important! Final-Say:** The Hub-level override (with the **Important!** lock in BindX Manager Model Tuning) represents the user/device administrator's definitive authority:
-    *   **Generation Dials (`ENG-05.2.3`, `IPC-01.1.1`):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
+    *   **Generation Dials (`ENG-05.2.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-3), `IPC-01.1.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
     *   **System Instructions (`AST-06.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1) If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
@@ -310,6 +314,7 @@ In interactive full-duplex voice sessions, `VOICE_MODE_SYSTEM_HINT` is appended 
 ---
 
 ## 7. Central Metrics, Community Insights & Model Recommendation Service (`AST-07`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07)
 
 ### 7.1 Central Community Insights & Predictive Performance Engine (`AST-07.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-1)
 Aggregates anonymized, opt-in telemetry (`SEC-06`) delivered via BindX Model Manager to drive high-utility intelligence back to the user:

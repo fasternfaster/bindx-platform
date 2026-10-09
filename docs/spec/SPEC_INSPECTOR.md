@@ -46,6 +46,7 @@ flowchart TD
 ---
 
 ## 2. Level 1: App Sessions & Permission Visibility (`SPOKE-03.1`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1)
 
 The top-level inspector view aggregates activity across all client applications bound to the platform daemon:
 
@@ -55,6 +56,7 @@ The top-level inspector view aggregates activity across all client applications 
 ---
 
 ## 3. Level 2: Session Browser & Hierarchical Navigation (`SPOKE-03.1.1`, `SPOKE-03.1.2`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-2)
 
 Drilling into an application opens the session browser, organizing execution history by conversation threads:
 
@@ -64,11 +66,12 @@ Drilling into an application opens the session browser, organizing execution his
 ---
 
 ## 4. Level 3: Turn Audit Transcript Spine & Filter Chips (`SPOKE-03.2`, `SPOKE-03.2.1`, `SPOKE-03.2.2`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-2)
 
 The deepest inspection level displays full multi-modal conversation turns:
 
 *   **Primary Spine (`SPOKE-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2) `TEXT_LLM` bubbles form the transcript spine. Consecutive TTS audio chunks attach directly to the related assistant bubble (`sessionId`); STT attaches as preceding voice metadata on user turns.
-*   **Transcript chrome docking (Sprint 9 / `SPOKE-03.1.2`):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download (`SPOKE-03.9`).
+*   **Transcript chrome docking (Sprint 9 / `SPOKE-03.1.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-1-2)):** Fixed header (← session title · msg count · copy · delete · filters drawer). Only the turns `LazyColumn` scrolls; ≤1 bubble surface nesting. Fixed dock holds turn metrics / delete for the focused turn. Image media row keeps chevron / Info / copy / download (`SPOKE-03.9`).
 *   **Layer Filters (drawer, not horizontal chip strip):** Filters that do not fit the header move into a compact drawer, including **Fmt/Raw** (`SPOKE-03.2.6` docking).
     *   **Think (`#FFD54F`):** Toggles visibility of native `<think>` reasoning traces.
     *   **System (`#80D8FF`):** Toggles system instructions. Consecutive identical system prompts within a session are deduplicated (`SPOKE-03.2.1`).
@@ -80,6 +83,7 @@ The deepest inspection level displays full multi-modal conversation turns:
 ---
 
 ## 5. Transcript Typography, Markdown & Disclosure Components (`SPOKE-03.2.3` - `SPOKE-03.2.6`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-2-6)
 
 Visual parity between Spoke Chat and the Inspector guarantees that audited output represents exact user experience:
 
@@ -91,6 +95,7 @@ Visual parity between Spoke Chat and the Inspector guarantees that audited outpu
 ---
 
 ## 6. Latency Telemetry, TTFT & Performance Profiling (`SPOKE-03.3`, `SPOKE-03.3.1`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-3-1)
 
 Accurate performance metrics require isolating model loading from active generation:
 
@@ -99,11 +104,12 @@ Accurate performance metrics require isolating model loading from active generat
     *   **Bubble Latency Presentation:** Inspector and Spoke bubbles render separate cold-load duration (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`) whenever `loadDurationMs > 0`.
 *   **Responsive Performance Stats Layout (`SPOKE-03.3.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-3-1) Refactors inspector performance statistics (load duration, generation latency, tokens per second, prompt and completion token counts) into a responsive, wrapped or stacked 2-row layout that fits cleanly on mobile screens without truncation or horizontal clipping.
 *   **Live load-then-generate timer (`SPOKE-03.3.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-03-3-2) The in-bubble loading row (the slot that shows the loading performance indicator while the assistant text is still empty) starts a running timer as soon as the turn is waiting on the model. While Hub phase is loading weights, compiling shaders, or warming up, that timer is the load timer. On `STATUS_GENERATING` or the first token, the same slot switches to a generating timer and keeps counting until generation finishes. The completed `Load:` / `Gen:` line (`SPOKE-03.3`) still appears after the turn. The parking strip (`ENG-02.8`) stays the modality icon and is not this timer.
-*   **Room Time-Series Performance Graphs (`SPOKE-08.1`, `ENG-13`):** Persists historical `ModelPerfSample` records in Room storage for interactive latency and tok/s trend analytics in BindX Manager and Inspector.
+*   **Room Time-Series Performance Graphs (`SPOKE-08.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1), `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13)):** Persists historical `ModelPerfSample` records in Room storage for interactive latency and tok/s trend analytics in BindX Manager and Inspector.
 
 ---
 
 ## 7. Transcript Selection, Speaker Attribution & Audio Replay (`SPOKE-03.4`, `SPOKE-03.4.1`, `SPOKE-03.5`, `SPOKE-03.6`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-4-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-5) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-6)
 
 Audited transcripts support deep text selection, attribution, and audio playback:
 
@@ -116,6 +122,7 @@ Audited transcripts support deep text selection, attribution, and audio playback
 ---
 
 ## 8. Image Generation Parameter Disclosure & Attachment Previews (`SPOKE-03.8`, `SPOKE-03.9`, `SPOKE-08.2`, `SPOKE-08.2.1`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2-1)
 
 Inspection of visual modalities requires transparency into applied diffusion parameters and input images:
 
@@ -127,6 +134,7 @@ Inspection of visual modalities requires transparency into applied diffusion par
 ---
 
 ## 9. Data Ownership, Audit Logging & Retention Lifecycle (`SPOKE-08.1`, `SPOKE-08.2`, `SEC-01`, `ENG-06.3`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-3)
 
 ### 9.1 Data Partitioning & Ownership Boundaries
 

@@ -92,6 +92,7 @@ During multi-step QNN DDIM sampling, the Hub streams incremental **progress** an
 *   **Image Model Capability Label Honesty (`ENG-05.2.2.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-2-1) Even when acceleration cards are suppressed, model-list / catalog target chips must not report a false `CPU` label for NPU-dedicated diffusion graphs (e.g. Stable Diffusion 1.5 after cache clear, before first run). Show `NPU` (or an explicit Not applicable / NPU-only state). CPU and GPU are not selectable execution paths for these graphs. `HardwareAssetMatrix` reports `🟢 NPU-only (HTP)` for image modalities and the compact target chip renders `🟢 NPU`.
 
 ### 2.5 SDK & AIDL Diffusion Parameter Exposure (`ENG-05.2.3`, `IPC-01.1.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-3)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
 *   **Envelope Decoupling:** Spoke apps pass generation knobs on a thin `InferenceRequest` envelope using nested parcelable bags: `ImageGenerationParams` and `TextGenerationParams`.
 *   **ImageGenerationParams Fields:**
     *   `steps` (Int, default 0 = use Hub default).
@@ -132,11 +133,13 @@ Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality r
 ---
 
 ## 3. Additive Memory Residency & Stage Unload Discipline (`ENG-07.1`, `ENG-07.2`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2)
 
 ### 3.1 2.5 GB Mobile RAM Ceiling (`ENG-07.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-1)
 On baseline mobile profiles, peak daemon + worker RSS must never exceed **2.5 GB**, preventing Android Low Memory Killer (LMK) aborts.
 
 ### 3.2 Dynamic Headroom Governor & Pre-Flight Queries (`ENG-07.2`, `ENG-07.2.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-2-1)
 Prior to launching image diffusion, the daemon evaluates dynamic system headroom:
 $$\text{TargetHeadroom} = \max(\text{TotalMem} \times 0.20, \; 600\text{ MB})$$
 $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
@@ -155,6 +158,7 @@ Peak RSS remains strictly below 2.5 GB even on 8 GB devices. (SDXS utilizes TAES
 ---
 
 ## 4. Image Engine Router & Multiphase Runtime Evolution (`ENG-05.4`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4)
 
 ```mermaid
 flowchart TD
@@ -166,37 +170,39 @@ flowchart TD
 
 ### 4.1 Phase 1 Library: `stable-diffusion.cpp` (`ENG-05.4.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-4-2)
 *   **Adreno OpenCL Hardware Acceleration:** Cross-compiled for `arm64-v8a` with Android NDK, OpenCL enabled (`SD_OPENCL=ON`), and strict 16 KB page alignment (`ENG-08`).
-*   **Vulkan Bypass on Adreno 830 (`INFRA-10`):** Native Vulkan backend is explicitly bypassed on Qualcomm Snapdragon 8 Elite / Adreno 830 due to proprietary driver shader compiler bugs. Native `libbindx_sd.so` build remains opt-in via `-Pbindx.buildSd=false` per `INFRA-10`.
+*   **Vulkan Bypass on Adreno 830 (`INFRA-10` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10)):** Native Vulkan backend is explicitly bypassed on Qualcomm Snapdragon 8 Elite / Adreno 830 due to proprietary driver shader compiler bugs. Native `libbindx_sd.so` build remains opt-in via `-Pbindx.buildSd=false` per `INFRA-10`.
 *   **Model Compatibility:** Executes standard unpruned Stable Diffusion 1.5, 2.1, and SDXL checkpoints. Rejects pruned graphs such as SDXS.
 
 ### 4.2 Phase 2 Library: ORT-QNN EP on Hexagon HTP (`ENG-05.4.1`, `ENG-05.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-1)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-6)
 *   **ONNX Runtime QNN Execution Provider:** Runs pruned W8A16 models on Qualcomm Hexagon NPU (IMG-11).
-*   **Fixed ONNX Graph Profiles (`ENG-05.6`):** Static profile calibrated for 512×512 resolution, batch size 1, sequence length 77. Compiled specifically for Hexagon v79 (`libQnnHtpV79Skel.so`). Compilations read local models without network permissions (`SEC-01`).
+*   **Fixed ONNX Graph Profiles (`ENG-05.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-6)):** Static profile calibrated for 512×512 resolution, batch size 1, sequence length 77. Compiled specifically for Hexagon v79 (`libQnnHtpV79Skel.so`). Compilations read local models without network permissions (`SEC-01`).
 
 ### 4.3 Phase 3 Library: ExecuTorch Qualcomm Backend (`ENG-05.4.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-3)
 Direct PyTorch execution via `torch.export` targeted to Qualcomm NPU backend, eliminating intermediate ONNX conversion steps. Scheduled after Phase 2 benchmarks are completed.
 
 ### 4.4 Image Checkpoint Roster & Conditioning Roadmap (`ENG-05.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7)
 Diffusion models exceed 1 GB and are excluded from the curated starter suite (`AST-03`). Detailed roadmap:
-*   **Phase 1 Checkpoints (`ENG-05.7.1`):**
+*   **Phase 1 Checkpoints (`ENG-05.7.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-1)):**
     *   **SD-Turbo (`stabilityai/sd-turbo` - IMG-04):** 1 step, 512×512, planning RSS ~1.5 GB. MVP model.
     *   **DreamShaper 8 + LCM-LoRA (IMG-06):** 4–6 steps, planning RSS ~1.8 GB.
     *   **Realistic Vision v5.1 + LCM-LoRA (IMG-06):** 4–6 steps, photorealistic styling.
     *   **SDXL-Lightning (IMG-09):** 4 steps, 768/1024 resolution. Blocked on 2.5 GB ceiling (requires 3.8–4.2 GB flagship RAM exception).
-*   **Phase 2 Checkpoints (`ENG-05.7.2`):**
+*   **Phase 2 Checkpoints (`ENG-05.7.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-2)):**
     *   **SDXS-512-DreamShaper (IMG-15):** Pruned graph, 1 step, ~1.1 GB RSS, TAESD decoder.
     *   **SnapFusion / BK-SDM-v1.5 (IMG-16):** 8–20 steps, ~0.9–1.2 GB RSS.
     *   **Qualcomm AI Hub SD 1.5 (IMG-17):** HTP context binary, 20 steps (or 4 with LCM), ~1.6 GB RSS.
     *   **W8A16 SD-Turbo (IMG-18):** Pruned NPU context binary, ~1.3 GB RSS.
-*   **Phase 3 Checkpoints (`ENG-05.7.3`):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).
-*   **Conditioning & Image-to-Image (`ENG-05.3`, `ENG-05.7.4`):**
-    *   **LoRA Loading (`ENG-05.7.4` / IMG-05):** Dynamic LoRA adapter merging on loaded SD graphs.
-    *   **Image-to-Image (`ENG-05.3` / IMG-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
-    *   **Inpainting (`ENG-05.7.4` / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
+*   **Phase 3 Checkpoints (`ENG-05.7.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-3)):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).
+*   **Conditioning & Image-to-Image (`ENG-05.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3), `ENG-05.7.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4)):**
+    *   **LoRA Loading (`ENG-05.7.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4) / IMG-05):** Dynamic LoRA adapter merging on loaded SD graphs.
+    *   **Image-to-Image (`ENG-05.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3) / IMG-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
+    *   **Inpainting (`ENG-05.7.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4) / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
 
 ---
 
 ## 5. Spoke Chat Generation Controls & Intent Architecture (`SPOKE-07.3`, `SPOKE-07.4`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-4)
 
 ### 5.1 Slash Commands & Inline Flags (`SPOKE-07.3`, `SPOKE-07.3.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3)
 *   **Slash Command Triggers:** Spoke Chat composer supports `/image <prompt>` and `/draw <prompt>`, routing execution directly to `Modality.TEXT_TO_IMAGE`.
@@ -223,6 +229,7 @@ Spoke Chat dispatches the decomposed parameters directly to `InferenceRequest`.
 ---
 
 ## 6. Generation Execution, Timeout & Error Resilience (`SPOKE-07.5`, `SPOKE-07.6`, `SPOKE-07.11`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-5) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-6) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-11)
 
 ### 6.1 Timeout Ceiling & Zero Blind Retries (`SPOKE-07.5`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-5)
 *   **60-Second Client Timeout:** Spoke Chat enforces a 60-second timeout for `TEXT_TO_IMAGE` turns, accommodating multi-step NPU diffusion while preventing infinite hangs. Override (Lev 2026-10-08, `SPOKE-01.8`): diffusion progress or a worker heartbeat means the worker is alive, and the turn outruns this 60s ceiling. The ceiling remains only as a hang check after that liveness goes stale.
@@ -238,6 +245,7 @@ Inbound token pipe drain asserts completion tokens against actual written `0x01`
 ---
 
 ## 7. Interactive Viewer, Storage, Clipboard & Bubble Gating (`SPOKE-07.7`..`SPOKE-07.10`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-7) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-10)
 
 ### 7.1 Interactive Image Viewer & Generation Metrics (`SPOKE-07.7`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-7)
 *   **Preview Card Specs:** Chat bubbles display formatted specifications: dimensions, size (`%d×%d PNG • %d KB`), and generation duration (`⏱️ %.1fs`).
@@ -254,8 +262,9 @@ Fullscreen preview dialog applies window insets (`navigationBarsPadding()`) ensu
 Assistant turn action bars inspect message content: on image-only bubbles, **Speak** and **Replay** audio action buttons are hidden, while **Copy** and **Retry** buttons remain accessible.
 
 ### 7.5 Inspector Parameter Disclosure & Image Details Chevron (`SPOKE-03.8`, `SPOKE-03.9`)
-*   **Applied Diffusion Settings Disclosure (`SPOKE-03.8`):** For `TEXT_TO_IMAGE` turns, the Conversation Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (512×512), reflecting post-Hub governance values.
-*   **Image Panel Details Chevron (`SPOKE-03.9`):** Generated image cards in Spoke Chat and Inspector expose a collapsible details chevron displaying applied diffusion parameters without cluttering primary chat bubbles.
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9)
+*   **Applied Diffusion Settings Disclosure (`SPOKE-03.8` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-8)):** For `TEXT_TO_IMAGE` turns, the Conversation Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (512×512), reflecting post-Hub governance values.
+*   **Image Panel Details Chevron (`SPOKE-03.9` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03-9)):** Generated image cards in Spoke Chat and Inspector expose a collapsible details chevron displaying applied diffusion parameters without cluttering primary chat bubbles.
 
 ---
 

@@ -94,6 +94,7 @@ Cloud fallback inference is completely physically isolated from the runtime daem
 ---
 
 ## 7. SDK-Owned Permission Revoke & Re-Ask Across Modalities (`SEC-07`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)
 
 Permission revoke handling for **every modality** lives in the BindX client SDK (`:hub-client-sdk` / `BindXClient`). Spoke apps must not reimplement revoke detection, re-ask popups, or `hadGrantedThenRevoked` tracking.
 
@@ -107,7 +108,7 @@ Permission revoke handling for **every modality** lives in the BindX client SDK 
 ### 7.2 Grant / Revoke Distinctions (All Modalities)
 Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IMAGE`, `VISION`, and `SYSTEM_1`, covering both:
 *   **OS runtime permissions** required by that modality's client path (e.g. `RECORD_AUDIO` for BindX STT / duplex voice, `CAMERA` for vision capture).
-*   **BindX Hub modality consent** (`SEC-03`) for that package.
+*   **BindX Hub modality consent** (`SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03)) for that package.
 
 | Situation | Who owns UX | Required behavior |
 | :--- | :--- | :--- |
@@ -134,7 +135,7 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 
 ### 7.6 Implementation Notes / Sprint Hook
 *   **TODO / future sprint item:** Implement `SEC-07` in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track under `TODO.md` Group 0 / next SDK hardening sprint; do not leave revoke UX in spoke-only code.
-*   Hub-side record deletion and `ERROR_UNAUTHORIZED` remain `SEC-03`; this requirement is the **client SDK** half of the same revoke story.
+*   Hub-side record deletion and `ERROR_UNAUTHORIZED` remain `SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03); this requirement is the **client SDK** half of the same revoke story.
 
 ---
 

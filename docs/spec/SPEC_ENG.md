@@ -1,11 +1,12 @@
 # Specification: Native Engine, Lifecycle & Hardware Architecture (`ENG`)
 
 ## 1. Engine Decoupling & Hardware Acceleration Backends (`ENG-01`, `ENG-02`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02)
 BindX decouples native inference runtimes across common contracts defined in `:bindx-common` (`InferenceEngine`, `EngineConfig`, `AccelerationPreference`, `HardwareAssetMatrix`):
 
 *   **Direct Virtual Memory Mapping (`ENG-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction. Descriptors provided via Storage Access Framework (SAF) trees backed by cloud storage (Google Drive/OneDrive) or non-seekable FUSE filesystems do not support POSIX `mmap(MAP_PRIVATE)`, throwing kernel `ENODEV` or `EACCES` faults. `SafModelLoader` applies a 4 KB header pre-flight probe (`AST-01.6`) to validate memory mapping compatibility before catalog registration.
 *   **llama.cpp Runtime (`ENG-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-2) Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines. Respects `InferenceRequest.applyChatTemplate`: when true, applies embedded GGUF Jinja chat template if present, or canonical architectural fallbacks (Gemma 4 `<|turn>`, Gemma 1/2 `<start_of_turn>`, Llama 3 `<|start_header_id|>`, or ChatML `<|im_start|>`) resolved deterministically from the model's vocabulary; when false, passes raw prompt untouched for code infilling and raw text completion. A non-empty system prompt passed as one string is prefixed `System: ` and a blank line, unless the prompt already starts with `System: `. Llama reads a system role only from that prefix.
-*   **Submodule Governance & CI/CD Regression Gate (`INFRA-04`):** Upstream native submodules (`llama.cpp`, `stable-diffusion.cpp`) are strictly pinned to commits verified on physical hardware. Periodic dependency upgrades are explicitly deferred until automated CI/CD build matrices and emulator/device regression suites are in place to validate native ABI, shader compilation, and memory alignment stability before bumping pointers.
+*   **Submodule Governance & CI/CD Regression Gate (`INFRA-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04)):** Upstream native submodules (`llama.cpp`, `stable-diffusion.cpp`) are strictly pinned to commits verified on physical hardware. Periodic dependency upgrades are explicitly deferred until automated CI/CD build matrices and emulator/device regression suites are in place to validate native ABI, shader compilation, and memory alignment stability before bumping pointers.
 *   **LiteRT Engine (`ENG-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1) Google LiteRT-LM runtime isolated in `:engine-litert` (preventing experimental Kotlin 2.3 metadata leakage into the base app). Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`. A text request that carries a Lane 3 frame JPEG-encodes that frame and sends it as `Content.ImageBytes` with the text. The engine is created with `visionBackend` set to the same backend as the text model, so the vision encoder inside the `.litertlm` is initialized. Verified on device (Snapdragon 8 Elite / Adreno 830 GPU) with `gemma-4-E2B-it.litertlm` answering visual text prompt with attached Lane 3 frame (`TEST_LITERT_IMAGE_BYTES`). The system text is the conversation's system instruction, not a `System: ` prefix. Each call asks for thinking. The thought channel is written inside `<think>` tags, and an empty thought channel adds no tags. If thinking cannot be enabled, that call opens the conversation without it.
 *   **LiteRT-LM GPU-to-CPU fallback investigation (`ENG-02.1.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-1) Diagnostic follow-on only. A thrown GPU or NPU delegate now recycles the worker (`ENG-15.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)) and does not load CPU in that turn. On device, capture the `HARDWARE_DELEGATE_FAULT` Adreno OpenCL initialize trace and compare it with a known-good baseline. A RAM affordance skip still selects CPU.
 *   **LiteRT accelerator affordance (`ENG-02.1.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-02-1-2) The file-size CPU force is retired. GPU and NPU are attempted only when `MemoryInfo.lowMemory` is false and `availMem >= fileSizeBytes + 900 MiB` (`900 × 1024 × 1024` = 943,718,400). `CPU_ONLY` still skips both. A thrown GPU or NPU `initialize()` closes that `Engine`, recycles `:inference_worker`, and fails the turn (`ENG-15.4`). CPU is not loaded in that same turn. A RAM affordance skip still continues to the next tier, including CPU, without a kill. Tiered `maxNumTokens` caps remain until peak prediction (`ENG-07.5`): file ≥ 2 GiB caps at 4096, file ≥ 1200 MiB caps at 8192, otherwise 16384.
@@ -50,11 +51,13 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 ---
 
 ## 2. Audio Pipeline Runtime: On-Device Streaming STT (`ENG-03`)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
 
 > [!NOTE]
 > All speech-to-text recognition specifications, on-device streaming Sherpa-ONNX runtime (`ENG-03.1`), latency budgets & endpointing (`ENG-03.2`), batch Whisper deprecation (`ENG-03.3`), Sherpa bundle packaging contracts (`ENG-03.4`), and acoustic tokenization standards have been consolidated into the dedicated modality specification: [`SPEC_STT.md`](SPEC_STT.md).
 
 ### Neural Speech Synthesis (TTS) (`ENG-06`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)
 
 > [!NOTE]
 > All neural speech synthesis specifications, runtime architecture (`ENG-06`), text normalization, OOV phonetic safeguards (`TTS-01`), and pronunciation profiles (`TTS-02`) have been consolidated into the dedicated modality specification: [`SPEC_TTS.md`](SPEC_TTS.md).
@@ -65,18 +68,19 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 ## 3. Workload Priority Scheduler & Preemption Engine (`ENG-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04)
 Workloads are governed by three hard scheduling tiers:
 1.  `STREAMING_REALTIME` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Live STT audio chunk processing, VAD, and live vision camera frames.
-2.  `INTERACTIVE_UI` (`ENG-04.1`): Active conversational LLM token generation, syntax highlighting, and UI state.
-3.  `BATCH_BACKGROUND` (`ENG-04.1`): Offline vector indexing, background document ingestion, and image diffusion.
+2.  `INTERACTIVE_UI` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Active conversational LLM token generation, syntax highlighting, and UI state.
+3.  `BATCH_BACKGROUND` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Offline vector indexing, background document ingestion, and image diffusion.
 
 ### Scheduling & Preemption Rules
 *   **Serialization Trap Defense:** Audio at 16 kHz cannot sit in a naive FIFO queue behind a 7B parameter text job; doing so causes unrecoverable buffer lag or dropped frames.
 *   **Cooperative Preemption (`ENG-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-2) Long-running text inference operates in short token chunks (~4 tokens), yielding ~20ms execution slices to allow real-time STT to drain sliding PCM audio buffers.
 *   **Hardware / CPU Affinity (`ENG-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
-*   **Foreground Affinity & Swipe-Away (`ENG-04.3`):** Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
+*   **Foreground Affinity & Swipe-Away (`ENG-04.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3)):** Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
 
 ---
 
 ## 4. Additive Memory Residency & Streaming TTS Budget (`ENG-04`, `ENG-07`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07)
 
 ### Additive RAM Formula & Proportional Headroom Governor
 $$\text{RAM}_{\text{active}} = \text{RAM}_{\text{OS}} + \sum_{m \in \text{Active}} \left( \text{Weights}_m + \text{KV\_Cache}_m + \text{ScratchBuffer}_m \right)$$
@@ -98,7 +102,7 @@ BindX enforces a strict 2.5 GB mobile RAM ceiling on baseline memory-constrained
     *   **Prefer serial model loading over cutting context (`ENG-07.5.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-2) When residency and requested context cannot both fit, prefer service resilience via serial load/unload of modalities/models before cutting context. Context shrink only after serial staging still cannot fit, and only with an `ENG-07.5.1` ack.
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
 *   **Idle Eviction Policy (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded.
-*   **Graph Invalidation on OOM (`ENG-07.3`):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
+*   **Graph Invalidation on OOM (`ENG-07.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3)):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
 ### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
 ```
@@ -264,11 +268,11 @@ The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Superv
   3. The daemon returns the read end of `Pipe_Client` to the Spoke client and passes the write end of `Pipe_Worker` to `:inference_worker`.
   4. In the daemon, a kernel-level bridge forwards pages using the `splice()` / `tee()` system calls. Pages move directly between kernel page caches without entering the daemon's user-space heap.
   5. The daemon monitors descriptor boundaries, tracking real-time byte counts and detecting native EOF or crash events instantly.
-  6. The native engine in the worker writes pure payload bytes (`IPC-02.3`). Out-of-band completion metrics are sent directly to the daemon via `workerFinished()`.
+  6. The native engine in the worker writes pure payload bytes (`IPC-02.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3)). Out-of-band completion metrics are sent directly to the daemon via `workerFinished()`.
 
-* **Native SIGPIPE Immunity & 5-Second Write Guard (`IPC-02.3`):** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)` to prevent worker exit 141 if a client process dies mid-stream. Descriptor writes in `TokenPipeWriter` enforce non-blocking `poll()` bounded by a 5-second timeout, aborting stalled turns with `ERROR_TIMEOUT` (408) and preventing engine deadlock.
+* **Native SIGPIPE Immunity & 5-Second Write Guard (`IPC-02.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3)):** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)` to prevent worker exit 141 if a client process dies mid-stream. Descriptor writes in `TokenPipeWriter` enforce non-blocking `poll()` bounded by a 5-second timeout, aborting stalled turns with `ERROR_TIMEOUT` (408) and preventing engine deadlock.
 
-* **Lane 4 Ashmem Audio Ring Buffer (`IPC-04.1`):**
+* **Lane 4 Ashmem Audio Ring Buffer (`IPC-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)):**
   Audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, ~2 seconds of 16 kHz 16-bit mono PCM) shared between Spoke and Daemon, with a read-only descriptor forwarded to `:inference_worker`. Spoke writes PCM into the ring buffer and pings the daemon via lightweight index updates (<1 KB synchronous AIDL), eliminating double-hop Binder parcel forwarding.
 
 * **Out-of-Band Audit Verification:**
@@ -315,6 +319,7 @@ Each status code (`0` through `4`) is dispatched at most once per turn. Downward
 ---
 
 ### 6.4 Failure Handling & Process Recycling (`ENG-15.4`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)
 
 ```mermaid
 stateDiagram-v2
@@ -439,6 +444,7 @@ Slice 3 phone-checked on physical Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10
 ---
 
 ## 7. Auxiliary Runtimes & Execution Protection (`ENG-09`..`ENG-14`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14)
 
 ### On-Device Image Diffusion (`ENG-05`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05)
 
