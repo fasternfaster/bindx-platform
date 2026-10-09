@@ -173,6 +173,7 @@ fun ChatMessageItem(
             // ASSISTANT MESSAGE
             val waitStartedAtMs = node.bubbleWaitStartedAtMs
             val generateStartedAtMs = node.bubbleGenerateStartedAtMs
+            val hadLoad = node.bubbleHadLoad
             val timerRunning = node.isGenerating && waitStartedAtMs > 0L
             val latestTokens = rememberUpdatedState(node.bubbleTokensSent)
             var sample by remember(node.id, waitStartedAtMs, generateStartedAtMs) {
@@ -195,7 +196,7 @@ fun ChatMessageItem(
             }
             val timerLabel = if (timerRunning) {
                 BubbleTurnTimer.label(
-                    BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs),
+                    BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs, hadLoad),
                     sample.nowMs,
                     sample.tokensSent,
                 )
@@ -345,7 +346,7 @@ fun ChatMessageItem(
 
                     // Optional Performance Metrics Pill for text responses (images display metrics directly on card)
                     val isImageNode = node.text.contains("data:image/") || node.generatedImageUri != null
-                    if (showMetrics && node.latencyMs > 0L && !isImageNode) {
+                    if (showMetrics && !node.isGenerating && node.latencyMs > 0L && !isImageNode) {
                         DisableSelection {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +370,8 @@ fun ChatMessageItem(
                         }
                     }
                 }
-                // In-bubble live line. Finished load time stays; generation counts beside it.
+                // Live Load / Gen line. Same type style as the finished metrics.
+                // The finished line stays hidden while this turn is generating.
                 val showEmptyLoadingRow = node.isGenerating && node.text.isBlank() && node.thinkingText.isNullOrBlank()
                 if (showEmptyLoadingRow || timerLabel != null) {
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
@@ -378,9 +380,13 @@ fun ChatMessageItem(
                     DisableSelection {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
+                            modifier = if (showEmptyLoadingRow) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            } else {
+                                Modifier.padding(top = 4.dp, start = 2.dp)
+                            },
                         ) {
                             if (showEmptyLoadingRow) {
                                 CircularProgressIndicator(
@@ -401,9 +407,9 @@ fun ChatMessageItem(
                                 if (showEmptyLoadingRow) Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = timerLabel,
-                                    fontSize = 12.sp,
-                                    color = Color(0xFFB0BEC5),
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF78909C),
+                                    fontWeight = FontWeight.Normal,
                                     maxLines = 1,
                                 )
                             }

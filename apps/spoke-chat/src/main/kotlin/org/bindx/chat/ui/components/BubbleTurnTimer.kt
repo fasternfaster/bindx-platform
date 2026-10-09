@@ -12,6 +12,8 @@ enum class BubbleTimerPhase {
 data class BubbleTimerMarks(
     val waitStartedAtMs: Long = 0L,
     val generateStartedAtMs: Long = 0L,
+    /** True after this attempt saw weights, shaders, or warmup. */
+    val hadLoad: Boolean = false,
 )
 
 /** Clock and token count held for one tenth of a second. */
@@ -21,19 +23,23 @@ data class TimerSample(
 )
 
 object BubbleTurnTimer {
-    private val spinnerFrames = charArrayOf('|', '/', '-', '\\')
-
     fun beginLoad(nowMs: Long): BubbleTimerMarks =
-        BubbleTimerMarks(waitStartedAtMs = nowMs, generateStartedAtMs = 0L)
+        BubbleTimerMarks(waitStartedAtMs = nowMs, generateStartedAtMs = 0L, hadLoad = false)
 
     /**
-     * Weights, shaders, warmup, and a liveness beat stay on the load clock.
-     * [InferenceStatus.GENERATING] freezes that clock once.
+     * Weights, shaders, and warmup mark this turn as having a load time.
+     * [InferenceStatus.GENERATING] freezes that clock once. A later load
+     * status does not add Load to a turn that already started generating.
      */
     fun onHubStatus(marks: BubbleTimerMarks, statusCode: Int, nowMs: Long): BubbleTimerMarks {
         val waiting = marks.ensureWaiting(nowMs)
-        if (statusCode != InferenceStatus.GENERATING || waiting.generateStartedAtMs > 0L) return waiting
-        return waiting.copy(generateStartedAtMs = nowMs)
+        val loaded = if (isLoadPhase(statusCode) && waiting.generateStartedAtMs <= 0L) {
+            waiting.copy(hadLoad = true)
+        } else {
+            waiting
+        }
+        if (statusCode != InferenceStatus.GENERATING || loaded.generateStartedAtMs > 0L) return loaded
+        return loaded.copy(generateStartedAtMs = nowMs)
     }
 
     /** Lane 2 can beat status code 4. The first token freezes the load clock. */
@@ -56,30 +62,44 @@ object BubbleTurnTimer {
         return TimerSample(nowMs, tokens)
     }
 
+    /**
+     * Same words and separators as the finished metrics line.
+     * Load is omitted unless this turn saw a load phase.
+     */
     fun label(marks: BubbleTimerMarks, nowMs: Long, tokensSent: Int = 0): String? {
-        if (marks.waitStartedAtMs <= 0L) return null
-        val spin = spinnerFrames[Math.floorMod(nowMs / 100L, 4L).toInt()]
-        val loadEnd = if (marks.generateStartedAtMs > 0L) marks.generateStartedAtMs else nowMs
-        val load = stage("Loading", loadEnd - marks.waitStartedAtMs)
-        if (marks.generateStartedAtMs <= 0L) return "$spin $load"
+        if (marks.waitStartedAtMs <= 0L && marks.generateStartedAtMs <= 0L) return null
+        val generating = marks.generateStartedAtMs > 0L
+        if (!marks.hadLoad && !generating) return null
+        val parts = ArrayList<String>(2)
+        if (marks.hadLoad && marks.waitStartedAtMs > 0L) {
+            val loadEnd = if (generating) marks.generateStartedAtMs else nowMs
+            parts += stage("Load", loadEnd - marks.waitStartedAtMs)
+        }
+        if (!generating) return parts.joinToString(" • ")
         val genMs = (nowMs - marks.generateStartedAtMs).coerceAtLeast(0L)
-        val gen = stage("Generating", genMs)
-        val line = "$load $spin $gen"
+        parts += stage("Gen", genMs)
+        val line = parts.joinToString(" • ")
         if (tokensSent <= 0 || genMs <= 0L) return line
-        return "$line ${formatTps(tokensSent, genMs)}"
+        return "$line • ${formatTps(tokensSent, genMs)}"
     }
 
+    private fun isLoadPhase(statusCode: Int): Boolean =
+        statusCode == InferenceStatus.LOADING_WEIGHTS ||
+            statusCode == InferenceStatus.COMPILING_SHADERS ||
+            statusCode == InferenceStatus.WARMING_UP
+
+    /** Hundredths, matching the finished `Load:` / `Gen:` line. */
     private fun stage(title: String, elapsedMs: Long): String {
         val clamped = elapsedMs.coerceAtLeast(0L)
-        val seconds = clamped / 1000
-        val tenths = (clamped % 1000) / 100
-        return "$title: $seconds.${tenths}s"
+        val centis = clamped / 10
+        val frac = (centis % 100).toString().padStart(2, '0')
+        return "$title: ${centis / 100}.${frac}s"
     }
 
-    /** One decimal, half up. [elapsedMs] must be positive. */
+    /** One decimal, half up, with the finished-line bolt. [elapsedMs] must be positive. */
     private fun formatTps(tokens: Int, elapsedMs: Long): String {
         val tenths = (tokens.toLong() * 10_000L + elapsedMs / 2) / elapsedMs
-        return "${tenths / 10}.${tenths % 10} t/s"
+        return "⚡ ${tenths / 10}.${tenths % 10} t/s"
     }
 
     private fun BubbleTimerMarks.ensureWaiting(nowMs: Long): BubbleTimerMarks =
@@ -87,19 +107,27 @@ object BubbleTurnTimer {
 }
 
 fun MessageNode.bubbleTimerMarks(): BubbleTimerMarks =
-    BubbleTimerMarks(bubbleWaitStartedAtMs, bubbleGenerateStartedAtMs)
+    BubbleTimerMarks(bubbleWaitStartedAtMs, bubbleGenerateStartedAtMs, bubbleHadLoad)
 
 fun MessageNode.shiftBubbleTimer(marks: BubbleTimerMarks): Boolean {
-    if (bubbleWaitStartedAtMs == marks.waitStartedAtMs && bubbleGenerateStartedAtMs == marks.generateStartedAtMs) {
+    if (
+        bubbleWaitStartedAtMs == marks.waitStartedAtMs &&
+        bubbleGenerateStartedAtMs == marks.generateStartedAtMs &&
+        bubbleHadLoad == marks.hadLoad
+    ) {
         return false
     }
     bubbleWaitStartedAtMs = marks.waitStartedAtMs
     bubbleGenerateStartedAtMs = marks.generateStartedAtMs
+    bubbleHadLoad = marks.hadLoad
     return true
 }
 
-/** New wait. Drops tokens counted on the previous attempt. */
+/** New wait. Drops the previous attempt's tokens and finished timings. */
 fun MessageNode.beginBubbleLoad(nowMs: Long) {
     bubbleTokensSent = 0
+    latencyMs = 0L
+    loadDurationMs = 0L
+    tokensPerSec = 0f
     shiftBubbleTimer(BubbleTurnTimer.beginLoad(nowMs))
 }

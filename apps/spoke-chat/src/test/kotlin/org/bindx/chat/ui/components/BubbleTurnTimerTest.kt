@@ -1,21 +1,25 @@
 package org.bindx.chat.ui.components
 
+import org.bindx.chat.data.MessageNode
 import org.bindx.core.InferenceStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BubbleTurnTimerTest {
     @Test
-    fun waitingTurnStartsAsLoadTimer() {
+    fun waitingTurnStaysBlankUntilALoadPhase() {
         val marks = BubbleTurnTimer.beginLoad(1_000L)
         assertEquals(BubbleTimerPhase.LOAD, BubbleTurnTimer.phase(marks))
-        assertEquals("- Loading: 0.0s", BubbleTurnTimer.label(marks, 1_000L))
-        assertEquals("- Loading: 1.2s", BubbleTurnTimer.label(marks, 2_200L))
+        assertFalse(marks.hadLoad)
+        assertNull(BubbleTurnTimer.label(marks, 1_000L))
+        assertNull(BubbleTurnTimer.label(marks, 2_200L))
     }
 
     @Test
-    fun loadPhasesKeepTheLoadTimer() {
+    fun loadPhasesShowLoadAndKeepIt() {
         var marks = BubbleTurnTimer.beginLoad(100L)
         for (code in listOf(
             InferenceStatus.LOADING_WEIGHTS,
@@ -27,37 +31,65 @@ class BubbleTurnTimerTest {
             marks = BubbleTurnTimer.onHubStatus(marks, code, 1_500L)
         }
         assertEquals(BubbleTimerPhase.LOAD, BubbleTurnTimer.phase(marks))
+        assertTrue(marks.hadLoad)
         assertEquals(0L, marks.generateStartedAtMs)
-        assertEquals("\\ Loading: 1.4s", BubbleTurnTimer.label(marks, 1_500L))
+        assertEquals("Load: 1.40s", BubbleTurnTimer.label(marks, 1_500L))
     }
 
     @Test
     fun generatingFreezesLoadAndCountsBesideIt() {
-        val waiting = BubbleTurnTimer.beginLoad(1_000L)
+        val waiting = BubbleTurnTimer.onHubStatus(
+            BubbleTurnTimer.beginLoad(1_000L),
+            InferenceStatus.LOADING_WEIGHTS,
+            1_000L,
+        )
         val generating = BubbleTurnTimer.onHubStatus(waiting, InferenceStatus.GENERATING, 4_000L)
-        assertEquals("Loading: 3.0s | Generating: 0.0s", BubbleTurnTimer.label(generating, 4_000L))
-        assertEquals("Loading: 3.0s / Generating: 2.5s", BubbleTurnTimer.label(generating, 6_500L))
+        assertEquals("Load: 3.00s • Gen: 0.00s", BubbleTurnTimer.label(generating, 4_000L))
+        assertEquals("Load: 3.00s • Gen: 2.50s", BubbleTurnTimer.label(generating, 6_500L))
         val lateLoad = BubbleTurnTimer.onHubStatus(generating, InferenceStatus.LOADING_WEIGHTS, 7_000L)
         val lateBeat = BubbleTurnTimer.onHubStatus(lateLoad, 5, 7_200L)
-        assertEquals("Loading: 3.0s | Generating: 3.2s", BubbleTurnTimer.label(lateBeat, 7_200L))
+        assertEquals("Load: 3.00s • Gen: 3.20s", BubbleTurnTimer.label(lateBeat, 7_200L))
         assertEquals(4_000L, lateBeat.generateStartedAtMs)
     }
 
     @Test
+    fun warmTurnOmitsLoad() {
+        val generating = BubbleTurnTimer.onHubStatus(
+            BubbleTurnTimer.beginLoad(1_000L),
+            InferenceStatus.GENERATING,
+            1_200L,
+        )
+        assertFalse(generating.hadLoad)
+        assertEquals("Gen: 0.30s", BubbleTurnTimer.label(generating, 1_500L))
+        assertEquals("Gen: 0.30s • ⚡ 10.0 t/s", BubbleTurnTimer.label(generating, 1_500L, 3))
+    }
+
+    @Test
     fun firstTokenSwitchesBeforeStatusCode() {
-        val waiting = BubbleTurnTimer.beginLoad(500L)
+        val waiting = BubbleTurnTimer.onHubStatus(
+            BubbleTurnTimer.beginLoad(500L),
+            InferenceStatus.WARMING_UP,
+            500L,
+        )
         val token = BubbleTurnTimer.onFirstToken(waiting, 800L)
         assertEquals(BubbleTimerPhase.GENERATE, BubbleTurnTimer.phase(token))
-        assertEquals("Loading: 0.3s - Generating: 0.2s", BubbleTurnTimer.label(token, 1_000L))
+        assertEquals("Load: 0.30s • Gen: 0.20s", BubbleTurnTimer.label(token, 1_000L))
         val status = BubbleTurnTimer.onHubStatus(token, InferenceStatus.GENERATING, 1_200L)
         assertEquals(800L, status.generateStartedAtMs)
     }
 
     @Test
-    fun generatingWithNoPriorWaitStillStartsTheSlot() {
+    fun firstTokenWithoutLoadOmitsLoad() {
+        val token = BubbleTurnTimer.onFirstToken(BubbleTurnTimer.beginLoad(500L), 800L)
+        assertEquals("Gen: 0.20s", BubbleTurnTimer.label(token, 1_000L))
+    }
+
+    @Test
+    fun generatingWithNoPriorWaitOmitsLoad() {
         val marks = BubbleTurnTimer.onHubStatus(BubbleTimerMarks(), InferenceStatus.GENERATING, 10L)
         assertEquals(10L, marks.waitStartedAtMs)
-        assertEquals("Loading: 0.0s | Generating: 0.0s", BubbleTurnTimer.label(marks, 10L))
+        assertFalse(marks.hadLoad)
+        assertEquals("Gen: 0.00s", BubbleTurnTimer.label(marks, 10L))
     }
 
     @Test
@@ -70,8 +102,28 @@ class BubbleTurnTimerTest {
         val again = BubbleTurnTimer.beginLoad(900L)
         assertEquals(BubbleTimerPhase.LOAD, BubbleTurnTimer.phase(again))
         assertEquals(0L, again.generateStartedAtMs)
-        assertEquals("- Loading: 0.1s", BubbleTurnTimer.label(again, 1_000L))
+        assertFalse(again.hadLoad)
+        assertNull(BubbleTurnTimer.label(again, 1_000L))
+        val loaded = BubbleTurnTimer.onHubStatus(again, InferenceStatus.LOADING_WEIGHTS, 1_000L)
+        assertEquals("Load: 0.10s", BubbleTurnTimer.label(loaded, 1_000L))
         assertEquals(400L, generating.generateStartedAtMs)
+    }
+
+    @Test
+    fun newAttemptDropsFinishedTimings() {
+        val node = MessageNode(sender = "AI", text = "old answer")
+        node.latencyMs = 4_200L
+        node.loadDurationMs = 1_100L
+        node.tokensPerSec = 12.5f
+        node.bubbleTokensSent = 40
+        node.bubbleHadLoad = true
+        node.beginBubbleLoad(9_000L)
+        assertEquals(0L, node.latencyMs)
+        assertEquals(0L, node.loadDurationMs)
+        assertEquals(0f, node.tokensPerSec, 0f)
+        assertEquals(0, node.bubbleTokensSent)
+        assertFalse(node.bubbleHadLoad)
+        assertEquals(9_000L, node.bubbleWaitStartedAtMs)
     }
 
     @Test
@@ -80,34 +132,44 @@ class BubbleTurnTimerTest {
     }
 
     @Test
-    fun spinnerCyclesInFrontOfTheTitleThatIsCounting() {
-        val loading = BubbleTurnTimer.beginLoad(4_000L)
+    fun labelHasNoSpinner() {
+        val loading = BubbleTurnTimer.onHubStatus(
+            BubbleTurnTimer.beginLoad(4_000L),
+            InferenceStatus.LOADING_WEIGHTS,
+            4_000L,
+        )
         val frames = (0L..3L).map { step ->
-            BubbleTurnTimer.label(loading, 4_000L + step * 100L)!!.first()
+            BubbleTurnTimer.label(loading, 4_000L + step * 100L)
         }
-        assertEquals(listOf('|', '/', '-', '\\'), frames)
+        assertEquals(
+            listOf("Load: 0.00s", "Load: 0.10s", "Load: 0.20s", "Load: 0.30s"),
+            frames,
+        )
         val generating = BubbleTurnTimer.onHubStatus(loading, InferenceStatus.GENERATING, 5_000L)
-        val line = BubbleTurnTimer.label(generating, 5_300L)
-        assertEquals("Loading: 1.0s / Generating: 0.3s", line)
+        assertEquals("Load: 1.00s • Gen: 0.30s", BubbleTurnTimer.label(generating, 5_300L))
     }
 
     @Test
     fun tokensPerSecondUsesTokensOverGeneratingTime() {
         val generating = BubbleTurnTimer.onHubStatus(
-            BubbleTurnTimer.beginLoad(1_000L),
+            BubbleTurnTimer.onHubStatus(
+                BubbleTurnTimer.beginLoad(1_000L),
+                InferenceStatus.LOADING_WEIGHTS,
+                1_000L,
+            ),
             InferenceStatus.GENERATING,
             4_000L,
         )
         assertEquals(
-            "Loading: 3.0s / Generating: 2.5s 10.0 t/s",
+            "Load: 3.00s • Gen: 2.50s • ⚡ 10.0 t/s",
             BubbleTurnTimer.label(generating, 6_500L, 25),
         )
         assertEquals(
-            "Loading: 3.0s | Generating: 0.0s",
+            "Load: 3.00s • Gen: 0.00s",
             BubbleTurnTimer.label(generating, 4_000L, 25),
         )
         assertEquals(
-            "Loading: 3.0s / Generating: 2.5s",
+            "Load: 3.00s • Gen: 2.50s",
             BubbleTurnTimer.label(generating, 6_500L, 0),
         )
     }
@@ -115,7 +177,11 @@ class BubbleTurnTimerTest {
     @Test
     fun numbersHoldInsideOneTenth() {
         val generating = BubbleTurnTimer.onHubStatus(
-            BubbleTurnTimer.beginLoad(1_000L),
+            BubbleTurnTimer.onHubStatus(
+                BubbleTurnTimer.beginLoad(1_000L),
+                InferenceStatus.COMPILING_SHADERS,
+                1_000L,
+            ),
             InferenceStatus.GENERATING,
             4_000L,
         )
@@ -123,13 +189,13 @@ class BubbleTurnTimerTest {
         val held = BubbleTurnTimer.nextSample(first, 6_599L, 40)
         assertEquals(first, held)
         assertEquals(
-            "Loading: 3.0s / Generating: 2.5s 4.0 t/s",
+            "Load: 3.00s • Gen: 2.50s • ⚡ 4.0 t/s",
             BubbleTurnTimer.label(generating, held.nowMs, held.tokensSent),
         )
         val next = BubbleTurnTimer.nextSample(held, 6_600L, 40)
         assertEquals(TimerSample(6_600L, 40), next)
         assertEquals(
-            "Loading: 3.0s - Generating: 2.6s 15.4 t/s",
+            "Load: 3.00s • Gen: 2.60s • ⚡ 15.4 t/s",
             BubbleTurnTimer.label(generating, next.nowMs, next.tokensSent),
         )
     }

@@ -68,6 +68,8 @@ data class MessageNode(
     var bubbleWaitStartedAtMs: Long = 0L,
     /** When the load time froze and generation started. Zero while still loading. Not persisted. */
     var bubbleGenerateStartedAtMs: Long = 0L,
+    /** This attempt saw a load phase. Not persisted. */
+    var bubbleHadLoad: Boolean = false,
     /** Tokens streamed on this attempt. The live line samples this. Not persisted. */
     var bubbleTokensSent: Int = 0,
 ) {
