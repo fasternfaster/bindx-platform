@@ -267,6 +267,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That compress destroyed the chat.
 * **Code check (`SPOKE-02.4.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
 * **Phone check (`SPOKE-02.4.1`, Lev 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
+* **Anchor heading (`SPOKE-02.4.1`):** An expanded memory anchor hides a leading "Context Memory Anchor" line when the bubble header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
@@ -294,6 +295,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Emulator:** Verify session pairing (`MODE_IN_COMMUNICATION`, shared `audioSessionId`), `AudioTrack` PCM streaming, and graceful AEC fallback.
   * **Physical Device (Mandatory Gate):** Play 80dB TTS output through speaker via `AudioTrack` while microphone is actively recording with hardware AEC. Assert recorded speaker echo drops $\ge 15\text{ dB}$, active TTS playback terminates immediately upon user speech, and state switches to listening without feedback squeal.
 * **Device check:** Acronyms such as `QFT`, `AEC`, `LLM`, `TTS`, and `STT` are spelled letter by letter. An expanded thinking bubble reads the reasoning, then the answer. Cyrillic sentences use platform `TextToSpeech` and do not overlap Piper.
+* **Finished thinking (`SPOKE-04.6`):** After thinking finishes and the answer starts, the block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it. Read-aloud includes thinking only while that block is expanded. A leading "Thinking Process" line is hidden when the header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
 * **Speech normalization:**
   * `EnglishG2P` splits compounds such as "spacetime" into "space-time". `SpeechTextSanitizer` expands scientific notation. `TtsPlayback` pauses 300ms between sentence chunks. Covered by `EnglishG2PTest`, `SpeechTextSanitizerTest`, and `TtsPlaybackTest`.
   * Mixed Latin and Cyrillic sentences keep both scripts, split at the script boundary, and pause 300ms between sentences.

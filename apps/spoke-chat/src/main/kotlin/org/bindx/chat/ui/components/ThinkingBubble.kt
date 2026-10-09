@@ -159,6 +159,11 @@ fun ThinkingBubble(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
+                val shownThinking = if (isStillThinking) {
+                    thinkingText.trim()
+                } else {
+                    hideRepeatedDisclosureHeading(thinkingText.trim(), "Thinking Process")
+                }
                 Column {
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 6.dp),
@@ -166,7 +171,7 @@ fun ThinkingBubble(
                         thickness = 0.5.dp,
                     )
                     MarkdownText(
-                        markdown = thinkingText.trim(),
+                        markdown = shownThinking,
                         baseTextColor = Color(0xFFB0BEC5),
                         fontSize = 12.sp,
                         fontStyle = FontStyle.Italic,

@@ -424,7 +424,6 @@ fun ChatScreen(
                                                         viewModel.requestModalityFromHub(modality, context)
                                                     },
                                                     showMetrics = viewModel.showMetrics,
-                                                    initiallyExpandedThinking = viewModel.thinkingExpandedByDefault,
                                                 )
                                             }
                                         }
@@ -638,8 +637,6 @@ fun ChatScreen(
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         systemPrompt = viewModel.customSystemPrompt,
                         onSystemPromptChange = { viewModel.updateCustomSystemPrompt(it) },
-                        thinkingExpandedByDefault = viewModel.thinkingExpandedByDefault,
-                        onThinkingExpandedChange = { viewModel.updateThinkingExpanded(it) },
                         warnCloudSpeechFallback = viewModel.warnCloudSpeechFallback,
                         onWarnCloudSpeechFallbackChange = { viewModel.setWarnCloudSpeechFallbackSetting(it) },
                         onDismiss = { viewModel.showSettingsSheet = false },

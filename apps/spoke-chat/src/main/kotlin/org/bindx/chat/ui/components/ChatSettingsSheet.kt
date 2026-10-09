@@ -24,8 +24,6 @@ fun ChatSettingsSheet(
     onAutoCompressChange: (Boolean) -> Unit,
     systemPrompt: String,
     onSystemPromptChange: (String) -> Unit,
-    thinkingExpandedByDefault: Boolean,
-    onThinkingExpandedChange: (Boolean) -> Unit,
     warnCloudSpeechFallback: Boolean = true,
     onWarnCloudSpeechFallbackChange: (Boolean) -> Unit = {},
     onDismiss: () -> Unit,
@@ -86,25 +84,7 @@ fun ChatSettingsSheet(
                 )
             }
 
-            // 3. Thinking Bubble Expanded by Default
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Thinking Bubble Expanded", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("Keep internal reasoning thoughts expanded by default on new responses.", color = Color.Gray, fontSize = 12.sp)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = thinkingExpandedByDefault,
-                    onCheckedChange = onThinkingExpandedChange,
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
-                )
-            }
-
-            // 4. Privacy Warning for Cloud Speech Fallback
+            // 3. Privacy Warning for Cloud Speech Fallback
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -122,7 +102,7 @@ fun ChatSettingsSheet(
                 )
             }
 
-            // 5. Custom System Prompt
+            // 4. Custom System Prompt
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text("Custom System Instructions", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                 Text("Persona and rules applied to every inference turn.", color = Color.Gray, fontSize = 12.sp)

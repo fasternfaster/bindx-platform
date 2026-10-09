@@ -48,7 +48,6 @@ fun ChatMessageItem(
     onRetry: (String) -> Unit, // (nodeId)
     onRequestModality: (String) -> Unit,
     showMetrics: Boolean = false,
-    initiallyExpandedThinking: Boolean = true,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
     modifier: Modifier = Modifier,
@@ -220,7 +219,11 @@ fun ChatMessageItem(
                     .padding(end = 24.dp),
             ) {
                 if (isAnchor && !anchorExpanded) {
-                    CollapsedMemoryAnchor(onExpand = { anchorExpanded = true })
+                    FaintChevronRow(
+                        label = "Context compressed",
+                        contentDescription = "Show context summary",
+                        onClick = { anchorExpanded = true },
+                    )
                     return@Column
                 }
                 // Header: modality icon + route (no privacy badge)
@@ -276,18 +279,34 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Dedicated Thinking Bubble (Stripped of <think> tags, shown by default)
-                var isThinkingExpanded by remember(node.id) { mutableStateOf(initiallyExpandedThinking) }
+                // Thinking stays open while it is running, then collapses to the faint row.
+                val stillThinking = node.isGenerating && node.text.isBlank()
+                var disclosure by remember(node.id) {
+                    mutableStateOf(initialThinkingDisclosure(node.isGenerating, node.text))
+                }
+                val framed = disclosure.onFrame(node.isGenerating, node.text)
+                if (framed != disclosure) disclosure = framed
+                val thinkingOpen = stillThinking || disclosure.expanded
                 if (!node.thinkingText.isNullOrBlank()) {
-                    ThinkingBubble(
-                        thinkingText = node.thinkingText!!,
-                        initiallyExpanded = initiallyExpandedThinking,
-                        isStillThinking = node.isGenerating && node.text.isBlank(),
-                        bubbleId = "think_${node.id}",
-                        speakerLabel = "Thinking Process",
-                        expanded = isThinkingExpanded,
-                        onToggleExpand = { isThinkingExpanded = !isThinkingExpanded },
-                    )
+                    if (thinkingOpen) {
+                        ThinkingBubble(
+                            thinkingText = node.thinkingText!!,
+                            initiallyExpanded = true,
+                            isStillThinking = stillThinking,
+                            bubbleId = "think_${node.id}",
+                            speakerLabel = "Thinking Process",
+                            expanded = true,
+                            onToggleExpand = {
+                                if (!stillThinking) disclosure = disclosure.toggle()
+                            },
+                        )
+                    } else {
+                        FaintChevronRow(
+                            label = "Thinking Process",
+                            contentDescription = "Show thinking",
+                            onClick = { disclosure = disclosure.toggle() },
+                        )
+                    }
                 }
 
                 // Main Answer Content
@@ -306,8 +325,13 @@ fun ChatMessageItem(
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             val cleanModelName = cleanRoute.ifBlank { "Assistant" }
+                            val answerBody = when {
+                                isAnchor -> hideRepeatedDisclosureHeading(node.text.trim(), "Context Memory Anchor")
+                                !node.thinkingText.isNullOrBlank() -> hideRepeatedDisclosureHeading(node.text.trim(), "Thinking Process")
+                                else -> node.text.trim()
+                            }
                             MarkdownText(
-                                markdown = node.text.trim(),
+                                markdown = answerBody,
                                 baseTextColor = if (node.isError) Color(0xFFFF8A80) else MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 bubbleId = "ai_${node.id}",
@@ -389,10 +413,16 @@ fun ChatMessageItem(
 
                 // Action Bar below AI response (Copy, Speak/Replay when speakable text, Retry)
                 if (!isAnchor && !node.isGenerating && node.text.isNotBlank()) {
-                    val speakableText = remember(node.text, node.thinkingText, isThinkingExpanded) {
-                        val answer = speakableTranscriptText(node.text)
-                        if (isThinkingExpanded && !node.thinkingText.isNullOrBlank()) {
-                            val thinking = speakableTranscriptText(node.thinkingText!!)
+                    val speakableText = remember(node.text, node.thinkingText, disclosure.expanded) {
+                        val answerSource = if (node.thinkingText.isNullOrBlank()) {
+                            node.text
+                        } else {
+                            hideRepeatedDisclosureHeading(node.text, "Thinking Process")
+                        }
+                        val answer = speakableTranscriptText(answerSource)
+                        if (disclosure.expanded && !node.thinkingText.isNullOrBlank()) {
+                            val thinkingBody = hideRepeatedDisclosureHeading(node.thinkingText!!, "Thinking Process")
+                            val thinking = speakableTranscriptText(thinkingBody)
                             val cleanThinking = thinking.replace(Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*"""), "").trim()
                             if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
                         } else {
@@ -497,24 +527,28 @@ fun ChatMessageItem(
 internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
 
 @Composable
-private fun CollapsedMemoryAnchor(onExpand: () -> Unit) {
+private fun FaintChevronRow(
+    label: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onExpand)
+            .clickable(onClick = onClick)
             .padding(vertical = 2.dp)
             .alpha(0.45f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Default.ExpandMore,
-            contentDescription = "Show context summary",
+            contentDescription = contentDescription,
             tint = Color(0xFF90A4AE),
             modifier = Modifier.size(14.dp),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = "Context compressed",
+            text = label,
             fontSize = 11.sp,
             color = Color(0xFF90A4AE),
         )

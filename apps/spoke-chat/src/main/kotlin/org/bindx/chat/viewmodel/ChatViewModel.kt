@@ -213,7 +213,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var showMetrics: Boolean by mutableStateOf(false)
     var autoCompress: Boolean by mutableStateOf(false)
     var customSystemPrompt: String by mutableStateOf("")
-    var thinkingExpandedByDefault: Boolean by mutableStateOf(true)
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
 
     // Capability Dialog - explicit types
@@ -275,7 +274,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         showMetrics = prefs.getBoolean("show_metrics", false)
         autoCompress = prefs.getBoolean("auto_compress", false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
-        thinkingExpandedByDefault = prefs.getBoolean("thinking_expanded", true)
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
         // preferredTtsVoice is now getter to hubCoordinator, which reads from prefs in checkHubInstallationAndConnect
 
@@ -703,10 +701,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateCustomSystemPrompt(prompt: String) {
         promptCoordinator.updateCustomSystemPrompt(prompt)
         customSystemPrompt = prompt
-    }
-    fun updateThinkingExpanded(expanded: Boolean) {
-        thinkingExpandedByDefault = expanded
-        prefs.edit().putBoolean("thinking_expanded", expanded).apply()
     }
 
     fun sendMessage(rawPrompt: String) {
