@@ -1,5 +1,10 @@
 package org.bindx.chat.ui
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.State
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+
 /**
  * Follow-the-stream transcript scroll (SPOKE-01.7).
  *
@@ -59,5 +64,41 @@ object FollowStream {
     ): Boolean {
         if (count != previousCount && count > 0) return true
         return following
+    }
+
+    /**
+     * Pixels to add to the scroll offset when the transcript grows while following.
+     * A negative [previousMaxPx] means this height is not seen yet, so the first
+     * pass does not jump. Unknown or shrinking heights do not move.
+     */
+    fun followGrowthDeltaPx(following: Boolean, previousMaxPx: Int, maxPx: Int): Int {
+        if (!following || previousMaxPx < 0 || maxPx < 0 || maxPx == Int.MAX_VALUE) return 0
+        val growth = maxPx - previousMaxPx
+        return if (growth > 0) growth else 0
+    }
+}
+
+/**
+ * Applies [FollowStream.followGrowthDeltaPx] before the scrolling child is placed,
+ * so a new line does not draw the live timer low and then snap it back.
+ * [previousMaxPx] index 0 is updated for a finite max even when not following,
+ * so a later follow does not replay growth from while the user was scrolled up.
+ */
+fun Modifier.pinFollowGrowth(
+    scrollState: ScrollState,
+    following: State<Boolean>,
+    previousMaxPx: IntArray,
+): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        val max = scrollState.maxValue
+        if (max != Int.MAX_VALUE) {
+            val delta = FollowStream.followGrowthDeltaPx(following.value, previousMaxPx[0], max)
+            if (delta != 0) {
+                scrollState.dispatchRawDelta(delta.toFloat())
+            }
+            previousMaxPx[0] = max
+        }
+        placeable.place(0, 0)
     }
 }

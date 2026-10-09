@@ -199,6 +199,7 @@ fun ChatScreen(
                     CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
                         val scrollState = rememberScrollState()
                         val followingBottom = remember { mutableStateOf(true) }
+                        val followMaxPx = remember { intArrayOf(-1) }
                         val messageCount = viewModel.displayMessages.size
                         var seenMessageCount by remember { mutableIntStateOf(-1) }
                         LaunchedEffect(messageCount) {
@@ -391,6 +392,7 @@ fun ChatScreen(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .nestedScroll(streamFollow)
+                                            .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
                                             .verticalScroll(scrollState)
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -253,7 +253,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Assert sibling node is created and navigation `< 2 / 2 >` switcher renders.
   * Assert original turns 4–10 remain completely intact in primary branch.
 * **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
-* **Follow stream (`SPOKE-01.7`):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.FollowStreamTest`. Phone check is still open.
+* **Follow stream (`SPOKE-01.7`):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position. While following, the live timer stays in one place as lines are added. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.FollowStreamTest`. Phone check is still open.
 * **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 
 #### TC-SPK-002: Context Anchor & Typography Verification

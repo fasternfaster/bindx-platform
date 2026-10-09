@@ -1,5 +1,6 @@
 package org.bindx.chat.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +110,15 @@ class FollowStreamTest {
         assertFalse(FollowStream.onMessageCount(following = false, previousCount = 6, count = 6))
         assertFalse(FollowStream.onMessageCount(following = false, previousCount = 2, count = 0))
         assertTrue(FollowStream.onMessageCount(following = true, previousCount = -1, count = 3))
+    }
+
+    @Test
+    fun growthWhileFollowingMovesByThatHeightOnly() {
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = -1, maxPx = 400))
+        assertEquals(40, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = 400, maxPx = 440))
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = 440, maxPx = 440))
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = 440, maxPx = 400))
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = false, previousMaxPx = 400, maxPx = 480))
+        assertEquals(0, FollowStream.followGrowthDeltaPx(following = true, previousMaxPx = 400, maxPx = Int.MAX_VALUE))
     }
 }
