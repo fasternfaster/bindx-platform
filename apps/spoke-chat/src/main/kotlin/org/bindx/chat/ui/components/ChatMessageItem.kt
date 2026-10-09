@@ -147,52 +147,13 @@ fun ChatMessageItem(
                     modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (item.branchTotal > 1) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 6.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (item.branchIndex > 1) {
-                                        onSelectBranch(item.parentId, item.branchIndex - 2)
-                                    }
-                                },
-                                enabled = item.branchIndex > 1,
-                                modifier = Modifier.size(24.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.ChevronLeft,
-                                    contentDescription = "Previous Branch",
-                                    tint = if (item.branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-
-                            Text(
-                                text = "${item.branchIndex}/${item.branchTotal}",
-                                fontSize = 11.sp,
-                                color = Color(0xFF9E9E9E),
-                            )
-
-                            IconButton(
-                                onClick = {
-                                    if (item.branchIndex < item.branchTotal) {
-                                        onSelectBranch(item.parentId, item.branchIndex)
-                                    }
-                                },
-                                enabled = item.branchIndex < item.branchTotal,
-                                modifier = Modifier.size(24.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = "Next Branch",
-                                    tint = if (item.branchIndex < item.branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
+                    BranchSwitcher(
+                        branchIndex = item.branchIndex,
+                        branchTotal = item.branchTotal,
+                        parentId = item.parentId,
+                        onSelectBranch = onSelectBranch,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
 
                     IconButton(
                         onClick = { onEditPrompt(node.id, node.text) },
@@ -228,7 +189,9 @@ fun ChatMessageItem(
                 DisableSelection {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .then(if (item.branchTotal > 1) Modifier.fillMaxWidth() else Modifier),
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -252,7 +215,14 @@ fun ChatMessageItem(
                             color = Color(0xFF90A4AE),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = item.branchTotal > 1),
+                        )
+                        BranchSwitcher(
+                            branchIndex = item.branchIndex,
+                            branchTotal = item.branchTotal,
+                            parentId = item.parentId,
+                            onSelectBranch = onSelectBranch,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
@@ -459,6 +429,61 @@ fun ChatMessageItem(
 
 /** Strip non-prose and formatting; leftover prose is speakable. */
 internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
+
+@Composable
+private fun BranchSwitcher(
+    branchIndex: Int,
+    branchTotal: Int,
+    parentId: String?,
+    onSelectBranch: (String?, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (branchTotal <= 1) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        IconButton(
+            onClick = {
+                if (branchIndex > 1) {
+                    onSelectBranch(parentId, branchIndex - 2)
+                }
+            },
+            enabled = branchIndex > 1,
+            modifier = Modifier.size(24.dp),
+        ) {
+            Icon(
+                Icons.Default.ChevronLeft,
+                contentDescription = "Previous Branch",
+                tint = if (branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        Text(
+            text = "$branchIndex/$branchTotal",
+            fontSize = 11.sp,
+            color = Color(0xFF9E9E9E),
+        )
+
+        IconButton(
+            onClick = {
+                if (branchIndex < branchTotal) {
+                    onSelectBranch(parentId, branchIndex)
+                }
+            },
+            enabled = branchIndex < branchTotal,
+            modifier = Modifier.size(24.dp),
+        ) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "Next Branch",
+                tint = if (branchIndex < branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
 
 
 /** Modality icon for an assistant bubble heading (ENG-02.8 chrome alignment). */
