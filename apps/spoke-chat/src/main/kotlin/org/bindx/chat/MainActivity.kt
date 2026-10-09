@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import org.bindx.chat.audio.TtsPlaybackState
 import java.io.File
 import org.bindx.chat.ui.ChatScreen
 import org.bindx.chat.viewmodel.ChatViewModel
@@ -172,6 +175,27 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val isLiveTtsPlaying =
+            viewModel.ttsPlaybackState == TtsPlaybackState.PLAYING &&
+                viewModel.voiceCoordinator.audioAssistant?.isContinuousMode == true
+        val direction =
+            when (keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> AudioManager.ADJUST_RAISE
+                KeyEvent.KEYCODE_VOLUME_DOWN -> AudioManager.ADJUST_LOWER
+                else -> return super.onKeyDown(keyCode, event)
+            }
+        if (!isLiveTtsPlaying) return super.onKeyDown(keyCode, event)
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioManager.adjustStreamVolume(
+            AudioManager.STREAM_VOICE_CALL,
+            direction,
+            AudioManager.FLAG_SHOW_UI,
+        )
+        return true
     }
 
     private fun leaveForCapture(launch: () -> Unit) {
