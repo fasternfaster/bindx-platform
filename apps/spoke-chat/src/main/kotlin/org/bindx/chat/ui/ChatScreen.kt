@@ -18,7 +18,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -194,16 +198,64 @@ fun ChatScreen(
                 ) { innerPadding ->
                     CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
                         val scrollState = rememberScrollState()
+                        val followingBottom = remember { mutableStateOf(true) }
+                        val messageCount = viewModel.displayMessages.size
+                        var seenMessageCount by remember { mutableIntStateOf(-1) }
+                        LaunchedEffect(messageCount) {
+                            followingBottom.value = FollowStream.onMessageCount(
+                                followingBottom.value,
+                                seenMessageCount,
+                                messageCount,
+                            )
+                            seenMessageCount = messageCount
+                        }
+                        val streamFollow = remember(scrollState, followingBottom) {
+                            object : NestedScrollConnection {
+                                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                                    // Positive y moves toward older turns and releases follow before the pin runs.
+                                    if (isTranscriptGesture(source) &&
+                                        FollowStream.gestureLeavesBottom(
+                                            scrollState.value,
+                                            scrollState.maxValue,
+                                            available.y,
+                                        )
+                                    ) {
+                                        followingBottom.value = false
+                                    }
+                                    return Offset.Zero
+                                }
 
-                        LaunchedEffect(viewModel.displayMessages.size) {
-                            if (viewModel.displayMessages.isNotEmpty()) {
-                                scrollState.animateScrollTo(scrollState.maxValue)
+                                override fun onPostScroll(
+                                    consumed: Offset,
+                                    available: Offset,
+                                    source: NestedScrollSource,
+                                ): Offset {
+                                    if (isTranscriptGesture(source)) {
+                                        followingBottom.value = FollowStream.afterGesture(
+                                            following = followingBottom.value,
+                                            deltaY = consumed.y,
+                                            offsetPx = scrollState.value,
+                                            maxOffsetPx = scrollState.maxValue,
+                                        )
+                                    }
+                                    return Offset.Zero
+                                }
+                            }
+                        }
+                        LaunchedEffect(followingBottom.value, messageCount) {
+                            if (!followingBottom.value || messageCount == 0) return@LaunchedEffect
+                            snapshotFlow { scrollState.maxValue }.collect { max ->
+                                if (!FollowStream.shouldPin(followingBottom.value, grew = true)) return@collect
+                                if (scrollState.value != max) {
+                                    scrollState.scrollTo(max)
+                                }
                             }
                         }
 
                         val imeInsets = WindowInsets.ime
                         LaunchedEffect(imeInsets.asPaddingValues().calculateBottomPadding()) {
                             if (viewModel.displayMessages.isNotEmpty()) {
+                                followingBottom.value = true
                                 scrollState.animateScrollTo(scrollState.maxValue)
                             }
                         }
@@ -338,6 +390,7 @@ fun ChatScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .nestedScroll(streamFollow)
                                             .verticalScroll(scrollState)
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -648,4 +701,7 @@ fun ChatScreen(
         }
     } // CompositionLocalProvider LocalFullscreenImageHost
 }
+
+private fun isTranscriptGesture(source: NestedScrollSource): Boolean =
+    source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
 
