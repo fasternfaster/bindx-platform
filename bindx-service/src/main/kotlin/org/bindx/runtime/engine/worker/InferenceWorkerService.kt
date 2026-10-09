@@ -19,6 +19,7 @@ import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
 import org.bindx.core.GeneratedImage
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.OnnxEngine
@@ -221,7 +222,14 @@ class InferenceWorkerService : Service() {
                 return
             }
             WorkerSignalMask.install()
-            val events = eventsFor(callback)
+            val startedAt = System.currentTimeMillis()
+            val detail = InferenceStatusDetail.encode(
+                modality = spec.modality.ifBlank { request.modality },
+                modelId = spec.modelId,
+                swapFrom = spec.swapFrom,
+                swapTo = spec.swapTo,
+            )
+            val events = WorkerAliveGate(eventsFor(callback), detail, startedAt)
             val modality = request.modality
             val job = scope.launch {
                 try {
@@ -235,6 +243,7 @@ class InferenceWorkerService : Service() {
                         else -> turn().run(request, outboundTokenPipe, largePromptPipe, spec, events)
                     }
                 } finally {
+                    events.close()
                     jobs.remove(request.requestId)
                 }
             }

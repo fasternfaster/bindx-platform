@@ -98,6 +98,24 @@ class HubParkingStatusTest {
     }
 
     @Test
+    fun workerAlive_doesNotChangePhaseOrDemoteGenerating() {
+        val loading = hub(InferenceStatus.LOADING_WEIGHTS, Modality.TEXT_LLM, "", "")
+        val detail = InferenceStatusDetail(Modality.TEXT_LLM, "qwen", "", "")
+        assertSame(loading, reduceHubParkingStatus(loading, InferenceStatus.WORKER_ALIVE, detail))
+        assertNull(reduceHubParkingStatus(null, InferenceStatus.WORKER_ALIVE, detail))
+
+        val generating = hub(InferenceStatus.GENERATING, Modality.TEXT_LLM, "", "")
+        assertSame(generating, reduceHubParkingStatus(generating, InferenceStatus.WORKER_ALIVE, detail))
+
+        val afterBeat = reduceHubParkingStatus(
+            loading,
+            InferenceStatus.GENERATING,
+            detail,
+        )
+        assertEquals(InferenceStatus.GENERATING, afterBeat?.code)
+    }
+
+    @Test
     fun idle_clearsOverride() {
         val current = hub(InferenceStatus.GENERATING, Modality.TEXT_LLM, "", "")
         assertNull(

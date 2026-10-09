@@ -35,6 +35,7 @@ import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -323,11 +324,11 @@ class InferenceCoordinator(private val context: Context) {
                         }
                     }
 
-                    val maxTurnDurationMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 180_000L else 300_000L
-                    val idleTimeoutMs = if (effectiveModality == Modality.TEXT_TO_IMAGE) 120_000L else 35_000L
+                    // Walls stay 300s text / 120s vision / 60s image. Fresh heartbeats,
+                    // tokens, thinking, or diffusion steps outrun them (SPOKE-01.8).
+                    val idleTimeoutMs = SpokeTurnWatch.idleTimeoutMs(effectiveModality)
                     try {
-                        withTimeout(maxTurnDurationMs) {
-                            client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+                        client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
                                 when (event) {
                                     is InferenceEvent.Routing -> {
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
@@ -580,7 +581,6 @@ class InferenceCoordinator(private val context: Context) {
 
                                     is InferenceEvent.ConsentRequired -> {}
                                 }
-                            }
                         }
                     } catch (e: TimeoutCancellationException) {
                         // If the final image already landed (ImageReady), treat as success even when
@@ -599,11 +599,8 @@ class InferenceCoordinator(private val context: Context) {
                         } else {
                             gotError = true
                             lastErrorCode = 408
-                            lastErrorMessage = if (effectiveModality == Modality.TEXT_TO_IMAGE) {
-                                "Image diffusion timed out after 180s"
-                            } else {
-                                "Inference timed out after inactivity (${idleTimeoutMs / 1000}s without tokens)"
-                            }
+                            lastErrorMessage =
+                                "Inference timed out after ${idleTimeoutMs / 1000}s with no worker heartbeat, token, or diffusion step"
                         }
                     } catch (e: CancellationException) {
                         throw e
@@ -829,22 +826,21 @@ class InferenceCoordinator(private val context: Context) {
         }
         val text = StringBuilder()
         var failed: String? = null
-        // SPOKE-07.12.1: Scale execution timeout for two-pass vision delegation (120s ceiling, 35s inactivity watchdog)
-        val maxDescribeDurationMs = 120_000L
-        val idleTimeoutMs = 35_000L
-        withTimeout(maxDescribeDurationMs) {
-            client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
-                when (event) {
-                    is InferenceEvent.Token -> {
-                        text.append(event.text)
-                    }
-                    is InferenceEvent.StatusUpdate -> {
+        // SPOKE-07.12.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
+        val idleTimeoutMs = SpokeTurnWatch.describeIdleTimeoutMs()
+        client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
+            when (event) {
+                is InferenceEvent.Token -> {
+                    text.append(event.text)
+                }
+                is InferenceEvent.StatusUpdate -> {
+                    if (event.statusCode != InferenceStatus.WORKER_ALIVE) {
                         val detail = InferenceStatusDetail.decode(event.detailMessage)
                         onHubParkingStatus?.invoke(reduceHubParkingStatus(null, event.statusCode, detail))
                     }
-                    is InferenceEvent.Error -> failed = event.message
-                    else -> Unit
                 }
+                is InferenceEvent.Error -> failed = event.message
+                else -> Unit
             }
         }
         if (failed != null) error(failed)
