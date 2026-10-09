@@ -58,7 +58,7 @@ class DaemonProcessPurityTest {
 
     private fun classBytes(type: Class<*>): List<Pair<String, ByteArray>> {
         val resource = type.name.replace('.', '/') + ".class"
-        val url = type.classLoader.getResource(resource) ?: error("missing $resource")
+        val url = type.classLoader?.getResource(resource) ?: error("missing $resource")
         val own = url.openStream().use { it.readBytes() }
         val siblings = when (url.protocol) {
             "file" -> {
