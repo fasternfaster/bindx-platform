@@ -89,7 +89,7 @@ The BindX Conversation Inspector provides a chat-first 3-level audit inspection 
 
 > [!NOTE]
 > Detailed specifications for the 3-Level Conversation Inspector and audit observability are canonically defined in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md):
-> *   **Level 1 App Rollup Table & Permission Visibility (`SPOKE-03.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-rollup-table--permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-rollup-table--permission-visibility-spoke-031)
+> *   **Level 1 App Rollup Table & Permission Visibility (`SPOKE-03.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031)
 > *   **Level 2 Session Browser & Hierarchical Navigation (`SPOKE-03.1.1`, `SPOKE-03.1.2`):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312)
 > *   **Level 3 Turn Audit Transcript Spine & Filter Chips (`SPOKE-03.2`, `SPOKE-03.2.1`, `SPOKE-03.2.2`):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322)
 > *   **Transcript Typography, Markdown Engine & Disclosure UI (`SPOKE-03.2.3` - `SPOKE-03.2.6`):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326)

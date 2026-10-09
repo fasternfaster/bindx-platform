@@ -76,6 +76,9 @@ def generate_bundled_markdown(base_dir, output_path):
 
     bundle_manifest = [
         ('README.md', 'System Overview, BLUF, Architecture Topology & Component Licensing Map'),
+        ('LICENSE', 'Platform GPL-3 License'),
+        ('THIRD_PARTY_NOTICES.md', 'Third-Party Component Notices'),
+        ('NOTICE.txt', 'Qualcomm Notice'),
         ('docs/spec/SPEC_MAIN.md', 'Master Architectural Specification & 32-Requirement Master Registry'),
         ('docs/spec/SPEC_SEC.md', 'Security, Zero-Internet Daemon Boundary, Calling App UID Auth & Isolation'),
         ('docs/spec/SPEC_IPC.md', '4-Lane High-Throughput IPC Transport (Control, Pipes, Ashmem, Audio)'),

@@ -8,7 +8,7 @@ This is an inventory of what is in the tree on 7 October 2026. It is not a legal
 
 ## Qualcomm AI Engine Direct (QNN)
 
-QAIRT 2.50.0.260828 `LICENSE.pdf` section 1 allows copying the SDK to develop an application, and distributing it only as object code incorporated in that application. It does not allow distributing the SDK on its own. The headers are source, so they stay off git. The runtime `.so` files may be inside the BindX APK. Placement steps are in [qnn/README.md](bindx-service/src/main/cpp/qnn/README.md).
+QAIRT 2.50.0.260828 `LICENSE.pdf` section 1 allows copying the SDK to develop an application, and distributing it only as object code incorporated in that application. It does not allow distributing the SDK on its own. The headers are source, so they stay off git. The runtime `.so` files may be inside the BindX APK. Local placement steps are in `bindx-service/src/main/cpp/qnn/README.md`.
 
 `bindx-service/src/main/cpp/qnn/include/` is gitignored. `jniLibs/` is gitignored. [NOTICE.txt](NOTICE.txt) stays in the repo. The GPL does not cover the Qualcomm files.
 

@@ -382,6 +382,10 @@ adb logcat -d -s VadBargeIn:I | Select-String "TEST_VAD_BARGE_IN"
 * **Assertions:** `silenceFwd=0`, `speechFwd>0`, `firstFwdMs<200`, `bargeMs<250`, and `pass=true`.
 * **Execution Details:** Production barge path uses `VoipAudioSession.onPcmCaptured` post-AEC PCM and avoids opening a redundant second `AudioRecord`. The receiver injects deterministic speech-like PCM directly into `SileroVadGate`; full Hub STT Binder forwarding remains Step 2.6.
 
+#### Voice-bug wrap-up
+* **Target:** Voice error UX and `TEXT_LLM` retry (`Retrying n/3...`), chat history persistence, STT audit association, Listen scrub, and microphone teardown.
+* **Physical-device assertion:** Run the voice flows on a phone. Confirm retry/status feedback, history after reopening chat, the STT audit record on the correct turn, scrubbing the active playback, and microphone release after voice capture ends. Keep verification open until all checks pass.
+
 ---
 
 ### <a id="6-action-harness-test-cases-act" name="6-action-harness-test-cases-act"></a>6. Action Harness Test Cases (`ACT`)
