@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
@@ -209,6 +210,22 @@ fun ChatMessageItem(
             }
         } else {
             // ASSISTANT MESSAGE
+            val waitStartedAtMs = node.bubbleWaitStartedAtMs
+            val generateStartedAtMs = node.bubbleGenerateStartedAtMs
+            val timerRunning = node.isGenerating && waitStartedAtMs > 0L
+            var nowMs by remember(node.id) { mutableLongStateOf(System.currentTimeMillis()) }
+            LaunchedEffect(timerRunning, waitStartedAtMs, generateStartedAtMs) {
+                if (!timerRunning) return@LaunchedEffect
+                while (true) {
+                    nowMs = System.currentTimeMillis()
+                    delay(100)
+                }
+            }
+            val timerLabel = if (timerRunning) {
+                BubbleTurnTimer.label(BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs), nowMs)
+            } else {
+                null
+            }
             val rawRoute = node.route ?: "Assistant"
             val cleanRoute = rawRoute
                 .substringBefore(" | Gen:") // ENG-05.2.1: progress belongs in bubble, not model title
@@ -325,28 +342,45 @@ fun ChatMessageItem(
                             }
                         }
                     }
-                } else if (node.isGenerating && node.thinkingText.isNullOrBlank()) {
-                    // Engaging cycling generating placeholder
+                }
+                // In-bubble loading row. The same slot counts load, then generation, until the turn ends.
+                val showEmptyLoadingRow = node.isGenerating && node.text.isBlank() && node.thinkingText.isNullOrBlank()
+                if (showEmptyLoadingRow || timerLabel != null) {
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||
                         cleanRoute.contains("diffusion", ignoreCase = true) ||
                         cleanRoute.contains("sdm", ignoreCase = true)
                     DisableSelection {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(14.dp),
-                                strokeWidth = 2.dp,
-                                color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            EngagingStatusText(
-                                isImage = isImage,
-                                fontSize = 12.sp,
-                                color = Color(0xFFB0BEC5),
-                                fontWeight = FontWeight.Medium,
-                            )
+                            if (showEmptyLoadingRow) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (isImage) Color(0xFFFFB74D) else Color(0xFF29B6F6),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                EngagingStatusText(
+                                    isImage = isImage,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFB0BEC5),
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (timerLabel != null) {
+                                if (showEmptyLoadingRow) Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = timerLabel,
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFB0BEC5),
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }
