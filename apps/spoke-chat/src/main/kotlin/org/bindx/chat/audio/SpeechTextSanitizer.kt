@@ -227,7 +227,9 @@ object SpeechTextSanitizer {
         s = ipv4Address.replace(s) { m ->
             val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
             if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
-                octets.joinToString(", dot ") { octet ->
+                // No comma: Ryan spoke "1 9 2 point 1 6 8 point 1 point 1" fast and smooth.
+                // "dot" (dˈɑːt) after a comma collapses that voice.
+                octets.joinToString(" point ") { octet ->
                     octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
                 }
             } else {

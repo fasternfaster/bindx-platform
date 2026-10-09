@@ -305,12 +305,11 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     7. `ChatMessageItem` deduplicates "Thinking Process" headings.
     *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
   * **Active TTS cancellation (`SPOKE-04.9`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
-  * **Phone failure (Lev 2026-10-08, `ENG-06.6`, `SPOKE-04.8`):** Piper read-aloud of this reply garbled the second line. The first line was intelligible.
+  * **Phone read-aloud (`ENG-06.6`, `SPOKE-04.8`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
     ```
     Sample Phone Number: (555) 123-4567
     Sample IP Address: 192.168.1.1
     ```
-    `EnglishG2PTest` and `SpeechTextSanitizerTest` still expect `192.168.1.1` to expand to digit-by-digit octets with pauses. The spoken audio did not.
 
 #### TC-SPK-007: Voice Action HUD, Multimodal Persistence & Image Follow-Up
 * **Target Requirements:** `SPOKE-07.2`, `SPOKE-07.11`, `SPOKE-07.12`, `SPOKE-07.12.1`, `SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`

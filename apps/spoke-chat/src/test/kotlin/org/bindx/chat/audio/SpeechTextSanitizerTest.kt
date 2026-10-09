@@ -209,7 +209,13 @@ class SpeechTextSanitizerTest {
         assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", SpeechTextSanitizer.sanitizeForSpeech(phoneTollFree))
 
         val ipv4 = "Server is 192.168.1.1."
-        assertEquals("Server is one nine two, dot one six eight, dot one, dot one.", SpeechTextSanitizer.sanitizeForSpeech(ipv4))
+        assertEquals("Server is one nine two point one six eight point one point one.", SpeechTextSanitizer.sanitizeForSpeech(ipv4))
+
+        val phoneThenIp = "Sample Phone Number: (555) 123-4567\nSample IP Address: 192.168.1.1"
+        assertEquals(
+            "Sample Phone Number: five five five, one two three, four five six seven. Sample IP Address: one nine two point one six eight point one point one",
+            SpeechTextSanitizer.sanitizeForSpeech(phoneThenIp),
+        )
 
         val version = "Release 2.4.1."
         assertEquals("Release two dot four dot one.", SpeechTextSanitizer.sanitizeForSpeech(version))

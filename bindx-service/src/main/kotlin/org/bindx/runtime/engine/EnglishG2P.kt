@@ -760,11 +760,12 @@ object EnglishG2P {
             "${g1Words}, ${g2Words}"
         }
 
-        // 2. IPv4 addresses: 192.168.1.1 -> format with comma pauses between octets
+        // 2. IPv4 addresses: 192.168.1.1 -> digit words separated by "point", no comma.
+        // Ryan spoke that cadence cleanly. "dot" (dˈɑːt) after a comma collapses it.
         s = ipv4Address.replace(s) { m ->
             val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
             if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
-                octets.joinToString(", dot ") { octet ->
+                octets.joinToString(" point ") { octet ->
                     octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
                 }
             } else {

@@ -104,7 +104,7 @@ class EnglishG2PTest {
         assertEquals("Support at one, eight zero zero, five five five, zero one nine nine.", phoneTollFree)
 
         val ipv4 = EnglishG2P.normalizeNumbers("Server is 192.168.1.1.")
-        assertEquals("Server is one nine two, dot one six eight, dot one, dot one.", ipv4)
+        assertEquals("Server is one nine two point one six eight point one point one.", ipv4)
     }
 
     @Test
@@ -174,7 +174,7 @@ class EnglishG2PTest {
     }
 
     @Test
-    fun ipAddressEmitsPauseTokensBetweenOctets() {
+    fun ipAddressDoesNotEmitCommaTokensBetweenOctets() {
         val idMap = mapOf(
             "^" to longArrayOf(1L),
             "$" to longArrayOf(2L),
@@ -185,6 +185,6 @@ class EnglishG2PTest {
         )
         val tokens = EnglishG2P.textToPhonemeIds("192.168.1.1", idMap)
         val commaCount = tokens.count { it == 18L }
-        assertEquals("IPv4 must emit comma tokens for 3 octet boundaries", 3, commaCount)
+        assertEquals("IPv4 point cadence has no comma pause", 0, commaCount)
     }
 }
