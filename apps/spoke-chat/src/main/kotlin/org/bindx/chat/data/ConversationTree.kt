@@ -177,8 +177,8 @@ class ConversationTree(
     }
 
     /**
-     * Compacts historical turns into a high-fidelity Memory Anchor that retains 100% of
-     * user inquiries and extracted key decisions, while omitting verbose didactic explanations.
+     * Adds a Context Memory Anchor as the next root and makes that branch the active path.
+     * Earlier messages stay on the previous root. A trailing user turn is copied under the anchor.
      */
     fun compressContext() {
         val thread = getActiveDisplayThread()
@@ -229,8 +229,9 @@ class ConversationTree(
         }
 
         val anchorText = ContextCompressor.formatMemoryAnchor(entries)
+        val previousRootIndex = activeRootIndex
 
-        // Create new memory anchor root
+        // New root sits immediately after the chat that was compressed, so `<` returns to it.
         val memoryRoot =
             MessageNode(
                 id = UUID.randomUUID().toString(),
@@ -238,14 +239,12 @@ class ConversationTree(
                 text = anchorText,
                 route = "Context Memory Anchor",
             )
-        nodes.clear()
-        rootIds.clear()
-
         nodes[memoryRoot.id] = memoryRoot
-        rootIds.add(memoryRoot.id)
-        activeRootIndex = 0
+        val insertAt = (previousRootIndex + 1).coerceAtMost(rootIds.size)
+        rootIds.add(insertAt, memoryRoot.id)
+        activeRootIndex = insertAt
 
-        // Reattach uncompressed active turns as children of the memory anchor
+        // Copy a trailing user turn onto this branch only. The original stays on the previous root.
         var parentId = memoryRoot.id
         for (item in remainder) {
             val reattachedNode =
@@ -253,6 +252,7 @@ class ConversationTree(
                     id = UUID.randomUUID().toString(),
                     parentId = parentId,
                     childrenIds = mutableListOf(),
+                    activeChildIndex = 0,
                 )
             nodes[reattachedNode.id] = reattachedNode
             nodes[parentId]?.childrenIds?.add(reattachedNode.id)
