@@ -1027,4 +1027,5 @@ pause
 goto menu
 
 :end
-echo Goodbye!
+echo Goodbye.
+exit /b 0
