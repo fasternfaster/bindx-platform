@@ -97,6 +97,37 @@ class InferenceStatusNotifierTest {
     }
 
     @Test
+    fun workerAlive_repeatsAndDoesNotReopenPhases() {
+        val (notifier, emits) = notifier()
+        notifier.forward(InferenceStatus.LOADING_WEIGHTS, detail("TEXT_LLM"), 10L)
+        notifier.forward(InferenceStatus.WORKER_ALIVE, detail("TEXT_LLM"), 10_000L)
+        notifier.forward(InferenceStatus.WORKER_ALIVE, detail("TEXT_LLM"), 20_000L)
+        notifier.forward(InferenceStatus.LOADING_WEIGHTS, detail("TEXT_LLM"), 20_100L)
+        notifier.forward(InferenceStatus.GENERATING, detail("TEXT_LLM"), 21_000L)
+        notifier.forward(InferenceStatus.WORKER_ALIVE, detail("TEXT_LLM"), 30_000L)
+        notifier.forward(InferenceStatus.GENERATING, detail("TEXT_LLM"), 30_100L)
+        notifier.forward(InferenceStatus.IDLE, detail("TEXT_LLM"), 40_000L)
+        notifier.forward(InferenceStatus.WORKER_ALIVE, detail("TEXT_LLM"), 41_000L)
+        notifier.forward(InferenceStatus.IDLE, detail("TEXT_LLM"), 42_000L)
+        assertEquals(
+            listOf(
+                InferenceStatus.LOADING_WEIGHTS,
+                InferenceStatus.WORKER_ALIVE,
+                InferenceStatus.WORKER_ALIVE,
+                InferenceStatus.GENERATING,
+                InferenceStatus.WORKER_ALIVE,
+                InferenceStatus.IDLE,
+            ),
+            emits.map { it.code },
+        )
+        assertEquals(10_000L, emits[1].elapsed)
+        assertEquals("TEXT_LLM", emits[1].detail.modality)
+    }
+
+    private fun detail(modality: String): String =
+        InferenceStatusDetail.encode(modality, "m", "", "")
+
+    @Test
     fun shaderCompile_onlyForLitertAcceleratorWithoutProgramCache() {
         assertTrue(
             InferenceStatusNotifier.shouldCompileShaders(

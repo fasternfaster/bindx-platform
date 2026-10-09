@@ -24,7 +24,8 @@ data class HubParkingStatus(
 /**
  * Later phases replace earlier ones. Code 0 clears the override.
  * Once generating, a late warming/loading/shader event is ignored, and another
- * code 4 is a no-op. The first token uses [reduceHubParkingOnToken] for the same rank
+ * code 4 is a no-op. Code 5 ([InferenceStatus.WORKER_ALIVE]) does not change phase.
+ * The first token uses [reduceHubParkingOnToken] for the same rank
  * when Lane 2 races ahead of Lane 1 status code 4.
  */
 fun reduceHubParkingStatus(
@@ -32,6 +33,8 @@ fun reduceHubParkingStatus(
     statusCode: Int,
     detail: InferenceStatusDetail?,
 ): HubParkingStatus? {
+    // Code 5 is liveness only. It must not change phase or demote GENERATING.
+    if (statusCode == InferenceStatus.WORKER_ALIVE) return current
     if (!InferenceStatus.isKnown(statusCode) || detail == null) return current
     if (statusCode == InferenceStatus.IDLE) return null
     val incoming = HubParkingStatus(

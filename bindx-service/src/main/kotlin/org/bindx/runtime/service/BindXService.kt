@@ -513,7 +513,8 @@ class BindXService : Service() {
                     wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "bindx:inference_wakelock")
                 }
                 if (wakeLock?.isHeld != true) {
-                    wakeLock?.acquire(180_000L) // 3 minute safety timeout
+                    // Held until foreground drop. A live turn may run longer than 3 minutes.
+                    wakeLock?.acquire()
                 }
             } catch (e: Exception) {
                 Log.w("BindXService", "Could not acquire WakeLock: ${e.message}")

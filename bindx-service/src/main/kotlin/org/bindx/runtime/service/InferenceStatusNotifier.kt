@@ -53,8 +53,17 @@ class InferenceStatusNotifier(
         send(InferenceStatus.IDLE, "", "")
     }
 
-    /** Forward a code the worker already chose. [detail] is sent as-is. */
+    /**
+     * Forward a code the worker already chose. [detail] is sent as-is.
+     * Code 5 may repeat and does not reopen or replace codes 0–4.
+     * A beat after idle is dropped.
+     */
     fun forward(code: Int, detail: String, elapsedMillis: Long) {
+        if (code == InferenceStatus.WORKER_ALIVE) {
+            if (lastCode == InferenceStatus.IDLE) return
+            emit(code, detail, elapsedMillis)
+            return
+        }
         if (lastCode == code) return
         lastCode = code
         emit(code, detail, elapsedMillis)

@@ -124,7 +124,8 @@ class LifecycleManager(
         // 1. Acquire PARTIAL_WAKE_LOCK to prevent CPU throttling & cgroup freezing (do_freezer_trap)
         try {
             if (wakeLock?.isHeld != true) {
-                wakeLock?.acquire(180_000L) // 3 minute safety timeout
+                // Held until idle release. A live turn may run longer than 3 minutes.
+                wakeLock?.acquire()
                 Log.d(TAG, "Acquired PARTIAL_WAKE_LOCK for inference lifecycle")
             }
         } catch (e: Exception) {

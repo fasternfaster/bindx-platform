@@ -67,7 +67,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Handshake Latency & Payload:** Ping `BindXService` with `getSystemCapabilityManifest()`; verify execution latency < 5ms and return payload < 1 KB.
   * **Tuned Context Discovery (`IPC-01.5`):** Tune the context window in BindX Manager, switch back to Spoke while the process stays bound, and confirm the gauge shows the tuned value via `getAvailableModelsJson` and an `onResume` re-pull.
   * **Lifecycle State Notifications (`IPC-01.2`):** Daemon logs `TEST_IPC_01_2_STATUS code=<n> modality=<code>` from `PipedCallback.onStatusUpdate`.
-  * **Worker heartbeat (`IPC-01.2.1`, not implemented):** During a long load with no tokens, code `5` repeats about every 10s. Codes `0`–`4` still fire once each. A silent worker still trips the Spoke idle window (`SPOKE-01.8`).
+  * **Worker heartbeat (`IPC-01.2.1`):** During a long load with no tokens, code `5` repeats about every 10s, including while the engine thread is inside a native call. Codes `0`–`4` still fire once each. Code `5` does not change parking phase. JVM: `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.engine.worker.WorkerAlivePulseTest` and `--tests org.bindx.runtime.service.InferenceStatusNotifierTest`. Phone check is still open. A silent worker still trips the Spoke idle window (`SPOKE-01.8`).
   * **Emulator cold start:** Cold start `qwen2.5-0.5b-instruct-q4_k_m` emits status codes 1, 3, 4, and 0 once each, does not emit code 2, and finishes with `TEST_INFERENCE_COMPLETE` reason `STOP`.
   * **Warmup:** The warmup indicator runs until the first token. A text-to-text model swap unloads, then loads the one icon.
 
@@ -254,7 +254,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Assert original turns 4–10 remain completely intact in primary branch.
 * **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
 * **Follow stream (`SPOKE-01.7`, not implemented):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position.
-* **Liveness watchdog (`SPOKE-01.8`, not implemented):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up.
+* **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 
 #### TC-SPK-002: Context Anchor & Typography Verification
 * **Target Requirements:** `SPOKE-02.3`, `SPOKE-02.4`, `SPOKE-02.4.1`, `SPOKE-02.9`
