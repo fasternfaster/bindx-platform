@@ -1,14 +1,15 @@
 package org.bindx.chat.data
 
+import org.bindx.chat.viewmodel.InferenceCoordinator
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationTreeCompressTest {
 
     @Test
-    fun `compress keeps the prior root and the switcher returns to it`() {
+    fun `compress keeps the earlier turns on the same thread and drops the gauge`() {
         val tree = ConversationTree()
         val user = tree.addRootMessage("USER", "What is the capital of France?")
         val ai = tree.appendChild(user.id, "AI", longAnswer("Paris is the capital."))
@@ -16,45 +17,25 @@ class ConversationTreeCompressTest {
 
         tree.compressContext()
 
-        assertEquals(2, tree.rootIds.size)
-        assertEquals(user.id, tree.rootIds[0])
-        assertEquals(1, tree.activeRootIndex)
-        assertEquals("What is the capital of France?", tree.nodes[user.id]?.text)
-        assertEquals(listOf(ai.id), tree.nodes[user.id]?.childrenIds)
-        assertTrue(tree.nodes[ai.id]!!.text.startsWith("Paris is the capital."))
-
-        val anchorId = tree.rootIds[1]
-        val anchor = tree.nodes[anchorId]!!
-        assertEquals("Context Memory Anchor", anchor.route)
-        assertEquals("AI", anchor.sender)
-        assertTrue(anchor.text.contains("What is the capital of France?"))
-        assertTrue(anchor.parentId == null)
-
+        assertEquals(listOf(user.id), tree.rootIds)
+        assertEquals(0, tree.activeRootIndex)
         val active = tree.getActiveDisplayThread()
-        assertEquals(listOf(anchorId), active.map { it.node.id })
-        assertEquals(2, active[0].branchIndex)
-        assertEquals(2, active[0].branchTotal)
-        assertEquals(null, active[0].parentId)
+        assertEquals(3, active.size)
+        assertEquals(user.id, active[0].node.id)
+        assertEquals(ai.id, active[1].node.id)
+        assertEquals("Context Memory Anchor", active[2].node.route)
+        assertEquals(ai.id, active[2].node.parentId)
+        assertTrue(active[2].node.text.contains("What is the capital of France?"))
+        assertEquals(1, active[0].branchTotal)
         assertTrue(tree.calculateActiveTokens() < beforeTokens)
 
-        // `<` on a 2/2 root uses the same index the chat row passes: branchIndex - 2.
-        tree.selectBranch(active[0].parentId, active[0].branchIndex - 2)
-        val restored = tree.getActiveDisplayThread()
-        assertEquals(listOf(user.id, ai.id), restored.map { it.node.id })
-        assertEquals(1, restored[0].branchIndex)
-        assertEquals(2, restored[0].branchTotal)
-        assertEquals(beforeTokens, tree.calculateActiveTokens())
-
-        tree.selectBranch(restored[0].parentId, restored[0].branchIndex)
-        val reply = tree.appendChild(tree.findLastNode()!!.id, "AI", "Continuing from the anchor.")
-        tree.selectBranch(null, 0)
-        assertEquals(listOf(user.id, ai.id), tree.getActiveDisplayThread().map { it.node.id })
-        tree.selectBranch(null, 1)
+        val reply = tree.appendChild(active[2].node.id, "AI", "Continuing from the anchor.")
         assertEquals(reply.id, tree.getActiveDisplayThread().last().node.id)
+        assertEquals(user.id, tree.getActiveDisplayThread().first().node.id)
     }
 
     @Test
-    fun `trailing user turn is copied under the anchor and stays on the old root`() {
+    fun `trailing user turn stays after the anchor on the same thread`() {
         val tree = ConversationTree()
         val user = tree.addRootMessage("USER", "What is the capital of France?")
         val ai = tree.appendChild(user.id, "AI", "Paris.")
@@ -73,26 +54,16 @@ class ConversationTreeCompressTest {
         tree.compressContext()
 
         val active = tree.getActiveDisplayThread()
-        assertEquals(2, active.size)
-        assertEquals("Context Memory Anchor", active[0].node.route)
-        assertEquals("And Spain?", active[1].node.text)
-        assertEquals("USER", active[1].node.sender)
-        assertNotEquals(trailing.id, active[1].node.id)
-        assertEquals(active[0].node.id, active[1].node.parentId)
-        assertEquals("notes.txt", active[1].node.attachments.single().name)
-        assertEquals(listOf(active[1].node.id), tree.nodes[active[0].node.id]?.childrenIds)
-
-        assertEquals(ai.id, tree.nodes[trailing.id]?.parentId)
-        assertEquals(listOf(trailing.id), tree.nodes[ai.id]?.childrenIds)
+        assertEquals(listOf(user.id, ai.id, active[2].node.id, trailing.id), active.map { it.node.id })
+        assertEquals("Context Memory Anchor", active[2].node.route)
+        assertEquals(active[2].node.id, tree.nodes[trailing.id]?.parentId)
         assertEquals("And Spain?", tree.nodes[trailing.id]?.text)
-        assertEquals(listOf(ai.id), tree.nodes[user.id]?.childrenIds)
-
-        tree.selectBranch(null, 0)
-        assertEquals(listOf(user.id, ai.id, trailing.id), tree.getActiveDisplayThread().map { it.node.id })
+        assertEquals("notes.txt", tree.nodes[trailing.id]?.attachments?.single()?.name)
+        assertEquals(listOf(active[2].node.id), tree.nodes[ai.id]?.childrenIds)
     }
 
     @Test
-    fun `anchor is inserted after the active root`() {
+    fun `compress leaves the other root alone`() {
         val tree = ConversationTree()
         val rootA = tree.addRootMessage("USER", "Question A")
         tree.appendChild(rootA.id, "AI", longAnswer("Answer A."))
@@ -102,41 +73,73 @@ class ConversationTreeCompressTest {
 
         tree.compressContext()
 
-        assertEquals(3, tree.rootIds.size)
-        assertEquals(rootA.id, tree.rootIds[0])
-        assertEquals(rootB.id, tree.rootIds[2])
-        assertEquals(1, tree.activeRootIndex)
-        assertEquals("Context Memory Anchor", tree.nodes[tree.rootIds[1]]?.route)
-        assertTrue(tree.nodes[tree.rootIds[1]]!!.text.contains("Question A"))
-        tree.selectBranch(null, 0)
-        assertEquals(rootA.id, tree.getActiveDisplayThread().first().node.id)
-        tree.selectBranch(null, 2)
+        assertEquals(listOf(rootA.id, rootB.id), tree.rootIds)
+        assertEquals(0, tree.activeRootIndex)
+        val active = tree.getActiveDisplayThread()
+        assertEquals(rootA.id, active.first().node.id)
+        assertEquals("Context Memory Anchor", active.last().node.route)
+        assertTrue(active.last().node.text.contains("Question A"))
+        tree.selectBranch(null, 1)
         assertEquals(rootB.id, tree.getActiveDisplayThread().first().node.id)
+        assertFalse(tree.getActiveDisplayThread().any { it.node.route == "Context Memory Anchor" })
     }
 
     @Test
-    fun `a second compress keeps the first anchor branch`() {
+    fun `a second compress keeps the earlier turns visible`() {
         val tree = ConversationTree()
         val user = tree.addRootMessage("USER", "What is the capital of France?")
         tree.appendChild(user.id, "AI", longAnswer("Paris is the capital."))
         tree.compressContext()
-        val firstAnchorId = tree.rootIds[1]
+        val firstAnchorId = tree.getActiveDisplayThread().last().node.id
         val follow = tree.appendChild(firstAnchorId, "USER", "What about its river?")
         tree.appendChild(follow.id, "AI", longAnswer("The Seine runs through it."))
 
         tree.compressContext()
 
-        assertEquals(3, tree.rootIds.size)
-        assertEquals(user.id, tree.rootIds[0])
-        assertEquals(firstAnchorId, tree.rootIds[1])
-        assertEquals(2, tree.activeRootIndex)
-        assertEquals("Context Memory Anchor", tree.nodes[tree.rootIds[2]]?.route)
-        assertTrue(tree.nodes[tree.rootIds[2]]!!.text.contains("What about its river?"))
-        assertEquals(listOf(follow.id), tree.nodes[firstAnchorId]?.childrenIds)
+        val active = tree.getActiveDisplayThread()
+        assertEquals(1, tree.rootIds.size)
+        assertEquals(user.id, active.first().node.id)
+        assertEquals(firstAnchorId, active[2].node.id)
+        assertEquals("Context Memory Anchor", active.last().node.route)
+        assertTrue(active.last().node.text.contains("What about its river?"))
+        assertTrue(active.map { it.node.id }.contains(follow.id))
+    }
 
-        tree.selectBranch(null, 1)
-        assertEquals(firstAnchorId, tree.getActiveDisplayThread().first().node.id)
-        assertEquals(follow.id, tree.getActiveDisplayThread()[1].node.id)
+    @Test
+    fun `prompt uses the anchor and omits the history above it`() {
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "What is the capital of France?")
+        tree.appendChild(user.id, "AI", longAnswer("Paris is the capital."))
+        tree.compressContext()
+        val anchor = tree.findLastNode()!!
+        val nextUser = tree.appendChild(anchor.id, "USER", "And the river?")
+        val reply = tree.appendChild(nextUser.id, "AI", "")
+
+        val prompt = InferenceCoordinator.buildFullContextPrompt(tree, reply.id, "And the river?", "")
+
+        assertTrue(prompt.contains("Context Memory Anchor"))
+        assertTrue(prompt.contains("And the river?"))
+        assertFalse(prompt.contains("Paragraph 11"))
+        assertFalse(prompt.contains("User: What is the capital of France?"))
+    }
+
+    @Test
+    fun `an older anchor root folds back onto the previous thread`() {
+        val tree = ConversationTree()
+        val user = tree.addRootMessage("USER", "What is the capital of France?")
+        val ai = tree.appendChild(user.id, "AI", "Paris.")
+        val anchor = MessageNode(sender = "AI", text = "Remember Paris.", route = "Context Memory Anchor")
+        tree.nodes[anchor.id] = anchor
+        tree.rootIds.add(anchor.id)
+        tree.activeRootIndex = 1
+
+        assertTrue(tree.foldAnchorRootsIntoThread())
+
+        assertEquals(listOf(user.id), tree.rootIds)
+        assertEquals(0, tree.activeRootIndex)
+        val active = tree.getActiveDisplayThread()
+        assertEquals(listOf(user.id, ai.id, anchor.id), active.map { it.node.id })
+        assertEquals(ai.id, tree.nodes[anchor.id]?.parentId)
     }
 
     @Test

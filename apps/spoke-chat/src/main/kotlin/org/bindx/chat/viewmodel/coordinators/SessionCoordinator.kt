@@ -138,6 +138,9 @@ class SessionCoordinator(
     }
 
     fun refreshDisplayMessages() {
+        if (conversationTree.foldAnchorRootsIntoThread()) {
+            sessionManager.saveSession(conversationTree)
+        }
         val updated = conversationTree.getActiveDisplayThread()
         if (displayMessages.size == updated.size) {
             for (i in displayMessages.indices) {

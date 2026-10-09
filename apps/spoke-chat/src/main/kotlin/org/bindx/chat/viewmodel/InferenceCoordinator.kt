@@ -697,8 +697,10 @@ class InferenceCoordinator(private val context: Context) {
                 sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
             }
 
-            if (ancestors.size > 1) {
-                for (node in ancestors.dropLast(1)) {
+            val anchorAt = ancestors.indexOfLast { it.route == "Context Memory Anchor" }
+            val contextNodes = if (anchorAt >= 0) ancestors.subList(anchorAt, ancestors.size) else ancestors
+            if (contextNodes.size > 1) {
+                for (node in contextNodes.dropLast(1)) {
                     if (node.route == "Context Memory Anchor") {
                         sb.append(node.text.trim()).append("\n\n")
                     } else if (node.sender == "USER") {
@@ -713,8 +715,8 @@ class InferenceCoordinator(private val context: Context) {
                     }
                 }
                 sb.append("User: ").append(currentPrompt.trim())
-            } else if (ancestors.isNotEmpty() && ancestors[0].route == "Context Memory Anchor") {
-                sb.append(ancestors[0].text.trim()).append("\n\n")
+            } else if (contextNodes.isNotEmpty() && contextNodes[0].route == "Context Memory Anchor") {
+                sb.append(contextNodes[0].text.trim()).append("\n\n")
                 sb.append("User: ").append(currentPrompt.trim())
             } else {
                 sb.append(currentPrompt.trim())

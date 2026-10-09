@@ -265,8 +265,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
 * **Phone check (Lev 2026-10-08, `SPOKE-02.3`):** Compress lowered the context shown from 15% to 8%.
 * **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That compress destroyed the chat.
-* **Code check (`SPOKE-02.4.1`):** `ConversationTreeCompressTest` keeps the previous root, inserts the anchor as the next root, copies a trailing user turn under the anchor only, and `selectBranch` restores the old thread.
-* **Phone check (`SPOKE-02.4.1`):** The first build drew `< N / M >` only under user bubbles. The compressed view is the anchor alone, so the switcher was missing and scrolling did not show the old turns. The control is now on the anchor header. The phone still has to show `<` bringing the old chat back.
+* **Code check (`SPOKE-02.4.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
+* **Phone check (`SPOKE-02.4.1`):** The first build hid the old turns. The next build put `< N / M >` on the anchor header. The replacement is one thread: the anchor stays collapsed, and scrolling up shows the last turn. That phone check is still open.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
