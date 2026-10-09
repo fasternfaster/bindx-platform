@@ -1,33 +1,50 @@
 # Specification: Native Engine, Lifecycle & Hardware Architecture (`ENG`)
 
-## 1. Engine Decoupling & Hardware Acceleration Backends (`ENG-01`, `ENG-02`)
+## 1. Engine Decoupling & Hardware Acceleration Backends ([`ENG-01`](#req-eng-01), [`ENG-02`](#req-eng-02))
+###### req-eng-01
+###### req-eng-02
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02)
 BindX decouples native inference runtimes across common contracts defined in `:bindx-common` (`InferenceEngine`, `EngineConfig`, `AccelerationPreference`, `HardwareAssetMatrix`):
 
-*   **Direct Virtual Memory Mapping (`ENG-01.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction. Descriptors provided via Storage Access Framework (SAF) trees backed by cloud storage (Google Drive/OneDrive) or non-seekable FUSE filesystems do not support POSIX `mmap(MAP_PRIVATE)`, throwing kernel `ENODEV` or `EACCES` faults. `SafModelLoader` applies a 4 KB header pre-flight probe (`AST-01.6`) to validate memory mapping compatibility before catalog registration.
-*   **llama.cpp Runtime (`ENG-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-2) Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines. Respects `InferenceRequest.applyChatTemplate`: when true, applies embedded GGUF Jinja chat template if present, or canonical architectural fallbacks (Gemma 4 `<|turn>`, Gemma 1/2 `<start_of_turn>`, Llama 3 `<|start_header_id|>`, or ChatML `<|im_start|>`) resolved deterministically from the model's vocabulary; when false, passes raw prompt untouched for code infilling and raw text completion. A non-empty system prompt passed as one string is prefixed `System: ` and a blank line, unless the prompt already starts with `System: `. Llama reads a system role only from that prefix.
-*   **Submodule Governance & CI/CD Regression Gate (`INFRA-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04)):** Upstream native submodules (`llama.cpp`, `stable-diffusion.cpp`) are strictly pinned to commits verified on physical hardware. Periodic dependency upgrades are explicitly deferred until automated CI/CD build matrices and emulator/device regression suites are in place to validate native ABI, shader compilation, and memory alignment stability before bumping pointers.
+###### req-eng-01-1
+*   **Direct Virtual Memory Mapping ([`ENG-01.1`](#req-eng-01-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-1) Native engines map `.gguf` weights directly into process virtual memory via `mmap(MAP_PRIVATE)` from uncompressed file descriptors (`pfd.detachFd()`), preventing duplicate multi-gigabyte heap allocations. Memory is automatically unmapped on `ComponentCallbacks2.onTrimMemory()`, on 60s idle timeout, or during modal eviction. Descriptors provided via Storage Access Framework (SAF) trees backed by cloud storage (Google Drive/OneDrive) or non-seekable FUSE filesystems do not support POSIX `mmap(MAP_PRIVATE)`, throwing kernel `ENODEV` or `EACCES` faults. `SafModelLoader` applies a 4 KB header pre-flight probe (`AST-01.6`) to validate memory mapping compatibility before catalog registration.
+###### req-eng-01-2
+*   **llama.cpp Runtime ([`ENG-01.2`](#req-eng-01-2)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-2) Integrated as a Git submodule in `bindx-service/src/main/cpp/llama.cpp`. Built with `-O3 -DNDEBUG`, ARM NEON vectorization for `arm64-v8a`, and AVX2/FMA/F16C SIMD intrinsics for x86_64 emulator targets. Streams tokens across JNI to Kotlin AIDL pipelines. Respects `InferenceRequest.applyChatTemplate`: when true, applies embedded GGUF Jinja chat template if present, or canonical architectural fallbacks (Gemma 4 `<|turn>`, Gemma 1/2 `<start_of_turn>`, Llama 3 `<|start_header_id|>`, or ChatML `<|im_start|>`) resolved deterministically from the model's vocabulary; when false, passes raw prompt untouched for code infilling and raw text completion. A non-empty system prompt passed as one string is prefixed `System: ` and a blank line, unless the prompt already starts with `System: `. Llama reads a system role only from that prefix.
+###### req-infra-04
+*   **Submodule Governance & CI/CD Regression Gate ([`INFRA-04`](#req-infra-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04)):** Upstream native submodules (`llama.cpp`, `stable-diffusion.cpp`) are strictly pinned to commits verified on physical hardware. Periodic dependency upgrades are explicitly deferred until automated CI/CD build matrices and emulator/device regression suites are in place to validate native ABI, shader compilation, and memory alignment stability before bumping pointers.
 *   **LiteRT Engine (`ENG-02.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1) Google LiteRT-LM runtime isolated in `:engine-litert` (preventing experimental Kotlin 2.3 metadata leakage into the base app). Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`. A text request that carries a Lane 3 frame JPEG-encodes that frame and sends it as `Content.ImageBytes` with the text. The engine is created with `visionBackend` set to the same backend as the text model, so the vision encoder inside the `.litertlm` is initialized. Verified on device (Snapdragon 8 Elite / Adreno 830 GPU) with `gemma-4-E2B-it.litertlm` answering visual text prompt with attached Lane 3 frame (`TEST_LITERT_IMAGE_BYTES`). The system text is the conversation's system instruction, not a `System: ` prefix. Each call asks for thinking. The thought channel is written inside `<think>` tags, and an empty thought channel adds no tags. If thinking cannot be enabled, that call opens the conversation without it.
-*   **LiteRT-LM GPU-to-CPU fallback investigation (`ENG-02.1.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-1) Diagnostic follow-on only. A thrown GPU or NPU delegate now recycles the worker (`ENG-15.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)) and does not load CPU in that turn. On device, capture the `HARDWARE_DELEGATE_FAULT` Adreno OpenCL initialize trace and compare it with a known-good baseline. A RAM affordance skip still selects CPU.
-*   **LiteRT accelerator affordance (`ENG-02.1.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-02-1-2) The file-size CPU force is retired. GPU and NPU are attempted only when `MemoryInfo.lowMemory` is false and `availMem >= fileSizeBytes + 900 MiB` (`900 × 1024 × 1024` = 943,718,400). `CPU_ONLY` still skips both. A thrown GPU or NPU `initialize()` closes that `Engine`, recycles `:inference_worker`, and fails the turn (`ENG-15.4`). CPU is not loaded in that same turn. A RAM affordance skip still continues to the next tier, including CPU, without a kill. Tiered `maxNumTokens` caps remain until peak prediction (`ENG-07.5`): file ≥ 2 GiB caps at 4096, file ≥ 1200 MiB caps at 8192, otherwise 16384.
-*   **Llama JNI Multi-Byte UTF-8 Stream Decoding Buffer (`ENG-02.1.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1-3) Native `libbindx_llama` buffers incomplete multi-byte UTF-8 sequences (such as 4-byte emojis like `0x20 0xf0 0x9f`) across token generation callbacks before constructing `jstring` via `NewStringUTF`. Incomplete trailing code units are retained in a native stream buffer until the remaining bytes arrive on subsequent token emissions, eliminating JNI `SIGABRT` crashes on Android ART and preventing `ERROR_WORKER_CRASHED` (510) restart loops.
+###### req-eng-02-1-1
+*   **LiteRT-LM GPU-to-CPU fallback investigation ([`ENG-02.1.1`](#req-eng-02-1-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-1-1) Diagnostic follow-on only. A thrown GPU or NPU delegate now recycles the worker (`ENG-15.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)) and does not load CPU in that turn. On device, capture the `HARDWARE_DELEGATE_FAULT` Adreno OpenCL initialize trace and compare it with a known-good baseline. A RAM affordance skip still selects CPU.
+###### req-eng-02-1-2
+*   **LiteRT accelerator affordance ([`ENG-02.1.2`](#req-eng-02-1-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-02-1-2) The file-size CPU force is retired. GPU and NPU are attempted only when `MemoryInfo.lowMemory` is false and `availMem >= fileSizeBytes + 900 MiB` (`900 × 1024 × 1024` = 943,718,400). `CPU_ONLY` still skips both. A thrown GPU or NPU `initialize()` closes that `Engine`, recycles `:inference_worker`, and fails the turn (`ENG-15.4`). CPU is not loaded in that same turn. A RAM affordance skip still continues to the next tier, including CPU, without a kill. Tiered `maxNumTokens` caps remain until peak prediction (`ENG-07.5`): file ≥ 2 GiB caps at 4096, file ≥ 1200 MiB caps at 8192, otherwise 16384.
+###### req-eng-02-1-3
+*   **Llama JNI Multi-Byte UTF-8 Stream Decoding Buffer ([`ENG-02.1.3`](#req-eng-02-1-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1-3) Native `libbindx_llama` buffers incomplete multi-byte UTF-8 sequences (such as 4-byte emojis like `0x20 0xf0 0x9f`) across token generation callbacks before constructing `jstring` via `NewStringUTF`. Incomplete trailing code units are retained in a native stream buffer until the remaining bytes arrive on subsequent token emissions, eliminating JNI `SIGABRT` crashes on Android ART and preventing `ERROR_WORKER_CRASHED` (510) restart loops.
 *   **LiteRT-LM GPU Memory Affordance Calibration (`ENG-02.1.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1-4) Calibrate the GPU memory affordance margin check in `LiteRtAccelAffordance` (`MARGIN_BYTES = 500 MiB`) to allow vision models like Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, allowing Android LMK to reclaim cached empty memory (CEM) processes as needed instead of falling back to slow CPU execution. Detailed specifications are canonically defined in [`SPEC_VISION.md#23-gpu-memory-affordance-calibration--timeout-resilience-eng-0214-spoke-07121`](SPEC_VISION.md#23-gpu-memory-affordance-calibration--timeout-resilience-eng-0214-spoke-07121).
-*   **Qualcomm Hexagon HTP / QNN (`ENG-02.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-2) Integrated via `QnnEngine` (`libbindx_qnn.so`). Dynamically resolves `libQnnHtp.so` and executes `resolveFastRpcSearchPaths(context)` targeting device vendor partitions (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`). Injects `ADSP_LIBRARY_PATH` strictly prior to native library initialization, enabling native Hexagon V79 NPU execution while preserving a zero-bloat, single-APK workflow (`bindx-service-debug.apk`).
-*   **MediaTek NeuroPilot (`ENG-02.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-3) Dedicated NeuroPilot runtime plugin alongside Vulkan/CPU for Dimensity APU acceleration (planned).
-*   **Hardware Acceleration Tuning Cards (`ENG-02.4`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4) User-facing selection cards (`AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY`) persisted in `ModelTuningPrefs`. `LifecycleManager` dynamically reloads models on preference changes without waiting for idle timeouts.
-    *   **Acceleration Label Honesty & Fallback Surfacing (`ENG-02.4.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4-1) The Hub models list, model cards, and any RouteLabel / run-status chrome must reflect the **chosen** acceleration preference. Do **not** report CPU as `"Fallback"` when the user explicitly selected `CPU_ONLY` (or otherwise chose CPU). When a real fallback occurs (e.g. delegated tier skipped by RAM affordance, or AUTO cascade lands on a lower tier), surface that event clearly so the user can update settings (context limits, preference, or residency) rather than silently mislabeling the intentional path.
-    *   **Format-Constrained Acceleration Options (`ENG-02.4.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4-2) Tuning cards and capability chips must only offer accelerators the active format/runtime can actually select. Per the Snapdragon matrix: `.gguf` / `LlamaEngine` exposes `AUTO` and `CPU_ONLY` only (e.g. Bonsai 1.7 GGUF runs on CPU; advertising NPU or selecting `PREFER_NPU` must not be offered as a no-op). `.litertlm` may offer GPU/NPU/CPU. Explain in UI copy when a backend is unavailable for that format.
-*   **SDK / IPC Lifecycle Event Dispatch (`ENG-02.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-5) The daemon emits phase updates only through `IInferenceCallback.onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis)` (`IPC-01.2`). That callback tells the client when weights are loading, when a cross-modality swap is in progress, when LiteRT shaders are compiling, when the prompt is warming, and when generation has started. `SWAPPING` and `UNLOADING` stay chrome states, not extra status codes.
-*   **Spoke Status Chrome Parking Strip (`ENG-02.8`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-8) Product chrome on the Spoke chat top bar **outside** the model-name dropdown (selector shows the text engine name only (`SPOKE-07.12`). The label stays on that text engine while a decoupled vision tool call is in flight). **Resident-only** slots for active inference modalities (typically one = the modality currently generating); not a permanent five-icon shelf. Rendered as a **single combined pill** with **fixed size** (does not grow on morph). When no in-flight Hub status is set, client-side modality flips (`TEXT_LLM` ↔ `TEXT_TO_IMAGE` / `VISION` / `STT` / `TTS`) emit `SWAPPING` with from+to slots for a **2.5s** `VoxelMorphEngine` corridor morph inside the pill. Generating modality comes from request routing. Icons may slide apart (Compose corridor gaps) when multi-resident; voxel morph runs in the active slot or corridor. No phase-word labels on the chrome itself. Shield / escalate slot inside the dropdown is reserved (do not invent escalate UI). Bubble headings show a **modality icon**; the green privacy badge is removed from bubble chrome. An in-flight `onStatusUpdate` (`IPC-01.2` / `ENG-02.5`) wins for the turn: a cross-modality code 1 uses that pair for the same 2.5s morph, then holds the destination slot loading until code 3 or 4. A same-modality code 1 keeps one icon and unloads it for 2.5s, then loads it for 2.5s, then holds the assembled icon until code 3 or 4. Code 3 clocks the warmup laser until code 4 replaces it. Hub `InferenceStatus` is the parking source of truth; when Lane 2 delivers the first streamed token/partial before Lane 1 status code 4, the client may promote parking to `GENERATING` (stream deduction, not invention). Do **not** invent `GENERATING` from mic-on/hold/VAD, local TTS playback, or client turn flags (`isGenerating`). Hub Runtime is a daemon and does **not** advertise this chrome as product UX; engine-side `HubModelChromeBus` stays in-process and does not cross Binder. Manager Tune lab remains for knobs. A vision turn reports modality `VISION` on the status detail and the parking icon even when the model's catalog primary is `TEXT_LLM`. While a turn is in flight the model pill keeps the text engine name. The parking icon follows the request in flight, including `VISION` on a decoupled describe call. The assistant bubble heading for a vision turn is `Name · Vision`. **Future:** legend / animated explainer on modality-icon tap (load/unload/parallel). **Future:** HTML lab multi-slot parking if needed for the website (app-side layout is authoritative).
+###### req-eng-02-2
+*   **Qualcomm Hexagon HTP / QNN ([`ENG-02.2`](#req-eng-02-2)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-2) Integrated via `QnnEngine` (`libbindx_qnn.so`). Dynamically resolves `libQnnHtp.so` and executes `resolveFastRpcSearchPaths(context)` targeting device vendor partitions (`/vendor/lib64/rfs/dsp/snap/libQnnHtpV79Skel.so`). Injects `ADSP_LIBRARY_PATH` strictly prior to native library initialization, enabling native Hexagon V79 NPU execution while preserving a zero-bloat, single-APK workflow (`bindx-service-debug.apk`).
+###### req-eng-02-3
+*   **MediaTek NeuroPilot ([`ENG-02.3`](#req-eng-02-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-3) Dedicated NeuroPilot runtime plugin alongside Vulkan/CPU for Dimensity APU acceleration (planned).
+###### req-eng-02-4
+*   **Hardware Acceleration Tuning Cards ([`ENG-02.4`](#req-eng-02-4)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4) User-facing selection cards (`AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY`) persisted in `ModelTuningPrefs`. `LifecycleManager` dynamically reloads models on preference changes without waiting for idle timeouts.
+###### req-eng-02-4-1
+*   **Acceleration Label Honesty & Fallback Surfacing ([`ENG-02.4.1`](#req-eng-02-4-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4-1) The Hub models list, model cards, and any RouteLabel / run-status chrome must reflect the **chosen** acceleration preference. Do **not** report CPU as `"Fallback"` when the user explicitly selected `CPU_ONLY` (or otherwise chose CPU). When a real fallback occurs (e.g. delegated tier skipped by RAM affordance, or AUTO cascade lands on a lower tier), surface that event clearly so the user can update settings (context limits, preference, or residency) rather than silently mislabeling the intentional path.
+###### req-eng-02-4-2
+*   **Format-Constrained Acceleration Options ([`ENG-02.4.2`](#req-eng-02-4-2)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-4-2) Tuning cards and capability chips must only offer accelerators the active format/runtime can actually select. Per the Snapdragon matrix: `.gguf` / `LlamaEngine` exposes `AUTO` and `CPU_ONLY` only (e.g. Bonsai 1.7 GGUF runs on CPU; advertising NPU or selecting `PREFER_NPU` must not be offered as a no-op). `.litertlm` may offer GPU/NPU/CPU. Explain in UI copy when a backend is unavailable for that format.
+###### req-eng-02-5
+*   **SDK / IPC Lifecycle Event Dispatch ([`ENG-02.5`](#req-eng-02-5)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-5) The daemon emits phase updates only through `IInferenceCallback.onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis)` (`IPC-01.2`). That callback tells the client when weights are loading, when a cross-modality swap is in progress, when LiteRT shaders are compiling, when the prompt is warming, and when generation has started. `SWAPPING` and `UNLOADING` stay chrome states, not extra status codes.
+###### req-eng-02-8
+*   **Spoke Status Chrome Parking Strip ([`ENG-02.8`](#req-eng-02-8)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-8) Product chrome on the Spoke chat top bar **outside** the model-name dropdown (selector shows the text engine name only (`SPOKE-07.12`). The label stays on that text engine while a decoupled vision tool call is in flight). **Resident-only** slots for active inference modalities (typically one = the modality currently generating); not a permanent five-icon shelf. Rendered as a **single combined pill** with **fixed size** (does not grow on morph). When no in-flight Hub status is set, client-side modality flips (`TEXT_LLM` ↔ `TEXT_TO_IMAGE` / `VISION` / `STT` / `TTS`) emit `SWAPPING` with from+to slots for a **2.5s** `VoxelMorphEngine` corridor morph inside the pill. Generating modality comes from request routing. Icons may slide apart (Compose corridor gaps) when multi-resident; voxel morph runs in the active slot or corridor. No phase-word labels on the chrome itself. Shield / escalate slot inside the dropdown is reserved (do not invent escalate UI). Bubble headings show a **modality icon**; the green privacy badge is removed from bubble chrome. An in-flight `onStatusUpdate` (`IPC-01.2` / `ENG-02.5`) wins for the turn: a cross-modality code 1 uses that pair for the same 2.5s morph, then holds the destination slot loading until code 3 or 4. A same-modality code 1 keeps one icon and unloads it for 2.5s, then loads it for 2.5s, then holds the assembled icon until code 3 or 4. Code 3 clocks the warmup laser until code 4 replaces it. Hub `InferenceStatus` is the parking source of truth; when Lane 2 delivers the first streamed token/partial before Lane 1 status code 4, the client may promote parking to `GENERATING` (stream deduction, not invention). Do **not** invent `GENERATING` from mic-on/hold/VAD, local TTS playback, or client turn flags (`isGenerating`). Hub Runtime is a daemon and does **not** advertise this chrome as product UX; engine-side `HubModelChromeBus` stays in-process and does not cross Binder. Manager Tune lab remains for knobs. A vision turn reports modality `VISION` on the status detail and the parking icon even when the model's catalog primary is `TEXT_LLM`. While a turn is in flight the model pill keeps the text engine name. The parking icon follows the request in flight, including `VISION` on a decoupled describe call. The assistant bubble heading for a vision turn is `Name · Vision`. **Future:** legend / animated explainer on modality-icon tap (load/unload/parallel). **Future:** HTML lab multi-slot parking if needed for the website (app-side layout is authoritative).
 
-*   **LiteRT-LM Runtime Caching (`ENG-02.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-6) `.litertlm` bundles compile OpenCL/NPU kernels at first run, saving cache blobs under the app's internal cache directory (`context.cacheDir/litert_cache/`). Subsequent loads bypass shader compilation, dramatically reducing warm model reload latencies.
-    *   **Multi-Backend Cache Artifact Accumulation (`ENG-02.6.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-6-1) Switching acceleration modes (`AUTO`, `PREFER_GPU`, `CPU_ONLY`) compiles and persists distinct, large backend-specific cache artifacts without invalidating or purging artifacts from previous modes:
-        *   *CPU (`XNNPACK`):* Re-packs and reorders quantized weight tensors into ARM NEON SIMD micro-kernel layouts, writing multi-hundred-megabyte `.xnnpack_cache` binaries to disk (e.g., ~788 MB for Gemma 4 E2B).
-        *   *GPU (`MLDrift` / OpenCL):* Transforms weights into GPU texture memory layouts, generating `_mldrift_weight_cache.bin` files (e.g., ~776 MB for Gemma 4 E2B) along with compiled OpenCL shader binaries in `_mldrift_program_cache.bin` (~18-26 MB).
-    *   **Acceleration Switching & Storage Footprint Implications:**
-        *   *Dormant Cache Duplication:* Changing the acceleration preference causes the runtime to compile a brand-new cache artifact on the first inference pass. Switching *away* from a mode leaves massive, dormant cache files on disk. For example, Gemma 4 E2B accumulated ~1.52 GB across both backends (788 MB CPU + 776 MB GPU + 26 MB shaders), bringing its total disk footprint to ~3.98 GB--effectively exceeding the heavier Gemma 4 E4B model (~3.52 GB).
-        *   *Warm-Up Latency & Disk Overhead:* Initial cache generation requires noticeable CPU/GPU compute time and consumes significant non-volatile app storage.
-        *   *Governance Dilemma:* The system must balance internal automated eviction (pruning dormant backend caches on mode switch or storage pressure at the cost of re-compilation latency if switched back) against user transparency (surfacing per-backend breakdowns, warnings on mode switch, and manual cache purging).
+###### req-eng-02-6
+*   **LiteRT-LM Runtime Caching ([`ENG-02.6`](#req-eng-02-6)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-6) `.litertlm` bundles compile OpenCL/NPU kernels at first run, saving cache blobs under the app's internal cache directory (`context.cacheDir/litert_cache/`). Subsequent loads bypass shader compilation, dramatically reducing warm model reload latencies.
+###### req-eng-02-6-1
+*   **Multi-Backend Cache Artifact Accumulation ([`ENG-02.6.1`](#req-eng-02-6-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-6-1) Switching acceleration modes (`AUTO`, `PREFER_GPU`, `CPU_ONLY`) compiles and persists distinct, large backend-specific cache artifacts without invalidating or purging artifacts from previous modes:
+    *   *CPU (`XNNPACK`):* Re-packs and reorders quantized weight tensors into ARM NEON SIMD micro-kernel layouts, writing multi-hundred-megabyte `.xnnpack_cache` binaries to disk (e.g., ~788 MB for Gemma 4 E2B).
+    *   *GPU (`MLDrift` / OpenCL):* Transforms weights into GPU texture memory layouts, generating `_mldrift_weight_cache.bin` files (e.g., ~776 MB for Gemma 4 E2B) along with compiled OpenCL shader binaries in `_mldrift_program_cache.bin` (~18-26 MB).
+*   **Acceleration Switching & Storage Footprint Implications:**
+    *   *Dormant Cache Duplication:* Changing the acceleration preference causes the runtime to compile a brand-new cache artifact on the first inference pass. Switching *away* from a mode leaves massive, dormant cache files on disk. For example, Gemma 4 E2B accumulated ~1.52 GB across both backends (788 MB CPU + 776 MB GPU + 26 MB shaders), bringing its total disk footprint to ~3.98 GB--effectively exceeding the heavier Gemma 4 E4B model (~3.52 GB).
+    *   *Warm-Up Latency & Disk Overhead:* Initial cache generation requires noticeable CPU/GPU compute time and consumes significant non-volatile app storage.
+    *   *Governance Dilemma:* The system must balance internal automated eviction (pruning dormant backend caches on mode switch or storage pressure at the cost of re-compilation latency if switched back) against user transparency (surfacing per-backend breakdowns, warnings on mode switch, and manual cache purging).
 
 ### Hardware Cascade Logic
 1.  **`AUTO` (Default):**
@@ -65,21 +82,26 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 
 ---
 
-## 3. Workload Priority Scheduler & Preemption Engine (`ENG-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04)
+## 3. Workload Priority Scheduler & Preemption Engine ([`ENG-04`](#req-eng-04)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04)
+###### req-eng-04
 Workloads are governed by three hard scheduling tiers:
-1.  `STREAMING_REALTIME` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Live STT audio chunk processing, VAD, and live vision camera frames.
+###### req-eng-04-1
+1.  `STREAMING_REALTIME` ([`ENG-04.1`](#req-eng-04-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Live STT audio chunk processing, VAD, and live vision camera frames.
 2.  `INTERACTIVE_UI` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Active conversational LLM token generation, syntax highlighting, and UI state.
 3.  `BATCH_BACKGROUND` (`ENG-04.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-1)): Offline vector indexing, background document ingestion, and image diffusion.
 
 ### Scheduling & Preemption Rules
 *   **Serialization Trap Defense:** Audio at 16 kHz cannot sit in a naive FIFO queue behind a 7B parameter text job; doing so causes unrecoverable buffer lag or dropped frames.
-*   **Cooperative Preemption (`ENG-04.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-2) Long-running text inference operates in short token chunks (~4 tokens), yielding ~20ms execution slices to allow real-time STT to drain sliding PCM audio buffers.
-*   **Hardware / CPU Affinity (`ENG-04.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
+###### req-eng-04-2
+*   **Cooperative Preemption ([`ENG-04.2`](#req-eng-04-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-2) Long-running text inference operates in short token chunks (~4 tokens), yielding ~20ms execution slices to allow real-time STT to drain sliding PCM audio buffers.
+###### req-eng-04-3
+*   **Hardware / CPU Affinity ([`ENG-04.3`](#req-eng-04-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
 *   **Foreground Affinity & Swipe-Away (`ENG-04.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3)):** Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
 
 ---
 
-## 4. Additive Memory Residency & Streaming TTS Budget (`ENG-04`, `ENG-07`)
+## 4. Additive Memory Residency & Streaming TTS Budget (`ENG-04`, [`ENG-07`](#req-eng-07))
+###### req-eng-07
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07)
 
 ### Additive RAM Formula & Proportional Headroom Governor
@@ -97,11 +119,15 @@ BindX enforces a strict 2.5 GB mobile RAM ceiling on baseline memory-constrained
     When a secondary modality is requested (e.g. image diffusion or concurrent TTS), the governor compares $\text{CandidateFootprint}$ directly against $\text{PermissibleFootprint}$. If it fits with dynamic headroom margin, co-residency is preserved (both models stay warm); if it does not fit, the platform sequentially stages execution or evicts the least recently used model before loading.
 *   **Model load + TTFT logging (logcat; Room Future):** Hub logs `BindXPerf` samples for `load_ms` (model load only), `ttft_ms` (first token after generate starts — excludes load), and `gen_ms` (generation-only). COMPLETE/`InferenceAuditLog.durationMs` is **generation-only** so tok/s never divides by load+gen. In the target architecture, latency and timing breakdowns (`loadMs`, `generationMs`, `ttftMs`) belong exclusively in the out-of-band `InferenceStats` envelope delivered via `IInferenceCallback.onComplete(stats)`, never injected as pseudo-HTML comment strings into the chat stream. Load is surfaced separately in Spoke/Inspector when > 0. TODO: persist `ModelPerfSample` in Room for time-series graphs (`SPOKE-03.3`, `ENG-13`, `SPOKE-08.1`).
     *   *Architectural Alignment:* Out-of-band typed delivery via `InferenceStats` on `IInferenceCallback.onComplete` shipped in Step 7.3 (`SPOKE-03.3`). Diffusion progress / preview / final image moved to typed Lane 1 callbacks (`ENG-05.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-1), [`SPEC_IPC.md` §2.3.1](SPEC_IPC.md)). Remaining audio decoupling is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-02).
-*   **Smart peak-resource prediction (`ENG-07.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5) Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**. Do not implement now.
-    *   **Resource-constraint acknowledgement (`ENG-07.5.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-1) Silent clamping of valid values is wrong. When Hub must shrink `n_ctx`/context or rewrite resource params the app asked for validly, emit `HUB_FINAL_SAY` or add `RESOURCE_CONSTRAINT` on `InferenceAck` so Spoke can manage context gracefully (compact in chunks if context must shrink a lot mid-chat).
-    *   **Prefer serial model loading over cutting context (`ENG-07.5.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-2) When residency and requested context cannot both fit, prefer service resilience via serial load/unload of modalities/models before cutting context. Context shrink only after serial staging still cannot fit, and only with an `ENG-07.5.1` ack.
+###### req-eng-07-5
+*   **Smart peak-resource prediction ([`ENG-07.5`](#req-eng-07-5)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5) Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**. Do not implement now.
+###### req-eng-07-5-1
+*   **Resource-constraint acknowledgement ([`ENG-07.5.1`](#req-eng-07-5-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-1) Silent clamping of valid values is wrong. When Hub must shrink `n_ctx`/context or rewrite resource params the app asked for validly, emit `HUB_FINAL_SAY` or add `RESOURCE_CONSTRAINT` on `InferenceAck` so Spoke can manage context gracefully (compact in chunks if context must shrink a lot mid-chat).
+###### req-eng-07-5-2
+*   **Prefer serial model loading over cutting context ([`ENG-07.5.2`](#req-eng-07-5-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-2) When residency and requested context cannot both fit, prefer service resilience via serial load/unload of modalities/models before cutting context. Context shrink only after serial staging still cannot fit, and only with an `ENG-07.5.1` ack.
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
-*   **Idle Eviction Policy (`ENG-07.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded.
+###### req-eng-07-3
+*   **Idle Eviction Policy ([`ENG-07.3`](#req-eng-07-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded.
 *   **Graph Invalidation on OOM (`ENG-07.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3)):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
 ### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
@@ -165,7 +191,8 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 
 ---
 
-## 5. Android 15+ 16 KB Page Alignment (`ENG-08`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08)
+## 5. Android 15+ 16 KB Page Alignment ([`ENG-08`](#req-eng-08)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08)
+###### req-eng-08
 Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual memory pages. Shared libraries compiled with 4 KB page boundaries fail to load:
 *   **Linker Segment Alignment:** All compiled `.so` files must set ELF `LOAD` segment alignment to 16 KB boundaries by passing `-Wl,-z,max-page-size=16384` to CMake / linker.
 *   **Zip Entry Alignment:** Set `android.packagingOptions.jniLibs.useLegacyPackaging = false` in AGP 8.5+ so `.so` files are uncompressed and aligned via `zipalign -P 16 -v 4`.
@@ -173,7 +200,8 @@ Modern Android 15 kernels (e.g., Samsung Galaxy S25 Ultra) enforce 16 KB virtual
 
 ---
 
-## 6. Private Inference Worker Process (`ENG-15`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15)
+## 6. Private Inference Worker Process ([`ENG-15`](#req-eng-15)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15)
+###### req-eng-15
 
 To isolate core platform coordination from native runtime crashes, memory fragmentation, and GPU/NPU driver faults, all heavy neural inference executes in an isolated private sub-process: `org.bindx.runtime:inference_worker`.
 
@@ -236,7 +264,8 @@ flowchart TD
 
 ---
 
-### 6.1 Process Guard & Initialization (`ENG-15.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-1)
+### 6.1 Process Guard & Initialization ([`ENG-15.1`](#req-eng-15-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-1)
+###### req-eng-15-1
 
 * **Manifest Declaration:**
 `InferenceWorkerService` is declared with `android:process=":inference_worker"` and `android:exported="false"`.
@@ -258,7 +287,8 @@ If execution is occurring within `:inference_worker`, initialization returns ear
 
 ---
 
-### 6.2 Data Transport & Lane Handoff (`ENG-15.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2)
+### 6.2 Data Transport & Lane Handoff ([`ENG-15.2`](#req-eng-15-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2)
+###### req-eng-15-2
 
 The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Supervisor**, preserving zero-trust audit custody without paying user-space proxying overhead:
 
@@ -289,7 +319,8 @@ Until session KV snapshots (`ENG-15.6`) are implemented, the worker clears the K
 
 ---
 
-### 6.3 Lifecycle Status Passthrough (`ENG-15.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-3)
+### 6.3 Lifecycle Status Passthrough ([`ENG-15.3`](#req-eng-15-3)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-3)
+###### req-eng-15-3
 
 The worker dispatches granular execution milestones to the daemon via `IInferenceWorkerCallback.onStatusUpdate()`, and the daemon forwards them to `IInferenceCallback.onStatusUpdate()` (logging `TEST_IPC_01_2_STATUS`):
 
@@ -318,7 +349,8 @@ Each status code (`0` through `4`) is dispatched at most once per turn. Downward
 
 ---
 
-### 6.4 Failure Handling & Process Recycling (`ENG-15.4`)
+### 6.4 Failure Handling & Process Recycling ([`ENG-15.4`](#req-eng-15-4))
+###### req-eng-15-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-4)
 
 ```mermaid
@@ -361,7 +393,8 @@ stateDiagram-v2
 
 ---
 
-### 6.5 Database & Audit Isolation (`ENG-15.5`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5)
+### 6.5 Database & Audit Isolation ([`ENG-15.5`](#req-eng-15-5)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-5)
+###### req-eng-15-5
 
 * **Zero Database Footprint in Worker:**
 `:inference_worker` never instantiates Room databases, SQLite drivers, or local preferences.
@@ -382,7 +415,8 @@ The daemon receives `auditJson` (carrying response text and completion count), u
 
 ---
 
-### 6.6 Cross-Process Session State & Zero-Wear Room Audit Recovery (`ENG-15.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)
+### 6.6 Cross-Process Session State & Zero-Wear Room Audit Recovery ([`ENG-15.6`](#req-eng-15-6)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)
+###### req-eng-15-6
 
 To prevent cold-load re-tokenization delays across turns while completely eliminating NAND flash wear and disk I/O latency spikes (avoiding raw 400 MB–1 GB KV cache serialization to disk):
 
@@ -406,7 +440,8 @@ Requests flagged with `InferenceRequest.silent = true` (e.g. background title ge
 
 ---
 
-### 6.7 Auxiliary Modalities in Worker (`ENG-15.7`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)
+### 6.7 Auxiliary Modalities in Worker ([`ENG-15.7`](#req-eng-15-7)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7)
+###### req-eng-15-7
 
 All native auxiliary runtimes are instantiated strictly inside `:inference_worker`:
 
@@ -451,30 +486,42 @@ Slice 3 phone-checked on physical Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10
 > [!NOTE]
 > All on-device image generation and diffusion runtime specifications (`ENG-05`), Hexagon NPU QNN execution (`ENG-05.1`), token delivery (`ENG-05.2`), progressive step previews (`ENG-05.2.1`), diffusion tuning UI (`ENG-05.2.2`), SDK/AIDL parameter exposure & negotiation (`ENG-05.2.3`), quality remediations (`ENG-05.2.4`), image router & runtimes (`ENG-05.4`..`ENG-05.6`), checkpoint roadmap (`ENG-05.7`), and stage unload discipline (`ENG-05.5`) have been consolidated into the dedicated modality specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
 
-*   **Execution Wake Locks (`ENG-09`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09) Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
-*   **System 1 Decision Runtime (`ENG-14`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14) Laya is an on-device Apache-2.0 encoder, the open local counterpart of the hosted Jev decision API. It is not an autoregressive chat model.
-    *   **Checkpoints (`ENG-14.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14-1) Ship the English checkpoint and the multilingual checkpoint as local weights ([Laya local model reference](https://x.com/suraj_sharma14/status/2102254059151565233)). No network fetch at inference time.
-    *   **Typed Result (`ENG-14.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14-2) One forward pass returns `choice` (a label from the caller-supplied options), `score` (a value on the caller-supplied rubric), or `noul` (a calibrated yes/no). The daemon delivers that structure on completion. It does not synthesize prose tokens. Consent uses modality `SYSTEM_1`.
+###### req-eng-09
+*   **Execution Wake Locks ([`ENG-09`](#req-eng-09)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09) Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
+###### req-eng-14
+*   **System 1 Decision Runtime ([`ENG-14`](#req-eng-14)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14) Laya is an on-device Apache-2.0 encoder, the open local counterpart of the hosted Jev decision API. It is not an autoregressive chat model.
+###### req-eng-14-1
+*   **Checkpoints ([`ENG-14.1`](#req-eng-14-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14-1) Ship the English checkpoint and the multilingual checkpoint as local weights ([Laya local model reference](https://x.com/suraj_sharma14/status/2102254059151565233)). No network fetch at inference time.
+###### req-eng-14-2
+*   **Typed Result ([`ENG-14.2`](#req-eng-14-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14-2) One forward pass returns `choice` (a label from the caller-supplied options), `score` (a value on the caller-supplied rubric), or `noul` (a calibrated yes/no). The daemon delivers that structure on completion. It does not synthesize prose tokens. Consent uses modality `SYSTEM_1`.
 ### Multimodal Vision Projectors & Omnimodal Execution (`ENG-12`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12)
 
 > [!NOTE]
 > All on-device vision understanding, multimodal vision projector runtime specifications (`ENG-12.1`), native omnimodal execution & image input pipelines (`ENG-12.2`, `ENG-12.3`), and visual patch token accounting (`ENG-12.4`) have been consolidated into the dedicated modality specification: [`SPEC_VISION.md`](SPEC_VISION.md).
 
-*   **Vector Embeddings & Document Ingestion for RAG (`ENG-10.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-1), `ENG-10.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-2)):** Supports small embedding models (`all-MiniLM-L6-v2`, `bge-micro`) for on-device vector search and prompt retrieval grounding (`ENG-10.1`). Document ingestion pipelines parse `.txt`, `.pdf`, and `.md` files via SAF into chunked text embeddings stored in a local SQLite vector table (`DocumentChunkEntity`) queried dynamically during inference (`ENG-10.2`).
-*   **Multi-App Local RAG & Semantic Search Service API (`ENG-10.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-3) Exposes an inter-app semantic search and document retrieval IPC interface on `:bindx-service`. Multiple client applications can register local document collections with BindX to be parsed, chunked, and embedded by the shared on-device embedding runtime, and query top-$k$ semantic matches without embedding redundant vector databases in each app.
-*   **Watchdog Throttling (`ENG-11`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11) Monitors device thermal envelopes and battery draw, asserting throttle limits if rogue spoke apps initiate continuous inference loops.
-*   **Multi-Model Benchmark Harness (`ENG-13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13) Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
+###### req-eng-10-1
+*   **Vector Embeddings & Document Ingestion for RAG ([`ENG-10.1`](#req-eng-10-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-1), `ENG-10.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-2)):** Supports small embedding models (`all-MiniLM-L6-v2`, `bge-micro`) for on-device vector search and prompt retrieval grounding (`ENG-10.1`). Document ingestion pipelines parse `.txt`, `.pdf`, and `.md` files via SAF into chunked text embeddings stored in a local SQLite vector table (`DocumentChunkEntity`) queried dynamically during inference (`ENG-10.2`).
+###### req-eng-10-3
+*   **Multi-App Local RAG & Semantic Search Service API ([`ENG-10.3`](#req-eng-10-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10-3) Exposes an inter-app semantic search and document retrieval IPC interface on `:bindx-service`. Multiple client applications can register local document collections with BindX to be parsed, chunked, and embedded by the shared on-device embedding runtime, and query top-$k$ semantic matches without embedding redundant vector databases in each app.
+###### req-eng-11
+*   **Watchdog Throttling ([`ENG-11`](#req-eng-11)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11) Monitors device thermal envelopes and battery draw, asserting throttle limits if rogue spoke apps initiate continuous inference loops.
+###### req-eng-13
+*   **Multi-Model Benchmark Harness ([`ENG-13`](#req-eng-13)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13) Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
 
 ---
 
-## 8. Model Tuning & Sampling Controls (`ENG-02.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7)
-*   **UI Hierarchy & Progressive Disclosure (`ENG-02.7.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-1) Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
+## 8. Model Tuning & Sampling Controls ([`ENG-02.7`](#req-eng-02-7)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7)
+###### req-eng-02-7
+###### req-eng-02-7-1
+*   **UI Hierarchy & Progressive Disclosure ([`ENG-02.7.1`](#req-eng-02-7-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-1) Replace flat slider lists with structured collapsible categories or tabs (*Core Generation*, *Sampling Parameters*, *Hardware & Memory*) to maintain clean readability while supporting granular parameter control.
 *   **Modality-Aware Context Window:** `n_ctx` slider presets range from 512 to 32,768 for TEXT_LLM/VISION (recommended 4096 or sidecar config); 512 to 2048 for TTS/STT (recommended 512).
 *   **CPU Threads:** Default is calculated as `cores / 2` clamped to `[2, 8]`, labeled `Default: N (device)`.
-*   **Sampling Knobs & Discrete Stepping (`ENG-02.7.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-2) Sliders snap to logical step intervals (e.g., `temperature` step: `0.05`, `n_ctx` step: `512` or powers of 2, `top_p` step: `0.01`):
+###### req-eng-02-7-2
+*   **Sampling Knobs & Discrete Stepping ([`ENG-02.7.2`](#req-eng-02-7-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-2) Sliders snap to logical step intervals (e.g., `temperature` step: `0.05`, `n_ctx` step: `512` or powers of 2, `top_p` step: `0.01`):
     *   Max tokens (`n_predict`): 256-32768 (default 2048, step 256).
     *   Top K: 1-100 (default 40, step 1).
     *   Top P: 0.0-1.0 (default 0.95, step 0.01).
     *   Temperature: 0.0-2.0 (default 0.8, step 0.05).
-*   **Manual Numeric Input Dialogs (`ENG-02.7.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-3) Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
+###### req-eng-02-7-3
+*   **Manual Numeric Input Dialogs ([`ENG-02.7.3`](#req-eng-02-7-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-02-7-3) Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
 *   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens: *"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*.

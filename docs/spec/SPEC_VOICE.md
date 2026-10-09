@@ -48,7 +48,8 @@ flowchart TD
 
 ## 2. Specification Structure & Canonical Requirements
 
-### 2.1 Physical Audio I/O & Session Pairing Protocol (`VOICE-01`)
+### 2.1 Physical Audio I/O & Session Pairing Protocol ([`VOICE-01`](#req-voice-01))
+###### req-voice-01
 *   **Encapsulation in `:audio-duplex`:** All Android hardware HAL and telephony routing logic is isolated in `:audio-duplex` under `VoipSessionManager`.
 *   **Audio Mode & Focus:** Sets `AudioManager.mode = MODE_IN_COMMUNICATION`, acquires `USAGE_VOICE_COMMUNICATION` audio focus.
 *   **Session Pairing:** Pairs `AudioRecord` (16 kHz 16-bit mono) and `AudioTrack` with identical `audioSessionId`.
@@ -56,7 +57,8 @@ flowchart TD
 
 ---
 
-### 2.2 Acoustic Echo Cancellation (AEC) & DSP Isolation (`VOICE-02`)
+### 2.2 Acoustic Echo Cancellation (AEC) & DSP Isolation ([`VOICE-02`](#req-voice-02))
+###### req-voice-02
 *   **Hardware DSP Attachment:** Attaches system `AcousticEchoCanceler` and `NoiseSuppressor` to the shared session ID.
 *   **Software AEC Fallback:** Embedded WebRTC AEC3 software fallback for emulators or chipsets lacking hardware DSP AEC.
 *   **Acoustic Isolation:** Hardware AEC attenuation target ($\ge 15\text{ dB}$).
@@ -64,7 +66,8 @@ flowchart TD
 
 ---
 
-### 2.3 Barge-In Gating, VAD & Turn State Machine (`VOICE-03`)
+### 2.3 Barge-In Gating, VAD & Turn State Machine ([`VOICE-03`](#req-voice-03))
+###### req-voice-03
 *   **Client-Side `BargeInCoordinator`:** Post-AEC Silero VAD evaluation.
 *   **Transient Suppression Gate:** Drops audio events during the first 150–250ms of TTS playback to prevent onset false-triggers.
 *   **Sustained Energy Gate:** Requires 200–300ms of continuous speech energy before asserting barge-in.
@@ -73,14 +76,16 @@ flowchart TD
 
 ---
 
-### 2.4 Speech Chunk Queue Synchronization & Multi-Lingual Pacing (`VOICE-04`)
+### 2.4 Speech Chunk Queue Synchronization & Multi-Lingual Pacing ([`VOICE-04`](#req-voice-04))
+###### req-voice-04
 *   **Inter-Sentence Pacing:** Natural 250–350ms silence pause between consecutive spoken sentence chunks.
 *   **Mixed-Script Fallback:** Segmenting mixed-language sentences at script boundaries for hybrid on-device / platform speech without dropping chunks.
 *   *(Detailed requirements and parameters to be populated).*
 
 ---
 
-### 2.5 Live Voice UI, Waveform & Exclusivity Rules (`VOICE-05`)
+### 2.5 Live Voice UI, Waveform & Exclusivity Rules ([`VOICE-05`](#req-voice-05))
+###### req-voice-05
 *   **Sinusoidal RMS Waveform:** Dynamic multi-layer waveform canvas reacting in real-time to microphone RMS amplitude.
 *   **Mic Exclusivity Rule:** Strict hardware mic exclusivity preventing competing capture threads.
 *   **Interim Tap-to-Stop:** Immediate tap-to-stop fallback interruption.
@@ -88,7 +93,8 @@ flowchart TD
 
 ---
 
-### 2.6 Edge Silence Suppression & Diarization (`VOICE-06`)
+### 2.6 Edge Silence Suppression & Diarization ([`VOICE-06`](#req-voice-06))
+###### req-voice-06
 *   **Edge Silence Suppression:** Client SDK Silero VAD filtering mic silence before Binder dispatch.
 *   **Speaker Diarization:** Audio embedding clustering for multi-speaker recognition in conversational applications.
 *   *(Detailed requirements and parameters to be populated).*

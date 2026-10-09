@@ -122,7 +122,8 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ENG-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
 *   `ENG-08` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
 *   `ENG-09` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
-*   `ENG-10` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
+###### req-eng-10
+*   [`ENG-10`](#req-eng-10) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
 *   `ENG-11` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
 *   `ENG-12` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md))[cite: [10](#cite-10)].
 *   `ENG-13` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
@@ -152,8 +153,10 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `SPOKE-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02): Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
 *   `SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04): Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150-250ms ignore window, 200-300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
 *   `SPOKE-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05): Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
-*   `SPOKE-06` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
-*   `SPOKE-07` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
+###### req-spoke-06
+*   [`SPOKE-06`](#req-spoke-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
+###### req-spoke-07
+*   [`SPOKE-07`](#req-spoke-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
 *   `SPOKE-09` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export)[cite: [10](#cite-10)].
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
@@ -168,13 +171,17 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `ACT-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-04): Action Execution Drivers (Driver A: `AccessibilityService.dispatchGesture()` for taps/swipes; Driver B: Local Shizuku wireless ADB shell injection)[cite: [10](#cite-10)].
 
 ### Domain: Infrastructure & Hygiene (`INFRA`)
-*   `INFRA-01` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing for sideload builds, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
-*   `INFRA-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
-*   `INFRA-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
+###### req-infra-01
+*   [`INFRA-01`](#req-infra-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing for sideload builds, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
+###### req-infra-02
+*   [`INFRA-02`](#req-infra-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
+###### req-infra-03
+*   [`INFRA-03`](#req-infra-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
 *   `INFRA-04` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04): Submodule & Upstream Dependency Governance (native engine submodules including `llama.cpp` and `stable-diffusion.cpp` are pinned to verified commits; periodic upstream upgrade cadence is strictly gated on comprehensive CI/CD builds and automated emulator/device verification tests to prevent regressions).
 
 ### Domain: Distributed Remote Runtime (`REMOTE`)
-*   `REMOTE-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
+###### req-remote-01
+*   [`REMOTE-01`](#req-remote-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
 
 ---
 

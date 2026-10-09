@@ -23,6 +23,42 @@ def make_doc_id(rel_path):
     slug = rel_path.replace('\\', '/').replace('/', '-').lower()
     return f"doc-{slug}"
 
+def planning_chapters(base_dir):
+    # Private sprint files live under docs/sprints and are gitignored.
+    # Discover them here so this tracked script does not list their names.
+    sprint_dir = os.path.join(base_dir, 'docs', 'sprints')
+    if not os.path.isdir(sprint_dir):
+        return []
+    names = []
+    for name in os.listdir(sprint_dir):
+        if (
+            re.fullmatch(r'SPRINT_\d+\.md', name)
+            or re.fullmatch(r'EPIC_[A-Z0-9_]+\.md', name)
+            or name == 'DEFERRED_BACKLOG.md'
+        ):
+            names.append(name)
+
+    def sort_key(name):
+        match = re.fullmatch(r'SPRINT_(\d+)\.md', name)
+        if match:
+            return (0, int(match.group(1)), name)
+        if name.startswith('EPIC_'):
+            return (1, 0, name)
+        return (2, 0, name)
+
+    names.sort(key=sort_key)
+    chapters = []
+    for name in names:
+        title = name
+        path = os.path.join(sprint_dir, name)
+        with open(path, 'r', encoding='utf-8') as handle:
+            for line in handle:
+                if line.startswith('# '):
+                    title = line[2:].strip()
+                    break
+        chapters.append((f'docs/sprints/{name}', title))
+    return chapters
+
 def generate_bundled_markdown(base_dir, output_path):
     # Ensure sprint index and badges are synchronized across TRACE and SPEC files
     try:
@@ -61,33 +97,14 @@ def generate_bundled_markdown(base_dir, output_path):
         ('docs/ROADMAP.md', 'Phased Engineering Roadmap, Priority Tiers & Backlog Phases 1–11'),
         ('docs/IMAGE_ROADMAP.md', 'Image runtime choice, model roster, memory staging, and phased proof'),
         ('docs/SPRINTS.md', 'Master Sprint Index, Roadmaps & Milestone Execution Schedule'),
-        ('docs/sprints/SPRINT_1.md', 'Sprint 1 Retro: Conversation Inspector, QNN & LiteRT GPU Integrations'),
-        ('docs/sprints/SPRINT_2.md', 'Sprint 2 Retro: Sherpa-ONNX Streaming STT & Hardware AEC VoIP Pipeline'),
-        ('docs/sprints/SPRINT_3.md', 'Sprint 3 Retro: 4-Lane IPC Transport, Text Pipes & SharedMemory Frames'),
-        ('docs/sprints/SPRINT_4.md', 'Sprint 4: Vision Projectors, Camera Frames & Multimodal Tokens'),
-        ('docs/sprints/SPRINT_5.md', 'Sprint 5: Clean-Sheet Outbound Token Pipe & LMK Resilience'),
-        ('docs/sprints/SPRINT_6.md', 'Sprint 6 Retro: Stable Diffusion 1.5 Image Generation Proof'),
-        ('docs/sprints/SPRINT_7.md', 'Sprint 7: Architectural Debt Remediation (Core IPC, Audio & Envelope Protocol)'),
-        ('docs/sprints/SPRINT_8.md', 'Sprint 8: Spoke Chat Voice & Session Stabilization (Debugging)'),
-        ('docs/sprints/SPRINT_9.md', 'Sprint 9: Inspector UI Redesign (App Sessions Drill)'),
-        ('docs/sprints/SPRINT_10.md', 'Sprint 10: Dictation Hold and Speech Picker'),
-        ('docs/sprints/SPRINT_11.md', 'Sprint 11: Spoke Phone Triage'),
-        ('docs/sprints/SPRINT_12.md', 'Sprint 12: Declarative Recipes and Onboarding'),
-        ('docs/sprints/SPRINT_13.md', 'Sprint 13: Workload Scheduler and Preemption'),
-        ('docs/sprints/SPRINT_14.md', 'Sprint 14: Model Catalog and Tuning UX'),
-        ('docs/sprints/SPRINT_15.md', 'Sprint 15: MediaTek NeuroPilot'),
-        ('docs/sprints/SPRINT_16.md', 'Sprint 16: Benchmark Harness'),
-        ('docs/sprints/SPRINT_17.md', 'Sprint 17: Agentic Action Harness'),
-        ('docs/sprints/SPRINT_18.md', 'Sprint 18: Voice Loop, VAD, and Duplex'),
-        ('docs/sprints/SPRINT_19.md', 'Sprint 19: Web Inference Adapters'),
-        ('docs/sprints/SPRINT_20.md', 'Sprint 20: Spoke Rich HTML and Interactive Canvas Preview'),
-        ('docs/sprints/SPRINT_21.md', 'Sprint 21: System 1 Decisions (Laya)'),
-        ('docs/sprints/DEFERRED_BACKLOG.md', 'Deferred & Themed Backlog (Spoke UX, Peak RAM, Catalog)'),
+    ]
+    bundle_manifest.extend(planning_chapters(base_dir))
+    bundle_manifest.extend([
         ('IN_PROGRESS.md', 'Active Sprint Execution Status & Live Voice STT Architecture Pivot'),
         ('TODO.md', 'Engineering Task Queue (Unfinished Work Only, Zero Checked Items)'),
         ('SECURITY.md', 'Security Policy, Boundary Architecture & Vulnerability Reporting'),
         ('AGENTS.md', 'Multi-Project Guidelines & Cross-Repository Synchronization Rules')
-    ]
+    ])
 
     manifest_files = [item[0] for item in bundle_manifest]
     manifest_set = set(manifest_files)
@@ -127,6 +144,48 @@ def generate_bundled_markdown(base_dir, output_path):
     toc_lines.append("\n---\n")
     sections.append("\n".join(toc_lines))
 
+    # Planning links use #L<line> so the editor selects the spec line. Inside
+    # this single file that source line number is wrong, so map it back to the
+    # req- anchor that lives on the definition line or the anchor line under a heading.
+    line_cache = {}
+
+    def anchor_for_line_fragment(rel_path, line_no, link_text):
+        if rel_path not in line_cache:
+            abs_path = os.path.join(base_dir, rel_path.replace('/', os.sep))
+            try:
+                with open(abs_path, 'r', encoding='utf-8', errors='ignore') as handle:
+                    line_cache[rel_path] = handle.read().splitlines()
+            except OSError:
+                line_cache[rel_path] = []
+        lines = line_cache[rel_path]
+        index = line_no - 1
+        if index < 0 or index >= len(lines):
+            return None
+
+        def ids_in(text):
+            return re.findall(r'id="(req-[a-z0-9-]+)"', text)
+
+        found = ids_in(lines[index])
+        if (
+            not found
+            and index + 1 < len(lines)
+            and re.fullmatch(
+                r'(?:<a id="req-[a-z0-9-]+" name="req-[a-z0-9-]+"></a>\s*)+',
+                lines[index + 1].strip(),
+            )
+        ):
+            found = ids_in(lines[index + 1])
+        if not found:
+            return None
+        named = re.search(r'([A-Z][A-Z0-9]*-\d+(?:\.\d+)*)', link_text or '')
+        if named:
+            wanted = 'req-' + named.group(1).lower().replace('.', '-')
+            if wanted in found:
+                return wanted
+        if len(found) == 1:
+            return found[0]
+        return None
+
     # Process each document
     for rel_path, desc in bundle_manifest:
         abs_path = os.path.join(base_dir, rel_path)
@@ -151,7 +210,7 @@ def generate_bundled_markdown(base_dir, output_path):
         )
 
         # 2. Rewrite cross-document and local markdown links: [text](target)
-        def resolve_target(target):
+        def resolve_target(target, link_text=''):
             if target.startswith(('http://', 'https://', 'mailto:', 'tel:', 'data:')):
                 return target
 
@@ -170,6 +229,13 @@ def generate_bundled_markdown(base_dir, output_path):
             if target_norm in manifest_set:
                 target_doc_id = make_doc_id(target_norm)
                 if target_anchor:
+                    line_match = re.fullmatch(r'L(\d+)', target_anchor, re.IGNORECASE)
+                    if line_match:
+                        req_anchor = anchor_for_line_fragment(
+                            target_norm, int(line_match.group(1)), link_text
+                        )
+                        if req_anchor:
+                            return f'#{req_anchor}'
                     if target_anchor.startswith('cite-'):
                         c_num = target_anchor.split('-')[-1]
                         return f'#cite-{target_doc_id}-{c_num}'
@@ -193,7 +259,7 @@ def generate_bundled_markdown(base_dir, output_path):
         def rewrite_standard_link(m):
             link_text = m.group(1)
             target = m.group(2).strip()
-            new_target = resolve_target(target)
+            new_target = resolve_target(target, link_text)
             return f'[{link_text}]({new_target})'
 
         rewritten_content = re.sub(r'(?<!\!)\[([^\]]+)\]\(([^)]+)\)', rewrite_standard_link, content)

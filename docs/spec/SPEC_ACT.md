@@ -1,6 +1,7 @@
 # Specification: Agentic Action Harness (`ACT`)
 
-## 1. Modular Risk Quarantine (`ACT-01`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-01)
+## 1. Modular Risk Quarantine ([`ACT-01`](#req-act-01)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-01)
+###### req-act-01
 Android accessibility services, screen projection, and gesture injection present significant security and compliance risks under Google Play policies:
 *   **Dedicated Application Boundary:** Privileged automation capabilities are strictly quarantined in a standalone package: `org.bindx.harness` (`:ai-action-harness`).
 *   **Isolation Guarantee:** The inference daemon (`org.bindx.runtime`) and manager UI (`org.bindx.manager`) maintain zero elevated accessibility, overlay, or screen-capture permissions, completely insulating core applications from store policy friction or bans.
@@ -8,7 +9,8 @@ Android accessibility services, screen projection, and gesture injection present
 
 ---
 
-## 2. Floating Action HUD & Emergency Kill Switch (`ACT-02`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-02)
+## 2. Floating Action HUD & Emergency Kill Switch ([`ACT-02`](#req-act-02)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-02)
+###### req-act-02
 When agentic automation is active, user transparency and physical override controls are mandatory:
 *   **Floating Overlay Pill (`SYSTEM_ALERT_WINDOW`):** A persistent interactive floating pill displays the agent's real-time state machine:
     *   `OBSERVING`: Ingesting screen hierarchy or visual frame.
@@ -20,7 +22,8 @@ When agentic automation is active, user transparency and physical override contr
 
 ---
 
-## 3. Multi-Tier Screen State Ingestion Pipeline (`ACT-03`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-03)
+## 3. Multi-Tier Screen State Ingestion Pipeline ([`ACT-03`](#req-act-03)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-03)
+###### req-act-03
 The harness converts device display state into structured semantic tokens for the model:
 *   **Primary Path (Structured Node Capture):** Integrates with Android's `VoiceInteractionSession` (Assistant API) to extract semantic accessibility hierarchies with bounding boxes and text labels without capturing raw video frames.
 *   **Secondary Path (Accessibility Tree):** Fallback capture utilizing `AccessibilityNodeInfo` tree traversal to index clickable bounds, focusable elements, and view IDs.
@@ -28,6 +31,7 @@ The harness converts device display state into structured semantic tokens for th
 
 ---
 
-## 4. Action Execution Drivers (`ACT-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-04)
+## 4. Action Execution Drivers ([`ACT-04`](#req-act-04)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-04)
+###### req-act-04
 *   **Standard Driver (Accessibility):** Dispatches gesture traces (taps, swipes, long presses) via `AccessibilityService.dispatchGesture()` using `GestureDescription.Builder`.
 *   **Power / Developer Driver (Shizuku):** Bridges local Shizuku service integration to execute low-latency shell input commands (`input tap X Y`, `input swipe X1 Y1 X2 Y2`, `input keyevent KEYCODE`) over wireless ADB permissions without requiring root access.

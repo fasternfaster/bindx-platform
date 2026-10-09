@@ -4,9 +4,11 @@ BindX indexes, verifies, configures, and serves local neural model assets across
 
 ---
 
-## 1. Storage Access Framework (SAF) Multi-Directory Indexing (`AST-01`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01)
+## 1. Storage Access Framework (SAF) Multi-Directory Indexing ([`AST-01`](#req-ast-01)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01)
+###### req-ast-01
 
-### 1.1 Dual-Source Storage Topology (`AST-01.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-1)
+### 1.1 Dual-Source Storage Topology ([`AST-01.1`](#req-ast-01-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-1)
+###### req-ast-01-1
 BindX indexes weights and runtimes across two distinct storage tiers:
 
 ```mermaid
@@ -29,12 +31,15 @@ flowchart LR
     *   **Contract:** Arbitrary user-selected directories attached via `ACTION_OPEN_DOCUMENT_TREE` (e.g., `/Documents/Models/`, `/Download/AI-Models/`).
     *   **Persistence:** Read permissions (`FLAG_GRANT_READ_URI_PERMISSION`) persist permanently across device reboots via `ContentResolver.takePersistableUriPermission()`.
 
-### 1.2 Discovery, Catalog Rescanning & Deletion (`AST-01.2`, `AST-01.3`)
+### 1.2 Discovery, Catalog Rescanning & Deletion ([`AST-01.2`](#req-ast-01-2), [`AST-01.3`](#req-ast-01-3))
+###### req-ast-01-2
+###### req-ast-01-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3)
 *   **Concurrent Multi-Tier Scanning (`AST-01.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-2) The catalog scanner traverses internal and external directories concurrently, aggregating disk metrics (e.g., `"1 active • 3 models (705 MB)"`) and surfacing 1-tap **Add Model Folder** and **Rescan** actions.
 *   **Symmetric Deletion Management (`AST-01.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01-3) Users can view disk footprints and delete model assets with confirmation modals in both `bindx-service` (Runtime Settings) and `bindx-ui` (Manager).
 
-### 1.3 Acceleration Cache Lifecycle Governance (`AST-01.4`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4)
+### 1.3 Acceleration Cache Lifecycle Governance ([`AST-01.4`](#req-ast-01-4)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-4)
+###### req-ast-01-4
 When models run across different hardware backends, runtime cache files accumulate under application storage:
 
 ```mermaid
@@ -53,7 +58,9 @@ flowchart TD
 *   **Automated Eviction:** Prune dormant backend caches automatically when switching acceleration modes or under OS storage pressure (`ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW`).
 *   **Granular UI Controls:** The Model Tuning sheet surfaces discrete per-backend cache breakdowns (e.g., `GPU Cache: 776 MB`, `CPU Cache: 788 MB`) with individual manual purge buttons and warnings prior to mode switching alerting the user that a new large cache artifact will be generated while leaving the previous artifact on disk.
 
-### 1.4 Sherpa-ONNX STT Multi-File Bundle Indexing (`AST-01.5`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
+### 1.4 Sherpa-ONNX STT Multi-File Bundle Indexing ([`AST-01.5`](#req-ast-01-5)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
+###### req-ast-01-5
+
 Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics. Canonical STT runtime contracts and bundle layouts are defined in [`SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223`](SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223).
 
 > **[Canonical Bundle Directory Layout Callout]**  
@@ -64,9 +71,12 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 > `├── joiner.onnx                    (Explicit relative entry point)`  
 > `└── tokens.txt                     (Vocabulary tokens)`  
 
-*   **Self-Describing Directory Manifest Envelope (`AST-01.5.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-1) The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights.
-*   **Component Row Suppression & Atomic Ingestion (`AST-01.5.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-2) The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets.
-*   **Ready vs. Needs Setup Contract (`AST-01.5.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)
+###### req-ast-01-5-1
+*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-1) The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights.
+###### req-ast-01-5-2
+*   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](#req-ast-01-5-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-2) The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets.
+###### req-ast-01-5-3
+*   **Ready vs. Needs Setup Contract ([`AST-01.5.3`](#req-ast-01-5-3)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5-3)
     *   **Ready (`Modality.isUsable = true`):** All relative paths specified in `entry_points` exist and resolve for `SherpaSttEngine.loadExplicit`.
     *   **Needs Setup:** Incomplete packs render a single disabled **Needs Setup** STT row enumerating missing components, preventing clutter from broken shards.
 *   **Dual Manifest Provisioning (Model Manager & Manual Slotting):**
@@ -74,7 +84,8 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
     *   **Standalone Manual Slotting:** For headless or bare runtime deployments (`bindx-service` without Model Manager), users manually place or slot a `manifest.json` directly into the bundle folder, or use an ADB slotting command (`install-and-run.bat [16]`) to generate/update the manifest without needing the manager UI.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-02) Active implementation divergence (legacy regex & stem-matching sweeps vs. canonical directory manifest envelope) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-02).
 
-### 1.5 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing (`AST-01.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-6)
+### 1.5 Storage Access Framework (SAF) Direct Memory Mapping Pre-Flight Probing ([`AST-01.6`](#req-ast-01-6)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-6)
+###### req-ast-01-6
 Native inference engines map `.gguf` model files into process virtual memory using POSIX `mmap(MAP_PRIVATE)` directly on detached file descriptors (`ENG-01.1`). To protect `:inference_worker` from native fatal crashes when users mount non-seekable or cloud-backed storage providers:
 *   **4 KB Header Pre-Flight Probe:** Before registering a model file or initiating native runtime loading, `SafModelLoader` executes a non-destructive pre-flight probe testing `mmap` on the first 4 KB header page of the detached descriptor (`pfd.detachFd()`).
 *   **Detection of Unsupported Storage:** File descriptors backed by cloud document providers (Google Drive, Microsoft OneDrive, Nextcloud), virtualized FUSE filesystems, or non-seekable encrypted storage throw `ENODEV` (POSIX 19: Operation not supported by device), `EACCES` (13), or `EINVAL` (22) during memory mapping attempts.
@@ -83,9 +94,11 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 
 ---
 
-## 2. JSON Metadata Sidecars & Capability Manifest (`AST-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02)
+## 2. JSON Metadata Sidecars & Capability Manifest ([`AST-02`](#req-ast-02)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02)
+###### req-ast-02
 
-### 2.1 Sidecar Deserialization Schema & Canonical Envelopes (`AST-02.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-1)
+### 2.1 Sidecar Deserialization Schema & Canonical Envelopes ([`AST-02.1`](#req-ast-02-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-1)
+###### req-ast-02-1
 Rich model attributes, runtime engine bindings, and hardware requirements are defined via JSON metadata:
 
 1. **Standalone Model Sidecars (`<stem>.json`):**
@@ -121,7 +134,8 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 }
 ```
 
-### 2.2 Sidecar Requirement Matrix (`AST-02.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2)
+### 2.2 Sidecar Requirement Matrix ([`AST-02.2`](#req-ast-02-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2)
+###### req-ast-02-2
 
 | Format / Target | Sidecar Requirement | Engine Parsing Behavior | Usability Gate |
 | :--- | :--- | :--- | :--- |
@@ -131,11 +145,13 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 | **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
 | **Whisper GGML (`.bin`)** (`AST-02.2.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-5)) | **None** | Magic `0x67676d6c` plus Whisper hparams (`n_mels` 80 or 128, vocab, layers, known ftype). The filename is not a signal. | Ready as batch STT (`WHISPER_CPP`, format `GGML`). Tier follows `n_audio_layer` (tiny/base NANO, small SMALL, medium MEDIUM, large LARGE). Non-Whisper GGML and QNN/Genie `.bin` are not STT. |
 
-*   **LiteRT False Warning Suppression (`AST-02.2.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) Pass-1 catalog scanners must ignore or downgrade spurious `Error reading json` logs when arbitrary auxiliary JSON descriptors reside next to `.litertlm` bundles (sidecars are optional).
+###### req-ast-02-2-4
+*   **LiteRT False Warning Suppression ([`AST-02.2.4`](#req-ast-02-2-4)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) Pass-1 catalog scanners must ignore or downgrade spurious `Error reading json` logs when arbitrary auxiliary JSON descriptors reside next to `.litertlm` bundles (sidecars are optional).
 *   **UI & Cache Indication:** The UI clarifies that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function (except Piper TTS).
 *   **Multi-Chip & Omnimodal Badging:** When a sidecar defines multiple modalities in `modalities[]` or comma-separated tags, the UI displays multiple compact chips. Omnimodal models render a distinct **Any↔Any** chip.
 
-### 2.3 Composite System Capability Broadcast (`AST-02.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-3)
+### 2.3 Composite System Capability Broadcast ([`AST-02.3`](#req-ast-02-3)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-3)
+###### req-ast-02-3
 The daemon indexes sidecars into an internal SQLite registry (`LocalModelEntity`), broadcasting composite capabilities across AIDL via `getSystemCapabilityManifest()`:
 
 ```kotlin
@@ -154,9 +170,11 @@ override fun getSystemCapabilityManifest(): CapabilityManifest {
 
 ---
 
-## 3. Curated Mobile Starter Pack & Acquisition (<500MB) (`AST-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03)
+## 3. Curated Mobile Starter Pack & Acquisition (<500MB) ([`AST-03`](#req-ast-03)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03)
+###### req-ast-03
 
-### 3.1 Curated Lightweight Suite (`AST-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-1)
+### 3.1 Curated Lightweight Suite ([`AST-03.1`](#req-ast-03-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-1)
+###### req-ast-03-1
 Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage footprint:
 
 | Modality | Model Name | Disk Size | Format | Runtime Engine |
@@ -171,12 +189,16 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 *   **Image Models Excluded:** Text-to-image checkpoints (e.g., Stable Diffusion checkpoints) exceed 1 GB and are governed separately under [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) (`ENG-05.7`); they are excluded from the starter suite. Leftover BK-SDM download entries in the install script and manager catalog are IMG-01.
 *   **Manual Download Links:** Direct download URLs and manual setup instructions are maintained in [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
 
-### 3.2 Acquisition Pipelines (`AST-03.2`, `AST-03.3`, `AST-03.4`)
+### 3.2 Acquisition Pipelines ([`AST-03.2`](#req-ast-03-2), [`AST-03.3`](#req-ast-03-3), [`AST-03.4`](#req-ast-03-4))
+###### req-ast-03-2
+###### req-ast-03-3
+###### req-ast-03-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4)
 *   **Automated ADB Starter Ingestion (`install-and-run.bat`) (`AST-03.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-03-2) Option `[15]` downloads verified starter weight files via `curl` and pushes those files to app storage. The script is a developer convenience and does not write BindX metadata JSON. End users place files in a SAF folder themselves. Option `[14]` scans PC LM Studio paths (`~/.lmstudio/models/` or `C:\Users\<user>\.lmstudio\models\`) and transfers discovered GGUFs directly.
 *   **In-App Manager (`bindx-ui`) (`AST-03.3`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-03-3) 1-tap download cards for starter models, live Hugging Face marketplace browser, and background download progress notifications (`FOREGROUND_SERVICE_DATA_SYNC`).
 *   **Folder-Organized Companion Isolation (`AST-03.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-4) When downloading models with companion artifacts (multimodal projectors `mmproj*.gguf`, speculative draft models `mtp*.gguf`, Piper `.onnx.json` configs, or multi-shard STT/vision components), the acquisition engine must isolate the bundle into a dedicated model subdirectory (e.g., `models/<model-id>/` or `models/<family-scale>/`) to guarantee unambiguous auto-pairing and prevent filename collisions or combinatorial pollution.
-*   **Model Manager Discovery Marketplace (`AST-03.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-5) BindX Model Manager (`bindx-ui`) provides dedicated discovery surfaces structured around **Models** and **Apps** tabs to eliminate friction in discovering and provisioning on-device neural capabilities:
+###### req-ast-03-5
+*   **Model Manager Discovery Marketplace ([`AST-03.5`](#req-ast-03-5)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-03-5) BindX Model Manager (`bindx-ui`) provides dedicated discovery surfaces structured around **Models** and **Apps** tabs to eliminate friction in discovering and provisioning on-device neural capabilities:
     *   *Models & Apps Discovery Tabs:* Distinct sections focused on exploring compatible neural weights and discovering ecosystem applications supporting BindX.
     *   *Installed State Awareness:* Model Manager inspects package manager UID bindings and local model directories, marking already installed apps and resident models with distinct badges and primary actions (*"Use"* / *"Open"* vs *"Download"* / *"Install"*).
     *   *Store & Distribution Routing:* App install cards route to Google Play Store listing when published, or link to verified external APK hosting locations.
@@ -185,9 +207,11 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 
 ---
 
-## 4. Declarative Recipes & Seamless Onboarding (`AST-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04)
+## 4. Declarative Recipes & Seamless Onboarding ([`AST-04`](#req-ast-04)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04)
+###### req-ast-04
 
-### 4.1 Declarative Prerequisite Builder (`AST-04.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-1)
+### 4.1 Declarative Prerequisite Builder ([`AST-04.1`](#req-ast-04-1)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-1)
+###### req-ast-04-1
 Spoke applications declare capability prerequisites without hardcoding file paths or managing downloads:
 
 ```kotlin
@@ -207,7 +231,9 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 *   **Continue:** Proceeds to installation and model setup.
 *   **Use Without Intelligence:** First-class spoke callback providing graceful degradation.
 
-### 4.2 Cross-App Recipe Fulfillment (`AST-04.2`, `AST-04.3`)
+### 4.2 Cross-App Recipe Fulfillment ([`AST-04.2`](#req-ast-04-2), [`AST-04.3`](#req-ast-04-3))
+###### req-ast-04-2
+###### req-ast-04-3
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-3)
 *   **Case A: Manager Installed (Direct Intent) (`AST-04.2` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-2)):** Spoke dispatches `org.bindx.manager.action.FULFILL_RECIPE` via `activityResultLauncher`. BindX Manager surfaces the fulfillment bottom sheet, executes model download, and returns `RESULT_OK`:
     ```kotlin
@@ -250,42 +276,56 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 
 ---
 
-## 5. Model Selection Governance & UI Filtering (`AST-05`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05)
+## 5. Model Selection Governance & UI Filtering ([`AST-05`](#req-ast-05)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05)
+###### req-ast-05
 
-### 5.1 Structured Model Assignment (`AST-05.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-1)
+### 5.1 Structured Model Assignment ([`AST-05.1`](#req-ast-05-1)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-1)
+###### req-ast-05-1
 *   **No Silent Fallbacks:** Spoke apps specify constraint filters (modality, family, min context, max size, min tier). The daemon returns structured descriptors (`match = EXACT | FILTER | FALLBACK`, `modelId`, `displayName`, `family`, `tier`, `context`).
 *   **Fail Loud:** Silent downgrade to weaker models without programmatic acknowledgement is prohibited.
 
-### 5.2 Granular Model Enable/Disable Controls (`AST-05.2`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-2)
+### 5.2 Granular Model Enable/Disable Controls ([`AST-05.2`](#req-ast-05-2)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-2)
+###### req-ast-05-2
 Users can toggle loaded models globally or per calling application. Disabled models are excluded from `getAvailableModels` queries and never assigned to inference tasks.
 
-### 5.3 Models Tab Redesign (Sort & Filter) (`AST-05.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3)
-*   **Top-Level Sort Bar (`AST-05.3.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-1) Default order: Modality (`TEXT_LLM` $\rightarrow$ `VISION` $\rightarrow$ `AUDIO` $\rightarrow$ `IMAGE`) $\rightarrow$ File Size (Descending). Additional options: Name (A-Z), File Size, and File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
-*   **Filter Chips Bar (`AST-05.3.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-2) Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
+### 5.3 Models Tab Redesign (Sort & Filter) ([`AST-05.3`](#req-ast-05-3)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3)
+###### req-ast-05-3
+###### req-ast-05-3-1
+*   **Top-Level Sort Bar ([`AST-05.3.1`](#req-ast-05-3-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-1) Default order: Modality (`TEXT_LLM` $\rightarrow$ `VISION` $\rightarrow$ `AUDIO` $\rightarrow$ `IMAGE`) $\rightarrow$ File Size (Descending). Additional options: Name (A-Z), File Size, and File Format (`.gguf`, `.litertlm`, `.onnx`, `.bin`).
+###### req-ast-05-3-2
+*   **Filter Chips Bar ([`AST-05.3.2`](#req-ast-05-3-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-3-2) Modality chips (`Text`, `Vision`, `TTS`, `STT`) and Hardware Backend chips (`NPU Ready`, `GPU`, `CPU`).
 
-### 5.4 Modern Model Card Component (`AST-05.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4)
+### 5.4 Modern Model Card Component ([`AST-05.4`](#req-ast-05-4)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4)
+###### req-ast-05-4
 *   **Responsive 2-Line Layout:**
     *   **Top Line:** Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), IBM Carbon modality task icon, and format/library badge (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
     *   **Bottom Line:** File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context window, tier badge with upward-filling horizontal 4-bar indicator, and compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per `ENG-02.4.1` / `AST-05.4.2` (chosen path, not a false Fallback label; immediate refresh on save).
     *   **Header Helper:** Subtle `"Tap for more details"` prompt under the Installed Models header.
     *   **Details Sheet:** Tapping opens storage paths, persistent disable toggles, rename/delete actions, and parameter tuning knobs.
-*   **Reactive Model Card Cache Invalidation (`AST-05.4.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-1) Refresh model card cache sizes on `Lifecycle.Event.ON_RESUME` or directory modification observation so displayed shader/cache sizes update immediately following internal or external cache purges (resolving stale `cacheBytes` in Compose `remember`).
-*   **Model Card Accelerator Chip Immediate Refresh (`AST-05.4.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4-2) After the user changes acceleration (e.g. Gemma 4 NPU -> GPU) and taps Save, the compact target chip on the models list must update immediately to the chosen backend without requiring a tab leave/return to force recomposition.
+###### req-ast-05-4-1
+*   **Reactive Model Card Cache Invalidation ([`AST-05.4.1`](#req-ast-05-4-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-4-1) Refresh model card cache sizes on `Lifecycle.Event.ON_RESUME` or directory modification observation so displayed shader/cache sizes update immediately following internal or external cache purges (resolving stale `cacheBytes` in Compose `remember`).
+###### req-ast-05-4-2
+*   **Model Card Accelerator Chip Immediate Refresh ([`AST-05.4.2`](#req-ast-05-4-2)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-4-2) After the user changes acceleration (e.g. Gemma 4 NPU -> GPU) and taps Save, the compact target chip on the models list must update immediately to the chosen backend without requiring a tab leave/return to force recomposition.
 
-### 5.5 Help Text Pruning via Inline Tooltips (`?`) (`AST-05.5`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-5)
+### 5.5 Help Text Pruning via Inline Tooltips (`?`) ([`AST-05.5`](#req-ast-05-5)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-5)
+###### req-ast-05-5
 Replaces verbose block explanation paragraphs across catalog and settings screens with standard inline `IconButton` question marks (`?`) displaying concise `TooltipBox` popovers or lightweight info dialogs on tap.
 
-### 5.6 Hardware-Asset UI Recommendations (`AST-05.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-6)
+### 5.6 Hardware-Asset UI Recommendations ([`AST-05.6`](#req-ast-05-6)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-6)
+###### req-ast-05-6
 Pre-download chipset detection recommends `.serialized.bin` / LiteRT NPU for Qualcomm Hexagon targets, and GGUF/CPU for unaccelerated SoCs.
 
-### 5.7 User Model Aliasing (`AST-05.7`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-7)
+### 5.7 User Model Aliasing ([`AST-05.7`](#req-ast-05-7)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-05-7)
+###### req-ast-05-7
 Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local preferences without mutating underlying `modelId` or architecture tags in audit records and tuning sheets.
 
 ---
 
-## 6. System Prompt Override Governance (`AST-06`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
+## 6. System Prompt Override Governance ([`AST-06`](#req-ast-06)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-06)
+###### req-ast-06
 
-### 6.1 Hierarchical Precedence Layering (`AST-06.1`)
+### 6.1 Hierarchical Precedence Layering ([`AST-06.1`](#req-ast-06-1))
+###### req-ast-06-1
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1)
 System instructions and inference knobs resolve through a unified 4-tier cascading hierarchy:
 
@@ -308,21 +348,25 @@ flowchart TD
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
 
-### 6.2 Voice Mode System Hint (`AST-06.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2)
+### 6.2 Voice Mode System Hint ([`AST-06.2`](#req-ast-06-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-06-2)
+###### req-ast-06-2
 In interactive full-duplex voice sessions, `VOICE_MODE_SYSTEM_HINT` is appended automatically to enforce answer-first, concise spoken conversational prose without markdown formatting or think-tag coaching.
 
 ---
 
-## 7. Central Metrics, Community Insights & Model Recommendation Service (`AST-07`)
+## 7. Central Metrics, Community Insights & Model Recommendation Service ([`AST-07`](#req-ast-07))
+###### req-ast-07
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07)
 
-### 7.1 Central Community Insights & Predictive Performance Engine (`AST-07.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-1)
+### 7.1 Central Community Insights & Predictive Performance Engine ([`AST-07.1`](#req-ast-07-1)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-1)
+###### req-ast-07-1
 Aggregates anonymized, opt-in telemetry (`SEC-06`) delivered via BindX Model Manager to drive high-utility intelligence back to the user:
 *   **Ecosystem Intelligence:** Displays which applications utilize BindX, installation prevalence, popular integrations, and trending spoke applications.
 *   **Model Relevance & Update Alerts:** Highlights popular, high-performing models tailored per app category; proactively notifies users when newer revisions or optimized quantization checkpoints for installed models become available.
 *   **Predictive Task Performance Estimation:** Calculates expected performance metrics (e.g. estimated tokens/second, TTFT, memory pressure) for any candidate model based on real-world telemetry from matching hardware (`SoC`, `phone_model`) and modality, setting clear user expectations prior to download.
 
-### 7.2 Hardened Metrics Cloud Ingestion & Cached API Endpoints (`AST-07.2`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-2)
+### 7.2 Hardened Metrics Cloud Ingestion & Cached API Endpoints ([`AST-07.2`](#req-ast-07-2)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-07-2)
+###### req-ast-07-2
 *   **Hardened Gateway Security:** The central metrics ingestion endpoint enforces HMAC request signing and client attestation, ensuring submissions originate strictly from authentic BindX Model Manager instances and cannot be invoked by arbitrary actors.
 *   **Exfiltration Protection:** Telemetry databases are locked behind strict role-based access control, preventing unauthorized data extraction.
 *   **Cached Discovery Endpoints:** Serves edge-cached REST/JSON feeds containing curated model rosters, trending ranks, and app directory metadata to Model Manager to guarantee sub-second catalog render times without heavy upstream load.

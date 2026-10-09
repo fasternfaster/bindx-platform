@@ -60,25 +60,34 @@ Raw Response Tokens (TEXT_LLM / Markdown)
 
 ---
 
-## 2. Neural Speech Synthesis Core Runtime (`ENG-06`)
+## 2. Neural Speech Synthesis Core Runtime ([`ENG-06`](#req-eng-06))
+###### req-eng-06
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)
 
 Offline neural speech synthesis in BindX operates as a pure transform engine ($\text{Text in} \rightarrow \text{PCM out}$) utilizing Piper ONNX models:
 
-*   **Production Offline Synthesis (`ENG-06.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-1) Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody. Operating as a pure neural transform engine ($\text{Text in} \rightarrow \text{PCM out}$), it streams synthesized raw 16 kHz PCM directly to the Lane 2 POSIX pipe. It contains zero Android audio APIs (`AudioTrack`, `AudioManager`). Automated regression tests (`TC-ENG-006`) execute in headless JVM / CI environments without hardware audio mocks. The engine runs in `:inference_worker` (`ENG-15.7`). That process split was phone-checked on SM-S938U on 2026-10-02.
-*   **Warm `OrtSession` Residency Across Sentence Chunks (`ENG-06.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2) Retains warm `OrtSession` state across consecutive sentence chunks of the same voice. Eliminates the ~1000ms model reload delay between sequential sentences, enabling smooth, streaming voice output without stutter.
+###### req-eng-06-1
+*   **Production Offline Synthesis ([`ENG-06.1`](#req-eng-06-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-1) Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody. Operating as a pure neural transform engine ($\text{Text in} \rightarrow \text{PCM out}$), it streams synthesized raw 16 kHz PCM directly to the Lane 2 POSIX pipe. It contains zero Android audio APIs (`AudioTrack`, `AudioManager`). Automated regression tests (`TC-ENG-006`) execute in headless JVM / CI environments without hardware audio mocks. The engine runs in `:inference_worker` (`ENG-15.7`). That process split was phone-checked on SM-S938U on 2026-10-02.
+###### req-eng-06-2
+*   **Warm `OrtSession` Residency Across Sentence Chunks ([`ENG-06.2`](#req-eng-06-2)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-2) Retains warm `OrtSession` state across consecutive sentence chunks of the same voice. Eliminates the ~1000ms model reload delay between sequential sentences, enabling smooth, streaming voice output without stutter.
 *   **Audit Audio Hints (`ENG-06.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-3) Saves audit audio under `tts_audio/`. In the target architecture, audio file URIs and byte counts are stored as structured columns on the Room `InferenceAuditLog` entity (`audioUri`, `audioBytes`) rather than parsed from bracketed text strings in the conversational response transcript.
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) Remaining burn-down (typed `audioUri`/`audioBytes` columns replacing `[WAV Audio: N bytes, file: ...]` audit text, pending phone re-check) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-02).
-*   **Multi-Language Neural TTS & Script Model/Dictionary Support (`ENG-06.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-06-4) Extends on-device neural speech synthesis beyond English by supporting modular multi-language G2P dictionaries and language-specific Piper models/phoneme maps (e.g., Russian Cyrillic, CJK, Arabic). Enables dynamic dictionary switching or multi-model runtime dispatching so non-Latin scripts synthesize through local neural ONNX models without degrading to platform `TextToSpeech` fallback.
+###### req-eng-06-4
+*   **Multi-Language Neural TTS & Script Model/Dictionary Support ([`ENG-06.4`](#req-eng-06-4)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-06-4) Extends on-device neural speech synthesis beyond English by supporting modular multi-language G2P dictionaries and language-specific Piper models/phoneme maps (e.g., Russian Cyrillic, CJK, Arabic). Enables dynamic dictionary switching or multi-model runtime dispatching so non-Latin scripts synthesize through local neural ONNX models without degrading to platform `TextToSpeech` fallback.
 *   **Permission revoke / re-ask (`SEC-07` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)):** Switching from platform TTS onto a BindX Piper voice uses the SDK ask-again / had-granted-then-revoked path; apps degrade via the regular SDK callback only. See [`SPEC_SEC.md`](SPEC_SEC.md#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
-*   **Markdown Table Text Speech Synthesis Support (`ENG-06.5`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-5) Preserves text within markdown table rows during speech synthesis preprocessing. Replaces pipe delimiters with prosodic pause separators (commas and sentence periods) rather than discarding the table lines, preventing tabular information from being silently omitted.
-*   **Alphanumeric Acronym & IP Address Normalization (`ENG-06.6`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-6) Extends `EnglishG2P` acronym evaluation to recognize alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) and spell them letter-by-letter without hardcoded dictionary entries. Speaks each IPv4 octet digit-by-digit and separates octets with the word "point" and no comma (`192.168.1.1` → "one nine two point one six eight point one point one.").
-*   **Piper Verbalization Classes (`ENG-06.7`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-06-7) Extend `EnglishG2P` and `SpeechTextSanitizer` to the remaining NeMo / WeTextProcessing written-to-spoken classes: ordinal, date, time, fraction, range, roman, and the telephone, money, measure, and electronic forms not already spoken. Keep the classes already spoken: cardinals, decimals, scientific notation, percent, the current phone groups, and the IPv4 "point" line in `ENG-06.6`. Adapt every new class to Piper. A long run of digit words takes a comma. Operators are spaced words (`minus`, `plus`, `times`). Raw `=`, `[`, `]`, `{`, `}`, `<`, and `>` are removed after they are translated. Do not embed the Python WFST runtimes. `TTS-02.7` stays the future user preference for grouping format.
-*   **Sidecar Deserialization Requirement (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
+###### req-eng-06-5
+*   **Markdown Table Text Speech Synthesis Support ([`ENG-06.5`](#req-eng-06-5)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-5) Preserves text within markdown table rows during speech synthesis preprocessing. Replaces pipe delimiters with prosodic pause separators (commas and sentence periods) rather than discarding the table lines, preventing tabular information from being silently omitted.
+###### req-eng-06-6
+*   **Alphanumeric Acronym & IP Address Normalization ([`ENG-06.6`](#req-eng-06-6)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06-6) Extends `EnglishG2P` acronym evaluation to recognize alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) and spell them letter-by-letter without hardcoded dictionary entries. Speaks each IPv4 octet digit-by-digit and separates octets with the word "point" and no comma (`192.168.1.1` → "one nine two point one six eight point one point one.").
+###### req-eng-06-7
+*   **Piper Verbalization Classes ([`ENG-06.7`](#req-eng-06-7)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-06-7) Extend `EnglishG2P` and `SpeechTextSanitizer` to the remaining NeMo / WeTextProcessing written-to-spoken classes: ordinal, date, time, fraction, range, roman, and the telephone, money, measure, and electronic forms not already spoken. Keep the classes already spoken: cardinals, decimals, scientific notation, percent, the current phone groups, and the IPv4 "point" line in `ENG-06.6`. Adapt every new class to Piper. A long run of digit words takes a comma. Operators are spaced words (`minus`, `plus`, `times`). Raw `=`, `[`, `]`, `{`, `}`, `<`, and `>` are removed after they are translated. Do not embed the Python WFST runtimes. `TTS-02.7` stays the future user preference for grouping format.
+###### req-ast-02-2-1
+*   **Sidecar Deserialization Requirement ([`AST-02.2.1`](#req-ast-02-2-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 
 ---
 
-## 3. Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`)
+## 3. Mid-Generation Streaming TTS Memory Budget Policy ([`ENG-07.4`](#req-eng-07-4))
+###### req-eng-07-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
 
 ```
@@ -141,7 +150,8 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 
 ---
 
-## 4. Deterministic Engine Invariants & Hardcoded Safeguards (`TTS-01`)
+## 4. Deterministic Engine Invariants & Hardcoded Safeguards ([`TTS-01`](#req-tts-01))
+###### req-tts-01
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01)
 
 Handling non-dictionary tokens (Out-of-Vocabulary / OOV words) requires a clean separation between **deterministic engine safeguards** (which prevent nonsensical pronunciation bugs) and **contextual user preferences** (which depend on whether the listener is an audio-reader user, a gamer, or a programmer debugging code).
@@ -165,60 +175,76 @@ These rules protect basic linguistic integrity and prevent catastrophic misinter
 
 ### Detailed Invariant Specifications
 
-*   **Structural Identifier Isolation (`TTS-01.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-1) Tokens matching regular expressions for internet URLs (`https?://\S+`), email addresses (`[\w.-]+@[\w.-]+\.\w+`), POSIX/Windows file paths (`(/[a-zA-Z0-9._-]+)+` or `[A-Za-z]:\\[\w\\]+`), IPv4/IPv6 addresses, or UUIDs (`[0-9a-fA-F-]{36}`) are quarantined before semantic dictionary lookup. They bypass leetspeak decoders and are routed to a dedicated technical token tokenizer that enunciates technical structures cleanly (e.g. `foo_bar.png` is preserved for technical reading rather than collapsed into *"foo bar png"*).
-*   **Unit & Metric Preemption (`TTS-01.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-2) When a number is followed by a standardized scientific, SI, or computing unit suffix, with or without intervening whitespace (`50mg`, `50 mg`, `10km`, `10 km`), the tokenizer binds quantity + unit and expands to spoken form with correct singular/plural (`1 mg` $\to$ *"one milligram"*, `50mg` $\to$ *"fifty milligrams"*). Known unit suffixes include at least: `mm`, `cm`, `m`, `km`, `mg`, `g`, `kg`, `oz`, `lb`, `mph`, `kmh`, `ms`, `s`, `min`, `h`, `hz`, `khz`, `mhz`, `ghz`, `b`, `kb`, `mb`, `gb`, `tb`, `v`, `w`, `a`. Unit suffixes must never undergo leetspeak letter substitution. Disambiguate true quantities from alphanumeric coincidences (e.g. short mixed tokens like `3D` / `B2B` remain under `TTS-01.4` immunity rather than unit expansion). Prefer structured unit lexicons and regex binding over broad heuristics.
-*   **Repetitive Elongation Compression (`TTS-01.3`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-3) Tokens containing 3 or more consecutive identical characters (`[a-zA-Z]\1{2,}`) represent emotional or informal character elongations. The preprocessor strips the repeated characters down to 1 or 2 characters and queries the root lexicon. If a valid word is identified (`soooo` $\to$ `so`, `hellllllp` $\to$ `help`, `coooool` $\to$ `cool`), the token is pronounced as the root word while retaining natural prosodic elongation if supported by the G2P phoneme duration model.
-*   **Short-Token Alphanumeric Immunity (`TTS-01.4`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-4) Mixed alphanumeric strings of length $\le 3$ characters that are not present on an explicit slang dictionary whitelist are strictly immune to leetspeak expansion. Tokens such as `3D`, `4K`, `B2B`, `A1`, `F1`, `M1` must never be coerced into pseudo-words and are routed directly to the initialism/spelled engine as individual digits and characters.
-*   **Hex & Hash Protection (`TTS-01.5`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-5) Tokens prefixed with `#` and containing 3, 6, or 8 hexadecimal digits (color hex codes like `#ff00aa`), or tokens prefixed with `0x` followed by hex digits (memory addresses like `0x7FFF`), bypass all leetspeak and natural language heuristics. They are identified as hexadecimal codes and spoken as individual characters or hex numbers.
-*   **Phonotactic G2P Fallback for Alphabetic OOVs (`TTS-01.6`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-6) When a pure alphabetic word is missing from the pronunciation dictionary (Out-of-Vocabulary), the tokenizer inspects its phonotactic structure. If the token possesses a valid vowel-to-consonant ratio and standard sonority sequencing (consonant onsets, syllable nucleus, consonant codas), the token is classified as an unfamiliar legitimate word or proper noun (e.g., `Zelensky`, `Krylov`, `Finnegan`). The engine routes the token to the G2P neural/heuristic prediction model, ensuring natural phonetic pronunciation without awkward letter-by-letter spelling.
-*   **Unpronounceable Cluster Fallback Spell-Out (`TTS-01.7`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-7) Pure alphabetic tokens that violate basic phonotactic constraints (e.g. 5+ consecutive consonants with zero syllable core, such as `brfxxcc`, `strxpt`, `czrkqw`) cannot be resolved phonetically. The engine automatically forces character-by-character spelling, preventing garbled neural synthesizer chirps or unhandled exceptions.
+###### req-tts-01-1
+*   **Structural Identifier Isolation ([`TTS-01.1`](#req-tts-01-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-1) Tokens matching regular expressions for internet URLs (`https?://\S+`), email addresses (`[\w.-]+@[\w.-]+\.\w+`), POSIX/Windows file paths (`(/[a-zA-Z0-9._-]+)+` or `[A-Za-z]:\\[\w\\]+`), IPv4/IPv6 addresses, or UUIDs (`[0-9a-fA-F-]{36}`) are quarantined before semantic dictionary lookup. They bypass leetspeak decoders and are routed to a dedicated technical token tokenizer that enunciates technical structures cleanly (e.g. `foo_bar.png` is preserved for technical reading rather than collapsed into *"foo bar png"*).
+###### req-tts-01-2
+*   **Unit & Metric Preemption ([`TTS-01.2`](#req-tts-01-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-2) When a number is followed by a standardized scientific, SI, or computing unit suffix, with or without intervening whitespace (`50mg`, `50 mg`, `10km`, `10 km`), the tokenizer binds quantity + unit and expands to spoken form with correct singular/plural (`1 mg` $\to$ *"one milligram"*, `50mg` $\to$ *"fifty milligrams"*). Known unit suffixes include at least: `mm`, `cm`, `m`, `km`, `mg`, `g`, `kg`, `oz`, `lb`, `mph`, `kmh`, `ms`, `s`, `min`, `h`, `hz`, `khz`, `mhz`, `ghz`, `b`, `kb`, `mb`, `gb`, `tb`, `v`, `w`, `a`. Unit suffixes must never undergo leetspeak letter substitution. Disambiguate true quantities from alphanumeric coincidences (e.g. short mixed tokens like `3D` / `B2B` remain under `TTS-01.4` immunity rather than unit expansion). Prefer structured unit lexicons and regex binding over broad heuristics.
+###### req-tts-01-3
+*   **Repetitive Elongation Compression ([`TTS-01.3`](#req-tts-01-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-3) Tokens containing 3 or more consecutive identical characters (`[a-zA-Z]\1{2,}`) represent emotional or informal character elongations. The preprocessor strips the repeated characters down to 1 or 2 characters and queries the root lexicon. If a valid word is identified (`soooo` $\to$ `so`, `hellllllp` $\to$ `help`, `coooool` $\to$ `cool`), the token is pronounced as the root word while retaining natural prosodic elongation if supported by the G2P phoneme duration model.
+###### req-tts-01-4
+*   **Short-Token Alphanumeric Immunity ([`TTS-01.4`](#req-tts-01-4)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-4) Mixed alphanumeric strings of length $\le 3$ characters that are not present on an explicit slang dictionary whitelist are strictly immune to leetspeak expansion. Tokens such as `3D`, `4K`, `B2B`, `A1`, `F1`, `M1` must never be coerced into pseudo-words and are routed directly to the initialism/spelled engine as individual digits and characters.
+###### req-tts-01-5
+*   **Hex & Hash Protection ([`TTS-01.5`](#req-tts-01-5)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-5) Tokens prefixed with `#` and containing 3, 6, or 8 hexadecimal digits (color hex codes like `#ff00aa`), or tokens prefixed with `0x` followed by hex digits (memory addresses like `0x7FFF`), bypass all leetspeak and natural language heuristics. They are identified as hexadecimal codes and spoken as individual characters or hex numbers.
+###### req-tts-01-6
+*   **Phonotactic G2P Fallback for Alphabetic OOVs ([`TTS-01.6`](#req-tts-01-6)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-6) When a pure alphabetic word is missing from the pronunciation dictionary (Out-of-Vocabulary), the tokenizer inspects its phonotactic structure. If the token possesses a valid vowel-to-consonant ratio and standard sonority sequencing (consonant onsets, syllable nucleus, consonant codas), the token is classified as an unfamiliar legitimate word or proper noun (e.g., `Zelensky`, `Krylov`, `Finnegan`). The engine routes the token to the G2P neural/heuristic prediction model, ensuring natural phonetic pronunciation without awkward letter-by-letter spelling.
+###### req-tts-01-7
+*   **Unpronounceable Cluster Fallback Spell-Out ([`TTS-01.7`](#req-tts-01-7)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01-7) Pure alphabetic tokens that violate basic phonotactic constraints (e.g. 5+ consecutive consonants with zero syllable core, such as `brfxxcc`, `strxpt`, `czrkqw`) cannot be resolved phonetically. The engine automatically forces character-by-character spelling, preventing garbled neural synthesizer chirps or unhandled exceptions.
 
-*   **Currency Symbol Expansion vs Math Delimiters (`TTS-01.8`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-8) Currency prefixes before a numeric amount expand to spoken money (e.g. `$5` $\to$ *"five dollars"*, `$5.50` $\to$ *"five dollars and fifty cents"* as applicable). Because `$` is also a common LaTeX delimiter, the preprocessor must first identify matched math spans (`$...$`, `$$...$$`, and peer delimiters already covered by Spoke math parsing) and exclude those `$` characters from currency expansion. An unmatched `$` that is followed by a number is treated as currency. Apply the same matched-span-vs-amount pattern to other common money symbols (at least `€`, `£`, `¥`) where they likewise collide with notation or need amount expansion. Prefer deterministic regex / span matching over heuristics.
+###### req-tts-01-8
+*   **Currency Symbol Expansion vs Math Delimiters ([`TTS-01.8`](#req-tts-01-8)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-01-8) Currency prefixes before a numeric amount expand to spoken money (e.g. `$5` $\to$ *"five dollars"*, `$5.50` $\to$ *"five dollars and fifty cents"* as applicable). Because `$` is also a common LaTeX delimiter, the preprocessor must first identify matched math spans (`$...$`, `$$...$$`, and peer delimiters already covered by Spoke math parsing) and exclude those `$` characters from currency expansion. An unmatched `$` that is followed by a number is treated as currency. Apply the same matched-span-vs-amount pattern to other common money symbols (at least `€`, `£`, `¥`) where they likewise collide with notation or need amount expansion. Prefer deterministic regex / span matching over heuristics.
 
 ---
 
-## 5. Configurable Pronunciation Rules & User Settings Flags (`TTS-02`)
+## 5. Configurable Pronunciation Rules & User Settings Flags ([`TTS-02`](#req-tts-02))
+###### req-tts-02
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02)
 
 Different listening contexts require different handling. These rules are exposed as user preferences or preset profiles (e.g., *Casual Audio*, *Screen Reader / Accessibility*, *Developer / Technical*) in the Spoke and Manager runtime settings.
 
 ### Configurable Parameters
 
-#### 1. Leetspeak Decoding Mode (`TTS-02.1`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-1)
+#### 1. Leetspeak Decoding Mode ([`TTS-02.1`](#req-tts-02-1)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-1)
+###### req-tts-02-1
 Controls how the engine interprets alphanumeric substitutions within words (e.g. `n00b`, `1337`, `h4ck3r`):
 *   **`"smart_verify"` (Recommended Default):** Substitutes numbers for letters (`0` $\to$ `o`, `3` $\to$ `e`, `7` $\to$ `t`), but *only* pronounces as a word if the resulting string matches a validated dictionary word. Otherwise, falls back to spelling.
 *   **`"aggressive"`:** Applies phonotactic G2P to decoded strings even if they aren't standard dictionary words (useful for gaming chat and online slang).
 *   **`"verbatim_spell"`:** Disables leetspeak mapping entirely and spells mixed strings as individual characters.
 
-#### 2. Identifier Casing Behavior (`TTS-02.2`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-2)
+#### 2. Identifier Casing Behavior ([`TTS-02.2`](#req-tts-02-2)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-2)
+###### req-tts-02-2
 Controls the vocalization of programming identifiers formatted in `camelCase`, `PascalCase`, `snake_case`, and `kebab-case`:
 *   **`"split_and_read"`:** Splits `getUserProfile` or `get_user_profile` into *"get user profile"*. Ideal for casual readability, prose listening, and general documentation.
 *   **`"verbatim_code"`:** Pronounces tokens as *"camelCase get user profile"* or explicitly reads *"get underscore user underscore profile"*. Essential for code auditing, programming, and technical debugging.
 
-#### 3. All-Caps Acronym Strategy (`TTS-02.3`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-3)
+#### 3. All-Caps Acronym Strategy ([`TTS-02.3`](#req-tts-02-3)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-3)
+###### req-tts-02-3
 Controls whether capitalized acronyms are pronounced phonetically or spelled out letter-by-letter:
 *   **`"pronounce_phonetic_fallback"`:** If an unknown acronym contains valid syllable structures (e.g., `FOMO`, `BOGO`, `DOD`), pronounce it as a single word; spell out unpronounceable ones (`FBI`, `HTML`).
 *   **`"always_spell_unknown"`:** Pronounce only whitelisted acronyms (e.g., `NASA`, `NATO`); spell out any acronym not explicitly present in the dictionary.
 
-#### 4. Hashtag & Mention Verbosity (`TTS-02.4`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-4)
+#### 4. Hashtag & Mention Verbosity ([`TTS-02.4`](#req-tts-02-4)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-4)
+###### req-tts-02-4
 Controls the reading of social and chat symbols (`#tag`, `@user`):
 *   **`"strip_symbols"`:** Reads `#ThrowbackThursday` as *"Throwback Thursday"*, dropping the `#` or `@` symbol.
 *   **`"announce_symbols"`:** Reads *"hashtag Throwback Thursday"*, *"at user JohnDoe"*.
 *   **`"ignore_entirely"`:** Skips hashtag blocks at the end of social posts.
 
-#### 5. Masked Profanity Expansion (`TTS-02.5`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-5)
+#### 5. Masked Profanity Expansion ([`TTS-02.5`](#req-tts-02-5)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-5)
+###### req-tts-02-5
 Controls how censored and masked words are read:
 *   **`"reconstruct"`:** Detects masked swear words (`f**k`, `sh*t`, `b!tch`) and reads the underlying word naturally.
 *   **`"literal_spelling"`:** Reads the characters verbatim: *"f-asterisk-asterisk-k"*.
 *   **`"bleep"` / `"mute"`:** Replaces token with a synthetic audio beep tone or drops audio output for that duration.
 
-#### 6. Emoticon & ASCII Speech (`TTS-02.6`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-6)
+#### 6. Emoticon & ASCII Speech ([`TTS-02.6`](#req-tts-02-6)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-6)
+###### req-tts-02-6
 Controls the interpretation of textual emoticons and ASCII art:
 *   **`"spoken_description"`:** Translates `:)`, `XD`, and `¯\_(ツ)_/¯` into spoken descriptions (*"smiling face"*, *"laughing"*, *"shrug"*).
 *   **`"ignore"`:** Strips emoticons completely to prevent speech clutter.
 *   **`"literal_character"`:** Reads *"colon close parenthesis"* (standard screen-reader default).
 
-#### 7. Numeric Grouping Format (`TTS-02.7`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-7)
+#### 7. Numeric Grouping Format ([`TTS-02.7`](#req-tts-02-7)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-7)
+###### req-tts-02-7
 Controls the verbalization format for multi-digit numbers:
 *   **`"cardinal"`:** Reads `2024` as *"two thousand twenty-four"*.
 *   **`"paired_digits"` / `"year"`:** Reads as *"twenty twenty-four"*.
@@ -226,7 +252,8 @@ Controls the verbalization format for multi-digit numbers:
 
 ---
 
-### Spoken Persona Presets Matrix (`TTS-02.8`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-8)
+### Spoken Persona Presets Matrix ([`TTS-02.8`](#req-tts-02-8)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-8)
+###### req-tts-02-8
 
 To simplify user configuration, the platform groups individual flags into 3 canonical preset profiles:
 

@@ -60,12 +60,17 @@ flowchart TD
 
 ---
 
-## 2. Multimodal Vision Projector Runtimes (`ENG-12`, `VIS-01`)
+## 2. Multimodal Vision Projector Runtimes ([`ENG-12`](#req-eng-12), [`VIS-01`](#req-vis-01))
+###### req-eng-12
+###### req-vis-01
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12)
 
 The BindX platform natively supports omnimodal vision-language models executing fully offline via either `llama.cpp`'s `libmtmd` runtime or Google's `LiteRT-LM` OpenCL GPU runtime:
 
-### 2.1 Native Omnimodal Execution & `libmtmd` Engine (`ENG-12.1`, `ENG-12.2`, `ENG-12.3`)
+### 2.1 Native Omnimodal Execution & `libmtmd` Engine ([`ENG-12.1`](#req-eng-12-1), [`ENG-12.2`](#req-eng-12-2), [`ENG-12.3`](#req-eng-12-3))
+###### req-eng-12-1
+###### req-eng-12-2
+###### req-eng-12-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-3)
 *   **Multimodal Projector Integration (`ENG-12.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-1)):** Ingests camera captures and document images using sibling multimodal projection models (`mmproj-gemma-4-E2B-it-BF16.gguf`, SmolVLM, Moondream) to evaluate visual tokens alongside prompt text.
 *   **Paired Projector Model Loading Contract (`ENG-12.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-2)):**
@@ -79,7 +84,9 @@ The BindX platform natively supports omnimodal vision-language models executing 
     *   **Strict Image Enforcement:** An inference request with an image frame dispatched to a model without an initialized resident projector fails fast with an explicit error instead of silently dropping the visual input.
     *   **Verified Performance:** On-device physical proof verified on Samsung Galaxy S25 Ultra (Snapdragon 8 Elite) with Gemma 4 E2B + Q8_0 mmproj (105s CPU vision tower execution).
 
-### 2.2 Google LiteRT-LM Multimodal Vision Execution (`ENG-02.1`, `VIS-01.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1)
+### 2.2 Google LiteRT-LM Multimodal Vision Execution ([`ENG-02.1`](#req-eng-02-1), [`VIS-01.1`](#req-vis-01-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1)
+###### req-eng-02-1
+###### req-vis-01-1
 *   **LiteRT Engine Isolation:** Google LiteRT-LM runtime is isolated in `:engine-litert`, preventing experimental Kotlin metadata leakage into the host application.
 *   **Direct OpenCL GPU Acceleration:** Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`.
 *   **Image Ingestion Pipeline:** An inference request carrying a Lane 3 SharedMemory frame JPEG-encodes the frame and delivers it as `Content.ImageBytes` alongside the text prompt.
@@ -87,31 +94,39 @@ The BindX platform natively supports omnimodal vision-language models executing 
 *   **Thinking Block Discipline:** Reasoning calls ask for thinking; the thought channel is rendered cleanly inside `<think>` tags, and an empty thought channel adds no tags. If thinking cannot be enabled, the conversation opens without it.
 *   **Device Verification:** Verified on Snapdragon 8 Elite / Adreno 830 GPU with `gemma-4-E2B-it.litertlm` answering visual text prompts with attached Lane 3 frames (`TEST_LITERT_IMAGE_BYTES`).
 
-### 2.3 GPU Memory Affordance Calibration & Timeout Resilience (`ENG-02.1.4`, `SPOKE-07.12.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1-4)
+### 2.3 GPU Memory Affordance Calibration & Timeout Resilience ([`ENG-02.1.4`](#req-eng-02-1-4), [`SPOKE-07.12.1`](#req-spoke-07-12-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1-4)
+###### req-eng-02-1-4
+###### req-spoke-07-12-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-12-1)
 *   **GPU Memory Margin Calibration:** Calibrates the GPU memory affordance margin check in `LiteRtAccelAffordance` (`MARGIN_BYTES = 500 MiB`) to allow vision-language models like Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB. This allows the Android Low Memory Killer (LMK) to reclaim cached empty memory (CEM) processes as needed instead of prematurely dropping back to slow CPU inference.
 *   **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-12-1)):** In two-pass decoupled tool delegation (where an attached photo is first described by a vision model and then answered by a text model), execution timeouts are scaled to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`) in `InferenceCoordinator.runDescribe`, preventing false 30s timeout cancellations during heavy multimodal turns. Override (Lev 2026-10-08, `SPOKE-01.8`): a live worker that is loading, thinking, or replying outruns the 120s ceiling. The 35s window remains the hang check, and a fresh heartbeat, token, partial, or thinking update resets it.
 
-### 2.4 Multimodal Visual Patch Token Accounting (`ENG-12.4`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-4)
+### 2.4 Multimodal Visual Patch Token Accounting ([`ENG-12.4`](#req-eng-12-4)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-12-4)
+###### req-eng-12-4
 *   **Patch Grid Token Calculation:** When an inference request carries Lane 3 image frames processed through `libmtmd` or a native LiteRT vision encoder, the native worker and pipeline must dynamically calculate and include visual patch tokens (e.g. 256, 576, or model-specific patch grid count) in `WorkerTurnEnd.promptTokens` and the Room audit record `InferenceAuditLog.promptTokens`.
 *   **Metering Integrity:** Fixes the audit metering defect where image tokens are omitted from prompt token counts, ensuring accurate latency-per-token and context window headroom metrics.
 
 ---
 
-## 3. Lane 3: SharedMemory Frame Transport & Wire Layouts (`IPC-03`, `VIS-02`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+## 3. Lane 3: SharedMemory Frame Transport & Wire Layouts ([`IPC-03`](#req-ipc-03), [`VIS-02`](#req-vis-02)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+###### req-ipc-03
+###### req-vis-02
 
 Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
 
-### 3.1 SharedMemory Zero-Copy Abstraction (`IPC-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+### 3.1 SharedMemory Zero-Copy Abstraction ([`IPC-03.1`](#req-ipc-03-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+###### req-ipc-03-1
 *   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
 *   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
 *   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
 *   **Direct Ingestion (`ENG-15.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2), `ENG-12.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
-### 3.2 Omnimodal Frame Ingestion in InferenceRequest (`IPC-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+### 3.2 Omnimodal Frame Ingestion in InferenceRequest ([`IPC-03.2`](#req-ipc-03-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+###### req-ipc-03-2
 `InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes (`ENG-15.2`). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
 
-### 3.3 Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`) (`IPC-03.1`, `IPC-03.3`)
+### 3.3 Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`) (`IPC-03.1`, [`IPC-03.3`](#req-ipc-03-3))
+###### req-ipc-03-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
 Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
 
@@ -138,20 +153,24 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 #### Ordered Multi-Frame Batch Layout (`BXF2`) (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
 *   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
 *   **Dynamic Buffer Sizing & Model Visual Budget (`SPOKE-07.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1), `SPOKE-07.1.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. The `SharedMemory` region is allocated dynamically for the exact aggregate frame size (batch cap $\le 42\text{ MB}$ for 10 frames), replacing static 331.7 MB fixed allocations.
-*   **Gemma Soft-Token Visual Budgets (`SPOKE-07.1.1`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-1) Gemma 4 uses configurable **soft visual tokens**, not a fixed square. Patch geometry: $16 \times 16$ patches with $3 \times 3$ pooling yields $48 \times 48$ pixels per soft token. Height and width of the ingested frame must be divisible by 48; aspect ratio is preserved. Soft-token budgets and approximate square-equivalent sizes:
+###### req-spoke-07-1-1
+*   **Gemma Soft-Token Visual Budgets ([`SPOKE-07.1.1`](#req-spoke-07-1-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-1) Gemma 4 uses configurable **soft visual tokens**, not a fixed square. Patch geometry: $16 \times 16$ patches with $3 \times 3$ pooling yields $48 \times 48$ pixels per soft token. Height and width of the ingested frame must be divisible by 48; aspect ratio is preserved. Soft-token budgets and approximate square-equivalent sizes:
     *   **70** soft tokens (~$400 \times 400$)
     *   **140** soft tokens (~$570 \times 570$)
     *   **280** soft tokens (default, ~$800 \times 800$)
     *   **560** soft tokens (~$1140 \times 1140$)
     *   **1120** soft tokens (max, ~$1600 \times 1600$ or ~$1920 \times 1344$, about 2.6M pixels)
     Absolute single-frame ceiling at the max budget is approximately **2.6M pixels**, not 1024px. Larger source images auto-downscale into the chosen budget; fine text (e.g. small OCR) can be lost at aggressive budgets.
-*   **Hierarchical Tiling / Crop-Zoom for High-Res OCR (`SPOKE-07.1.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-2) Future follow-on (Lev Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
+###### req-spoke-07-1-2
+*   **Hierarchical Tiling / Crop-Zoom for High-Res OCR ([`SPOKE-07.1.2`](#req-spoke-07-1-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-2) Future follow-on (Lev Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
 *   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
 *   **Multi-Turn Overflow (`ENG-15.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-15-6)):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
 
 ---
 
-## 4. Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation (`SPOKE-07.12`, `VIS-03`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
+## 4. Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation ([`SPOKE-07.12`](#req-spoke-07-12), [`VIS-03`](#req-vis-03)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
+###### req-spoke-07-12
+###### req-vis-03
 
 BindX provides dual routing architectures for processing visual information:
 
@@ -188,7 +207,9 @@ flowchart TD
 
 ---
 
-## 5. Session Image Memory & KV-Cache Prefill (`SPOKE-07.13`, `VIS-04`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13)
+## 5. Session Image Memory & KV-Cache Prefill ([`SPOKE-07.13`](#req-spoke-07-13), [`VIS-04`](#req-vis-04)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13)
+###### req-spoke-07-13
+###### req-vis-04
 
 ### 5.1 In-Memory KV-Cache Retention & Image Prefill
 *   **Visual KV-Cache Prefill:** When an image is attached to a conversation turn, its visual tokens are prefilled into the session's active KV cache in `:inference_worker` (`ENG-15.6`).
@@ -200,7 +221,10 @@ flowchart TD
 
 ---
 
-## 6. Client Media Ingestion, Previews & Storage Invariants (`SPOKE-07.1`, `SPOKE-07.2`, `VIS-05`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)
+## 6. Client Media Ingestion, Previews & Storage Invariants ([`SPOKE-07.1`](#req-spoke-07-1), [`SPOKE-07.2`](#req-spoke-07-2), [`VIS-05`](#req-vis-05)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)
+###### req-spoke-07-1
+###### req-spoke-07-2
+###### req-vis-05
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2)
 
 ### 6.1 Multimodal Voice HUD & Attachment Hooks (`SPOKE-07.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1)

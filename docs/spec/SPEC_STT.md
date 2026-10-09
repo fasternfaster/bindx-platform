@@ -43,18 +43,25 @@ flowchart TD
 
 ---
 
-## 2. Streaming Speech-to-Text Core Runtime (`ENG-03`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
+## 2. Streaming Speech-to-Text Core Runtime ([`ENG-03`](#req-eng-03)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
+###### req-eng-03
 
 The core interactive speech recognition pipeline in BindX operates as a real-time, low-latency streaming transducer engine:
 
-*   **Streaming STT Architecture (`ENG-03.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-1) Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer (`IPC-04.1`), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` (`ENG-15.7`) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
-*   **Latency Budget & Streaming Endpointing (`ENG-03.2`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Integrates streaming endpoint detection to finalize utterances promptly upon speech termination. Tapping mic-stop or barge-in interruption immediately cancels and resets the recognition stream without background hangs or residual token bleed.
-*   **Batch Whisper Deprecation & Fast Finalize (`ENG-03.3`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion. Interactive live voice stays strictly on a selected streaming Sherpa pack. Batch STT is a separate picker row. Its recorder is a player scrubber that shows elapsed length and seconds remaining, and it stops at 30 seconds. A Sherpa load or runtime failure invokes `onError` and does not fall back to Whisper.
-*   **Sherpa Bundle Directory Load Contract (`ENG-03.4`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
+###### req-eng-03-1
+*   **Streaming STT Architecture ([`ENG-03.1`](#req-eng-03-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-1) Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer (`IPC-04.1`), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` (`ENG-15.7`) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
+###### req-eng-03-2
+*   **Latency Budget & Streaming Endpointing ([`ENG-03.2`](#req-eng-03-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Integrates streaming endpoint detection to finalize utterances promptly upon speech termination. Tapping mic-stop or barge-in interruption immediately cancels and resets the recognition stream without background hangs or residual token bleed.
+###### req-eng-03-3
+*   **Batch Whisper Deprecation & Fast Finalize ([`ENG-03.3`](#req-eng-03-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion. Interactive live voice stays strictly on a selected streaming Sherpa pack. Batch STT is a separate picker row. Its recorder is a player scrubber that shows elapsed length and seconds remaining, and it stops at 30 seconds. A Sherpa load or runtime failure invokes `onError` and does not fall back to Whisper.
+###### req-eng-03-4
+*   **Sherpa Bundle Directory Load Contract ([`ENG-03.4`](#req-eng-03-4)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
 
 ---
 
-## 3. Asset Packaging & Directory Manifest Contracts (`AST-01.5`, `AST-02.2.3`)
+## 3. Asset Packaging & Directory Manifest Contracts ([`AST-01.5`](#req-ast-01-5), [`AST-02.2.3`](#req-ast-02-2-3))
+###### req-ast-01-5
+###### req-ast-02-2-3
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)
 
 Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics.
@@ -104,12 +111,14 @@ Placed at the root of the STT bundle directory to declare self-describing identi
 
 ---
 
-## 4. IPC Audio Stream Transport & SharedMemory Ring Buffer (`IPC-04`)
+## 4. IPC Audio Stream Transport & SharedMemory Ring Buffer ([`IPC-04`](#req-ipc-04))
+###### req-ipc-04
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
 
 Low-latency streaming speech recognition relies on dedicated high-throughput audio IPC decoupled from standard Android Binder payload limitations:
 
-### 4.1 Sliding PCM Streaming Protocol (`IPC-04.1`)
+### 4.1 Sliding PCM Streaming Protocol ([`IPC-04.1`](#req-ipc-04-1))
+###### req-ipc-04-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
 *   **Audio Format:** 16 kHz, 16-bit linear mono PCM.
 *   **SharedMemory (Ashmem) Circular Audio Ring Buffer:**
@@ -123,7 +132,8 @@ Low-latency streaming speech recognition relies on dedicated high-throughput aud
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
 
-### 4.2 Edge VAD Silence Gating (`IPC-04.2`)
+### 4.2 Edge VAD Silence Gating ([`IPC-04.2`](#req-ipc-04-2))
+###### req-ipc-04-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
 *   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
@@ -131,7 +141,9 @@ Low-latency streaming speech recognition relies on dedicated high-throughput aud
 
 ---
 
-## 5. Batch Transcription vs. Live Voice & Audio Scrubber (`SPOKE-07.14`, `SPOKE-07.14.1`)
+## 5. Batch Transcription vs. Live Voice & Audio Scrubber ([`SPOKE-07.14`](#req-spoke-07-14), [`SPOKE-07.14.1`](#req-spoke-07-14-1))
+###### req-spoke-07-14
+###### req-spoke-07-14-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14-1)
 
 BindX enforces strict architectural separation between real-time streaming speech recognition and asynchronous batch audio transcription:
@@ -143,7 +155,8 @@ BindX enforces strict architectural separation between real-time streaming speec
 
 ---
 
-## 6. Spoke Dictation Hold-for-Review & Composer Staging (`SPOKE-07.14`, `SPOKE-07.15`)
+## 6. Spoke Dictation Hold-for-Review & Composer Staging (`SPOKE-07.14`, [`SPOKE-07.15`](#req-spoke-07-15))
+###### req-spoke-07-15
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-15)
 
 Dictation workflows inside client applications require deliberate user staging prior to dispatch:
@@ -156,7 +169,8 @@ Dictation workflows inside client applications require deliberate user staging p
 
 ---
 
-## 7. Acoustic Tokenization Standards & Linguistic Normalization (`STT-01`) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01)
+## 7. Acoustic Tokenization Standards & Linguistic Normalization ([`STT-01`](#req-stt-01)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01)
+###### req-stt-01
 
 On-device neural transducers operate over acoustic tokens that differ fundamentally from Text LLM byte-pair encodings or TTS phoneme inventories:
 
