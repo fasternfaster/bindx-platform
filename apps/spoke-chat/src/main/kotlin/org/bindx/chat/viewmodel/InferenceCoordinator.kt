@@ -28,6 +28,7 @@ import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.ui.components.BubbleTurnTimer
 import org.bindx.chat.ui.components.ImagePanelDetails
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
@@ -85,8 +86,8 @@ class InferenceCoordinator(private val context: Context) {
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
-        // SPOKE-03.3.2: the in-bubble slot starts counting as soon as the turn is waiting.
-        conversationTree.nodes[aiNodeId]?.shiftBubbleTimer(BubbleTurnTimer.beginLoad(startTime))
+        // SPOKE-03.3.2: the in-bubble line starts counting as soon as the turn is waiting.
+        conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
 
         fun setGenerating(active: Boolean) {
             onGenerationStateChanged(active)
@@ -269,7 +270,7 @@ class InferenceCoordinator(private val context: Context) {
                         aiNode.isGenerating = true
                         aiNode.text = msg
                         aiNode.thinkingText = descriptions
-                        aiNode.shiftBubbleTimer(BubbleTurnTimer.beginLoad(System.currentTimeMillis()))
+                        aiNode.beginBubbleLoad(System.currentTimeMillis())
                         onVoiceTranscriptUpdated(msg)
                         onDisplayRefresh()
                         setGenerating(true)
@@ -447,6 +448,7 @@ class InferenceCoordinator(private val context: Context) {
                                         )
                                         if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
                                         tokenCount++
+                                        aiNode.bubbleTokensSent = tokenCount
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                                 // Image turns leave Lane 2 empty; ignore stray bytes.
                                                 Log.w("SpokeChat", "Unexpected Lane 2 bytes on TEXT_TO_IMAGE turn (${token.length} chars)")

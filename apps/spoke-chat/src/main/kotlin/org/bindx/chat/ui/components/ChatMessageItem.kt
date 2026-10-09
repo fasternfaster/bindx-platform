@@ -175,16 +175,31 @@ fun ChatMessageItem(
             val waitStartedAtMs = node.bubbleWaitStartedAtMs
             val generateStartedAtMs = node.bubbleGenerateStartedAtMs
             val timerRunning = node.isGenerating && waitStartedAtMs > 0L
-            var nowMs by remember(node.id) { mutableLongStateOf(System.currentTimeMillis()) }
+            val latestTokens = rememberUpdatedState(node.bubbleTokensSent)
+            var sample by remember(node.id, waitStartedAtMs, generateStartedAtMs) {
+                mutableStateOf(
+                    BubbleTurnTimer.nextSample(null, System.currentTimeMillis(), latestTokens.value),
+                )
+            }
             LaunchedEffect(timerRunning, waitStartedAtMs, generateStartedAtMs) {
                 if (!timerRunning) return@LaunchedEffect
+                var previous = sample
                 while (true) {
-                    nowMs = System.currentTimeMillis()
+                    previous = BubbleTurnTimer.nextSample(
+                        previous,
+                        System.currentTimeMillis(),
+                        latestTokens.value,
+                    )
+                    sample = previous
                     delay(100)
                 }
             }
             val timerLabel = if (timerRunning) {
-                BubbleTurnTimer.label(BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs), nowMs)
+                BubbleTurnTimer.label(
+                    BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs),
+                    sample.nowMs,
+                    sample.tokensSent,
+                )
             } else {
                 null
             }
@@ -330,7 +345,7 @@ fun ChatMessageItem(
                         }
                     }
                 }
-                // In-bubble loading row. The same slot counts load, then generation, until the turn ends.
+                // In-bubble live line. Finished load time stays; generation counts beside it.
                 val showEmptyLoadingRow = node.isGenerating && node.text.isBlank() && node.thinkingText.isNullOrBlank()
                 if (showEmptyLoadingRow || timerLabel != null) {
                     val isImage = cleanRoute.contains("image", ignoreCase = true) ||

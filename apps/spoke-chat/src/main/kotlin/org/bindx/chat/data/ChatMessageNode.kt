@@ -66,8 +66,10 @@ data class MessageNode(
     var completionTokens: Int = 0,
     /** In-bubble load-timer start. Zero when this turn is not waiting. Not persisted. */
     var bubbleWaitStartedAtMs: Long = 0L,
-    /** When that same slot switched to the generating timer. Zero while still loading. Not persisted. */
+    /** When the load time froze and generation started. Zero while still loading. Not persisted. */
     var bubbleGenerateStartedAtMs: Long = 0L,
+    /** Tokens streamed on this attempt. The live line samples this. Not persisted. */
+    var bubbleTokensSent: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)

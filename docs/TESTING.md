@@ -285,7 +285,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inspector must record every Hub run without deduplicating follow-up turns.
   * *Automated Suites:* `AppliedImageGenSettingsTest`, `ImagePanelDetailsTest`.
 * **Device check:** Metric chevrons, character-count badges, and the two-row performance line do not clip. Media specs under an image icon wrap. The token row has a `<> Fmt` / `<> Raw` toggle, and block markdown renders headers, tables, and code.
-* **Live timer (`SPOKE-03.3.2`):** The in-bubble loading row starts a load timer immediately. When loading ends, that slot switches to a generating timer and runs until generation finishes. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
+* **Live timer (`SPOKE-03.3.2`):** The in-bubble line starts as `Loading: 0.0s` and counts. When generation starts, that load time freezes and `Generating: 0.0s` runs beside it until the turn finishes. Once tokens stream, the line shows this turn's tokens per second (tokens sent so far divided by generating time so far). Numbers move at most ten times a second. A `|` `/` `-` `\` spinner sits in front of the title that is still counting. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
 
 #### TC-SPK-004: Voice Hardware AEC Barge-In & Piper TTS Synthesis
 * **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.8`, `SPOKE-04.9`
