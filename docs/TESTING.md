@@ -264,7 +264,9 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
 * **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
 * **Phone check (Lev 2026-10-08, `SPOKE-02.3`):** Compress lowered the context shown from 15% to 8%.
-* **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That same compress destroyed the chat. The anchor must be the next bubble on a new root branch, the previous messages must remain, and `< N / M >` must switch back to them.
+* **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That compress destroyed the chat.
+* **Code check (`SPOKE-02.4.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
+* **Phone check (`SPOKE-02.4.1`, Lev 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.

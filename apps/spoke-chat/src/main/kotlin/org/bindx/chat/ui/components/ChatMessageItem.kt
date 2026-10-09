@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -147,52 +148,13 @@ fun ChatMessageItem(
                     modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (item.branchTotal > 1) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(end = 6.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (item.branchIndex > 1) {
-                                        onSelectBranch(item.parentId, item.branchIndex - 2)
-                                    }
-                                },
-                                enabled = item.branchIndex > 1,
-                                modifier = Modifier.size(24.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.ChevronLeft,
-                                    contentDescription = "Previous Branch",
-                                    tint = if (item.branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-
-                            Text(
-                                text = "${item.branchIndex}/${item.branchTotal}",
-                                fontSize = 11.sp,
-                                color = Color(0xFF9E9E9E),
-                            )
-
-                            IconButton(
-                                onClick = {
-                                    if (item.branchIndex < item.branchTotal) {
-                                        onSelectBranch(item.parentId, item.branchIndex)
-                                    }
-                                },
-                                enabled = item.branchIndex < item.branchTotal,
-                                modifier = Modifier.size(24.dp),
-                            ) {
-                                Icon(
-                                    Icons.Default.ChevronRight,
-                                    contentDescription = "Next Branch",
-                                    tint = if (item.branchIndex < item.branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                    }
+                    BranchSwitcher(
+                        branchIndex = item.branchIndex,
+                        branchTotal = item.branchTotal,
+                        parentId = item.parentId,
+                        onSelectBranch = onSelectBranch,
+                        modifier = Modifier.padding(end = 6.dp),
+                    )
 
                     IconButton(
                         onClick = { onEditPrompt(node.id, node.text) },
@@ -217,18 +179,26 @@ fun ChatMessageItem(
                 .replace("(Local)", "")
                 .replace("Local ", "")
                 .trim()
+            val isAnchor = node.route == "Context Memory Anchor"
+            var anchorExpanded by remember(node.id) { mutableStateOf(false) }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = 24.dp),
             ) {
+                if (isAnchor && !anchorExpanded) {
+                    CollapsedMemoryAnchor(onExpand = { anchorExpanded = true })
+                    return@Column
+                }
                 // Header: modality icon + route (no privacy badge)
                 val bubbleModality = resolveAssistantBubbleModality(node)
                 DisableSelection {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .then(if (item.branchTotal > 1) Modifier.fillMaxWidth() else Modifier),
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -252,7 +222,24 @@ fun ChatMessageItem(
                             color = Color(0xFF90A4AE),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            modifier = Modifier.weight(1f, fill = item.branchTotal > 1 || isAnchor),
+                        )
+                        if (isAnchor) {
+                            Text(
+                                text = "Hide",
+                                fontSize = 11.sp,
+                                color = Color(0xFF90A4AE),
+                                modifier = Modifier
+                                    .padding(start = 8.dp)
+                                    .clickable { anchorExpanded = false },
+                            )
+                        }
+                        BranchSwitcher(
+                            branchIndex = item.branchIndex,
+                            branchTotal = item.branchTotal,
+                            parentId = item.parentId,
+                            onSelectBranch = onSelectBranch,
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
                 }
@@ -352,7 +339,7 @@ fun ChatMessageItem(
                 }
 
                 // Action Bar below AI response (Copy, Speak/Replay when speakable text, Retry)
-                if (!node.isGenerating && node.text.isNotBlank()) {
+                if (!isAnchor && !node.isGenerating && node.text.isNotBlank()) {
                     val speakableText = remember(node.text, node.thinkingText, isThinkingExpanded) {
                         val answer = speakableTranscriptText(node.text)
                         if (isThinkingExpanded && !node.thinkingText.isNullOrBlank()) {
@@ -459,6 +446,86 @@ fun ChatMessageItem(
 
 /** Strip non-prose and formatting; leftover prose is speakable. */
 internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
+
+@Composable
+private fun CollapsedMemoryAnchor(onExpand: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onExpand)
+            .padding(vertical = 2.dp)
+            .alpha(0.45f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Default.ExpandMore,
+            contentDescription = "Show context summary",
+            tint = Color(0xFF90A4AE),
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = "Context compressed",
+            fontSize = 11.sp,
+            color = Color(0xFF90A4AE),
+        )
+    }
+}
+
+@Composable
+private fun BranchSwitcher(
+    branchIndex: Int,
+    branchTotal: Int,
+    parentId: String?,
+    onSelectBranch: (String?, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (branchTotal <= 1) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        IconButton(
+            onClick = {
+                if (branchIndex > 1) {
+                    onSelectBranch(parentId, branchIndex - 2)
+                }
+            },
+            enabled = branchIndex > 1,
+            modifier = Modifier.size(24.dp),
+        ) {
+            Icon(
+                Icons.Default.ChevronLeft,
+                contentDescription = "Previous Branch",
+                tint = if (branchIndex > 1) Color(0xFFB0BEC5) else Color(0xFF555555),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        Text(
+            text = "$branchIndex/$branchTotal",
+            fontSize = 11.sp,
+            color = Color(0xFF9E9E9E),
+        )
+
+        IconButton(
+            onClick = {
+                if (branchIndex < branchTotal) {
+                    onSelectBranch(parentId, branchIndex)
+                }
+            },
+            enabled = branchIndex < branchTotal,
+            modifier = Modifier.size(24.dp),
+        ) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "Next Branch",
+                tint = if (branchIndex < branchTotal) Color(0xFFB0BEC5) else Color(0xFF555555),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
 
 
 /** Modality icon for an assistant bubble heading (ENG-02.8 chrome alignment). */

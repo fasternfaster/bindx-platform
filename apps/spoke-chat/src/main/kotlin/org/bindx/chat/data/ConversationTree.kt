@@ -157,52 +157,77 @@ class ConversationTree(
 
     fun calculateActiveTokens(): Int {
         val thread = getActiveDisplayThread()
+        val anchorAt = thread.indexOfLast { it.node.route == "Context Memory Anchor" }
+        val counted = if (anchorAt >= 0) thread.subList(anchorAt, thread.size) else thread
         var total = 0
-        for (item in thread) {
-            val text = item.node.text
-            val isImage =
-                item.node.generatedImageUri != null ||
-                    text.contains("data:image/") ||
-                    (text.startsWith("![") && text.contains("]("))
-            val estTokens =
-                if (isImage) {
-                    // Generated images should not calculate character-length / 4 on raw Base64 data
-                    if (item.node.completionTokens in 1..64) item.node.completionTokens else 10
-                } else {
-                    (text.length / 4).coerceAtLeast(1)
-                }
-            total += if (item.node.completionTokens > 0 && !isImage) item.node.completionTokens else estTokens
+        for (item in counted) {
+            total += estimateNodeTokens(item.node)
         }
         return total
     }
 
     /**
-     * Compacts historical turns into a high-fidelity Memory Anchor that retains 100% of
-     * user inquiries and extracted key decisions, while omitting verbose didactic explanations.
+     * Inserts a Context Memory Anchor after the summarized turns on this same thread.
+     * Messages above it stay visible. Token counts start at the anchor.
+     * Returns true when an older anchor root was attached under the previous thread.
      */
+    fun foldAnchorRootsIntoThread(): Boolean {
+        var changed = false
+        var index = rootIds.lastIndex
+        while (index >= 1) {
+            val anchorId = rootIds[index]
+            val anchor = nodes[anchorId]
+            if (anchor?.route != "Context Memory Anchor") {
+                index--
+                continue
+            }
+            val leaf = leafOf(rootIds[index - 1]) ?: break
+            val wasActive = activeRootIndex == index
+            nodes[anchorId] = anchor.copy(parentId = leaf.id)
+            leaf.childrenIds.add(anchorId)
+            leaf.activeChildIndex = leaf.childrenIds.lastIndex
+            rootIds.removeAt(index)
+            if (wasActive) {
+                activeRootIndex = index - 1
+            } else if (activeRootIndex > index) {
+                activeRootIndex -= 1
+            }
+            changed = true
+            index--
+        }
+        if (rootIds.isNotEmpty() && activeRootIndex > rootIds.lastIndex) {
+            activeRootIndex = rootIds.lastIndex
+        }
+        return changed
+    }
+
     fun compressContext() {
+        foldAnchorRootsIntoThread()
         val thread = getActiveDisplayThread()
         if (thread.size < 2) return
 
+        val lastAnchorPos = thread.indexOfLast { it.node.route == "Context Memory Anchor" }
+        val compressible = if (lastAnchorPos >= 0) thread.subList(lastAnchorPos, thread.size) else thread
+        if (compressible.size < 2) return
+
         val entries = mutableListOf<CompressedTurnEntry>()
 
-        // Split into turns to compress and uncompressed active remainder
+        // A trailing unanswered user turn stays after the anchor so the next reply still sees it.
         val (turnsToCompress, remainder) =
-            if (thread.last().node.sender == "USER") {
-                Pair(thread.dropLast(1), thread.takeLast(1))
+            if (compressible.last().node.sender == "USER") {
+                Pair(compressible.dropLast(1), compressible.takeLast(1))
             } else {
-                Pair(thread, emptyList())
+                Pair(compressible.toList(), emptyList())
             }
+        if (turnsToCompress.isEmpty()) return
+        if (turnsToCompress.size == 1 && turnsToCompress.first().node.route == "Context Memory Anchor") return
 
-        // If the first turn is already an existing anchor, preserve its prior entries
         var startIdx = 0
-        if (turnsToCompress.isNotEmpty() && turnsToCompress.first().node.route == "Context Memory Anchor") {
-            val priorEntries = ContextCompressor.parseExistingAnchor(turnsToCompress.first().node.text)
-            entries.addAll(priorEntries)
+        if (turnsToCompress.first().node.route == "Context Memory Anchor") {
+            entries.addAll(ContextCompressor.parseExistingAnchor(turnsToCompress.first().node.text))
             startIdx = 1
         }
 
-        // Pair USER and AI turns to extract questions and key decisions
         var i = startIdx
         while (i < turnsToCompress.size) {
             val curr = turnsToCompress[i].node
@@ -228,37 +253,58 @@ class ConversationTree(
             }
         }
 
-        val anchorText = ContextCompressor.formatMemoryAnchor(entries)
-
-        // Create new memory anchor root
-        val memoryRoot =
+        val anchor =
             MessageNode(
-                id = UUID.randomUUID().toString(),
                 sender = "AI",
-                text = anchorText,
+                text = ContextCompressor.formatMemoryAnchor(entries),
                 route = "Context Memory Anchor",
             )
-        nodes.clear()
-        rootIds.clear()
-
-        nodes[memoryRoot.id] = memoryRoot
-        rootIds.add(memoryRoot.id)
-        activeRootIndex = 0
-
-        // Reattach uncompressed active turns as children of the memory anchor
-        var parentId = memoryRoot.id
-        for (item in remainder) {
-            val reattachedNode =
-                item.node.copy(
-                    id = UUID.randomUUID().toString(),
-                    parentId = parentId,
-                    childrenIds = mutableListOf(),
-                )
-            nodes[reattachedNode.id] = reattachedNode
-            nodes[parentId]?.childrenIds?.add(reattachedNode.id)
-            nodes[parentId]?.activeChildIndex = 0
-            parentId = reattachedNode.id
+        if (remainder.isEmpty()) {
+            val parent = nodes[turnsToCompress.last().node.id] ?: return
+            val linked = anchor.copy(parentId = parent.id)
+            nodes[linked.id] = linked
+            parent.childrenIds.add(linked.id)
+            parent.activeChildIndex = parent.childrenIds.lastIndex
+            return
         }
+
+        val trailing = nodes[remainder.single().node.id] ?: return
+        val parent = trailing.parentId?.let { nodes[it] } ?: return
+        val childIndex = parent.childrenIds.indexOf(trailing.id)
+        if (childIndex < 0) return
+        val linked = anchor.copy(parentId = parent.id)
+        nodes[linked.id] = linked
+        parent.childrenIds[childIndex] = linked.id
+        parent.activeChildIndex = childIndex
+        nodes[trailing.id] = trailing.copy(parentId = linked.id)
+        linked.childrenIds.add(trailing.id)
+        linked.activeChildIndex = 0
+    }
+
+    private fun leafOf(rootId: String): MessageNode? {
+        var current = nodes[rootId] ?: return null
+        val seen = HashSet<String>()
+        while (current.childrenIds.isNotEmpty() && seen.add(current.id)) {
+            val childIndex = current.activeChildIndex.coerceIn(0, current.childrenIds.lastIndex)
+            current = nodes[current.childrenIds[childIndex]] ?: return current
+        }
+        return current
+    }
+
+    private fun estimateNodeTokens(node: MessageNode): Int {
+        val text = node.text
+        val isImage =
+            node.generatedImageUri != null ||
+                text.contains("data:image/") ||
+                (text.startsWith("![") && text.contains("]("))
+        val estTokens =
+            if (isImage) {
+                // Generated images should not calculate character-length / 4 on raw Base64 data
+                if (node.completionTokens in 1..64) node.completionTokens else 10
+            } else {
+                (text.length / 4).coerceAtLeast(1)
+            }
+        return if (node.completionTokens > 0 && !isImage) node.completionTokens else estTokens
     }
 
     fun toJson(): String {
