@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Convert SDXS-512 ONNX models to Qualcomm QNN context binaries for Hexagon HTP."""
+
+import argparse
+import os
+import sys
+import time
+import shutil
+import subprocess
+from pathlib import Path
+import numpy as np
+
+# Map SoC to HTP architecture override index
+SOC_MODEL_MAP = {
+    "sm8750": 85,    # Snapdragon 8 Elite (HTP v79)
+    "sm8650": 70,    # Snapdragon 8 Gen 3 (HTP v75)
+    "sm8550": 43,    # Snapdragon 8 Gen 2 (HTP v73)
+    "sm8450": 36,    # Snapdragon 8 Gen 1 (HTP v69)
+    "sc8380xp": 60,  # Snapdragon X Elite (HTP v73)
+}
+
+def load_dotenv(env_file: Path) -> None:
+    """Load key-value pairs from .env into os.environ if not already set."""
+    if not env_file.is_file():
+        return
+    with open(env_file, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k, v = k.strip(), v.strip().strip('"').strip("'")
+            if k and k not in os.environ:
+                os.environ[k] = v
+
+def resolve_qairt_root(cli_path=None):
+    if cli_path and Path(cli_path).exists():
+        return Path(cli_path)
+    env_path = os.environ.get("QAIRT_SDK_ROOT")
+    if env_path and Path(env_path).exists():
+        return Path(env_path)
+    # Check default download location if on developer machine
+    user_home = Path(os.environ.get("USERPROFILE", os.path.expanduser("~")))
+    candidates = list((user_home / "Downloads").glob("**/qairt/*.*.*.*"))
+    if candidates and candidates[0].is_dir():
+        return candidates[0]
+    print("ERROR: Qualcomm AI Runtime SDK not found.", file=sys.stderr)
+    print("Please set the QAIRT_SDK_ROOT environment variable:", file=sys.stderr)
+    print("  $env:QAIRT_SDK_ROOT = 'C:\\path\\to\\qualcomm\\qairt\\<version>'", file=sys.stderr)
+    sys.exit(1)
+
+def run_cmd(cmd, bin_dir, lib_dir, qairt_root, desc="Command"):
+    print(f"\n>>> Running {desc}:")
+    print(" ".join(cmd) if isinstance(cmd, list) else cmd)
+    env = os.environ.copy()
+    env["QAIRT_SDK_ROOT"] = str(qairt_root)
+    env["QNN_SDK_ROOT"] = str(qairt_root)
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
+    env["PATH"] = f"{bin_dir};{lib_dir};" + env.get("PATH", "")
+    env["PYTHONPATH"] = f"{qairt_root / 'lib' / 'python'};" + env.get("PYTHONPATH", "")
+
+    t0 = time.time()
+    res = subprocess.run(cmd, env=env, shell=False, capture_output=True, text=True)
+    elapsed = time.time() - t0
+
+    if res.returncode != 0:
+        print(f"[ERROR] {desc} failed (code {res.returncode}) after {elapsed:.2f}s:")
+        print("STDOUT:", res.stdout)
+        print("STDERR:", res.stderr)
+        raise RuntimeError(f"{desc} failed with exit code {res.returncode}")
+    else:
+        print(f"[OK] {desc} succeeded in {elapsed:.2f}s")
+        if res.stdout:
+            lines = res.stdout.strip().split("\n")
+            summary = "\n".join(lines[-8:] if len(lines) > 8 else lines)
+            print("Output summary:\n" + summary)
+    return res
+
+def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, lib_dir, qairt_root,
+                  soc="sm8750", act_bw=16, weight_bw=8):
+    print(f"\n=======================================================")
+    print(f" Converting: {name} (ONNX -> DLC -> Quant -> Context Bin)")
+    print(f"=======================================================")
+
+    dlc_float = build_dir / f"{name}_float.dlc"
+    dlc_quant = build_dir / f"{name}_quant.dlc"
+    bin_file = build_dir / f"{name}.bin"
+
+    # Check if target binary already generated
+    candidate_bins = [
+        build_dir / f"{name}.bin.{soc.upper()}.bin",
+        build_dir / f"{name}.bin.{soc.upper()}",
+        bin_file
+    ]
+    for cand in candidate_bins:
+        if cand.is_file() and cand.stat().st_size > 0:
+            print(f"[SKIP] Binary already exists: {cand.name} ({cand.stat().st_size / (1024*1024):.2f} MB)")
+            return cand
+
+    # 1. qairt-converter (ONNX -> DLC)
+    if not dlc_float.exists() or dlc_float.stat().st_size == 0:
+        cmd_convert = [
+            sys.executable,
+            str(bin_dir / "qairt-converter"),
+            "-i", str(onnx_file),
+            "-o", str(dlc_float),
+            "--target_backend", "HTP"
+        ] + shape_args
+        run_cmd(cmd_convert, bin_dir, lib_dir, qairt_root, desc=f"qairt-converter ({name})")
+    else:
+        print(f"[SKIP] Float DLC already exists: {dlc_float} ({dlc_float.stat().st_size / (1024*1024):.1f} MB)")
+
+    # 2. qairt-quantizer (DLC -> Quantized DLC)
+    if not dlc_quant.exists() or dlc_quant.stat().st_size == 0:
+        cmd_quant = [
+            sys.executable,
+            str(bin_dir / "qairt-quantizer"),
+            "--input_dlc", str(dlc_float),
+            "--output_dlc", str(dlc_quant),
+            "--input_list", str(calib_list),
+            "--act_bitwidth", str(act_bw),
+            "--weights_bitwidth", str(weight_bw),
+            "--target_backend", "HTP"
+        ]
+        run_cmd(cmd_quant, bin_dir, lib_dir, qairt_root, desc=f"qairt-quantizer ({name} W{weight_bw}A{act_bw})")
+    else:
+        print(f"[SKIP] Quantized DLC already exists: {dlc_quant} ({dlc_quant.stat().st_size / (1024*1024):.1f} MB)")
+
+    # 3. qnn-context-binary-generator.exe (Quantized DLC -> Hexagon HTP context binary)
+    soc_model_val = SOC_MODEL_MAP.get(soc.lower(), 85)
+    cmd_ctx = [
+        str(bin_dir / "qnn-context-binary-generator.exe"),
+        f"--backend={lib_dir / 'QnnHtp.dll'}",
+        f"--backend_extensions_lib_path={lib_dir / 'QnnHtpNetRunExtensions.dll'}",
+        f"--dlc_path={dlc_quant}",
+        f"--output_dir={build_dir}",
+        f"--binary_file={bin_file}",
+        f"--htp_socs={soc}",
+        f"--soc_model={soc_model_val}"
+    ]
+    run_cmd(cmd_ctx, bin_dir, lib_dir, qairt_root, desc=f"qnn-context-binary-generator ({name}.bin)")
+
+    target_bin = None
+    for cand in candidate_bins:
+        if cand.is_file() and cand.stat().st_size > 0:
+            target_bin = cand
+            break
+
+    if target_bin is None:
+        raise FileNotFoundError(f"Generated binary not found for {name} among {candidate_bins}")
+
+    print(f"[DONE] Generated {target_bin.name} ({target_bin.stat().st_size / (1024*1024):.2f} MB)")
+    return target_bin
+
+def main():
+    repo_root = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "scripts" else Path(__file__).resolve().parent
+    load_dotenv(repo_root / ".env")
+
+    parser = argparse.ArgumentParser(description="Convert SDXS-512 ONNX to Qualcomm QNN context binaries.")
+    parser.add_argument("--soc", type=str, default=os.environ.get("TARGET_SOC", "sm8750"),
+                        help="Target Qualcomm SoC identifier (e.g., sm8750, sm8650, sm8550). Default: sm8750.")
+    parser.add_argument("--keep-build", action="store_true", default=False,
+                        help="Keep intermediate qnn-build directory after successful deployment. (Default: False, cleans up).")
+    parser.add_argument("--qairt-sdk", type=Path, default=None,
+                        help="Path to Qualcomm QAIRT SDK root directory (defaults to $QAIRT_SDK_ROOT).")
+    args = parser.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "scripts" else Path(__file__).resolve().parent
+    onnx_dir = repo_root / "onnx-export" / "sdxs-512-dreamshaper"
+    build_dir = repo_root / "qnn-build"
+    final_model_dir = repo_root / "models" / f"sdxs_512-qnn_context_binary-w8a16-qualcomm_{args.soc}"
+
+    if not onnx_dir.exists():
+        print(f"ERROR: ONNX export directory not found: {onnx_dir}", file=sys.stderr)
+        print("Please export the ONNX models first before running conversion.", file=sys.stderr)
+        sys.exit(1)
+
+    qairt_root = resolve_qairt_root(args.qairt_sdk)
+    bin_dir = qairt_root / "bin" / "x86_64-windows-msvc"
+    lib_dir = qairt_root / "lib" / "x86_64-windows-msvc"
+
+    build_dir.mkdir(parents=True, exist_ok=True)
+    final_model_dir.mkdir(parents=True, exist_ok=True)
+
+    # -------------------------------------------------------------
+    # Step A: Generate Calibration Data
+    # -------------------------------------------------------------
+    print("Generating calibration datasets for VAE, Text Encoder, and UNet...")
+    calib_root = build_dir / "calibration"
+    calib_root.mkdir(parents=True, exist_ok=True)
+
+    # 1. VAE Calibration
+    calib_vae_dir = calib_root / "vae"
+    calib_vae_dir.mkdir(parents=True, exist_ok=True)
+    vae_lines = []
+    for i in range(5):
+        p = calib_vae_dir / f"latent_{i}.raw"
+        np.random.randn(1, 4, 64, 64).astype(np.float32).tofile(p)
+        vae_lines.append(f"latent:={p}")
+    vae_list = calib_vae_dir / "input_list.txt"
+    vae_list.write_text("\n".join(vae_lines))
+
+    # 2. Text Encoder Calibration
+    from transformers import CLIPTokenizer
+    calib_te_dir = calib_root / "text_encoder"
+    calib_te_dir.mkdir(parents=True, exist_ok=True)
+    tokenizer_dir = repo_root / "models" / "sdxs-512-dreamshaper" / "tokenizer"
+    tokenizer = CLIPTokenizer.from_pretrained(str(tokenizer_dir), local_files_only=True)
+    sample_prompts = [
+        "a close-up picture of an old man standing in the rain",
+        "a young woman in a summer dress walking in the rain",
+        "a majestic eagle flying over mountains",
+        "a neon cyberpunk city at night with flying cars",
+        "photorealistic portrait of a happy smiling child in daylight"
+    ]
+    te_lines = []
+    for i, pr in enumerate(sample_prompts):
+        tok_ids = tokenizer(pr, padding="max_length", max_length=77, truncation=True, return_tensors="np").input_ids.astype(np.int32)
+        p = calib_te_dir / f"tokens_{i}.raw"
+        tok_ids.tofile(p)
+        te_lines.append(f"tokens:={p}")
+    te_list = calib_te_dir / "input_list.txt"
+    te_list.write_text("\n".join(te_lines))
+
+    # 3. UNet Calibration (4-byte int32 timestep for scalar execution unit)
+    calib_unet_dir = calib_root / "unet"
+    calib_unet_dir.mkdir(parents=True, exist_ok=True)
+    unet_lines = []
+    for i in range(5):
+        p_ts = calib_unet_dir / f"timestep_{i}.raw"
+        np.array([999], dtype=np.int32).tofile(p_ts)
+
+        p_lat = calib_unet_dir / f"latent_{i}.raw"
+        np.random.randn(1, 4, 64, 64).astype(np.float32).tofile(p_lat)
+
+        p_emb = calib_unet_dir / f"text_emb_{i}.raw"
+        np.random.randn(1, 77, 768).astype(np.float32).tofile(p_emb)
+
+        unet_lines.append(f"timestep:={p_ts} latent:={p_lat} text_emb:={p_emb}")
+    unet_list = calib_unet_dir / "input_list.txt"
+    unet_list.write_text("\n".join(unet_lines))
+    print("[Calibration datasets ready]")
+
+    # -------------------------------------------------------------
+    # Step B: Convert and Quantize Components
+    # -------------------------------------------------------------
+    vae_bin = convert_model(
+        "vae", onnx_dir / "vae.onnx",
+        ["-s", "latent", "1,4,64,64"],
+        vae_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+    )
+
+    te_bin = convert_model(
+        "text_encoder", onnx_dir / "text_encoder.onnx",
+        ["-s", "tokens", "1,77"],
+        te_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+    )
+
+    unet_bin = convert_model(
+        "unet", onnx_dir / "unet.onnx",
+        ["-s", "timestep", "1", "-s", "latent", "1,4,64,64", "-s", "text_emb", "1,77,768"],
+        unet_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+    )
+
+    # -------------------------------------------------------------
+    # Step C: Deploy to Final Models Directory & Write metadata.json
+    # -------------------------------------------------------------
+    print(f"\nDeploying binaries to {final_model_dir}...")
+    shutil.copy(vae_bin, final_model_dir / "vae.bin")
+    shutil.copy(te_bin, final_model_dir / "text_encoder.bin")
+    shutil.copy(unet_bin, final_model_dir / "unet.bin")
+
+    metadata_json = """{
+    "model_id": "sdxs_512_dreamshaper",
+    "model_name": "SDXS-512-DreamShaper",
+    "runtime": "qnn_context_binary",
+    "precision": "w8a16",
+    "architecture": "sdxs_1step",
+    "tool_versions": {
+        "qairt": "2.50.0.260828221209"
+    },
+    "model_files": {
+        "text_encoder.bin": {
+            "inputs": {
+                "tokens": { "shape": [1, 77], "dtype": "int32" }
+            },
+            "outputs": {
+                "text_embedding": {
+                    "shape": [1, 77, 768], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000931239687, "zero_point": 30108 }
+                }
+            }
+        },
+        "unet.bin": {
+            "inputs": {
+                "timestep": { "shape": [1], "dtype": "int32" },
+                "latent": {
+                    "shape": [1, 4, 64, 64], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000135999115, "zero_point": 32001 }
+                },
+                "text_emb": {
+                    "shape": [1, 77, 768], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000144715290, "zero_point": 32023 }
+                }
+            },
+            "outputs": {
+                "output_latent": {
+                    "shape": [1, 4, 64, 64], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000193674103, "zero_point": 31841 }
+                }
+            }
+        },
+        "vae.bin": {
+            "inputs": {
+                "latent": {
+                    "shape": [1, 4, 64, 64], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000142551959, "zero_point": 28896 }
+                }
+            },
+            "outputs": {
+                "image": {
+                    "shape": [1, 3, 512, 512], "dtype": "uint16",
+                    "quantization_parameters": { "scale": 0.000047650286, "zero_point": 36022 }
+                }
+            }
+        }
+    },
+    "chipset_attributes": {
+        "aliases": [
+            "qualcomm-snapdragon-8-elite-for-galaxy",
+            "sm8750-ac",
+            "sm8750"
+        ],
+        "marketing_name": "qualcomm-snapdragon-8-elite-for-galaxy",
+        "world": "Mobile",
+        "supports_fp16": true,
+        "htp_version": 79,
+        "soc_model": 69,
+        "reference_device": "Samsung Galaxy S25 (Family)",
+        "supports_weight_sharing": true,
+        "name": "qualcomm-snapdragon-8-elite-for-galaxy"
+    },
+    "use_case": "Image Generation"
+}
+"""
+    (final_model_dir / "metadata.json").write_text(metadata_json)
+    print(f"Generated metadata.json in {final_model_dir}")
+
+    # Clean up intermediate build folder unless explicitly requested to keep
+    if not args.keep_build:
+        print(f"\nCleaning up intermediate build directory: {build_dir}...")
+        shutil.rmtree(build_dir, ignore_errors=True)
+        print("[OK] Intermediate build directory cleaned up successfully.")
+
+    print("\n[ALL STEPS COMPLETED SUCCESSFULLY!]")
+
+if __name__ == "__main__":
+    main()

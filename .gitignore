@@ -50,6 +50,9 @@ bindx-service/src/main/cpp/whisper.cpp/close-issue.yml
 *.jks
 *.keystore
 signing.properties
+.env
+.env.*
+!.env.example
 # Exception: committed shared DEBUG keystore (private repo; never for Play/release)
 !keystore/bindx-debug.keystore
 
@@ -106,3 +109,11 @@ scripts/test_sprint6_sd.ps1
 /keystore/
 /.agents/
 /AGENTS.md
+
+# Local diffusion conversion and build intermediates
+/qnn-build/
+/onnx-export/
+/samples/
+scripts/*.png
+scripts/*_latent_nhwc.*
+/run_sdxs_pc.py
