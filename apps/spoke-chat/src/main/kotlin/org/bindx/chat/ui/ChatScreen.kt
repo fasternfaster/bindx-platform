@@ -25,6 +25,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +61,16 @@ fun ChatScreen(
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
     
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(showModelSheet) {
+        if (showModelSheet) {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+        }
+    }
+
     val currentClipboard = LocalClipboardManager.current
     val conversationalClipboard = remember(currentClipboard) {
         ConversationalClipboardManager(currentClipboard)
@@ -126,6 +138,8 @@ fun ChatScreen(
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
                                 if (!viewModel.isHubInstalled) {
                                     onInstallHubApp()
                                 } else {

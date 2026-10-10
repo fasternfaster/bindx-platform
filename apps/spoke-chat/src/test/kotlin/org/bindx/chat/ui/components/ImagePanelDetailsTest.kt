@@ -34,6 +34,11 @@ class ImagePanelDetailsTest {
         )
         assertTrue(noNeg.contains("Negative prompt: (none)"))
         assertTrue(noNeg.contains("CFG scale: 1"))
+
+        val randSeed = ImagePanelDetails.linesFromJson(
+            ImagePanelDetails.settingsJson(20, 4.0f, 7284363191902356596L, null, false, 512, 512, seedRandom = true),
+        )
+        assertTrue(randSeed.contains("Seed: 7284363191902356596 (rand)"))
     }
 
     @Test

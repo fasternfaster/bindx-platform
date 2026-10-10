@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -63,17 +65,40 @@ internal fun ModelDiffusionKnobs(
                 help = "Number of denoising iterations (higher = finer detail, longer generation time)",
                 technicalAlias = "steps",
             )
-            Slider(
-                value = steps,
-                onValueChange = onStepsChange,
-                valueRange = ModelTuningPrefs.DIFFUSION_STEPS_MIN.toFloat()..ModelTuningPrefs.DIFFUSION_STEPS_MAX.toFloat(),
-                steps = ModelTuningPrefs.DIFFUSION_STEPS_MAX - ModelTuningPrefs.DIFFUSION_STEPS_MIN - 1,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF00E676),
-                    activeTrackColor = Color(0xFF00E676),
-                    inactiveTrackColor = Color(0xFF333333),
-                ),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        onStepsChange((steps - 1f).coerceIn(ModelTuningPrefs.DIFFUSION_STEPS_MIN.toFloat(), ModelTuningPrefs.DIFFUSION_STEPS_MAX.toFloat()))
+                    },
+                    enabled = steps > ModelTuningPrefs.DIFFUSION_STEPS_MIN.toFloat(),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease steps", tint = Color.LightGray)
+                }
+                Slider(
+                    value = steps,
+                    onValueChange = { onStepsChange(kotlin.math.round(it)) },
+                    valueRange = ModelTuningPrefs.DIFFUSION_STEPS_MIN.toFloat()..ModelTuningPrefs.DIFFUSION_STEPS_MAX.toFloat(),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFF00E676),
+                        activeTrackColor = Color(0xFF00E676),
+                        inactiveTrackColor = Color(0xFF333333),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        onStepsChange((steps + 1f).coerceIn(ModelTuningPrefs.DIFFUSION_STEPS_MIN.toFloat(), ModelTuningPrefs.DIFFUSION_STEPS_MAX.toFloat()))
+                    },
+                    enabled = steps < ModelTuningPrefs.DIFFUSION_STEPS_MAX.toFloat(),
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase steps", tint = Color.LightGray)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,17 +118,44 @@ internal fun ModelDiffusionKnobs(
                 help = "Classifier-Free Guidance: how strictly the image adheres to your prompt",
                 technicalAlias = "cfg_scale",
             )
-            Slider(
-                value = cfgScale,
-                onValueChange = onCfgScaleChange,
-                valueRange = ModelTuningPrefs.DIFFUSION_CFG_MIN..ModelTuningPrefs.DIFFUSION_CFG_MAX,
-                steps = 27, // 0.5 step increments across [1.0, 15.0]
-                colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF80D8FF),
-                    activeTrackColor = Color(0xFF80D8FF),
-                    inactiveTrackColor = Color(0xFF333333),
-                ),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        val next = (kotlin.math.round((cfgScale - 0.1f) * 10f) / 10f)
+                            .coerceIn(ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
+                        onCfgScaleChange(next)
+                    },
+                    enabled = cfgScale > ModelTuningPrefs.DIFFUSION_CFG_MIN,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease CFG", tint = Color.LightGray)
+                }
+                Slider(
+                    value = cfgScale,
+                    onValueChange = { onCfgScaleChange(kotlin.math.round(it * 10f) / 10f) },
+                    valueRange = ModelTuningPrefs.DIFFUSION_CFG_MIN..ModelTuningPrefs.DIFFUSION_CFG_MAX,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFF80D8FF),
+                        activeTrackColor = Color(0xFF80D8FF),
+                        inactiveTrackColor = Color(0xFF333333),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        val next = (kotlin.math.round((cfgScale + 0.1f) * 10f) / 10f)
+                            .coerceIn(ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
+                        onCfgScaleChange(next)
+                    },
+                    enabled = cfgScale < ModelTuningPrefs.DIFFUSION_CFG_MAX,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase CFG", tint = Color.LightGray)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -119,8 +171,8 @@ internal fun ModelDiffusionKnobs(
         Column {
             TuningKnobLabel(
                 title = "Generation Seed",
-                valueText = "$seed",
-                help = "Fixed seed reproduces identical image noise; randomize for variations",
+                valueText = if (seed <= 0L) "Random (-1)" else "$seed",
+                help = "Fixed seed reproduces identical image noise; set to -1 or randomize for variations",
                 technicalAlias = "seed",
             )
             Spacer(modifier = Modifier.height(6.dp))
@@ -129,13 +181,18 @@ internal fun ModelDiffusionKnobs(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
-                    value = seed.toString(),
+                    value = if (seed <= 0L) "-1" else seed.toString(),
                     onValueChange = { newVal ->
-                        val parsed = newVal.filter { it.isDigit() }.take(18).toLongOrNull()
-                        if (parsed != null) {
-                            onSeedChange(parsed)
-                        } else if (newVal.isBlank()) {
-                            onSeedChange(0L)
+                        val trimmed = newVal.trim()
+                        if (trimmed == "-1" || trimmed == "-") {
+                            onSeedChange(-1L)
+                        } else {
+                            val parsed = trimmed.filter { it.isDigit() }.take(18).toLongOrNull()
+                            if (parsed != null) {
+                                onSeedChange(parsed)
+                            } else if (trimmed.isEmpty()) {
+                                onSeedChange(-1L)
+                            }
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -154,13 +211,12 @@ internal fun ModelDiffusionKnobs(
                 Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
                     onClick = {
-                        val newSeed = Random.nextLong(1, 999_999_999L)
-                        onSeedChange(newSeed)
+                        onSeedChange(-1L)
                     },
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Randomize Seed",
+                        contentDescription = "Randomize Seed (-1)",
                         tint = Color(0xFF00E676),
                         modifier = Modifier.size(24.dp),
                     )

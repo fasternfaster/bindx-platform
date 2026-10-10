@@ -17,6 +17,7 @@ data class AppliedImageGenSettings(
     /** Effective sample size (QNN/SD path is fixed 512×512 today). */
     val width: Int = 512,
     val height: Int = 512,
+    val seedRandom: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .apply {
@@ -24,6 +25,7 @@ data class AppliedImageGenSettings(
             put("steps", steps)
             put("cfgScale", cfgScale.toDouble())
             put("seed", seed)
+            if (seedRandom) put("seedRandom", true)
             if (negativePrompt.isNullOrBlank()) {
                 put("negativePrompt", JSONObject.NULL)
             } else {
@@ -38,7 +40,7 @@ data class AppliedImageGenSettings(
     fun toDisplayLines(): List<String> = buildList {
         add("Steps: $steps")
         add("CFG scale: ${formatCfg(cfgScale)}")
-        add("Seed: $seed")
+        add(if (seedRandom) "Seed: $seed (rand)" else "Seed: $seed")
         add(
             "Negative prompt: " +
                 (negativePrompt?.takeIf { it.isNotBlank() } ?: "(none)"),
@@ -70,6 +72,7 @@ data class AppliedImageGenSettings(
                     inspectAllSteps = o.optBoolean("inspectAllSteps", false),
                     width = o.optInt("width", 512),
                     height = o.optInt("height", 512),
+                    seedRandom = o.optBoolean("seedRandom", false),
                 )
             } catch (_: Exception) {
                 null

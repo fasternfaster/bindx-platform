@@ -135,4 +135,46 @@ class ConversationTreeBranchTest {
 
         assertTrue(branchedRoot.attachments.isEmpty())
     }
+
+    @Test
+    fun `retry response creates sibling branch and allows bidirectional navigation`() {
+        val tree = ConversationTree()
+        val root = tree.addRootMessage(sender = "USER", text = "Tell me a joke")
+        val aiFirst = tree.appendChild(root.id, "AI", "Why did the chicken cross the road?")
+
+        var thread = tree.getActiveDisplayThread()
+        assertEquals(2, thread.size)
+        assertEquals(1, thread[1].branchIndex)
+        assertEquals(1, thread[1].branchTotal)
+
+        // Simulate retry: append new AI child to root
+        val aiRetry = tree.appendChild(root.id, "AI", "To get to the other side!")
+        assertEquals(2, root.childrenIds.size)
+        assertEquals(1, root.activeChildIndex)
+
+        thread = tree.getActiveDisplayThread()
+        assertEquals(2, thread.size)
+        assertEquals(aiRetry.id, thread[1].node.id)
+        assertEquals("To get to the other side!", thread[1].node.text)
+        assertEquals(2, thread[1].branchIndex)
+        assertEquals(2, thread[1].branchTotal)
+
+        // Navigate back to branch 0 (first joke)
+        tree.selectBranch(root.id, 0)
+        thread = tree.getActiveDisplayThread()
+        assertEquals(2, thread.size)
+        assertEquals(aiFirst.id, thread[1].node.id)
+        assertEquals("Why did the chicken cross the road?", thread[1].node.text)
+        assertEquals(1, thread[1].branchIndex)
+        assertEquals(2, thread[1].branchTotal)
+
+        // Navigate forward to branch 1 (second joke)
+        tree.selectBranch(root.id, 1)
+        thread = tree.getActiveDisplayThread()
+        assertEquals(2, thread.size)
+        assertEquals(aiRetry.id, thread[1].node.id)
+        assertEquals("To get to the other side!", thread[1].node.text)
+        assertEquals(2, thread[1].branchIndex)
+        assertEquals(2, thread[1].branchTotal)
+    }
 }

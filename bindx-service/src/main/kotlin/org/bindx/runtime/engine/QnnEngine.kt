@@ -1,6 +1,7 @@
 package org.bindx.runtime.engine
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.system.Os
 import android.util.Log
@@ -266,8 +267,11 @@ class QnnEngine(
             }
             return bitmap
         }
+        val debugLatentDumpPath =
+            context?.takeIf { (it.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
+                ?.cacheDir?.resolve("sd21-final-latent.f32")?.absolutePath
         val rgbaBytes = try {
-            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener)
+            generateImageNative(prompt, steps, seed, cfgScale, negativePrompt, inspectAllSteps, progressListener, debugLatentDumpPath)
         } catch (t: HardwareDelegateFault) {
             throw t
         } catch (t: Throwable) {
@@ -347,6 +351,7 @@ class QnnEngine(
         negativePrompt: String,
         inspectAllSteps: Boolean,
         progressListener: DiffusionProgressListener?,
+        debugLatentDumpPath: String?,
     ): ByteArray?
 
     private external fun unloadDiffusionModelNative()

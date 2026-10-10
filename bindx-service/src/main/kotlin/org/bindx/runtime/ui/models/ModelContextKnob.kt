@@ -5,10 +5,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -49,16 +56,40 @@ internal fun ModelContextKnob(
                 color = Color.Gray,
             )
         } else {
-            Slider(
-                value = safeContextIndex.toFloat(),
-                onValueChange = { onContextIndexChange(it.roundToInt().coerceIn(0, contextSteps.lastIndex)) },
-                valueRange = 0f..contextSteps.lastIndex.toFloat(),
-                steps = (contextSteps.size - 2).coerceAtLeast(0),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF00E676),
-                    activeTrackColor = Color(0xFF00E676),
-                ),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        onContextIndexChange((safeContextIndex - 1).coerceIn(0, contextSteps.lastIndex))
+                    },
+                    enabled = safeContextIndex > 0,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Decrease context", tint = Color.LightGray)
+                }
+                Slider(
+                    value = safeContextIndex.toFloat(),
+                    onValueChange = { onContextIndexChange(it.roundToInt().coerceIn(0, contextSteps.lastIndex)) },
+                    valueRange = 0f..contextSteps.lastIndex.toFloat(),
+                    steps = (contextSteps.size - 2).coerceAtLeast(0),
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFF00E676),
+                        activeTrackColor = Color(0xFF00E676),
+                    ),
+                )
+                IconButton(
+                    onClick = {
+                        onContextIndexChange((safeContextIndex + 1).coerceIn(0, contextSteps.lastIndex))
+                    },
+                    enabled = safeContextIndex < contextSteps.lastIndex,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Increase context", tint = Color.LightGray)
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

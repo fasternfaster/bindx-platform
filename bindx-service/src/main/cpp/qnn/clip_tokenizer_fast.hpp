@@ -37,14 +37,15 @@ public:
         init();
     }
 
-    std::vector<int32_t> encodePrompt(const std::string& prompt, size_t maxLen = 77) {
+    std::vector<int32_t> encodePrompt(const std::string& prompt, size_t maxLen = 77, int32_t padToken = 49407) {
         std::vector<int32_t> result;
         result.reserve(maxLen);
         result.push_back(49406); // BOS: <|startoftext|>
 
         if (prompt.empty()) {
+            result.push_back(49407); // EOS: <|endoftext|>
             while (result.size() < maxLen) {
-                result.push_back(49407); // EOS / pad
+                result.push_back(padToken);
             }
             return result;
         }
@@ -85,8 +86,11 @@ public:
         }
 
         // 3. Append EOS and pad to maxLen
-        while (result.size() < maxLen) {
+        if (result.size() < maxLen) {
             result.push_back(49407); // EOS: <|endoftext|>
+        }
+        while (result.size() < maxLen) {
+            result.push_back(padToken);
         }
         return result;
     }

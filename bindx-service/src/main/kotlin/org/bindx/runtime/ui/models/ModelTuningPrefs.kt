@@ -351,7 +351,7 @@ object ModelTuningPrefs {
     ): ResolvedScalar<Long> {
         val important = modelId != null && prefs.getBoolean(diffusionSeedImportantKey(modelId), false)
         val hub = hubDiffusionSeed(prefs, modelId)
-        val asked = requestSeed.takeIf { it > 0L }
+        val asked = requestSeed.takeIf { it != 0L }
         return resolveLongDial(hub, asked, important)
     }
 
@@ -368,7 +368,7 @@ object ModelTuningPrefs {
     ): ResolvedScalar<String> {
         val important = modelId != null && prefs.getBoolean(negativePromptImportantKey(modelId), false)
         val hub = hubNegativePrompt(prefs, modelId)
-        val asked = requestNeg?.takeIf { it.isNotBlank() }
+        val asked = requestNeg
         return resolveStringDial(hub, asked, important)
     }
 

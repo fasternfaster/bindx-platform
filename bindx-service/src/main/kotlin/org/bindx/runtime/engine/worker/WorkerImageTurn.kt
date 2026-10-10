@@ -70,7 +70,12 @@ internal class WorkerImageTurn(
             }
             val steps = spec.steps.coerceAtLeast(1)
             val cfgScale = spec.cfgScale
-            val seed = spec.seed
+            val wasRandomSeed = spec.seed <= 0L
+            val seed = if (wasRandomSeed) {
+                kotlin.random.Random.nextLong(1L, Long.MAX_VALUE)
+            } else {
+                spec.seed
+            }
             val negativePrompt = spec.negativePrompt.orEmpty()
             val inspectAllSteps = spec.inspectAllSteps
             val isQnn = spec.modelUri.endsWith(".bin", ignoreCase = true) ||
@@ -258,6 +263,7 @@ internal class WorkerImageTurn(
                 inspectAllSteps = inspectAllSteps,
                 width = imageWidth,
                 height = imageHeight,
+                seedRandom = wasRandomSeed,
             )
             val appliedJson = JSONObject(applied.toJson())
                 .put("loadDurationMs", imageLoadDurationMs)
@@ -279,6 +285,7 @@ internal class WorkerImageTurn(
                         seed = seed,
                         negativePrompt = negativePrompt.ifBlank { null },
                         inspectAllSteps = inspectAllSteps,
+                        seedRandom = wasRandomSeed,
                     ),
                 ),
             )

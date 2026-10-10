@@ -33,7 +33,7 @@ internal object TestControlInferenceProbe {
         scope: CoroutineScope,
         pendingResult: BroadcastReceiver.PendingResult,
     ) {
-        val modelId = intent.getStringExtra("modelId")
+        val modelId = intent.getStringExtra("modelId") ?: intent.getStringExtra("model_id")
         val prompt = intent.getStringExtra("prompt") ?: "hi"
         val systemPrompt = intent.getStringExtra("systemPrompt")
         val maxTokens = intent.getIntExtra("maxTokens", 128)
@@ -47,12 +47,14 @@ internal object TestControlInferenceProbe {
         }
         val stepsExtra = intent.getIntExtra("steps", 0)
         val cfgExtra = intent.getFloatExtra("cfg", 0f)
-        val seedExtra = intent.getLongExtra("seed", 0L)
+        val hasSeed = intent.hasExtra("seed")
+        val seedExtra = intent.getLongExtra("seed", -1L)
+        val hasNegPrompt = intent.hasExtra("negativePrompt")
         val negPromptExtra = intent.getStringExtra("negativePrompt")
         // ENG-05.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
         val imageParamsExtra = if (
             modality == Modality.TEXT_TO_IMAGE &&
-            (stepsExtra > 0 || cfgExtra > 0f || seedExtra > 0L || !negPromptExtra.isNullOrBlank())
+            (stepsExtra > 0 || cfgExtra > 0f || hasSeed || hasNegPrompt || seedExtra == -1L)
         ) {
             ImageGenerationParams(
                 steps = stepsExtra,

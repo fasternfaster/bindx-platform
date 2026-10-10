@@ -56,4 +56,21 @@ class AppliedImageGenSettingsTest {
         assertNull(AppliedImageGenSettings.fromJson(""))
         assertNull(AppliedImageGenSettings.fromJson("""{"kind":"text","temperature":0.7}"""))
     }
+
+    @Test
+    fun `random seed serializes and shows rand indicator`() {
+        val rand = AppliedImageGenSettings(
+            steps = 20,
+            cfgScale = 4f,
+            seed = 7284363191902356596L,
+            negativePrompt = null,
+            inspectAllSteps = false,
+            seedRandom = true,
+        )
+        val parsed = AppliedImageGenSettings.fromJson(rand.toJson())
+        requireNotNull(parsed)
+        assertTrue(parsed.seedRandom)
+        assertEquals(7284363191902356596L, parsed.seed)
+        assertTrue(parsed.toDisplayLines().contains("Seed: 7284363191902356596 (rand)"))
+    }
 }

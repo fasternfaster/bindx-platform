@@ -785,17 +785,37 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         ttsPlayingNodeId = null
         val client: BindXClient = hubCoordinator.hubClient ?: return
         val aiNode = sessionCoordinator.conversationTree.nodes[aiNodeId] ?: return
-        val parentUserNode = aiNode.parentId?.let { sessionCoordinator.conversationTree.nodes[it] } ?: return
-        aiNode.text = ""
-        aiNode.thinkingText = null
-        aiNode.isGenerating = true
+        val parentUserNode = aiNode.parentId?.let { sessionCoordinator.conversationTree.nodes[it] }
+
+        val targetNodeId: String
+        val promptText: String
+        if (parentUserNode != null) {
+            val newAiNode = sessionCoordinator.conversationTree.appendChild(
+                parentId = parentUserNode.id,
+                sender = "AI",
+                text = "",
+                route = aiNode.route,
+            )
+            newAiNode.isGenerating = true
+            newAiNode.bubbleGenerateStartedAtMs = System.currentTimeMillis()
+            targetNodeId = newAiNode.id
+            promptText = parentUserNode.text
+        } else {
+            aiNode.text = ""
+            aiNode.thinkingText = null
+            aiNode.isGenerating = true
+            aiNode.bubbleGenerateStartedAtMs = System.currentTimeMillis()
+            targetNodeId = aiNode.id
+            promptText = aiNode.text
+        }
+
         sessionCoordinator.refreshDisplayMessages()
         inferenceCoordinator.streamInference(
             scope = viewModelScope,
             client = client,
             conversationTree = sessionCoordinator.conversationTree,
-            aiNodeId = aiNode.id,
-            prompt = parentUserNode.text,
+            aiNodeId = targetNodeId,
+            prompt = promptText,
             currentModelName = hubCoordinator.currentModelName,
             availableModels = hubCoordinator.availableModels,
             customSystemPrompt = promptCoordinator.effectiveSystemPromptForRequest(),

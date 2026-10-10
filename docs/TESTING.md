@@ -141,13 +141,14 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **GPU Memory Affordance Margin (`ENG-02.1.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
 
 #### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
-* **Target Requirements:** `ENG-05`, `ENG-05.2.1`, `ENG-05.2.3`, `ENG-05.2.4`, `IPC-01.1.1`
+* **Target Requirements:** `ENG-05`, `ENG-05.1.1`, `ENG-05.2.1`, `ENG-05.2.3`, `ENG-05.2.4`, `IPC-01.1.1`
 * **Verification Objective:** Generate a 512x512 image over AIDL via Qualcomm QNN NPU within memory and latency targets, delivered as a typed `GeneratedImage` (file path + read-only fd) on `IInferenceCallback.onImageGenerated` before `onComplete`, with no wire tags or Base64 on Lane 2. `scripts/test_sprint6_sd.ps1` asserts `TEST_ENG_05_2_IMAGE` and a clean Lane 2.
 * **Physical Device Baseline (Samsung Galaxy S25 Ultra / Snapdragon 8 Elite):**
   * **Latency:** Measured latency 4.4s.
   * **Memory:** Peak RSS 1220 MB (< 2.5 GB design ceiling).
   * **Payload Delivery:** An older baseline delivered a PNG as a base64 data URI on `onToken`. Current delivery is a typed `onImageGenerated` file path.
   * **Test Script:** Automated verification script `powershell scripts/test_sprint6_sd.ps1` passes all assertions.
+  * **Qualcomm SD 2.1 Compatibility:** On Snapdragon 8 Elite for Galaxy, select the Qualcomm AI Hub SD 2.1 W8A16 bundle directory. Verify graph discovery succeeds without SD 1.5 graph aliases, encoder and UNet text-conditioning tensor shapes match the binary metadata (`[1, 77, 1024]`), generation completes at 512×512, and Lane 2 remains empty. Record latency and peak RSS; emulator verification is not a substitute for HTP device verification.
 
 ##### ENG-05.2.1 Progressive Denoising Previews & Progress (Shipped)
 * **Hub / Native Layer:**

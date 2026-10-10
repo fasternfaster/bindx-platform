@@ -15,7 +15,9 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <limits>
 
 #include "QnnContext.h"
 #include "QnnBackend.h"
@@ -26,6 +28,7 @@
 #include "System/QnnSystemInterface.h"
 #include "clip_tokenizer_fast.hpp"
 #include "ddim_scheduler.hpp"
+#include "dpm_solver_multistep_scheduler.hpp"
 
 #define TAG "BindXQnn"
 
@@ -57,6 +60,43 @@ static inline const char* getTensorName(const Qnn_Tensor_t& t) {
     if (t.version == QNN_TENSOR_VERSION_1) return t.v1.name ? t.v1.name : "";
     if (t.version == QNN_TENSOR_VERSION_2) return t.v2.name ? t.v2.name : "";
     return "";
+}
+
+static inline Qnn_DataType_t getTensorDataType(const Qnn_Tensor_t& tensor) {
+    if (tensor.version == QNN_TENSOR_VERSION_1) return tensor.v1.dataType;
+    if (tensor.version == QNN_TENSOR_VERSION_2) return tensor.v2.dataType;
+    return QNN_DATATYPE_UNDEFINED;
+}
+
+static bool getTensorDimensions(const Qnn_Tensor_t& tensor, std::vector<uint32_t>& dimensionsOut) {
+    uint32_t rank = 0;
+    uint32_t* dimensions = nullptr;
+    if (tensor.version == QNN_TENSOR_VERSION_1) {
+        rank = tensor.v1.rank;
+        dimensions = tensor.v1.dimensions;
+    } else if (tensor.version == QNN_TENSOR_VERSION_2) {
+        rank = tensor.v2.rank;
+        dimensions = tensor.v2.dimensions;
+    }
+    if (rank == 0 || dimensions == nullptr) return false;
+
+    dimensionsOut.assign(dimensions, dimensions + rank);
+    return std::all_of(dimensionsOut.begin(), dimensionsOut.end(), [](uint32_t dimension) {
+        return dimension > 0;
+    });
+}
+
+static bool getTensorElementCount(const Qnn_Tensor_t& tensor, size_t& elementCount) {
+    std::vector<uint32_t> dimensions;
+    if (!getTensorDimensions(tensor, dimensions)) return false;
+
+    size_t count = 1;
+    for (uint32_t dimension : dimensions) {
+        if (count > std::numeric_limits<size_t>::max() / dimension) return false;
+        count *= dimension;
+    }
+    elementCount = count;
+    return true;
 }
 
 static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int32_t& offset) {
@@ -123,8 +163,8 @@ struct QnnDiffusionModel {
  * Qualcomm QNN context binaries (.bin) represent compiled AOT tensor execution
  * graphs strictly for the Hexagon HTP NPU hardware.
  * For Stable Diffusion, the multi-graph pipeline coordinates:
- * 1. Text Encoder: tokens [1, 77] -> text_embedding [1, 77, 768]
- * 2. UNet: timestep [1, 1], latent [1, 64, 64, 4], text_emb [1, 77, 768] -> output_latent [1, 64, 64, 4]
+ * 1. Text Encoder: tokens [1, 77] -> text_embedding [1, 77, D]
+ * 2. UNet: timestep [1, 1], latent [1, 64, 64, 4], text_emb [1, 77, D] -> output_latent [1, 64, 64, 4]
  * 3. VAE Decoder: latent [1, 64, 64, 4] -> image [1, 512, 512, 3]
  */
 class QnnEngineBackend {
@@ -336,6 +376,55 @@ public:
             __android_log_print(ANDROID_LOG_ERROR, TAG, "QNN VAE execution failed: %llu", (unsigned long long)vaeErr);
             return false;
         }
+        const auto vaeBounds = std::minmax_element(vaeOutputImage.begin(), vaeOutputImage.end());
+        double channelSums[3] = {0.0, 0.0, 0.0};
+        size_t zeroCount = 0;
+        size_t maxCount = 0;
+        double rowMeanMin = std::numeric_limits<double>::max();
+        double rowMeanMax = std::numeric_limits<double>::lowest();
+        double maxAdjacentRowMeanDelta = 0.0;
+        double previousRowMean = 0.0;
+        size_t fullyBlackPixelCount = 0;
+        size_t zeroByXModulo8[8] = {};
+        size_t zeroByYModulo8[8] = {};
+        for (size_t y = 0; y < 512; ++y) {
+            double rowSum = 0.0;
+            for (size_t x = 0; x < 512; ++x) {
+                const size_t pixel = (y * 512 + x) * 3;
+                bool fullyBlack = true;
+                for (size_t channel = 0; channel < 3; ++channel) {
+                    const uint16_t quantized = vaeOutputImage[pixel + channel];
+                    const float decoded = std::clamp(
+                        (static_cast<int32_t>(quantized) + vaeOutOffset) * vaeOutScale, 0.0f, 1.0f);
+                    channelSums[channel] += decoded;
+                    rowSum += decoded;
+                    zeroCount += quantized == 0 ? 1 : 0;
+                    maxCount += quantized == std::numeric_limits<uint16_t>::max() ? 1 : 0;
+                    if (quantized == 0) {
+                        ++zeroByXModulo8[x % 8];
+                        ++zeroByYModulo8[y % 8];
+                    }
+                    fullyBlack = fullyBlack && quantized == 0;
+                }
+                if (fullyBlack) ++fullyBlackPixelCount;
+            }
+            const double rowMean = rowSum / (512.0 * 3.0);
+            rowMeanMin = std::min(rowMeanMin, rowMean);
+            rowMeanMax = std::max(rowMeanMax, rowMean);
+            if (y > 0) maxAdjacentRowMeanDelta = std::max(maxAdjacentRowMeanDelta, std::abs(rowMean - previousRowMean));
+            previousRowMean = rowMean;
+        }
+        const auto xModuloBounds = std::minmax_element(zeroByXModulo8, zeroByXModulo8 + 8);
+        const auto yModuloBounds = std::minmax_element(zeroByYModulo8, zeroByYModulo8 + 8);
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "ENG-05.1.1 VAE output q_min=%u q_max=%u channel_mean=[%.5g,%.5g,%.5g] "
+            "q_zero=%zu q_maxed=%zu black_pixels=%zu zero_xmod8=[%zu,%zu] zero_ymod8=[%zu,%zu] "
+            "row_mean=[%.5g,%.5g] max_adjacent_row_mean_delta=%.5g",
+            static_cast<unsigned int>(*vaeBounds.first), static_cast<unsigned int>(*vaeBounds.second),
+            channelSums[0] / (512.0 * 512.0), channelSums[1] / (512.0 * 512.0),
+            channelSums[2] / (512.0 * 512.0), zeroCount, maxCount, fullyBlackPixelCount,
+            *xModuloBounds.first, *xModuloBounds.second, *yModuloBounds.first, *yModuloBounds.second,
+            rowMeanMin, rowMeanMax, maxAdjacentRowMeanDelta);
         outRgba.resize(512 * 512 * 4);
         for (size_t i = 0; i < 512 * 512; ++i) {
             auto toU8 = [&](uint16_t q) -> uint8_t {
@@ -351,6 +440,71 @@ public:
         return true;
     }
 
+    // Target: Dequantized UNet output buffer v_out (NHWC: 1 x 64 x 64 x 4)
+    static void apply_fpn_cancellation(float* v_out, int height = 64, int width = 64, int channels = 4, int step = -1) {
+        const int spatial_size = height * width;
+        const int half_spatial = spatial_size / 2;
+
+        for (int c = 0; c < channels; ++c) {
+            // --- 1. Horizontal / Column Offset (Delta X) ---
+            float sum_even_col = 0.0f, sum_odd_col = 0.0f;
+            for (int h = 0; h < height; ++h) {
+                for (int w = 0; w < width; ++w) {
+                    float val = v_out[(h * width + w) * channels + c];
+                    if (w % 2 == 0) sum_even_col += val;
+                    else sum_odd_col += val;
+                }
+            }
+            float delta_x = (sum_odd_col - sum_even_col) / static_cast<float>(half_spatial);
+            if (std::abs(delta_x) > 0.015f) {
+                if (step == 0 || step == 1 || step == 19) {
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.2.4 FPN cancel step=%d c=%d delta_x=%.5f", step, c, delta_x);
+                }
+                for (int h = 0; h < height; ++h) {
+                    for (int w = 1; w < width; w += 2) {
+                        v_out[(h * width + w) * channels + c] -= delta_x;
+                    }
+                }
+            }
+
+            // --- 2. Vertical / Row Offset (Delta Y) ---
+            float sum_even_row = 0.0f, sum_odd_row = 0.0f;
+            for (int h = 0; h < height; ++h) {
+                for (int w = 0; w < width; ++w) {
+                    float val = v_out[(h * width + w) * channels + c];
+                    if (h % 2 == 0) sum_even_row += val;
+                    else sum_odd_row += val;
+                }
+            }
+            float delta_y = (sum_odd_row - sum_even_row) / static_cast<float>(half_spatial);
+            if (std::abs(delta_y) > 0.015f) {
+                if (step == 0 || step == 1 || step == 19) {
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.2.4 FPN cancel step=%d c=%d delta_y=%.5f", step, c, delta_y);
+                }
+                for (int h = 1; h < height; h += 2) {
+                    for (int w = 0; w < width; ++w) {
+                        v_out[(h * width + w) * channels + c] -= delta_y;
+                    }
+                }
+            }
+        }
+    }
+
+    // text_emb buffer: [1, 77, 1024]
+    // active_token_count = number of tokens including <start> and <end> tokens
+    static void apply_prompt_token_weighting(float* text_emb, int active_token_count, float boost_factor = 1.25f) {
+        if (active_token_count <= 0 || active_token_count > 77) return;
+
+        // Scale only semantically active tokens; leave pad tokens untouched
+        for (int t = 0; t < active_token_count; ++t) {
+            for (int d = 0; d < 1024; ++d) {
+                text_emb[t * 1024 + d] *= boost_factor;
+            }
+        }
+    }
+
     bool generateImage(
         const std::string& prompt,
         int steps,
@@ -359,7 +513,8 @@ public:
         const std::string& negativePrompt,
         std::vector<uint8_t>& outRgba,
         bool inspectAllSteps = false,
-        DiffusionProgressCb progressCb = nullptr
+        DiffusionProgressCb progressCb = nullptr,
+        const std::string& debugLatentDumpPath = ""
     ) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!diffusion_.isLoaded || !diffusion_.textEncoderGraph || !diffusion_.unetGraph || !diffusion_.vaeGraph) {
@@ -368,19 +523,74 @@ public:
         }
 
         if (steps <= 0) steps = 15;
-        if (cfgScale <= 0.0f) cfgScale = 7.5f;
 
         auto startOverall = std::chrono::steady_clock::now();
         outRgba.resize(512 * 512 * 4);
 
         // ---------------------------------------------------------
         // Stage 1: Text Encoder Graph Execution
-        // Inputs: tokens [1, 77] int32
-        // Output: text_embedding [1, 77, 768] uint16
         // ---------------------------------------------------------
         auto startTe = std::chrono::steady_clock::now();
-        std::vector<int32_t> condTokens = ClipFastTokenizer::getInstance().encodePrompt(prompt);
-        std::vector<int32_t> uncondTokens = ClipFastTokenizer::getInstance().encodePrompt(negativePrompt);
+        size_t tokenCount = 0;
+        size_t textEmbeddingCount = 0;
+        size_t unetTextEmbeddingCount = 0;
+        std::vector<uint32_t> textEncoderShape;
+        std::vector<uint32_t> unetTextShape;
+        if (diffusion_.textEncoderInputs.size() != 1 || diffusion_.textEncoderOutputs.size() != 1 ||
+            diffusion_.unetInputs.empty()) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Unsupported QNN diffusion graph tensor layout");
+            return false;
+        }
+        const bool hasTokenShape = getTensorElementCount(diffusion_.textEncoderInputs[0], tokenCount);
+        const bool hasTextEncoderShape = getTensorDimensions(diffusion_.textEncoderOutputs[0], textEncoderShape) &&
+            getTensorElementCount(diffusion_.textEncoderOutputs[0], textEmbeddingCount);
+        bool hasUnetTextShape = false;
+        for (const auto& input : diffusion_.unetInputs) {
+            if (strstr(getTensorName(input), "text_emb")) {
+                hasUnetTextShape = getTensorDimensions(input, unetTextShape) &&
+                    getTensorElementCount(input, unetTextEmbeddingCount);
+                break;
+            }
+        }
+        if (!hasTokenShape || !hasTextEncoderShape || !hasUnetTextShape ||
+            textEncoderShape != unetTextShape || textEmbeddingCount != unetTextEmbeddingCount) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                "Incompatible QNN diffusion tensor shapes: tokens=%zu text_encoder=%zu unet_text_emb=%zu",
+                tokenCount, textEmbeddingCount, unetTextEmbeddingCount);
+            return false;
+        }
+
+        const bool isSd21 = (textEncoderShape.size() == 3 && textEncoderShape[2] == 1024);
+        if (isSd21) {
+            if (cfgScale <= 0.0f) {
+                cfgScale = 4.0f;
+            }
+            if (!negativePrompt.empty() && cfgScale > 3.5f) {
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                    "ENG-05.2.4 Capping SD 2.1 CFG scale from %.1f to 3.5 due to active negative prompt", cfgScale);
+                cfgScale = 3.5f;
+            }
+        } else {
+            if (cfgScale <= 0.0f) cfgScale = 7.5f;
+        }
+
+        const int32_t padToken = isSd21 ? 0 : 49407;
+        std::vector<int32_t> condTokens = ClipFastTokenizer::getInstance().encodePrompt(prompt, tokenCount, padToken);
+        std::vector<int32_t> uncondTokens = ClipFastTokenizer::getInstance().encodePrompt(negativePrompt, tokenCount, padToken);
+        int activeTokenCount = 0;
+        for (size_t i = 0; i < condTokens.size(); ++i) {
+            if (condTokens[i] == 49407) {
+                activeTokenCount = static_cast<int>(i + 1);
+                break;
+            }
+        }
+        if (activeTokenCount == 0) activeTokenCount = static_cast<int>(condTokens.size());
+        if (condTokens.size() != tokenCount || uncondTokens.size() != tokenCount) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                "Tokenizer returned unexpected sequence sizes: conditional=%zu unconditional=%zu expected=%zu",
+                condTokens.size(), uncondTokens.size(), tokenCount);
+            return false;
+        }
         {
             // ENG-05.2.4: log CLIP ids so phone A/B can confirm "a</w>"==320 etc.
             std::string tokDump;
@@ -390,11 +600,11 @@ public:
                 tokDump += std::to_string(condTokens[i]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 CLIP tokens (first %zu): [%s] (expect a</w>=320)",
-                nShow, tokDump.c_str());
+                "ENG-05.2.4 CLIP tokens (first %zu): [%s] pad=%d (expect a</w>=320)",
+                nShow, tokDump.c_str(), padToken);
         }
 
-        std::vector<uint16_t> condRawTextEmb(77 * 768);
+        std::vector<uint16_t> condRawTextEmb(textEmbeddingCount);
         for (auto& in : diffusion_.textEncoderInputs) {
             setTensorClientBuf(in, condTokens.data(), condTokens.size() * sizeof(int32_t));
         }
@@ -414,7 +624,7 @@ public:
             return false;
         }
 
-        std::vector<uint16_t> uncondRawTextEmb(77 * 768);
+        std::vector<uint16_t> uncondRawTextEmb(textEmbeddingCount);
         if (cfgScale > 1.0f) {
             for (auto& in : diffusion_.textEncoderInputs) {
                 setTensorClientBuf(in, uncondTokens.data(), uncondTokens.size() * sizeof(int32_t));
@@ -457,15 +667,27 @@ public:
                 break;
             }
         }
-        std::vector<uint16_t> unetCondTextEmb(77 * 768);
-        std::vector<uint16_t> unetUncondTextEmb(77 * 768);
-        for (size_t i = 0; i < 77 * 768; ++i) {
-            float fc = (static_cast<int32_t>(condRawTextEmb[i]) + teOutOffset) * teOutScale;
-            unetCondTextEmb[i] = quantizeScalarU16(fc, unetTextScale, unetTextOffset);
-
+        std::vector<float> condTextEmbFp32(unetTextEmbeddingCount);
+        std::vector<float> uncondTextEmbFp32(unetTextEmbeddingCount);
+        for (size_t i = 0; i < unetTextEmbeddingCount; ++i) {
+            condTextEmbFp32[i] = (static_cast<int32_t>(condRawTextEmb[i]) + teOutOffset) * teOutScale;
             if (cfgScale > 1.0f) {
-                float fu = (static_cast<int32_t>(uncondRawTextEmb[i]) + teOutOffset) * teOutScale;
-                unetUncondTextEmb[i] = quantizeScalarU16(fu, unetTextScale, unetTextOffset);
+                uncondTextEmbFp32[i] = (static_cast<int32_t>(uncondRawTextEmb[i]) + teOutOffset) * teOutScale;
+            }
+        }
+
+        if (isSd21) {
+            apply_prompt_token_weighting(condTextEmbFp32.data(), activeTokenCount, 1.0f);
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "ENG-05.2.4 Applied prompt token weighting (1.0x) to %d active tokens", activeTokenCount);
+        }
+
+        std::vector<uint16_t> unetCondTextEmb(unetTextEmbeddingCount);
+        std::vector<uint16_t> unetUncondTextEmb(unetTextEmbeddingCount);
+        for (size_t i = 0; i < unetTextEmbeddingCount; ++i) {
+            unetCondTextEmb[i] = quantizeScalarU16(condTextEmbFp32[i], unetTextScale, unetTextOffset);
+            if (cfgScale > 1.0f) {
+                unetUncondTextEmb[i] = quantizeScalarU16(uncondTextEmbFp32[i], unetTextScale, unetTextOffset);
             }
         }
 
@@ -473,7 +695,25 @@ public:
         // Stage 2: UNet Denoising Loop
         // ---------------------------------------------------------
         auto startUnet = std::chrono::steady_clock::now();
-        DdimScheduler scheduler(steps);
+        DPMSolverMultistepScheduler dpmScheduler;
+        DdimScheduler ddimScheduler(steps);
+        std::vector<int64_t> timesteps;
+        if (isSd21) {
+            DPMSolverMultistepScheduler::Config dpmCfg;
+            dpmCfg.prediction_type = DPMSolverMultistepScheduler::PredictionType::V_PREDICTION;
+            dpmCfg.solver_order = 2;
+            dpmCfg.max_timestep_clamp = 951;
+            dpmCfg.enable_clamping = true;
+            dpmCfg.clamp_min = -3.5f;
+            dpmCfg.clamp_max = 3.5f;
+            dpmScheduler = DPMSolverMultistepScheduler(dpmCfg);
+            dpmScheduler.set_timesteps(steps, 64 * 64 * 4);
+            timesteps = dpmScheduler.timesteps();
+        } else {
+            DdimSchedulerConfig schedulerConfig;
+            ddimScheduler = DdimScheduler(steps, schedulerConfig);
+            timesteps.assign(ddimScheduler.timesteps.begin(), ddimScheduler.timesteps.end());
+        }
 
         // ENG-05.2.4: resolve UNet quant params from tensor metadata (SD1.5 AI Hub fallbacks).
         // QNN offset = -zero_point. Legacy hardcoded path used zp with (q - zp)*scale.
@@ -512,17 +752,29 @@ public:
             tsDump.reserve(static_cast<size_t>(steps) * 6);
             for (int i = 0; i < steps; ++i) {
                 if (i) tsDump += ',';
-                tsDump += std::to_string(scheduler.timesteps[static_cast<size_t>(i)]);
+                tsDump += std::to_string(timesteps[static_cast<size_t>(i)]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 DDIM schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d "
+                "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d "
                 "latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
+                isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
                 steps, cfgScale, timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
                 latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
         }
 
         // Initialize Gaussian noise latents
-        uint64_t actualSeed = (seed > 0) ? static_cast<uint64_t>(seed) : 42ULL;
+        uint64_t actualSeed = 0;
+        if (seed > 0) {
+            actualSeed = static_cast<uint64_t>(seed);
+        } else {
+            std::random_device rd;
+            actualSeed = (static_cast<uint64_t>(rd()) << 32) ^ static_cast<uint64_t>(rd());
+            if (actualSeed == 0) {
+                actualSeed = static_cast<uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "ENG-05.2.4 Initialized latent RNG with seed=%llu (requested=%lld)",
+                            (unsigned long long)actualSeed, (long long)seed);
         std::mt19937_64 rng(actualSeed);
         std::normal_distribution<float> dist(0.0f, 1.0f);
         std::vector<float> sampleFp32(64 * 64 * 4);
@@ -538,15 +790,15 @@ public:
         std::vector<float> prevSample(64 * 64 * 4);
 
         for (int s = 0; s < steps; ++s) {
-            int t = scheduler.timesteps[static_cast<size_t>(s)];
+            int64_t t = timesteps[static_cast<size_t>(s)];
             uint16_t timestepVal = quantizeScalarU16(static_cast<float>(t), timestepScale, timestepOffset);
             {
                 // uint16 scale~0.01477 caps dequant at ~968; t=999/979 both saturate to 65535
                 const float maxRep = (65535.0f + static_cast<float>(timestepOffset)) * timestepScale;
                 if (static_cast<float>(t) > maxRep + 0.5f && s == 0) {
                     __android_log_print(ANDROID_LOG_WARN, TAG,
-                        "ENG-05.2.4 timestep quant saturates: t=%d > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
-                        t, maxRep, timestepScale);
+                        "ENG-05.2.4 timestep quant saturates: t=%lld > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
+                        static_cast<long long>(t), maxRep, timestepScale);
                 }
             }
 
@@ -615,9 +867,89 @@ public:
                 noisePredCombined = noisePredCond;
             }
 
-            // 3. DDIM reverse step
-            scheduler.step(s, sampleFp32.data(), noisePredCombined.data(), prevSample.data(), sampleFp32.size());
-            sampleFp32 = prevSample;
+            // Directive 1: 2D Fixed-Pattern Noise (FPN) Cancellation on v_out
+            if (isSd21) {
+                apply_fpn_cancellation(noisePredCombined.data(), 64, 64, 4, s);
+            }
+
+            if (s == 0) {
+                auto logFloatStats = [](const char* label, const std::vector<float>& values) {
+                    const auto bounds = std::minmax_element(values.begin(), values.end());
+                    double sum = 0.0;
+                    for (float value : values) sum += value;
+                    const double mean = sum / static_cast<double>(values.size());
+                    double squaredDeviation = 0.0;
+                    for (float value : values) {
+                        const double centered = static_cast<double>(value) - mean;
+                        squaredDeviation += centered * centered;
+                    }
+                    const double standardDeviation = std::sqrt(squaredDeviation / static_cast<double>(values.size()));
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.1.1 %s step=1 min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
+                        label, *bounds.first, *bounds.second, mean, standardDeviation);
+                };
+                const auto rawBounds = std::minmax_element(unetOutCond.begin(), unetOutCond.end());
+                double rawSum = 0.0;
+                for (uint16_t value : unetOutCond) rawSum += value;
+                const double rawMean = rawSum / static_cast<double>(unetOutCond.size());
+                double rawSquaredDeviation = 0.0;
+                for (uint16_t value : unetOutCond) {
+                    const double centered = static_cast<double>(value) - rawMean;
+                    rawSquaredDeviation += centered * centered;
+                }
+                const double rawStandardDeviation = std::sqrt(rawSquaredDeviation / static_cast<double>(unetOutCond.size()));
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                    "ENG-05.1.1 raw_unet_output step=1 dtype=0x%04x q_min=%u q_max=%u q_mean=%.5g q_stddev=%.5g",
+                    static_cast<unsigned int>(getTensorDataType(diffusion_.unetOutputs[0])),
+                    static_cast<unsigned int>(*rawBounds.first), static_cast<unsigned int>(*rawBounds.second),
+                    rawMean, rawStandardDeviation);
+                logFloatStats("model_output", noisePredCombined);
+                const float alphaBar = isSd21 ? (dpmScheduler.alpha_t()[static_cast<size_t>(t)] * dpmScheduler.alpha_t()[static_cast<size_t>(t)])
+                                              : ddimScheduler.alphasCumprod[static_cast<size_t>(t)];
+                const float sqrtAlpha = std::sqrt(alphaBar);
+                const float sqrtOneMinusAlpha = std::sqrt(1.0f - alphaBar);
+                std::vector<float> predictedCleanEpsilon(sampleFp32.size());
+                std::vector<float> predictedCleanVelocity(sampleFp32.size());
+                for (size_t i = 0; i < sampleFp32.size(); ++i) {
+                    predictedCleanEpsilon[i] = (sampleFp32[i] - sqrtOneMinusAlpha * noisePredCombined[i]) / sqrtAlpha;
+                    predictedCleanVelocity[i] = sqrtAlpha * sampleFp32[i] - sqrtOneMinusAlpha * noisePredCombined[i];
+                }
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                    "ENG-05.1.1 alpha_bar step=1 t=%lld value=%.8g", static_cast<long long>(t), alphaBar);
+                logFloatStats("pred_x0_epsilon", predictedCleanEpsilon);
+                logFloatStats("pred_x0_v", predictedCleanVelocity);
+            }
+
+            // 3. Reverse step (DPM-Solver++ 2M for SD 2.1, DDIM for SD 1.5)
+            if (isSd21) {
+                dpmScheduler.step(noisePredCombined.data(), t, sampleFp32.data(), sampleFp32.size());
+            } else {
+                std::vector<float> stepNoise;
+                if (ddimScheduler.config.eta > 0.0f) {
+                    stepNoise.resize(sampleFp32.size());
+                    for (size_t i = 0; i < stepNoise.size(); ++i) {
+                        stepNoise[i] = dist(rng);
+                    }
+                }
+                ddimScheduler.step(s, sampleFp32.data(), noisePredCombined.data(), prevSample.data(), sampleFp32.size(),
+                                   ddimScheduler.config.eta > 0.0f ? stepNoise.data() : nullptr);
+                sampleFp32 = prevSample;
+            }
+            if (true) {
+                const auto bounds = std::minmax_element(sampleFp32.begin(), sampleFp32.end());
+                double sum = 0.0;
+                for (float value : sampleFp32) sum += value;
+                const double mean = sum / static_cast<double>(sampleFp32.size());
+                double squaredDeviation = 0.0;
+                for (float value : sampleFp32) {
+                    const double centered = static_cast<double>(value) - mean;
+                    squaredDeviation += centered * centered;
+                }
+                const double standardDeviation = std::sqrt(squaredDeviation / static_cast<double>(sampleFp32.size()));
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                    "ENG-05.1.1 latent step=%d/%d min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
+                    s + 1, steps, *bounds.first, *bounds.second, mean, standardDeviation);
+            }
 
             // ENG-05.2.1: stream progress every step; decode preview sparsely (or every step if inspectAllSteps)
             if (progressCb) {
@@ -648,6 +980,25 @@ public:
         auto endUnet = std::chrono::steady_clock::now();
         double unetMs = std::chrono::duration<double, std::milli>(endUnet - startUnet).count();
         __android_log_print(ANDROID_LOG_INFO, TAG, "QNN UNet %d steps (CFG=%.1f) completed in %.2f ms", steps, cfgScale, unetMs);
+
+        if (!debugLatentDumpPath.empty() && textEncoderShape.size() == 3 && textEncoderShape[2] == 1024) {
+            std::ofstream latentDump(debugLatentDumpPath, std::ios::binary | std::ios::trunc);
+            if (latentDump) {
+                latentDump.write(
+                    reinterpret_cast<const char*>(sampleFp32.data()),
+                    static_cast<std::streamsize>(sampleFp32.size() * sizeof(float)));
+                latentDump.flush();
+                if (latentDump) {
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.1.1 wrote final FP32 latent dump (%zu bytes)",
+                        sampleFp32.size() * sizeof(float));
+                } else {
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.1.1 failed writing final FP32 latent dump");
+                }
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.1.1 unable to open final FP32 latent dump path");
+            }
+        }
 
         // ---------------------------------------------------------
         // Stage 3: VAE Decoder Graph Execution (final delivery)
@@ -853,90 +1204,133 @@ private:
             return false;
         }
 
-        std::string foundGraphName;
-        Qnn_GraphHandle_t graph = nullptr;
-        if (qnnGraphRetrieveFn_) {
-            for (const auto& name : candidateGraphNames) {
-                Qnn_ErrorHandle_t err = qnnGraphRetrieveFn_(context, name.c_str(), &graph);
-                if (err == QNN_SUCCESS && graph != nullptr) {
-                    foundGraphName = name;
-                    __android_log_print(ANDROID_LOG_INFO, TAG, "Retrieved graph '%s' from %s", name.c_str(), path.c_str());
-                    break;
-                }
-            }
-        }
-
-        if (graph == nullptr) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to retrieve graph handle from %s", path.c_str());
+        QnnSystemContext_Handle_t sysCtx = nullptr;
+        if (!qnnSysCreateFn_ || !qnnSysGetMetadataFn_ ||
+            qnnSysCreateFn_(&sysCtx) != QNN_SUCCESS || !sysCtx) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Unable to create QNN system context for %s", path.c_str());
+            if (sysCtx && qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
             if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
             munmap(mapped, fileSize);
             return false;
         }
 
-        // Query metadata via QnnSystemContext
-        QnnSystemContext_Handle_t sysCtx = nullptr;
-        if (qnnSysCreateFn_ && qnnSysGetMetadataFn_) {
-            if (qnnSysCreateFn_(&sysCtx) == QNN_SUCCESS && sysCtx) {
-                const QnnSystemContext_BinaryInfo_t* binaryInfo = nullptr;
-                Qnn_ErrorHandle_t mErr = qnnSysGetMetadataFn_(sysCtx, mapped, fileSize, &binaryInfo);
-                if (mErr == QNN_SUCCESS && binaryInfo) {
-                    uint32_t numGraphs = 0;
-                    QnnSystemContext_GraphInfo_t* graphs = nullptr;
-                    if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_1) {
-                        numGraphs = binaryInfo->contextBinaryInfoV1.numGraphs;
-                        graphs = binaryInfo->contextBinaryInfoV1.graphs;
-                    } else if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_2) {
-                        numGraphs = binaryInfo->contextBinaryInfoV2.numGraphs;
-                        graphs = binaryInfo->contextBinaryInfoV2.graphs;
-                    } else if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_3) {
-                        numGraphs = binaryInfo->contextBinaryInfoV3.numGraphs;
-                        graphs = binaryInfo->contextBinaryInfoV3.graphs;
-                    }
+        const QnnSystemContext_BinaryInfo_t* binaryInfo = nullptr;
+        Qnn_ErrorHandle_t metadataErr = qnnSysGetMetadataFn_(sysCtx, mapped, fileSize, &binaryInfo);
+        if (metadataErr != QNN_SUCCESS || !binaryInfo) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Unable to read QNN graph metadata for %s (err: %llu)",
+                                path.c_str(), (unsigned long long)metadataErr);
+            if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
+            if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
+            munmap(mapped, fileSize);
+            return false;
+        }
 
-                    for (uint32_t g = 0; g < numGraphs; ++g) {
-                        const char* gName = nullptr;
-                        uint32_t numIn = 0;
-                        Qnn_Tensor_t* inTensors = nullptr;
-                        uint32_t numOut = 0;
-                        Qnn_Tensor_t* outTensors = nullptr;
+        uint32_t numGraphs = 0;
+        QnnSystemContext_GraphInfo_t* graphs = nullptr;
+        if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_1) {
+            numGraphs = binaryInfo->contextBinaryInfoV1.numGraphs;
+            graphs = binaryInfo->contextBinaryInfoV1.graphs;
+        } else if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_2) {
+            numGraphs = binaryInfo->contextBinaryInfoV2.numGraphs;
+            graphs = binaryInfo->contextBinaryInfoV2.graphs;
+        } else if (binaryInfo->version == QNN_SYSTEM_CONTEXT_BINARY_INFO_VERSION_3) {
+            numGraphs = binaryInfo->contextBinaryInfoV3.numGraphs;
+            graphs = binaryInfo->contextBinaryInfoV3.graphs;
+        }
 
-                        if (graphs[g].version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_1) {
-                            gName = graphs[g].graphInfoV1.graphName;
-                            numIn = graphs[g].graphInfoV1.numGraphInputs;
-                            inTensors = graphs[g].graphInfoV1.graphInputs;
-                            numOut = graphs[g].graphInfoV1.numGraphOutputs;
-                            outTensors = graphs[g].graphInfoV1.graphOutputs;
-                        } else if (graphs[g].version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_2) {
-                            gName = graphs[g].graphInfoV2.graphName;
-                            numIn = graphs[g].graphInfoV2.numGraphInputs;
-                            inTensors = graphs[g].graphInfoV2.graphInputs;
-                            numOut = graphs[g].graphInfoV2.numGraphOutputs;
-                            outTensors = graphs[g].graphInfoV2.graphOutputs;
-                        } else if (graphs[g].version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3) {
-                            gName = graphs[g].graphInfoV3.graphName;
-                            numIn = graphs[g].graphInfoV3.numGraphInputs;
-                            inTensors = graphs[g].graphInfoV3.graphInputs;
-                            numOut = graphs[g].graphInfoV3.numGraphOutputs;
-                            outTensors = graphs[g].graphInfoV3.graphOutputs;
-                        }
-
-                        if (gName && (numGraphs == 1 || foundGraphName == gName)) {
-                            __android_log_print(ANDROID_LOG_INFO, TAG, "Found metadata for graph '%s' (%u inputs, %u outputs)", gName, numIn, numOut);
-                            outInputs.assign(inTensors, inTensors + numIn);
-                            outOutputs.assign(outTensors, outTensors + numOut);
-                            for (uint32_t i = 0; i < numIn; ++i) {
-                                __android_log_print(ANDROID_LOG_INFO, TAG, "  Input [%u]: name='%s'", i, getTensorName(outInputs[i]));
-                            }
-                            for (uint32_t i = 0; i < numOut; ++i) {
-                                __android_log_print(ANDROID_LOG_INFO, TAG, "  Output [%u]: name='%s'", i, getTensorName(outOutputs[i]));
-                            }
-                            break;
-                        }
-                    }
-                } else {
-                    __android_log_print(ANDROID_LOG_WARN, TAG, "qnnSysGetMetadataFn_ failed (err: %llu)", (unsigned long long)mErr);
-                }
+        struct GraphTensorMetadata {
+            const char* name = nullptr;
+            uint32_t numInputs = 0;
+            Qnn_Tensor_t* inputs = nullptr;
+            uint32_t numOutputs = 0;
+            Qnn_Tensor_t* outputs = nullptr;
+        };
+        auto readGraphMetadata = [](QnnSystemContext_GraphInfo_t& graphInfo) {
+            GraphTensorMetadata metadata;
+            if (graphInfo.version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_1) {
+                metadata.name = graphInfo.graphInfoV1.graphName;
+                metadata.numInputs = graphInfo.graphInfoV1.numGraphInputs;
+                metadata.inputs = graphInfo.graphInfoV1.graphInputs;
+                metadata.numOutputs = graphInfo.graphInfoV1.numGraphOutputs;
+                metadata.outputs = graphInfo.graphInfoV1.graphOutputs;
+            } else if (graphInfo.version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_2) {
+                metadata.name = graphInfo.graphInfoV2.graphName;
+                metadata.numInputs = graphInfo.graphInfoV2.numGraphInputs;
+                metadata.inputs = graphInfo.graphInfoV2.graphInputs;
+                metadata.numOutputs = graphInfo.graphInfoV2.numGraphOutputs;
+                metadata.outputs = graphInfo.graphInfoV2.graphOutputs;
+            } else if (graphInfo.version == QNN_SYSTEM_CONTEXT_GRAPH_INFO_VERSION_3) {
+                metadata.name = graphInfo.graphInfoV3.graphName;
+                metadata.numInputs = graphInfo.graphInfoV3.numGraphInputs;
+                metadata.inputs = graphInfo.graphInfoV3.graphInputs;
+                metadata.numOutputs = graphInfo.graphInfoV3.numGraphOutputs;
+                metadata.outputs = graphInfo.graphInfoV3.graphOutputs;
             }
+            return metadata;
+        };
+
+        int selectedGraphIndex = -1;
+        for (uint32_t graphIndex = 0; graphs && graphIndex < numGraphs; ++graphIndex) {
+            GraphTensorMetadata graphMetadata = readGraphMetadata(graphs[graphIndex]);
+            if (!graphMetadata.name) continue;
+            if (std::find(candidateGraphNames.begin(), candidateGraphNames.end(), graphMetadata.name) != candidateGraphNames.end()) {
+                selectedGraphIndex = static_cast<int>(graphIndex);
+                break;
+            }
+        }
+        if (selectedGraphIndex < 0 && numGraphs == 1 && graphs) selectedGraphIndex = 0;
+        if (selectedGraphIndex < 0 || !qnnGraphRetrieveFn_) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "No matching graph in %s (%u graphs)", path.c_str(), numGraphs);
+            if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
+            if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
+            munmap(mapped, fileSize);
+            return false;
+        }
+
+        GraphTensorMetadata selectedGraph = readGraphMetadata(graphs[selectedGraphIndex]);
+        if (!selectedGraph.name || selectedGraph.numInputs == 0 || !selectedGraph.inputs ||
+            selectedGraph.numOutputs == 0 || !selectedGraph.outputs) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Incomplete graph metadata in %s", path.c_str());
+            if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
+            if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
+            munmap(mapped, fileSize);
+            return false;
+        }
+        std::string foundGraphName = selectedGraph.name;
+        Qnn_GraphHandle_t graph = nullptr;
+        Qnn_ErrorHandle_t graphErr = qnnGraphRetrieveFn_(context, foundGraphName.c_str(), &graph);
+        if (graphErr != QNN_SUCCESS || !graph) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to retrieve graph '%s' from %s (err: %llu)",
+                                foundGraphName.c_str(), path.c_str(), (unsigned long long)graphErr);
+            if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
+            if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
+            munmap(mapped, fileSize);
+            return false;
+        }
+        if ((selectedGraph.numInputs > 0 && !selectedGraph.inputs) ||
+            (selectedGraph.numOutputs > 0 && !selectedGraph.outputs)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "Incomplete tensor metadata for graph '%s'", foundGraphName.c_str());
+            if (qnnSysFreeFn_) qnnSysFreeFn_(sysCtx);
+            if (qnnContextFreeFn_) qnnContextFreeFn_(context, nullptr);
+            munmap(mapped, fileSize);
+            return false;
+        }
+
+        __android_log_print(ANDROID_LOG_INFO, TAG, "Retrieved graph '%s' from %s (%u inputs, %u outputs)",
+                            foundGraphName.c_str(), path.c_str(), selectedGraph.numInputs, selectedGraph.numOutputs);
+        outInputs.assign(selectedGraph.inputs, selectedGraph.inputs + selectedGraph.numInputs);
+        outOutputs.assign(selectedGraph.outputs, selectedGraph.outputs + selectedGraph.numOutputs);
+        for (uint32_t i = 0; i < selectedGraph.numInputs; ++i) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "  Input [%u]: name='%s'", i, getTensorName(outInputs[i]));
+        }
+        for (uint32_t i = 0; i < selectedGraph.numOutputs; ++i) {
+            float outputScale = 0.0f;
+            int32_t outputOffset = 0;
+            const bool hasOutputQuantization = getTensorScaleOffset(outOutputs[i], outputScale, outputOffset);
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "  Output [%u]: name='%s' dtype=0x%04x quant=%d scale=%.8g offset=%d",
+                i, getTensorName(outOutputs[i]), static_cast<unsigned int>(getTensorDataType(outOutputs[i])),
+                hasOutputQuantization ? 1 : 0, outputScale, outputOffset);
         }
 
         madvise(mapped, fileSize, MADV_WILLNEED);
@@ -1148,7 +1542,8 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
     jfloat cfg_scale,
     jstring jnegative_prompt,
     jboolean jinspect_all_steps,
-    jobject jprogress_listener
+    jobject jprogress_listener,
+    jstring jdebug_latent_dump_path
 ) {
     if (jprompt == nullptr) return nullptr;
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
@@ -1161,6 +1556,15 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
         if (neg_cstr) {
             negative_prompt = neg_cstr;
             env->ReleaseStringUTFChars(jnegative_prompt, neg_cstr);
+        }
+    }
+
+    std::string debugLatentDumpPath;
+    if (jdebug_latent_dump_path != nullptr) {
+        const char* dumpPathCstr = env->GetStringUTFChars(jdebug_latent_dump_path, nullptr);
+        if (dumpPathCstr) {
+            debugLatentDumpPath = dumpPathCstr;
+            env->ReleaseStringUTFChars(jdebug_latent_dump_path, dumpPathCstr);
         }
     }
 
@@ -1209,7 +1613,7 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
     std::vector<uint8_t> rgba;
     bool ok = g_qnnBackend.generateImage(
         prompt, steps, seed, cfg_scale, negative_prompt, rgba,
-        inspectAllSteps, progressCb);
+        inspectAllSteps, progressCb, debugLatentDumpPath);
     if (listenerGlobal != nullptr) {
         env->DeleteGlobalRef(listenerGlobal);
     }

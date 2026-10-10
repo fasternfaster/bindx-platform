@@ -62,11 +62,13 @@ flowchart TD
 ### 2.1 Engine Architecture & Physical Proof ([`ENG-05.1`](#req-eng-05-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-1)
 ###### req-eng-05-1
 *   **Multi-Graph Hardware Pipeline:** Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on Samsung Galaxy S25 Ultra (SM-S938U) via `TC-ENG-005` with latency ~4.4s and peak RSS 1220 MB (< 2.5 GB ceiling).
-*   **Hexagon FastRPC Skel Loading:** Stable Diffusion 1.5 context binaries load on Hexagon v79 NPU via FastRPC (`libcdsprpc.so`, `libQnnHtpV79Skel.so`).
+*   **Hexagon FastRPC Skel Loading:** Qualcomm Stable Diffusion context binaries load on Hexagon v79 NPU via FastRPC (`libcdsprpc.so`, `libQnnHtpV79Skel.so`).
 *   **Graph Identifier Aliasing:** To accommodate varying export tools and Qualcomm AI Hub naming schemes, native runtime accepts:
     *   **Text Encoder:** `stable_diffusion_v1_5_text_encoder`, `text_encoder`, `textEncoder`, or `model`.
     *   **UNet:** `stable_diffusion_v1_5_unet`, `unet`, or `model`.
     *   **VAE:** `stable_diffusion_v1_5_vae`, `vae`, `vae_decoder`, or `model`.
+###### req-eng-05-1-1
+*   **Metadata-Driven QNN Bundle Compatibility ([`ENG-05.1.1`](#req-eng-05-1-1) [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-eng-05-1-1)):** For each Qualcomm QNN context binary, the runtime reads graph names, tensor names, shapes, and quantization parameters from the embedded QNN system metadata. It tries known graph aliases first, then accepts the sole graph in a binary when its name is unfamiliar; ambiguous or incomplete graph metadata fails with a specific diagnostic. Token and text-conditioning buffers use graph-reported dimensions, and the text encoder output shape must exactly match the UNet `text_emb` input shape. This preserves SD 1.5 and supports the Qualcomm AI Hub Stable Diffusion 2.1 W8A16 bundle (text embedding `[1, 77, 1024]`) while retaining the current latent `[1, 64, 64, 4]` and 512×512 VAE profile. The adjacent `metadata.json` is descriptive; QNN binary metadata is the runtime source of truth.
 
 ### 2.2 Token Delivery & Storage Invariants ([`ENG-05.2`](#req-eng-05-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2)
 ###### req-eng-05-2
@@ -213,6 +215,7 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite (`A
     *   **SDXS-512-DreamShaper (IMG-15):** Pruned graph, 1 step, ~1.1 GB RSS, TAESD decoder.
     *   **SnapFusion / BK-SDM-v1.5 (IMG-16):** 8–20 steps, ~0.9–1.2 GB RSS.
     *   **Qualcomm AI Hub SD 1.5 (IMG-17):** HTP context binary, 20 steps (or 4 with LCM), ~1.6 GB RSS.
+    *   **Qualcomm AI Hub SD 2.1 W8A16:** Device-specific HTP context binaries, metadata-driven graph and text-embedding compatibility (`ENG-05.1.1`); validate on Snapdragon 8 Elite for Galaxy.
     *   **W8A16 SD-Turbo (IMG-18):** Pruned NPU context binary, ~1.3 GB RSS.
 ###### req-eng-05-7-3
 *   **Phase 3 Checkpoints ([`ENG-05.7.3`](#req-eng-05-7-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-3)):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).

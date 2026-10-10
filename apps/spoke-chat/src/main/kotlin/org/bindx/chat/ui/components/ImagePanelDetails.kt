@@ -1,4 +1,4 @@
-﻿package org.bindx.chat.ui.components
+package org.bindx.chat.ui.components
 
 /**
  * Spoke Chat / Inspector image-panel details (`SPOKE-03.9`).
@@ -23,11 +23,13 @@ object ImagePanelDetails {
         inspectAllSteps: Boolean,
         width: Int,
         height: Int,
+        seedRandom: Boolean = false,
     ): String = buildString {
         append("{\"kind\":\"image\"")
         append(",\"steps\":").append(steps)
         append(",\"cfgScale\":").append(cfgScale.toString())
         append(",\"seed\":").append(seed)
+        if (seedRandom) append(",\"seedRandom\":true")
         append(",\"negativePrompt\":")
         if (negativePrompt == null) append("null") else append('"').append(escape(negativePrompt)).append('"')
         append(",\"inspectAllSteps\":").append(inspectAllSteps)
@@ -52,7 +54,10 @@ object ImagePanelDetails {
     fun linesFromJson(json: String): List<String> = buildList {
         intField(json, "steps")?.let { add("Steps: $it") }
         doubleField(json, "cfgScale")?.let { add("CFG scale: ${formatCfg(it)}") }
-        longField(json, "seed")?.let { add("Seed: $it") }
+        longField(json, "seed")?.let { s ->
+            val isRand = boolField(json, "seedRandom") == true
+            add(if (isRand) "Seed: $s (rand)" else "Seed: $s")
+        }
         if (hasKey(json, "negativePrompt") || hasKey(json, "steps")) {
             val neg = stringField(json, "negativePrompt")
             add("Negative prompt: " + (neg?.ifBlank { null } ?: "(none)"))

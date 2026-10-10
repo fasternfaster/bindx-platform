@@ -20,13 +20,33 @@
  * pred_x0 to [-1,1] at CFG~7.5 over many steps collapses subject (15-step squirrel ok,
  * 50-step becomes unrelated scene). Color/contrast is a separate VAE-scale bug.
  */
+enum class DdimTimestepSpacing {
+    Trailing,
+    Leading
+};
+
+enum class DdimPredictionType {
+    Epsilon,
+    VPrediction
+};
+
+struct DdimSchedulerConfig {
+    DdimTimestepSpacing timestepSpacing = DdimTimestepSpacing::Trailing;
+    DdimPredictionType predictionType = DdimPredictionType::Epsilon;
+    int stepsOffset = 0;
+    bool setAlphaToOne = true;
+    float eta = 0.0f;
+};
+
 class DdimScheduler {
 public:
     int numSteps;
+    DdimSchedulerConfig config;
     std::vector<float> alphasCumprod;
     std::vector<int> timesteps;
 
-    explicit DdimScheduler(int steps = 20) : numSteps(std::max(1, steps)) {
+    explicit DdimScheduler(int steps = 20, DdimSchedulerConfig schedulerConfig = {})
+        : numSteps(std::max(1, steps)), config(schedulerConfig) {
         alphasCumprod.resize(1000);
         float betaStart = 0.00085f;
         float betaEnd = 0.012f;
@@ -42,44 +62,71 @@ public:
             alphasCumprod[i] = static_cast<float>(prod);
         }
 
-        // HF trailing: timesteps = round(arange(num_train, 0, -step_ratio)) - 1
-        const float stepRatio = 1000.0f / static_cast<float>(numSteps);
         timesteps.resize(static_cast<size_t>(numSteps));
-        for (int i = 0; i < numSteps; ++i) {
-            float raw = 1000.0f - static_cast<float>(i) * stepRatio;
-            timesteps[static_cast<size_t>(i)] =
-                std::clamp(static_cast<int>(std::round(raw)) - 1, 0, 999);
+        if (config.timestepSpacing == DdimTimestepSpacing::Leading) {
+            const int stepRatio = 1000 / numSteps;
+            for (int i = 0; i < numSteps; ++i) {
+                timesteps[static_cast<size_t>(i)] = std::clamp(
+                    (numSteps - 1 - i) * stepRatio + config.stepsOffset, 0, 999);
+            }
+        } else {
+            const float stepRatio = 1000.0f / static_cast<float>(numSteps);
+            for (int i = 0; i < numSteps; ++i) {
+                float raw = 1000.0f - static_cast<float>(i) * stepRatio;
+                timesteps[static_cast<size_t>(i)] =
+                    std::clamp(static_cast<int>(std::round(raw)) - 1 + config.stepsOffset, 0, 999);
+            }
         }
     }
 
     void step(
         int stepIdx,
         const float* sample,
-        const float* noisePred,
+        const float* modelOutput,
         float* prevSample,
-        size_t size
+        size_t size,
+        const float* noise = nullptr
     ) {
         int t = timesteps[static_cast<size_t>(stepIdx)];
         int prevT = (stepIdx + 1 < numSteps) ? timesteps[static_cast<size_t>(stepIdx + 1)] : 0;
 
         float alphaProdT = alphasCumprod[static_cast<size_t>(t)];
-        // HF set_alpha_to_one=true: final previous alpha is 1.0
-        float alphaProdTPrev = (stepIdx + 1 >= numSteps) ? 1.0f
+        float alphaProdTPrev = (stepIdx + 1 >= numSteps && config.setAlphaToOne) ? 1.0f
                                                          : alphasCumprod[static_cast<size_t>(prevT)];
 
         float sqrtAlphaT = std::sqrt(alphaProdT);
         float sqrtOneMinusAlphaT = std::sqrt(1.0f - alphaProdT);
         float sqrtAlphaTPrev = std::sqrt(alphaProdTPrev);
-        float sqrtOneMinusAlphaTPrev = std::sqrt(std::max(0.0f, 1.0f - alphaProdTPrev));
+
+        // Diffusers formula (16): variance = ((1 - a_prev)/(1 - a)) * (1 - a / a_prev)
+        float stdDevT = 0.0f;
+        if (config.eta > 0.0f && stepIdx + 1 < numSteps && alphaProdTPrev > 0.0f) {
+            float var = ((1.0f - alphaProdTPrev) / (1.0f - alphaProdT)) * (1.0f - (alphaProdT / alphaProdTPrev));
+            if (var > 0.0f) {
+                stdDevT = config.eta * std::sqrt(var);
+            }
+        }
+        float dirXtCoeff = std::sqrt(std::max(0.0f, 1.0f - alphaProdTPrev - stdDevT * stdDevT));
 
         for (size_t i = 0; i < size; ++i) {
-            // Predict original sample x_0 (epsilon prediction type)
-            float predX0 = (sample[i] - sqrtOneMinusAlphaT * noisePred[i]) / sqrtAlphaT;
-            // SD1.5: clip_sample=false - do not clamp pred_x0 (high-CFG + many steps needs full range)
-            // Direction pointing to x_t (eta = 0.0)
-            float dirXt = sqrtOneMinusAlphaTPrev * noisePred[i];
-            // x_{t-1}
-            prevSample[i] = sqrtAlphaTPrev * predX0 + dirXt;
+            float predX0 = 0.0f;
+            float predEpsilon = 0.0f;
+            if (config.predictionType == DdimPredictionType::VPrediction) {
+                predX0 = sqrtAlphaT * sample[i] - sqrtOneMinusAlphaT * modelOutput[i];
+                predEpsilon = sqrtAlphaT * modelOutput[i] + sqrtOneMinusAlphaT * sample[i];
+            } else {
+                predX0 = (sample[i] - sqrtOneMinusAlphaT * modelOutput[i]) / sqrtAlphaT;
+                predEpsilon = modelOutput[i];
+            }
+            float dirXt = dirXtCoeff * predEpsilon;
+            float val = sqrtAlphaTPrev * predX0 + dirXt;
+            if (stdDevT > 0.0f && noise != nullptr) {
+                val += stdDevT * noise[i];
+            }
+            if (config.predictionType == DdimPredictionType::VPrediction) {
+                val = std::clamp(val, -3.5f, 3.5f);
+            }
+            prevSample[i] = val;
         }
     }
 };

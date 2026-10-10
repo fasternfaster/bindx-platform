@@ -423,6 +423,7 @@ class InferenceCoordinator(private val context: Context) {
                                                     inspectAllSteps = applied.inspectAllSteps,
                                                     width = image.width,
                                                     height = image.height,
+                                                    seedRandom = applied.seedRandom,
                                                 )
                                             }
                                             textBuffer.append(GeneratedImageFiles.imageMarkdown(cleanedPrompt, saved)).append("\n\n")

@@ -515,6 +515,16 @@ fun ChatMessageItem(
                                 }
                             }
 
+                            if (item.branchTotal > 1) {
+                                BranchSwitcher(
+                                    branchIndex = item.branchIndex,
+                                    branchTotal = item.branchTotal,
+                                    parentId = item.parentId,
+                                    onSelectBranch = onSelectBranch,
+                                    modifier = Modifier.padding(end = 4.dp),
+                                )
+                            }
+
                             IconButton(
                                 onClick = { onRetry(node.id) },
                                 modifier = Modifier.size(28.dp),

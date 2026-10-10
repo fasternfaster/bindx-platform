@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -50,15 +53,41 @@ internal fun ModelSamplingKnobs(
             valueText = "${maxTokens.toInt()}",
             help = "Caps how long a single reply can be",
         )
-        Slider(
-            value = maxTokens,
-            onValueChange = onMaxTokensChange,
-            valueRange = ModelTuningPrefs.MAX_TOKENS_MIN.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = Color(0xFFAB47BC),
-                activeTrackColor = Color(0xFFAB47BC),
-            ),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = {
+                    val next = (maxTokens - 64f).coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    onMaxTokensChange(kotlin.math.round(next))
+                },
+                enabled = maxTokens > ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(),
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "Decrease max tokens", tint = Color.LightGray)
+            }
+            Slider(
+                value = maxTokens,
+                onValueChange = { onMaxTokensChange(kotlin.math.round(it)) },
+                valueRange = ModelTuningPrefs.MAX_TOKENS_MIN.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFFAB47BC),
+                    activeTrackColor = Color(0xFFAB47BC),
+                ),
+            )
+            IconButton(
+                onClick = {
+                    val next = (maxTokens + 64f).coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    onMaxTokensChange(kotlin.math.round(next))
+                },
+                enabled = maxTokens < ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Increase max tokens", tint = Color.LightGray)
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -105,16 +134,43 @@ internal fun ModelSamplingKnobs(
                         help = "Lower = more focused/predictable; higher = more varied",
                         technicalAlias = "temperature",
                     )
-                    Slider(
-                        value = temperature,
-                        onValueChange = { onTemperatureChange((it * 100f).roundToInt() / 100f) },
-                        valueRange = ModelTuningPrefs.TEMP_MIN..ModelTuningPrefs.TEMP_MAX,
-                        steps = 199,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFEF5350),
-                            activeTrackColor = Color(0xFFEF5350),
-                        ),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val next = (((temperature - 0.05f) * 100f).roundToInt() / 100f)
+                                    .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                                onTemperatureChange(next)
+                            },
+                            enabled = temperature > ModelTuningPrefs.TEMP_MIN,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease temperature", tint = Color.LightGray)
+                        }
+                        Slider(
+                            value = temperature,
+                            onValueChange = { onTemperatureChange((it * 100f).roundToInt() / 100f) },
+                            valueRange = ModelTuningPrefs.TEMP_MIN..ModelTuningPrefs.TEMP_MAX,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFFEF5350),
+                                activeTrackColor = Color(0xFFEF5350),
+                            ),
+                        )
+                        IconButton(
+                            onClick = {
+                                val next = (((temperature + 0.05f) * 100f).roundToInt() / 100f)
+                                    .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
+                                onTemperatureChange(next)
+                            },
+                            enabled = temperature < ModelTuningPrefs.TEMP_MAX,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase temperature", tint = Color.LightGray)
+                        }
+                    }
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TEMPERATURE}", fontSize = 11.sp, color = Color.Gray)
                     ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
                 }
@@ -126,16 +182,39 @@ internal fun ModelSamplingKnobs(
                         help = "How many word options the model considers",
                         technicalAlias = "top_k",
                     )
-                    Slider(
-                        value = topK,
-                        onValueChange = onTopKChange,
-                        valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
-                        steps = ModelTuningPrefs.TOP_K_MAX - ModelTuningPrefs.TOP_K_MIN - 1,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFFFFA726),
-                            activeTrackColor = Color(0xFFFFA726),
-                        ),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                onTopKChange((topK - 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                            },
+                            enabled = topK > ModelTuningPrefs.TOP_K_MIN.toFloat(),
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease top-k", tint = Color.LightGray)
+                        }
+                        Slider(
+                            value = topK,
+                            onValueChange = { onTopKChange(kotlin.math.round(it)) },
+                            valueRange = ModelTuningPrefs.TOP_K_MIN.toFloat()..ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFFFFA726),
+                                activeTrackColor = Color(0xFFFFA726),
+                            ),
+                        )
+                        IconButton(
+                            onClick = {
+                                onTopKChange((topK + 1f).coerceIn(ModelTuningPrefs.TOP_K_MIN.toFloat(), ModelTuningPrefs.TOP_K_MAX.toFloat()))
+                            },
+                            enabled = topK < ModelTuningPrefs.TOP_K_MAX.toFloat(),
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
+                        }
+                    }
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_K}", fontSize = 11.sp, color = Color.Gray)
                 }
 
@@ -146,16 +225,41 @@ internal fun ModelSamplingKnobs(
                         help = "How narrowly to pick words",
                         technicalAlias = "top_p",
                     )
-                    Slider(
-                        value = topP,
-                        onValueChange = { onTopPChange((it * 100f).roundToInt() / 100f) },
-                        valueRange = 0f..1f,
-                        steps = 99,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF26C6DA),
-                            activeTrackColor = Color(0xFF26C6DA),
-                        ),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val next = (((topP - 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
+                                onTopPChange(next)
+                            },
+                            enabled = topP > 0.001f,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Decrease top-p", tint = Color.LightGray)
+                        }
+                        Slider(
+                            value = topP,
+                            onValueChange = { onTopPChange((it * 100f).roundToInt() / 100f) },
+                            valueRange = 0f..1f,
+                            modifier = Modifier.weight(1f),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFF26C6DA),
+                                activeTrackColor = Color(0xFF26C6DA),
+                            ),
+                        )
+                        IconButton(
+                            onClick = {
+                                val next = (((topP + 0.05f) * 100f).roundToInt() / 100f).coerceIn(0f, 1f)
+                                onTopPChange(next)
+                            },
+                            enabled = topP < 0.999f,
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Increase top-p", tint = Color.LightGray)
+                        }
+                    }
                     Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_P}", fontSize = 11.sp, color = Color.Gray)
                 }
             }
