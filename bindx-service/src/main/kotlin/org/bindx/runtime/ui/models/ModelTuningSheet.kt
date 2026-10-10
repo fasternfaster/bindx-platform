@@ -1,6 +1,7 @@
 package org.bindx.runtime.ui.models
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import kotlinx.coroutines.launch
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.SafModelLoader
@@ -522,7 +524,7 @@ fun ModelTuningSheet(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(
@@ -530,10 +532,53 @@ fun ModelTuningSheet(
                         shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, Color(0xFF555555)),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Gray),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Cancel", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val defCtx = contextSteps.minByOrNull { kotlin.math.abs(it - recommendedContext) } ?: recommendedContext
+                            contextIndex = contextSteps.indexOf(defCtx).coerceAtLeast(0)
+                            threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
+                            selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat)
+
+                            if (isTextLikeSampling) {
+                                maxTokens = ModelTuningPrefs.DEFAULT_MAX_TOKENS.toFloat()
+                                topK = ModelTuningPrefs.DEFAULT_TOP_K.toFloat()
+                                topP = ModelTuningPrefs.DEFAULT_TOP_P
+                                temperature = ModelTuningPrefs.DEFAULT_TEMPERATURE
+                                maxTokensImportant = false
+                                temperatureImportant = false
+                            }
+
+                            if (isTextToImage) {
+                                diffusionSteps = ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS.toFloat()
+                                diffusionCfg = ModelTuningPrefs.DEFAULT_DIFFUSION_CFG
+                                diffusionSeed = ModelTuningPrefs.DEFAULT_DIFFUSION_SEED
+                                negativePrompt = ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT
+                                stepsImportant = false
+                                cfgImportant = false
+                                seedImportant = false
+                                negativeImportant = false
+                                inspectAllSteps = false
+                            }
+
+                            if (isVision) {
+                                visionMaxEdge = ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE
+                                visionMaxEdgeImportant = false
+                            }
+
+                            Toast.makeText(app, "Reset to defaults", Toast.LENGTH_SHORT).show()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFFFFA726).copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFFA726)),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Reset", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                     Button(
                         onClick = {
@@ -598,7 +643,7 @@ fun ModelTuningSheet(
                         enabled = Modality.isUsable(selectedModality),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text(

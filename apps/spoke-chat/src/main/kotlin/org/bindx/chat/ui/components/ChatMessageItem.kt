@@ -234,7 +234,7 @@ fun ChatMessageItem(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .padding(bottom = 4.dp)
-                            .then(if (item.branchTotal > 1) Modifier.fillMaxWidth() else Modifier),
+                            .then(if (isAnchor) Modifier.fillMaxWidth() else Modifier),
                     ) {
                         Surface(
                             shape = CircleShape,
@@ -258,7 +258,7 @@ fun ChatMessageItem(
                             color = Color(0xFF90A4AE),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = item.branchTotal > 1 || isAnchor),
+                            modifier = Modifier.weight(1f, fill = isAnchor),
                         )
                         if (isAnchor) {
                             Text(
@@ -270,13 +270,6 @@ fun ChatMessageItem(
                                     .clickable { anchorExpanded = false },
                             )
                         }
-                        BranchSwitcher(
-                            branchIndex = item.branchIndex,
-                            branchTotal = item.branchTotal,
-                            parentId = item.parentId,
-                            onSelectBranch = onSelectBranch,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
                     }
                 }
 
