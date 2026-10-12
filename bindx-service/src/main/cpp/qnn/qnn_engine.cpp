@@ -156,6 +156,8 @@ struct QnnDiffusionModel {
     std::vector<Qnn_Tensor_t> vaeOutputs;
 
     bool isLoaded = false;
+    bool isNchw = false;
+    bool isSingleStep = false;
 };
 
 /**
@@ -315,7 +317,31 @@ public:
 
         diffusion_.isLoaded = true;
         diffusion_.modelDir = dir;
-        __android_log_print(ANDROID_LOG_INFO, TAG, "QNN Stable Diffusion multi-graph context successfully resident!");
+
+        std::vector<uint32_t> vaeOutDims;
+        if (!diffusion_.vaeOutputs.empty() && getTensorDimensions(diffusion_.vaeOutputs[0], vaeOutDims) && vaeOutDims.size() == 4) {
+            if (vaeOutDims[1] == 3 && vaeOutDims[2] == 512 && vaeOutDims[3] == 512) {
+                diffusion_.isNchw = true;
+            }
+        }
+        std::string lowerDir = dir;
+        std::transform(lowerDir.begin(), lowerDir.end(), lowerDir.begin(), ::tolower);
+        if (lowerDir.find("sdxs") != std::string::npos || lowerDir.find("turbo") != std::string::npos || lowerDir.find("lcm") != std::string::npos) {
+            diffusion_.isSingleStep = true;
+        }
+        std::string metaPath = dir + "/metadata.json";
+        std::ifstream metaFile(metaPath);
+        if (metaFile.is_open()) {
+            std::string content((std::istreambuf_iterator<char>(metaFile)), std::istreambuf_iterator<char>());
+            std::string lowerContent = content;
+            std::transform(lowerContent.begin(), lowerContent.end(), lowerContent.begin(), ::tolower);
+            if (lowerContent.find("1step") != std::string::npos || lowerContent.find("sdxs") != std::string::npos) {
+                diffusion_.isSingleStep = true;
+            }
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+            "QNN Stable Diffusion multi-graph context successfully resident! isNchw=%d isSingleStep=%d",
+            diffusion_.isNchw ? 1 : 0, diffusion_.isSingleStep ? 1 : 0);
         return true;
     }
 
@@ -387,15 +413,38 @@ public:
         size_t fullyBlackPixelCount = 0;
         size_t zeroByXModulo8[8] = {};
         size_t zeroByYModulo8[8] = {};
+
+        std::vector<uint32_t> vaeOutDims;
+        bool isNchw = diffusion_.isNchw;
+        if (!diffusion_.vaeOutputs.empty() && getTensorDimensions(diffusion_.vaeOutputs[0], vaeOutDims) && vaeOutDims.size() == 4) {
+            if (vaeOutDims[1] == 3 && vaeOutDims[2] == 512 && vaeOutDims[3] == 512) {
+                isNchw = true;
+            }
+        }
+        const bool isBipolar = isNchw || (static_cast<float>(vaeOutOffset) * vaeOutScale < -0.2f);
+        const size_t planeSize = 512 * 512;
+
+        auto toU8 = [&](uint16_t q) -> uint8_t {
+            float v = (static_cast<int32_t>(q) + vaeOutOffset) * vaeOutScale;
+            if (isBipolar) {
+                v = (v + 1.0f) * 0.5f;
+            }
+            v = std::clamp(v, 0.0f, 1.0f);
+            return static_cast<uint8_t>(std::lround(v * 255.0f));
+        };
+
         for (size_t y = 0; y < 512; ++y) {
             double rowSum = 0.0;
             for (size_t x = 0; x < 512; ++x) {
-                const size_t pixel = (y * 512 + x) * 3;
+                const size_t pixel = y * 512 + x;
                 bool fullyBlack = true;
                 for (size_t channel = 0; channel < 3; ++channel) {
-                    const uint16_t quantized = vaeOutputImage[pixel + channel];
-                    const float decoded = std::clamp(
-                        (static_cast<int32_t>(quantized) + vaeOutOffset) * vaeOutScale, 0.0f, 1.0f);
+                    const uint16_t quantized = isNchw
+                        ? vaeOutputImage[channel * planeSize + pixel]
+                        : vaeOutputImage[pixel * 3 + channel];
+                    float v = (static_cast<int32_t>(quantized) + vaeOutOffset) * vaeOutScale;
+                    if (isBipolar) v = (v + 1.0f) * 0.5f;
+                    const float decoded = std::clamp(v, 0.0f, 1.0f);
                     channelSums[channel] += decoded;
                     rowSum += decoded;
                     zeroCount += quantized == 0 ? 1 : 0;
@@ -419,23 +468,31 @@ public:
         __android_log_print(ANDROID_LOG_INFO, TAG,
             "ENG-05.1.1 VAE output q_min=%u q_max=%u channel_mean=[%.5g,%.5g,%.5g] "
             "q_zero=%zu q_maxed=%zu black_pixels=%zu zero_xmod8=[%zu,%zu] zero_ymod8=[%zu,%zu] "
-            "row_mean=[%.5g,%.5g] max_adjacent_row_mean_delta=%.5g",
+            "row_mean=[%.5g,%.5g] max_adjacent_row_mean_delta=%.5g isNchw=%d isBipolar=%d",
             static_cast<unsigned int>(*vaeBounds.first), static_cast<unsigned int>(*vaeBounds.second),
             channelSums[0] / (512.0 * 512.0), channelSums[1] / (512.0 * 512.0),
             channelSums[2] / (512.0 * 512.0), zeroCount, maxCount, fullyBlackPixelCount,
             *xModuloBounds.first, *xModuloBounds.second, *yModuloBounds.first, *yModuloBounds.second,
-            rowMeanMin, rowMeanMax, maxAdjacentRowMeanDelta);
+            rowMeanMin, rowMeanMax, maxAdjacentRowMeanDelta, isNchw ? 1 : 0, isBipolar ? 1 : 0);
         outRgba.resize(512 * 512 * 4);
-        for (size_t i = 0; i < 512 * 512; ++i) {
-            auto toU8 = [&](uint16_t q) -> uint8_t {
-                float v = (static_cast<int32_t>(q) + vaeOutOffset) * vaeOutScale;
-                v = std::clamp(v, 0.0f, 1.0f);
-                return static_cast<uint8_t>(std::lround(v * 255.0f));
-            };
-            outRgba[i * 4 + 0] = toU8(vaeOutputImage[i * 3 + 0]);
-            outRgba[i * 4 + 1] = toU8(vaeOutputImage[i * 3 + 1]);
-            outRgba[i * 4 + 2] = toU8(vaeOutputImage[i * 3 + 2]);
-            outRgba[i * 4 + 3] = 255;
+        for (size_t y = 0; y < 512; ++y) {
+            for (size_t x = 0; x < 512; ++x) {
+                const size_t pixel = y * 512 + x;
+                uint16_t qR, qG, qB;
+                if (isNchw) {
+                    qR = vaeOutputImage[0 * planeSize + pixel];
+                    qG = vaeOutputImage[1 * planeSize + pixel];
+                    qB = vaeOutputImage[2 * planeSize + pixel];
+                } else {
+                    qR = vaeOutputImage[pixel * 3 + 0];
+                    qG = vaeOutputImage[pixel * 3 + 1];
+                    qB = vaeOutputImage[pixel * 3 + 2];
+                }
+                outRgba[pixel * 4 + 0] = toU8(qR);
+                outRgba[pixel * 4 + 1] = toU8(qG);
+                outRgba[pixel * 4 + 2] = toU8(qB);
+                outRgba[pixel * 4 + 3] = 255;
+            }
         }
         return true;
     }
@@ -522,7 +579,7 @@ public:
             return false;
         }
 
-        if (steps <= 0) steps = 15;
+        if (steps <= 0) steps = diffusion_.isSingleStep ? 1 : 15;
 
         auto startOverall = std::chrono::steady_clock::now();
         outRgba.resize(512 * 512 * 4);
@@ -571,7 +628,7 @@ public:
                 cfgScale = 3.5f;
             }
         } else {
-            if (cfgScale <= 0.0f) cfgScale = 7.5f;
+            if (cfgScale <= 0.0f) cfgScale = diffusion_.isSingleStep ? 1.0f : 7.5f;
         }
 
         const int32_t padToken = isSd21 ? 0 : 49407;
@@ -724,18 +781,25 @@ public:
         int32_t latentInOffset = -33983;
         float unetOutScale = 0.0001881735515780747f;
         int32_t unetOutOffset = -32340;
+        Qnn_DataType_t timestepDataType = QNN_DATATYPE_UNDEFINED;
         for (const auto& in : diffusion_.unetInputs) {
             const char* name = getTensorName(in);
-            float s = 0.0f;
-            int32_t o = 0;
-            if (!getTensorScaleOffset(in, s, o)) continue;
             if (strstr(name, "timestep")) {
-                timestepScale = s;
-                timestepOffset = o;
-                timestepQuantFromMeta = true;
+                timestepDataType = getTensorDataType(in);
+                float s = 0.0f;
+                int32_t o = 0;
+                if (getTensorScaleOffset(in, s, o)) {
+                    timestepScale = s;
+                    timestepOffset = o;
+                    timestepQuantFromMeta = true;
+                }
             } else if (strstr(name, "latent")) {
-                latentInScale = s;
-                latentInOffset = o;
+                float s = 0.0f;
+                int32_t o = 0;
+                if (getTensorScaleOffset(in, s, o)) {
+                    latentInScale = s;
+                    latentInOffset = o;
+                }
             }
         }
         for (const auto& out : diffusion_.unetOutputs) {
@@ -755,10 +819,11 @@ public:
                 tsDump += std::to_string(timesteps[static_cast<size_t>(i)]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_scale=%.8g offset=%d meta=%d "
+                "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_dtype=0x%04x timestep_scale=%.8g offset=%d meta=%d "
                 "latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
                 isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
-                steps, cfgScale, timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
+                steps, cfgScale, static_cast<unsigned int>(timestepDataType),
+                timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
                 latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
         }
 
@@ -789,10 +854,19 @@ public:
         std::vector<float> noisePredCombined(64 * 64 * 4);
         std::vector<float> prevSample(64 * 64 * 4);
 
+        std::vector<int32_t> timestepInt32Vec(64, 0);
+        std::vector<int64_t> timestepInt64Vec(64, 0);
+        std::vector<float> timestepFp32Vec(64, 0.0f);
+        std::vector<uint16_t> timestepValVec(64, 0);
+
         for (int s = 0; s < steps; ++s) {
             int64_t t = timesteps[static_cast<size_t>(s)];
-            uint16_t timestepVal = quantizeScalarU16(static_cast<float>(t), timestepScale, timestepOffset);
-            {
+            std::fill(timestepInt32Vec.begin(), timestepInt32Vec.end(), static_cast<int32_t>(t));
+            std::fill(timestepInt64Vec.begin(), timestepInt64Vec.end(), static_cast<int64_t>(t));
+            std::fill(timestepFp32Vec.begin(), timestepFp32Vec.end(), static_cast<float>(t));
+            uint16_t timestepVal = 0;
+            if (timestepQuantFromMeta) {
+                timestepVal = quantizeScalarU16(static_cast<float>(t), timestepScale, timestepOffset);
                 // uint16 scale~0.01477 caps dequant at ~968; t=999/979 both saturate to 65535
                 const float maxRep = (65535.0f + static_cast<float>(timestepOffset)) * timestepScale;
                 if (static_cast<float>(t) > maxRep + 0.5f && s == 0) {
@@ -800,22 +874,69 @@ public:
                         "ENG-05.2.4 timestep quant saturates: t=%lld > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
                         static_cast<long long>(t), maxRep, timestepScale);
                 }
+            } else {
+                timestepVal = static_cast<uint16_t>(t);
             }
+            std::fill(timestepValVec.begin(), timestepValVec.end(), timestepVal);
 
             // Quantize current sample to UNet input latent (NHWC [1,64,64,4], elementwise-safe)
             for (size_t i = 0; i < sampleFp32.size(); ++i) {
                 latentUint16[i] = quantizeScalarU16(sampleFp32[i], latentInScale, latentInOffset);
             }
 
+            if (s == 0) {
+                auto logStats = [](const char* name, const std::vector<float>& vec) {
+                    float mn = vec[0], mx = vec[0];
+                    double sum = 0.0;
+                    for (float v : vec) { mn = std::min(mn, v); mx = std::max(mx, v); sum += v; }
+                    double mean = sum / static_cast<double>(vec.size());
+                    double sq = 0.0;
+                    for (float v : vec) { double d = v - mean; sq += d * d; }
+                    double stddev = std::sqrt(sq / static_cast<double>(vec.size()));
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.2.4 %s: min=%.4f max=%.4f mean=%.4f stddev=%.4f",
+                        name, mn, mx, static_cast<float>(mean), static_cast<float>(stddev));
+                };
+                logStats("condTextEmbFp32", condTextEmbFp32);
+                logStats("sampleFp32", sampleFp32);
+            }
+
             // 1. Conditional UNet evaluation
             for (auto& in : diffusion_.unetInputs) {
                 const char* tName = getTensorName(in);
                 if (strstr(tName, "timestep")) {
-                    setTensorClientBuf(in, &timestepVal, sizeof(uint16_t));
+                    Qnn_DataType_t dt = getTensorDataType(in);
+                    if (dt == QNN_DATATYPE_INT_32 || (dt == QNN_DATATYPE_UNDEFINED && !timestepQuantFromMeta)) {
+                        setTensorClientBuf(in, timestepInt32Vec.data(), sizeof(int32_t));
+                    } else if (dt == QNN_DATATYPE_INT_64) {
+                        setTensorClientBuf(in, timestepInt64Vec.data(), sizeof(int64_t));
+                    } else if (dt == QNN_DATATYPE_FLOAT_32) {
+                        setTensorClientBuf(in, timestepFp32Vec.data(), sizeof(float));
+                    } else {
+                        setTensorClientBuf(in, timestepValVec.data(), sizeof(uint16_t));
+                    }
                 } else if (strstr(tName, "latent")) {
                     setTensorClientBuf(in, latentUint16.data(), latentUint16.size() * sizeof(uint16_t));
                 } else if (strstr(tName, "text_emb")) {
                     setTensorClientBuf(in, unetCondTextEmb.data(), unetCondTextEmb.size() * sizeof(uint16_t));
+                }
+            }
+            if (s == 0) {
+                for (size_t idx = 0; idx < diffusion_.unetInputs.size(); ++idx) {
+                    const auto& in = diffusion_.unetInputs[idx];
+                    const void* ptr = (in.version == QNN_TENSOR_VERSION_1) ? in.v1.clientBuf.data : in.v2.clientBuf.data;
+                    uint32_t sz = (in.version == QNN_TENSOR_VERSION_1) ? in.v1.clientBuf.dataSize : in.v2.clientBuf.dataSize;
+                    uint32_t id = (in.version == QNN_TENSOR_VERSION_1) ? in.v1.id : in.v2.id;
+                    int32_t val0 = (sz >= 4 && ptr) ? *reinterpret_cast<const int32_t*>(ptr) : -1;
+                    uint16_t uval0 = (sz >= 2 && ptr) ? *reinterpret_cast<const uint16_t*>(ptr) : 0;
+                    std::vector<uint32_t> dims;
+                    getTensorDimensions(in, dims);
+                    std::string dimStr;
+                    for (size_t d = 0; d < dims.size(); ++d) { if (d) dimStr += ','; dimStr += std::to_string(dims[d]); }
+                    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "ENG-05.2.4 UNet input[%zu]: name='%s' id=%u ver=%d dt=0x%04x dims=[%s] ptr=%p size=%u val32=%d uval16=%u",
+                        idx, getTensorName(in), id, in.version, static_cast<unsigned int>(getTensorDataType(in)),
+                        dimStr.c_str(), ptr, sz, val0, uval0);
                 }
             }
             for (auto& out : diffusion_.unetOutputs) {
@@ -918,6 +1039,10 @@ public:
                     "ENG-05.1.1 alpha_bar step=1 t=%lld value=%.8g", static_cast<long long>(t), alphaBar);
                 logFloatStats("pred_x0_epsilon", predictedCleanEpsilon);
                 logFloatStats("pred_x0_v", predictedCleanVelocity);
+                std::ofstream fSample("/sdcard/Android/data/org.bindx.runtime/files/sample_dump.raw", std::ios::binary);
+                if (fSample) fSample.write(reinterpret_cast<const char*>(sampleFp32.data()), sampleFp32.size() * sizeof(float));
+                std::ofstream fNoise("/sdcard/Android/data/org.bindx.runtime/files/noise_dump.raw", std::ios::binary);
+                if (fNoise) fNoise.write(reinterpret_cast<const char*>(noisePredCombined.data()), noisePredCombined.size() * sizeof(float));
             }
 
             // 3. Reverse step (DPM-Solver++ 2M for SD 2.1, DDIM for SD 1.5)
@@ -1321,7 +1446,13 @@ private:
         outInputs.assign(selectedGraph.inputs, selectedGraph.inputs + selectedGraph.numInputs);
         outOutputs.assign(selectedGraph.outputs, selectedGraph.outputs + selectedGraph.numOutputs);
         for (uint32_t i = 0; i < selectedGraph.numInputs; ++i) {
-            __android_log_print(ANDROID_LOG_INFO, TAG, "  Input [%u]: name='%s'", i, getTensorName(outInputs[i]));
+            float inputScale = 0.0f;
+            int32_t inputOffset = 0;
+            const bool hasInputQuantization = getTensorScaleOffset(outInputs[i], inputScale, inputOffset);
+            __android_log_print(ANDROID_LOG_INFO, TAG,
+                "  Input [%u]: name='%s' dtype=0x%04x quant=%d scale=%.8g offset=%d",
+                i, getTensorName(outInputs[i]), static_cast<unsigned int>(getTensorDataType(outInputs[i])),
+                hasInputQuantization ? 1 : 0, inputScale, inputOffset);
         }
         for (uint32_t i = 0; i < selectedGraph.numOutputs; ++i) {
             float outputScale = 0.0f;

@@ -261,28 +261,45 @@ object ModelTuningPrefs {
 
     fun negativePromptKey(modelId: String) = "diff_neg_$modelId"
 
+    fun defaultStepsForModel(modelId: String?): Int {
+        if (modelId != null && isSingleStepModel(modelId)) return 1
+        return DEFAULT_DIFFUSION_STEPS
+    }
+
+    fun defaultCfgForModel(modelId: String?): Float {
+        if (modelId != null && isSingleStepModel(modelId)) return 1.0f
+        return DEFAULT_DIFFUSION_CFG
+    }
+
+    fun isSingleStepModel(modelId: String): Boolean {
+        val lower = modelId.lowercase()
+        return lower.contains("sdxs") || lower.contains("turbo") || lower.contains("lcm")
+    }
+
     private fun hubDiffusionSteps(
         prefs: SharedPreferences,
         modelId: String?,
     ): Int {
+        val defaultSteps = defaultStepsForModel(modelId)
         if (modelId != null && prefs.contains(diffusionStepsKey(modelId))) {
             return prefs
-                .getInt(diffusionStepsKey(modelId), DEFAULT_DIFFUSION_STEPS)
+                .getInt(diffusionStepsKey(modelId), defaultSteps)
                 .coerceIn(DIFFUSION_STEPS_MIN, DIFFUSION_STEPS_MAX)
         }
-        return DEFAULT_DIFFUSION_STEPS
+        return defaultSteps
     }
 
     private fun hubDiffusionCfg(
         prefs: SharedPreferences,
         modelId: String?,
     ): Float {
+        val defaultCfg = defaultCfgForModel(modelId)
         if (modelId != null && prefs.contains(diffusionCfgKey(modelId))) {
             return prefs
-                .getFloat(diffusionCfgKey(modelId), DEFAULT_DIFFUSION_CFG)
+                .getFloat(diffusionCfgKey(modelId), defaultCfg)
                 .coerceIn(DIFFUSION_CFG_MIN, DIFFUSION_CFG_MAX)
         }
-        return DEFAULT_DIFFUSION_CFG
+        return defaultCfg
     }
 
     private fun hubDiffusionSeed(

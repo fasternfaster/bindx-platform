@@ -7,6 +7,8 @@ import sys
 import time
 import shutil
 import subprocess
+import re
+import json
 from pathlib import Path
 import numpy as np
 
@@ -77,8 +79,22 @@ def run_cmd(cmd, bin_dir, lib_dir, qairt_root, desc="Command"):
             print("Output summary:\n" + summary)
     return res
 
+def extract_encodings(dlc_path, bin_dir, lib_dir, qairt_root):
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PATH"] = f"{bin_dir};{lib_dir};" + env.get("PATH", "")
+    res = subprocess.run([sys.executable, str(bin_dir / "qairt-dlc-info"), "-i", str(dlc_path)], env=env, capture_output=True, text=True)
+    encs = {}
+    pattern = re.compile(r'\|\s*([a-zA-Z0-9_\-\.]+)\s*\|\s*([^\|]+)\|\s*([a-zA-Z0-9_]+)\s*\|\s*bitwidth\s+(\d+),\s*min\s+([\-\d\.]+),\s*max\s+([\-\d\.]+),\s*scale\s+([\-\d\.]+),\s*offset\s+([\-\d\.]+)')
+    for match in pattern.finditer(res.stdout):
+        tname = match.group(1).strip()
+        scale = float(match.group(7))
+        offset = int(float(match.group(8)))
+        encs[tname] = {"scale": scale, "zero_point": -offset}
+    return encs
+
 def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, lib_dir, qairt_root,
-                  soc="sm8750", act_bw=16, weight_bw=8):
+                  soc="sm8750", act_bw=16, weight_bw=8, force=False):
     print(f"\n=======================================================")
     print(f" Converting: {name} (ONNX -> DLC -> Quant -> Context Bin)")
     print(f"=======================================================")
@@ -93,10 +109,17 @@ def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, l
         build_dir / f"{name}.bin.{soc.upper()}",
         bin_file
     ]
-    for cand in candidate_bins:
-        if cand.is_file() and cand.stat().st_size > 0:
-            print(f"[SKIP] Binary already exists: {cand.name} ({cand.stat().st_size / (1024*1024):.2f} MB)")
-            return cand
+    if not force:
+        for cand in candidate_bins:
+            if cand.is_file() and cand.stat().st_size > 0:
+                print(f"[SKIP] Binary already exists: {cand.name} ({cand.stat().st_size / (1024*1024):.2f} MB)")
+                return cand
+    else:
+        if dlc_quant.exists():
+            dlc_quant.unlink()
+        for cand in candidate_bins:
+            if cand.exists():
+                cand.unlink()
 
     # 1. qairt-converter (ONNX -> DLC)
     if not dlc_float.exists() or dlc_float.stat().st_size == 0:
@@ -112,7 +135,7 @@ def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, l
         print(f"[SKIP] Float DLC already exists: {dlc_float} ({dlc_float.stat().st_size / (1024*1024):.1f} MB)")
 
     # 2. qairt-quantizer (DLC -> Quantized DLC)
-    if not dlc_quant.exists() or dlc_quant.stat().st_size == 0:
+    if force or not dlc_quant.exists() or dlc_quant.stat().st_size == 0:
         cmd_quant = [
             sys.executable,
             str(bin_dir / "qairt-quantizer"),
@@ -121,7 +144,8 @@ def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, l
             "--input_list", str(calib_list),
             "--act_bitwidth", str(act_bw),
             "--weights_bitwidth", str(weight_bw),
-            "--target_backend", "HTP"
+            "--target_backend", "HTP",
+            "--use_native_input_files"
         ]
         run_cmd(cmd_quant, bin_dir, lib_dir, qairt_root, desc=f"qairt-quantizer ({name} W{weight_bw}A{act_bw})")
     else:
@@ -162,6 +186,8 @@ def main():
                         help="Target Qualcomm SoC identifier (e.g., sm8750, sm8650, sm8550). Default: sm8750.")
     parser.add_argument("--keep-build", action="store_true", default=False,
                         help="Keep intermediate qnn-build directory after successful deployment. (Default: False, cleans up).")
+    parser.add_argument("--force", action="store_true", default=False,
+                        help="Force re-quantization and context binary generation even if outputs already exist.")
     parser.add_argument("--qairt-sdk", type=Path, default=None,
                         help="Path to Qualcomm QAIRT SDK root directory (defaults to $QAIRT_SDK_ROOT).")
     args = parser.parse_args()
@@ -169,7 +195,8 @@ def main():
     repo_root = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "scripts" else Path(__file__).resolve().parent
     onnx_dir = repo_root / "onnx-export" / "sdxs-512-dreamshaper"
     build_dir = repo_root / "qnn-build"
-    final_model_dir = repo_root / "models" / f"sdxs_512-qnn_context_binary-w8a16-qualcomm_{args.soc}"
+    soc_folder_name = "snapdragon_8_elite" if args.soc in ("sm8750", "snapdragon_8_elite") else args.soc
+    final_model_dir = repo_root / "models" / f"sdxs_512-qnn_context_binary-w8a16-qualcomm_{soc_folder_name}"
 
     if not onnx_dir.exists():
         print(f"ERROR: ONNX export directory not found: {onnx_dir}", file=sys.stderr)
@@ -190,19 +217,11 @@ def main():
     calib_root = build_dir / "calibration"
     calib_root.mkdir(parents=True, exist_ok=True)
 
-    # 1. VAE Calibration
-    calib_vae_dir = calib_root / "vae"
-    calib_vae_dir.mkdir(parents=True, exist_ok=True)
-    vae_lines = []
-    for i in range(5):
-        p = calib_vae_dir / f"latent_{i}.raw"
-        np.random.randn(1, 4, 64, 64).astype(np.float32).tofile(p)
-        vae_lines.append(f"latent:={p}")
-    vae_list = calib_vae_dir / "input_list.txt"
-    vae_list.write_text("\n".join(vae_lines))
-
-    # 2. Text Encoder Calibration
     from transformers import CLIPTokenizer
+    import onnxruntime as ort
+    import math
+
+    # 1. Text Encoder Calibration
     calib_te_dir = calib_root / "text_encoder"
     calib_te_dir.mkdir(parents=True, exist_ok=True)
     tokenizer_dir = repo_root / "models" / "sdxs-512-dreamshaper" / "tokenizer"
@@ -212,35 +231,67 @@ def main():
         "a young woman in a summer dress walking in the rain",
         "a majestic eagle flying over mountains",
         "a neon cyberpunk city at night with flying cars",
-        "photorealistic portrait of a happy smiling child in daylight"
+        "photorealistic portrait of a happy smiling child in daylight",
+        "a photo of a cute cat sitting on a wooden bench",
+        "a scenic landscape of a misty forest at sunrise",
+        "a vibrant bowl of ramen with pork and boiled egg"
     ]
     te_lines = []
+    tokens_list = []
     for i, pr in enumerate(sample_prompts):
         tok_ids = tokenizer(pr, padding="max_length", max_length=77, truncation=True, return_tensors="np").input_ids.astype(np.int32)
+        tokens_list.append(tok_ids)
         p = calib_te_dir / f"tokens_{i}.raw"
         tok_ids.tofile(p)
         te_lines.append(f"tokens:={p}")
     te_list = calib_te_dir / "input_list.txt"
     te_list.write_text("\n".join(te_lines))
 
-    # 3. UNet Calibration (4-byte int32 timestep for scalar execution unit)
+    # 2. UNet Calibration (4-byte int32 timestep, real text embeddings, random Gaussian noise latents)
     calib_unet_dir = calib_root / "unet"
     calib_unet_dir.mkdir(parents=True, exist_ok=True)
+    print("  -> Generating real text embeddings via text_encoder.onnx...")
+    te_sess = ort.InferenceSession(str(onnx_dir / "text_encoder.onnx"))
     unet_lines = []
-    for i in range(5):
+    unet_embs = []
+    unet_lats = []
+    np.random.seed(42)
+    for i, tok_ids in enumerate(tokens_list):
         p_ts = calib_unet_dir / f"timestep_{i}.raw"
         np.array([999], dtype=np.int32).tofile(p_ts)
 
         p_lat = calib_unet_dir / f"latent_{i}.raw"
-        np.random.randn(1, 4, 64, 64).astype(np.float32).tofile(p_lat)
+        lat = np.random.randn(1, 4, 64, 64).astype(np.float32)
+        lat.tofile(p_lat)
+        unet_lats.append(lat)
 
         p_emb = calib_unet_dir / f"text_emb_{i}.raw"
-        np.random.randn(1, 77, 768).astype(np.float32).tofile(p_emb)
+        emb = te_sess.run(None, {"tokens": tok_ids})[0].astype(np.float32)
+        emb.tofile(p_emb)
+        unet_embs.append(emb)
 
         unet_lines.append(f"timestep:={p_ts} latent:={p_lat} text_emb:={p_emb}")
     unet_list = calib_unet_dir / "input_list.txt"
     unet_list.write_text("\n".join(unet_lines))
-    print("[Calibration datasets ready]")
+
+    # 3. VAE Calibration (realistic denoised pred_x0 latents from UNet simulation)
+    calib_vae_dir = calib_root / "vae"
+    calib_vae_dir.mkdir(parents=True, exist_ok=True)
+    print("  -> Generating realistic denoised latents via unet.onnx...")
+    unet_sess = ort.InferenceSession(str(onnx_dir / "unet.onnx"))
+    a_t = 0.0046600946
+    sqrt_a = math.sqrt(a_t)
+    sqrt_1m_a = math.sqrt(1.0 - a_t)
+    vae_lines = []
+    for i in range(len(sample_prompts)):
+        u_out = unet_sess.run(None, {"timestep": np.array([999], dtype=np.int64), "latent": unet_lats[i], "text_emb": unet_embs[i]})[0]
+        pred_x0 = ((unet_lats[i] - sqrt_1m_a * u_out) / sqrt_a).astype(np.float32)
+        p = calib_vae_dir / f"latent_{i}.raw"
+        pred_x0.tofile(p)
+        vae_lines.append(f"latent:={p}")
+    vae_list = calib_vae_dir / "input_list.txt"
+    vae_list.write_text("\n".join(vae_lines))
+    print("[Calibration datasets ready with realistic activation distributions]")
 
     # -------------------------------------------------------------
     # Step B: Convert and Quantize Components
@@ -248,19 +299,19 @@ def main():
     vae_bin = convert_model(
         "vae", onnx_dir / "vae.onnx",
         ["-s", "latent", "1,4,64,64"],
-        vae_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+        vae_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc, force=args.force
     )
 
     te_bin = convert_model(
         "text_encoder", onnx_dir / "text_encoder.onnx",
         ["-s", "tokens", "1,77"],
-        te_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+        te_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc, force=args.force
     )
 
     unet_bin = convert_model(
         "unet", onnx_dir / "unet.onnx",
         ["-s", "timestep", "1", "-s", "latent", "1,4,64,64", "-s", "text_emb", "1,77,768"],
-        unet_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc
+        unet_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc, force=args.force
     )
 
     # -------------------------------------------------------------
@@ -271,80 +322,90 @@ def main():
     shutil.copy(te_bin, final_model_dir / "text_encoder.bin")
     shutil.copy(unet_bin, final_model_dir / "unet.bin")
 
-    metadata_json = """{
-    "model_id": "sdxs_512_dreamshaper",
-    "model_name": "SDXS-512-DreamShaper",
-    "runtime": "qnn_context_binary",
-    "precision": "w8a16",
-    "architecture": "sdxs_1step",
-    "tool_versions": {
-        "qairt": "2.50.0.260828221209"
-    },
-    "model_files": {
-        "text_encoder.bin": {
-            "inputs": {
-                "tokens": { "shape": [1, 77], "dtype": "int32" }
-            },
-            "outputs": {
-                "text_embedding": {
-                    "shape": [1, 77, 768], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000931239687, "zero_point": 30108 }
-                }
-            }
+    te_encs = extract_encodings(build_dir / "text_encoder_quant.dlc", bin_dir, lib_dir, qairt_root)
+    unet_encs = extract_encodings(build_dir / "unet_quant.dlc", bin_dir, lib_dir, qairt_root)
+    vae_encs = extract_encodings(build_dir / "vae_quant.dlc", bin_dir, lib_dir, qairt_root)
+
+    te_out_quant = te_encs.get("text_embedding", {"scale": 0.000931931, "zero_point": 30087})
+    unet_lat_quant = unet_encs.get("latent", {"scale": 0.000128198, "zero_point": 30596})
+    unet_emb_quant = unet_encs.get("text_emb", {"scale": 0.000933051, "zero_point": 30128})
+    unet_out_quant = unet_encs.get("output_latent", {"scale": 0.000125909, "zero_point": 30693})
+    vae_lat_quant = vae_encs.get("latent", {"scale": 0.000229883, "zero_point": 34496})
+    vae_img_quant = vae_encs.get("image", {"scale": 0.000042584, "zero_point": 32604})
+
+    metadata = {
+        "model_id": "sdxs_512_dreamshaper",
+        "model_name": "SDXS-512-DreamShaper",
+        "runtime": "qnn_context_binary",
+        "precision": "w8a16",
+        "architecture": "sdxs_1step",
+        "tool_versions": {
+            "qairt": "2.50.0.260828221209"
         },
-        "unet.bin": {
-            "inputs": {
-                "timestep": { "shape": [1], "dtype": "int32" },
-                "latent": {
-                    "shape": [1, 4, 64, 64], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000135999115, "zero_point": 32001 }
+        "model_files": {
+            "text_encoder.bin": {
+                "inputs": {
+                    "tokens": { "shape": [1, 77], "dtype": "int32" }
                 },
-                "text_emb": {
-                    "shape": [1, 77, 768], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000144715290, "zero_point": 32023 }
+                "outputs": {
+                    "text_embedding": {
+                        "shape": [1, 77, 768], "dtype": "uint16",
+                        "quantization_parameters": { "scale": te_out_quant["scale"], "zero_point": te_out_quant["zero_point"] }
+                    }
                 }
             },
-            "outputs": {
-                "output_latent": {
-                    "shape": [1, 4, 64, 64], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000193674103, "zero_point": 31841 }
+            "unet.bin": {
+                "inputs": {
+                    "timestep": { "shape": [1], "dtype": "int32" },
+                    "latent": {
+                        "shape": [1, 4, 64, 64], "dtype": "uint16",
+                        "quantization_parameters": { "scale": unet_lat_quant["scale"], "zero_point": unet_lat_quant["zero_point"] }
+                    },
+                    "text_emb": {
+                        "shape": [1, 77, 768], "dtype": "uint16",
+                        "quantization_parameters": { "scale": unet_emb_quant["scale"], "zero_point": unet_emb_quant["zero_point"] }
+                    }
+                },
+                "outputs": {
+                    "output_latent": {
+                        "shape": [1, 4, 64, 64], "dtype": "uint16",
+                        "quantization_parameters": { "scale": unet_out_quant["scale"], "zero_point": unet_out_quant["zero_point"] }
+                    }
+                }
+            },
+            "vae.bin": {
+                "inputs": {
+                    "latent": {
+                        "shape": [1, 4, 64, 64], "dtype": "uint16",
+                        "quantization_parameters": { "scale": vae_lat_quant["scale"], "zero_point": vae_lat_quant["zero_point"] }
+                    }
+                },
+                "outputs": {
+                    "image": {
+                        "shape": [1, 3, 512, 512], "dtype": "uint16",
+                        "quantization_parameters": { "scale": vae_img_quant["scale"], "zero_point": vae_img_quant["zero_point"] }
+                    }
                 }
             }
         },
-        "vae.bin": {
-            "inputs": {
-                "latent": {
-                    "shape": [1, 4, 64, 64], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000142551959, "zero_point": 28896 }
-                }
-            },
-            "outputs": {
-                "image": {
-                    "shape": [1, 3, 512, 512], "dtype": "uint16",
-                    "quantization_parameters": { "scale": 0.000047650286, "zero_point": 36022 }
-                }
-            }
-        }
-    },
-    "chipset_attributes": {
-        "aliases": [
-            "qualcomm-snapdragon-8-elite-for-galaxy",
-            "sm8750-ac",
-            "sm8750"
-        ],
-        "marketing_name": "qualcomm-snapdragon-8-elite-for-galaxy",
-        "world": "Mobile",
-        "supports_fp16": true,
-        "htp_version": 79,
-        "soc_model": 69,
-        "reference_device": "Samsung Galaxy S25 (Family)",
-        "supports_weight_sharing": true,
-        "name": "qualcomm-snapdragon-8-elite-for-galaxy"
-    },
-    "use_case": "Image Generation"
-}
-"""
-    (final_model_dir / "metadata.json").write_text(metadata_json)
+        "chipset_attributes": {
+            "aliases": [
+                "qualcomm-snapdragon-8-elite-for-galaxy",
+                "sm8750-ac",
+                "sm8750"
+            ],
+            "marketing_name": "qualcomm-snapdragon-8-elite-for-galaxy",
+            "world": "Mobile",
+            "supports_fp16": True,
+            "htp_version": 79,
+            "soc_model": 69,
+            "reference_device": "Samsung Galaxy S25 (Family)",
+            "supports_weight_sharing": True,
+            "name": "qualcomm-snapdragon-8-elite-for-galaxy"
+        },
+        "use_case": "Image Generation"
+    }
+    (final_model_dir / "metadata.json").write_text(json.dumps(metadata, indent=4))
     print(f"Generated metadata.json in {final_model_dir}")
 
     # Clean up intermediate build folder unless explicitly requested to keep

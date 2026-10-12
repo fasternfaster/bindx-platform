@@ -55,6 +55,8 @@ internal fun ModelDiffusionKnobs(
     onNegativeImportantChange: (Boolean) -> Unit,
     inspectAllSteps: Boolean = false,
     onInspectAllStepsChange: (Boolean) -> Unit = {},
+    defaultSteps: Int = ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS,
+    defaultCfg: Float = ModelTuningPrefs.DEFAULT_DIFFUSION_CFG,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Steps Slider (1..100, default 15)
@@ -104,7 +106,7 @@ internal fun ModelDiffusionKnobs(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("${ModelTuningPrefs.DIFFUSION_STEPS_MIN}", fontSize = 10.sp, color = Color.Gray)
-                Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS}", fontSize = 10.sp, color = Color(0xFF81C784))
+                Text("Default: $defaultSteps", fontSize = 10.sp, color = Color(0xFF81C784))
                 Text("${ModelTuningPrefs.DIFFUSION_STEPS_MAX}", fontSize = 10.sp, color = Color.Gray)
             }
             ImportantLockRow(checked = stepsImportant, onCheckedChange = onStepsImportantChange)
@@ -161,7 +163,7 @@ internal fun ModelDiffusionKnobs(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text("1.0 (Creative)", fontSize = 10.sp, color = Color.Gray)
-                Text("Default: ${ModelTuningPrefs.DEFAULT_DIFFUSION_CFG}", fontSize = 10.sp, color = Color(0xFF81C784))
+                Text("Default: $defaultCfg", fontSize = 10.sp, color = Color(0xFF81C784))
                 Text("15.0 (Strict)", fontSize = 10.sp, color = Color.Gray)
             }
             ImportantLockRow(checked = cfgImportant, onCheckedChange = onCfgImportantChange)

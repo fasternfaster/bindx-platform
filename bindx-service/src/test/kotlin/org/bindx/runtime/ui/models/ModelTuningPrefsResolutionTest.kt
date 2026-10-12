@@ -142,4 +142,21 @@ class ModelTuningPrefsResolutionTest {
         val edge = ModelTuningPrefs.resolveVisionMaxEdge(prefs, "model-1", appOverride = 2048)
         assertEquals(512, edge)
     }
+
+    @Test
+    fun diffusionDefaults_singleStepModelUsesSteps1AndCfg1() {
+        assertEquals(1, ModelTuningPrefs.defaultStepsForModel("sdxs_512_dreamshaper"))
+        assertEquals(1.0f, ModelTuningPrefs.defaultCfgForModel("sdxs_512_dreamshaper"), 0.001f)
+        assertEquals(1, ModelTuningPrefs.defaultStepsForModel("sd_turbo"))
+        assertEquals(1.0f, ModelTuningPrefs.defaultCfgForModel("sd_turbo"), 0.001f)
+    }
+
+    @Test
+    fun diffusionDefaults_standardModelUsesSteps15AndCfg7_5() {
+        assertEquals(15, ModelTuningPrefs.defaultStepsForModel("stable_diffusion_v2_1"))
+        assertEquals(7.5f, ModelTuningPrefs.defaultCfgForModel("stable_diffusion_v2_1"), 0.001f)
+        assertEquals(15, ModelTuningPrefs.defaultStepsForModel(null))
+        assertEquals(7.5f, ModelTuningPrefs.defaultCfgForModel(null), 0.001f)
+    }
 }
+

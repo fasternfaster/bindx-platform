@@ -136,17 +136,20 @@ fun ModelTuningSheet(
         )
     }
 
+    val defaultSteps = ModelTuningPrefs.defaultStepsForModel(model.modelId)
+    val defaultCfg = ModelTuningPrefs.defaultCfgForModel(model.modelId)
+
     val savedSteps = if (prefs.contains(ModelTuningPrefs.diffusionStepsKey(model.modelId))) {
-        prefs.getInt(ModelTuningPrefs.diffusionStepsKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS)
+        prefs.getInt(ModelTuningPrefs.diffusionStepsKey(model.modelId), defaultSteps)
             .coerceIn(ModelTuningPrefs.DIFFUSION_STEPS_MIN, ModelTuningPrefs.DIFFUSION_STEPS_MAX)
     } else {
-        ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS
+        defaultSteps
     }
     val savedCfg = if (prefs.contains(ModelTuningPrefs.diffusionCfgKey(model.modelId))) {
-        prefs.getFloat(ModelTuningPrefs.diffusionCfgKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_CFG)
+        prefs.getFloat(ModelTuningPrefs.diffusionCfgKey(model.modelId), defaultCfg)
             .coerceIn(ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
     } else {
-        ModelTuningPrefs.DEFAULT_DIFFUSION_CFG
+        defaultCfg
     }
     val savedSeed = if (prefs.contains(ModelTuningPrefs.diffusionSeedKey(model.modelId))) {
         prefs.getLong(ModelTuningPrefs.diffusionSeedKey(model.modelId), ModelTuningPrefs.DEFAULT_DIFFUSION_SEED)
@@ -402,6 +405,8 @@ fun ModelTuningSheet(
                                 onNegativeImportantChange = { negativeImportant = it },
                                 inspectAllSteps = inspectAllSteps,
                                 onInspectAllStepsChange = { inspectAllSteps = it },
+                                defaultSteps = defaultSteps,
+                                defaultCfg = defaultCfg,
                             )
                         }
                         if (isTextLikeSampling) {
@@ -554,8 +559,8 @@ fun ModelTuningSheet(
                             }
 
                             if (isTextToImage) {
-                                diffusionSteps = ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS.toFloat()
-                                diffusionCfg = ModelTuningPrefs.DEFAULT_DIFFUSION_CFG
+                                diffusionSteps = defaultSteps.toFloat()
+                                diffusionCfg = defaultCfg
                                 diffusionSeed = ModelTuningPrefs.DEFAULT_DIFFUSION_SEED
                                 negativePrompt = ModelTuningPrefs.DEFAULT_NEGATIVE_PROMPT
                                 stepsImportant = false
