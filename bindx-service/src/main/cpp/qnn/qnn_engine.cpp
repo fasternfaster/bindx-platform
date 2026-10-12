@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <android/log.h>
+#include <sys/system_properties.h>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -119,6 +120,13 @@ static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int
         return scale > 0.0f;
     }
     return false;
+}
+
+
+/** Debug-only stage dump gate: adb shell setprop debug.bindx.sd_dump 1 */
+static bool isStageDumpEnabled() {
+    char value[PROP_VALUE_MAX] = {0};
+    return __system_property_get("debug.bindx.sd_dump", value) > 0 && value[0] == '1';
 }
 
 /** QNN: float = (q + offset) * scale  =>  q = round(float / scale) - offset */
@@ -955,6 +963,29 @@ public:
 
             for (size_t i = 0; i < sampleFp32.size(); ++i) {
                 noisePredCond[i] = (static_cast<int32_t>(unetOutCond[i]) + unetOutOffset) * unetOutScale;
+            }
+
+            // ENG-05.2.4 debug stage dump: exact quantized buffers handed to the UNet plus raw TE/UNet
+            // outputs, for replay through the same context binary in the HTP simulator.
+            // Gated: only when debug.bindx.sd_dump=1 (adb shell setprop debug.bindx.sd_dump 1).
+            if (s == 0 && isStageDumpEnabled()) {
+                const std::string dumpDir = "/sdcard/Android/data/org.bindx.runtime/files/";
+                auto dumpRaw = [&](const char* name, const void* data, size_t bytes) {
+                    std::ofstream f(dumpDir + name, std::ios::binary | std::ios::trunc);
+                    if (f) f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(bytes));
+                    __android_log_print(ANDROID_LOG_INFO, TAG, "ENG-05.2.4 stage dump %s bytes=%zu ok=%d",
+                        name, bytes, f ? 1 : 0);
+                };
+                dumpRaw("te_out_raw_u16.raw", condRawTextEmb.data(), condRawTextEmb.size() * sizeof(uint16_t));
+                dumpRaw("unet_in_text_emb_u16.raw", unetCondTextEmb.data(), unetCondTextEmb.size() * sizeof(uint16_t));
+                dumpRaw("unet_in_latent_u16.raw", latentUint16.data(), latentUint16.size() * sizeof(uint16_t));
+                dumpRaw("unet_in_timestep_i32.raw", timestepInt32Vec.data(), sizeof(int32_t));
+                dumpRaw("unet_out_raw_u16.raw", unetOutCond.data(), unetOutCond.size() * sizeof(uint16_t));
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                    "ENG-05.2.4 stage dump quant: te_out scale=%.9g offset=%d unet_text scale=%.9g offset=%d "
+                    "latent scale=%.9g offset=%d unet_out scale=%.9g offset=%d",
+                    teOutScale, teOutOffset, unetTextScale, unetTextOffset,
+                    latentInScale, latentInOffset, unetOutScale, unetOutOffset);
             }
 
             // 2. Unconditional UNet evaluation for CFG
