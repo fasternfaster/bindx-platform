@@ -822,29 +822,6 @@ public:
         // Stage 2: UNet Denoising Loop
         // ---------------------------------------------------------
         auto startUnet = std::chrono::steady_clock::now();
-        DPMSolverMultistepScheduler dpmScheduler;
-        DdimScheduler ddimScheduler(steps);
-        LcmScheduler lcmScheduler(steps);
-        std::vector<int64_t> timesteps;
-        if (diffusion_.isLcm) {
-            timesteps = lcmScheduler.timesteps;
-        } else if (isSd21) {
-            DPMSolverMultistepScheduler::Config dpmCfg;
-            dpmCfg.prediction_type = DPMSolverMultistepScheduler::PredictionType::V_PREDICTION;
-            dpmCfg.solver_order = 2;
-            dpmCfg.max_timestep_clamp = 951;
-            dpmCfg.enable_clamping = true;
-            dpmCfg.clamp_min = -3.5f;
-            dpmCfg.clamp_max = 3.5f;
-            dpmScheduler = DPMSolverMultistepScheduler(dpmCfg);
-            dpmScheduler.set_timesteps(steps, 64 * 64 * 4);
-            timesteps = dpmScheduler.timesteps();
-        } else {
-            DdimSchedulerConfig schedulerConfig;
-            ddimScheduler = DdimScheduler(steps, schedulerConfig);
-            timesteps.assign(ddimScheduler.timesteps.begin(), ddimScheduler.timesteps.end());
-        }
-
         // ENG-05.2.4: resolve UNet quant params from tensor metadata (SD1.5 AI Hub fallbacks).
         // QNN offset = -zero_point. Legacy hardcoded path used zp with (q - zp)*scale.
         float timestepScale = 0.014770733192563057f;
@@ -884,6 +861,34 @@ public:
                 break;
             }
         }
+        // ENG-05.7: largest timestep the UNet input can carry; a quantized uint16 timestep saturates above it.
+        int64_t maxTimestep = 999;
+        if (timestepQuantFromMeta && timestepDataType == QNN_DATATYPE_UFIXED_POINT_16) {
+            maxTimestep = std::min<int64_t>(999, static_cast<int64_t>(std::floor((65535.0f + static_cast<float>(timestepOffset)) * timestepScale)));
+        }
+        DPMSolverMultistepScheduler dpmScheduler;
+        DdimScheduler ddimScheduler(steps);
+        LcmScheduler lcmScheduler(steps, maxTimestep);
+        std::vector<int64_t> timesteps;
+        if (diffusion_.isLcm) {
+            timesteps = lcmScheduler.timesteps;
+        } else if (isSd21) {
+            DPMSolverMultistepScheduler::Config dpmCfg;
+            dpmCfg.prediction_type = DPMSolverMultistepScheduler::PredictionType::V_PREDICTION;
+            dpmCfg.solver_order = 2;
+            dpmCfg.max_timestep_clamp = 951;
+            dpmCfg.enable_clamping = true;
+            dpmCfg.clamp_min = -3.5f;
+            dpmCfg.clamp_max = 3.5f;
+            dpmScheduler = DPMSolverMultistepScheduler(dpmCfg);
+            dpmScheduler.set_timesteps(steps, 64 * 64 * 4);
+            timesteps = dpmScheduler.timesteps();
+        } else {
+            DdimSchedulerConfig schedulerConfig;
+            ddimScheduler = DdimScheduler(steps, schedulerConfig);
+            timesteps.assign(ddimScheduler.timesteps.begin(), ddimScheduler.timesteps.end());
+        }
+
         {
             std::string tsDump;
             tsDump.reserve(static_cast<size_t>(steps) * 6);
@@ -893,11 +898,11 @@ public:
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
                 "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_dtype=0x%04x timestep_scale=%.8g offset=%d meta=%d "
-                "latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
+                "max_timestep=%lld latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
                 diffusion_.isLcm ? "LCM" : isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
                 steps, cfgScale, static_cast<unsigned int>(timestepDataType),
                 timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
-                latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
+                static_cast<long long>(maxTimestep), latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
         }
 
         // Initialize Gaussian noise latents

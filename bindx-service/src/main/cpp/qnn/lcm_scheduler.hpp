@@ -20,7 +20,11 @@ public:
     std::vector<float> alphasCumprod;
     std::vector<int64_t> timesteps;
 
-    explicit LcmScheduler(int numSteps) {
+    /**
+     * maxTimestep caps the schedule at the largest timestep the UNet input can carry. A uint16
+     * timestep with scale 0.0122 saturates at 801, so the schedule starts at 799 instead of 999.
+     */
+    explicit LcmScheduler(int numSteps, int64_t maxTimestep = kTrainSteps - 1) {
         alphasCumprod.resize(kTrainSteps);
         const double betaStart = std::sqrt(0.00085);
         const double betaEnd = std::sqrt(0.012);
@@ -34,10 +38,16 @@ public:
         if (numSteps > kOriginalSteps) numSteps = kOriginalSteps;
         const int c = kTrainSteps / kOriginalSteps;
         std::vector<int64_t> origin;
-        for (int i = kOriginalSteps; i >= 1; --i) origin.push_back(static_cast<int64_t>(i * c - 1));
+        for (int i = kOriginalSteps; i >= 1; --i) {
+            const int64_t t = static_cast<int64_t>(i * c - 1);
+            if (t <= maxTimestep) origin.push_back(t);
+        }
+        if (origin.empty()) origin.push_back(static_cast<int64_t>(c - 1));
+        const int originCount = static_cast<int>(origin.size());
+        if (numSteps > originCount) numSteps = originCount;
         // diffusers: floor(linspace(0, 50, numSteps, endpoint=False)) into the reversed origin schedule.
         for (int i = 0; i < numSteps; ++i) {
-            const size_t index = static_cast<size_t>(std::floor(static_cast<double>(i) * kOriginalSteps / numSteps));
+            const size_t index = static_cast<size_t>(std::floor(static_cast<double>(i) * originCount / numSteps));
             timesteps.push_back(origin[index]);
         }
     }
