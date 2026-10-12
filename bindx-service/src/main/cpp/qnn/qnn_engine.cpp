@@ -6,6 +6,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <android/log.h>
+#include <regex>
 #include <sys/system_properties.h>
 #include <mutex>
 #include <string>
@@ -122,6 +123,45 @@ static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int
     return false;
 }
 
+
+
+/**
+ * Stage context binaries named in metadata.json "model_files" (ENG-05.7.2).
+ * text encoder = key containing "text_encoder", unet = "unet", vae decoder = "vae" without "encoder".
+ */
+struct DiffusionStageFiles {
+    std::string textEncoder;
+    std::string unet;
+    std::string vae;
+};
+
+static bool resolveDiffusionStageFiles(const std::string& metadataJson, DiffusionStageFiles& out, std::string& error) {
+    const size_t modelFilesPos = metadataJson.find("\"model_files\"");
+    if (modelFilesPos == std::string::npos) {
+        error = "metadata.json has no model_files";
+        return false;
+    }
+    static const std::regex binKey("\"([^\"/\\\\]+\\.bin)\"\\s*:");
+    for (std::sregex_iterator it(metadataJson.begin() + static_cast<std::ptrdiff_t>(modelFilesPos), metadataJson.end(), binKey), end;
+         it != end; ++it) {
+        const std::string name = (*it)[1].str();
+        std::string lower = name;
+        std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+        if (lower.find("text_encoder") != std::string::npos) {
+            if (out.textEncoder.empty()) out.textEncoder = name;
+        } else if (lower.find("unet") != std::string::npos) {
+            if (out.unet.empty()) out.unet = name;
+        } else if (lower.find("vae") != std::string::npos && lower.find("encoder") == std::string::npos) {
+            if (out.vae.empty()) out.vae = name;
+        }
+    }
+    if (out.textEncoder.empty() || out.unet.empty() || out.vae.empty()) {
+        error = "metadata.json model_files must name a text_encoder, unet and vae .bin (found te='" + out.textEncoder +
+                "' unet='" + out.unet + "' vae='" + out.vae + "')";
+        return false;
+    }
+    return true;
+}
 
 /** Debug-only stage dump gate: adb shell setprop debug.bindx.sd_dump 1 */
 static bool isStageDumpEnabled() {
@@ -278,8 +318,26 @@ public:
 
         __android_log_print(ANDROID_LOG_INFO, TAG, "Loading QNN Stable Diffusion model from directory: %s", dir.c_str());
 
+        std::string metadataJson;
+        {
+            std::ifstream metaIn(dir + "/metadata.json");
+            if (!metaIn.is_open()) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "Missing metadata.json in %s", dir.c_str());
+                return false;
+            }
+            metadataJson.assign((std::istreambuf_iterator<char>(metaIn)), std::istreambuf_iterator<char>());
+        }
+        DiffusionStageFiles stageFiles;
+        std::string stageError;
+        if (!resolveDiffusionStageFiles(metadataJson, stageFiles, stageError)) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "QNN diffusion model %s: %s", dir.c_str(), stageError.c_str());
+            return false;
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "QNN diffusion stage files: text_encoder=%s unet=%s vae=%s",
+            stageFiles.textEncoder.c_str(), stageFiles.unet.c_str(), stageFiles.vae.c_str());
+
         // 1. Text Encoder
-        std::string tePath = dir + "/text_encoder.bin";
+        std::string tePath = dir + "/" + stageFiles.textEncoder;
         std::vector<std::string> teCandidateGraphs = {
             "stable_diffusion_v1_5_text_encoder", "text_encoder", "textEncoder", "model"
         };
@@ -294,7 +352,7 @@ public:
         }
 
         // 2. UNet
-        std::string unetPath = dir + "/unet.bin";
+        std::string unetPath = dir + "/" + stageFiles.unet;
         std::vector<std::string> unetCandidateGraphs = {
             "stable_diffusion_v1_5_unet", "unet", "model"
         };
@@ -309,7 +367,7 @@ public:
         }
 
         // 3. VAE
-        std::string vaePath = dir + "/vae.bin";
+        std::string vaePath = dir + "/" + stageFiles.vae;
         std::vector<std::string> vaeCandidateGraphs = {
             "stable_diffusion_v1_5_vae", "vae", "vae_decoder", "model"
         };
@@ -337,10 +395,8 @@ public:
         if (lowerDir.find("sdxs") != std::string::npos || lowerDir.find("turbo") != std::string::npos || lowerDir.find("lcm") != std::string::npos) {
             diffusion_.isSingleStep = true;
         }
-        std::string metaPath = dir + "/metadata.json";
-        std::ifstream metaFile(metaPath);
-        if (metaFile.is_open()) {
-            std::string content((std::istreambuf_iterator<char>(metaFile)), std::istreambuf_iterator<char>());
+        {
+            const std::string& content = metadataJson;
             std::string lowerContent = content;
             std::transform(lowerContent.begin(), lowerContent.end(), lowerContent.begin(), ::tolower);
             if (lowerContent.find("1step") != std::string::npos || lowerContent.find("sdxs") != std::string::npos) {
