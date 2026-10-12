@@ -241,6 +241,96 @@ def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, l
     print(f"[DONE] Generated {target_bin.name} ({target_bin.stat().st_size / (1024*1024):.2f} MB)")
     return target_bin
 
+
+CLIP_TOKENS = 77
+# (dsp_arch, QNN soc_model) for fp16 context binaries; matches the HTP simulator config.
+HTP_FP16_DEVICE = {"sm8750": ("v79", 69)}
+
+
+def write_epcontext_wrapper(onnx_path, bin_name, inputs, outputs):
+    """Write a minimal EPContext ONNX wrapper (embed_mode 0) for a QNN context binary next to it.
+
+    inputs / outputs: lists of (name, onnx TensorProto elem type, shape). Names must match the
+    graph's tensor names inside the context binary; ORT's QNN EP binds them by name.
+    """
+    import onnx
+    from onnx import helper
+    node = helper.make_node("EPContext", [n for n, _, _ in inputs], [n for n, _, _ in outputs],
+                            name="QNNContext", domain="com.microsoft",
+                            embed_mode=0, ep_cache_context=f"./{bin_name}", source="QNN")
+    vi = lambda specs: [helper.make_tensor_value_info(n, t, s) for n, t, s in specs]
+    graph = helper.make_graph([node], "qnn-onnx-model", vi(inputs), vi(outputs))
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13), helper.make_opsetid("com.microsoft", 1)],
+                              producer_name="bindx convert_sdxs_to_qnn")
+    model.ir_version = 9
+    onnx.save(model, str(onnx_path))
+
+
+def export_clip_text_encoder(hf_text_encoder_dir, onnx_out):
+    """Export a diffusers CLIP-L text encoder to ONNX: tokens int32 [1,77] -> last_hidden_state fp32 [1,77,768]."""
+    import torch
+    from transformers import CLIPTextModel
+
+    class Wrap(torch.nn.Module):
+        def __init__(self, m):
+            super().__init__()
+            self.m = m
+
+        def forward(self, tokens):
+            return self.m(input_ids=tokens.long()).last_hidden_state
+
+    model = CLIPTextModel.from_pretrained(str(hf_text_encoder_dir), torch_dtype=torch.float32).eval()
+    dummy = torch.zeros((1, CLIP_TOKENS), dtype=torch.int32)
+    with torch.no_grad():
+        torch.onnx.export(Wrap(model), (dummy,), str(onnx_out), input_names=["tokens"],
+                          output_names=["last_hidden_state"], opset_version=17, dynamo=False)
+    return onnx_out
+
+
+def convert_clip_text_encoder_fp16(hf_text_encoder_dir, out_dir, build_dir, qairt_root, soc="sm8750"):
+    """CLIP-L text encoder -> fp16 HTP context binary + EPContext wrapper in out_dir (model.onnx + model.bin).
+
+    fp32 IO is preserved; the graph runs in fp16. The causal mask is clamped first (see
+    clamp_clip_causal_mask), which also keeps it finite in fp16.
+    """
+    import onnx
+    bin_dir = qairt_root / "bin" / "x86_64-windows-msvc"
+    lib_dir = qairt_root / "lib" / "x86_64-windows-msvc"
+    build_dir.mkdir(parents=True, exist_ok=True)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    raw = export_clip_text_encoder(hf_text_encoder_dir, build_dir / "clip_te.onnx")
+    masked = clamp_clip_causal_mask(raw, build_dir / "clip_te_masked.onnx")
+    dlc = build_dir / "clip_te_fp16.dlc"
+    run_cmd([sys.executable, str(bin_dir / "qairt-converter"), "-i", str(masked), "-o", str(dlc),
+             "--target_backend", "HTP", "-s", "tokens", f"1,{CLIP_TOKENS}",
+             "--float_bitwidth", "16", "--preserve_io_datatype"],
+            bin_dir, lib_dir, qairt_root, desc="qairt-converter (text encoder fp16)")
+    # fp16 needs the v79 device in the backend config; --htp_socs/--soc_model alone fail op validation
+    # with "The SocModel doesn't support FP16".
+    dsp_arch, soc_model = HTP_FP16_DEVICE.get(soc.lower(), ("v79", 69))
+    htp_cfg = build_dir / "htp_fp16.json"
+    htp_cfg.write_text(json.dumps({"graphs": [{"graph_names": ["clip_te_fp16"], "fp16_relaxed_precision": 1, "O": 3}],
+                                   "devices": [{"soc_model": soc_model, "dsp_arch": dsp_arch}]}))
+    ctx_cfg = build_dir / "ctx_fp16.json"
+    ctx_cfg.write_text(json.dumps({"backend_extensions": {
+        "shared_library_path": str(lib_dir / "QnnHtpNetRunExtensions.dll"), "config_file_path": str(htp_cfg)}}))
+    run_cmd([str(bin_dir / "qnn-context-binary-generator.exe"),
+             f"--backend={lib_dir / 'QnnHtp.dll'}",
+             f"--dlc_path={dlc}", f"--output_dir={build_dir}", "--binary_file=clip_te_fp16",
+             f"--config_file={ctx_cfg}"],
+            bin_dir, lib_dir, qairt_root, desc="qnn-context-binary-generator (text encoder fp16)")
+    produced = [p for p in build_dir.glob("clip_te_fp16*.bin") if p.stat().st_size > 0]
+    if not produced:
+        raise FileNotFoundError(f"no clip_te_fp16 context binary in {build_dir}")
+    target = out_dir / "model.bin"
+    shutil.move(str(produced[0]), str(target))
+    write_epcontext_wrapper(out_dir / "model.onnx", "model.bin",
+                            [("tokens", onnx.TensorProto.INT32, [1, CLIP_TOKENS])],
+                            [("last_hidden_state", onnx.TensorProto.FLOAT, [1, CLIP_TOKENS, 768])])
+    print(f"[DONE] fp16 text encoder EPContext: {out_dir} ({target.stat().st_size / (1024 * 1024):.1f} MB)")
+    return out_dir
+
+
 def main():
     repo_root = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "scripts" else Path(__file__).resolve().parent
     load_dotenv(repo_root / ".env")
@@ -256,7 +346,26 @@ def main():
                         help="Only rewrite metadata.json from the quantized DLCs already in qnn-build.")
     parser.add_argument("--qairt-sdk", type=Path, default=None,
                         help="Path to Qualcomm QAIRT SDK root directory (defaults to $QAIRT_SDK_ROOT).")
+    parser.add_argument("--clip-fp16", type=Path, default=None,
+                        help="Only convert this diffusers CLIP-L text_encoder folder to an fp16 EPContext graph (model.onnx + model.bin).")
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="Output folder for --clip-fp16, e.g. models/<model>/text_encoder_npu.")
+    parser.add_argument("--build-dir", type=Path, default=None,
+                        help="Scratch folder for --clip-fp16 (default: a temp folder, removed afterwards).")
     args = parser.parse_args()
+
+    if args.clip_fp16:
+        if args.out_dir is None:
+            parser.error("--clip-fp16 needs --out-dir")
+        import tempfile
+        qairt_root = resolve_qairt_root(args.qairt_sdk)
+        scratch = args.build_dir or Path(tempfile.mkdtemp(prefix="clip_fp16_"))
+        try:
+            convert_clip_text_encoder_fp16(args.clip_fp16, args.out_dir, scratch, qairt_root, soc=args.soc)
+        finally:
+            if args.build_dir is None and not args.keep_build:
+                shutil.rmtree(scratch, ignore_errors=True)
+        return
 
     repo_root = Path(__file__).resolve().parent.parent if Path(__file__).resolve().parent.name == "scripts" else Path(__file__).resolve().parent
     onnx_dir = repo_root / "onnx-export" / "sdxs-512-dreamshaper"
