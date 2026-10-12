@@ -262,19 +262,25 @@ object ModelTuningPrefs {
     fun negativePromptKey(modelId: String) = "diff_neg_$modelId"
 
     fun defaultStepsForModel(modelId: String?): Int {
+        if (modelId != null && isLcmModel(modelId)) return LCM_DIFFUSION_STEPS
         if (modelId != null && isSingleStepModel(modelId)) return 1
         return DEFAULT_DIFFUSION_STEPS
     }
 
     fun defaultCfgForModel(modelId: String?): Float {
-        if (modelId != null && isSingleStepModel(modelId)) return 1.0f
+        if (modelId != null && (isSingleStepModel(modelId) || isLcmModel(modelId))) return 1.0f
         return DEFAULT_DIFFUSION_CFG
     }
 
     fun isSingleStepModel(modelId: String): Boolean {
         val lower = modelId.lowercase()
-        return lower.contains("sdxs") || lower.contains("turbo") || lower.contains("lcm")
+        return lower.contains("sdxs") || lower.contains("turbo")
     }
+
+    /** LCM distilled models sample in 4 steps at guidance 1 (ENG-05.7). */
+    fun isLcmModel(modelId: String): Boolean = modelId.lowercase().contains("lcm")
+
+    const val LCM_DIFFUSION_STEPS = 4
 
     private fun hubDiffusionSteps(
         prefs: SharedPreferences,

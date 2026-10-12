@@ -31,6 +31,7 @@
 #include "clip_tokenizer_fast.hpp"
 #include "ddim_scheduler.hpp"
 #include "dpm_solver_multistep_scheduler.hpp"
+#include "lcm_scheduler.hpp"
 
 #define TAG "BindXQnn"
 
@@ -206,6 +207,9 @@ struct QnnDiffusionModel {
     bool isLoaded = false;
     bool isNchw = false;
     bool isSingleStep = false;
+    bool isLcm = false;
+    int defaultSteps = 15;
+    std::string architecture;
 };
 
 /**
@@ -390,22 +394,24 @@ public:
                 diffusion_.isNchw = true;
             }
         }
-        std::string lowerDir = dir;
-        std::transform(lowerDir.begin(), lowerDir.end(), lowerDir.begin(), ::tolower);
-        if (lowerDir.find("sdxs") != std::string::npos || lowerDir.find("turbo") != std::string::npos || lowerDir.find("lcm") != std::string::npos) {
-            diffusion_.isSingleStep = true;
-        }
+        // ENG-05.7: schedule comes from metadata.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
         {
-            const std::string& content = metadataJson;
-            std::string lowerContent = content;
-            std::transform(lowerContent.begin(), lowerContent.end(), lowerContent.begin(), ::tolower);
-            if (lowerContent.find("1step") != std::string::npos || lowerContent.find("sdxs") != std::string::npos) {
-                diffusion_.isSingleStep = true;
-            }
+            static const std::regex archKey("\"architecture\"\\s*:\\s*\"([^\"]*)\"");
+            static const std::regex stepCount("_(\\d+)step");
+            std::smatch m;
+            diffusion_.architecture = std::regex_search(metadataJson, m, archKey) ? m[1].str() : std::string();
+            std::string arch = diffusion_.architecture;
+            std::transform(arch.begin(), arch.end(), arch.begin(), ::tolower);
+            diffusion_.defaultSteps = 15;
+            diffusion_.isLcm = arch.find("lcm") != std::string::npos;
+            std::smatch sm;
+            if (std::regex_search(arch, sm, stepCount)) diffusion_.defaultSteps = std::stoi(sm[1].str());
+            diffusion_.isSingleStep = diffusion_.defaultSteps == 1;
         }
         __android_log_print(ANDROID_LOG_INFO, TAG,
-            "QNN Stable Diffusion multi-graph context successfully resident! isNchw=%d isSingleStep=%d",
-            diffusion_.isNchw ? 1 : 0, diffusion_.isSingleStep ? 1 : 0);
+            "QNN Stable Diffusion multi-graph context successfully resident! architecture=%s isNchw=%d isSingleStep=%d isLcm=%d defaultSteps=%d",
+            diffusion_.architecture.empty() ? "(none)" : diffusion_.architecture.c_str(),
+            diffusion_.isNchw ? 1 : 0, diffusion_.isSingleStep ? 1 : 0, diffusion_.isLcm ? 1 : 0, diffusion_.defaultSteps);
         return true;
     }
 
@@ -643,7 +649,7 @@ public:
             return false;
         }
 
-        if (steps <= 0) steps = diffusion_.isSingleStep ? 1 : 15;
+        if (steps <= 0) steps = diffusion_.defaultSteps;
 
         auto startOverall = std::chrono::steady_clock::now();
         outRgba.resize(512 * 512 * 4);
@@ -692,7 +698,7 @@ public:
                 cfgScale = 3.5f;
             }
         } else {
-            if (cfgScale <= 0.0f) cfgScale = diffusion_.isSingleStep ? 1.0f : 7.5f;
+            if (cfgScale <= 0.0f) cfgScale = (diffusion_.isSingleStep || diffusion_.isLcm) ? 1.0f : 7.5f;
         }
 
         const int32_t padToken = isSd21 ? 0 : 49407;
@@ -818,8 +824,11 @@ public:
         auto startUnet = std::chrono::steady_clock::now();
         DPMSolverMultistepScheduler dpmScheduler;
         DdimScheduler ddimScheduler(steps);
+        LcmScheduler lcmScheduler(steps);
         std::vector<int64_t> timesteps;
-        if (isSd21) {
+        if (diffusion_.isLcm) {
+            timesteps = lcmScheduler.timesteps;
+        } else if (isSd21) {
             DPMSolverMultistepScheduler::Config dpmCfg;
             dpmCfg.prediction_type = DPMSolverMultistepScheduler::PredictionType::V_PREDICTION;
             dpmCfg.solver_order = 2;
@@ -885,7 +894,7 @@ public:
             __android_log_print(ANDROID_LOG_INFO, TAG,
                 "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_dtype=0x%04x timestep_scale=%.8g offset=%d meta=%d "
                 "latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
-                isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
+                diffusion_.isLcm ? "LCM" : isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
                 steps, cfgScale, static_cast<unsigned int>(timestepDataType),
                 timestepScale, timestepOffset, timestepQuantFromMeta ? 1 : 0,
                 latentInScale, latentInOffset, unetOutScale, unetOutOffset, tsDump.c_str());
@@ -1113,7 +1122,8 @@ public:
                     rawMean, rawStandardDeviation);
                 logFloatStats("model_output", noisePredCombined);
                 const float alphaBar = isSd21 ? (dpmScheduler.alpha_t()[static_cast<size_t>(t)] * dpmScheduler.alpha_t()[static_cast<size_t>(t)])
-                                              : ddimScheduler.alphasCumprod[static_cast<size_t>(t)];
+                                              : diffusion_.isLcm ? lcmScheduler.alphasCumprod[static_cast<size_t>(t)]
+                                   : ddimScheduler.alphasCumprod[static_cast<size_t>(t)];
                 const float sqrtAlpha = std::sqrt(alphaBar);
                 const float sqrtOneMinusAlpha = std::sqrt(1.0f - alphaBar);
                 std::vector<float> predictedCleanEpsilon(sampleFp32.size());
@@ -1133,7 +1143,11 @@ public:
             }
 
             // 3. Reverse step (DPM-Solver++ 2M for SD 2.1, DDIM for SD 1.5)
-            if (isSd21) {
+            if (diffusion_.isLcm) {
+                std::vector<float> stepNoise(sampleFp32.size());
+                for (float& v : stepNoise) v = dist(rng);
+                lcmScheduler.step(static_cast<size_t>(s), sampleFp32.data(), noisePredCombined.data(), stepNoise.data(), sampleFp32.size());
+            } else if (isSd21) {
                 dpmScheduler.step(noisePredCombined.data(), t, sampleFp32.data(), sampleFp32.size());
             } else {
                 std::vector<float> stepNoise;

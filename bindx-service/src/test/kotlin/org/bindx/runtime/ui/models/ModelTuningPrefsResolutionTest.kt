@@ -149,6 +149,8 @@ class ModelTuningPrefsResolutionTest {
         assertEquals(1.0f, ModelTuningPrefs.defaultCfgForModel("sdxs_512_dreamshaper"), 0.001f)
         assertEquals(1, ModelTuningPrefs.defaultStepsForModel("sd_turbo"))
         assertEquals(1.0f, ModelTuningPrefs.defaultCfgForModel("sd_turbo"), 0.001f)
+        assertEquals(4, ModelTuningPrefs.defaultStepsForModel("dreamshaper8_lcm"))
+        assertEquals(1.0f, ModelTuningPrefs.defaultCfgForModel("dreamshaper8_lcm"), 0.001f)
     }
 
     @Test
