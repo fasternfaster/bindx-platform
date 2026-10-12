@@ -38,6 +38,7 @@ class InferenceWorkerService : Service() {
     private val tag = "InferenceWorker"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val releaseGate = WorkerReleaseGate { kind -> releaseNow(kind) }
     private var engines: CompositeInferenceEngine? = null
     private var textTurn: WorkerTextTurn? = null
     private var sherpaEngine: SherpaSttEngine? = null
@@ -195,6 +196,20 @@ class InferenceWorkerService : Service() {
         }
     }
 
+    private fun releaseNow(kind: String) {
+        when (kind) {
+            "TEXT" -> releaseText()
+            "TTS" -> releaseTts()
+            "STT" -> releaseStt()
+            "IMAGE" -> releaseImage()
+            "ALL" -> releaseAll()
+        }
+    }
+
+    private fun requestRelease(kind: String) {
+        if (!releaseGate.request(kind)) Log.i(tag, "release $kind deferred until the running job ends")
+    }
+
     private fun releaseAll() {
         releaseText()
         releaseTts()
@@ -231,6 +246,7 @@ class InferenceWorkerService : Service() {
             )
             val events = WorkerAliveGate(eventsFor(callback), detail, startedAt)
             val modality = request.modality
+            releaseGate.jobStarted()
             val job = scope.launch {
                 try {
                     when {
@@ -245,6 +261,7 @@ class InferenceWorkerService : Service() {
                 } finally {
                     events.close()
                     jobs.remove(request.requestId)
+                    releaseGate.jobFinished()
                 }
             }
             jobs[request.requestId] = job
@@ -279,22 +296,18 @@ class InferenceWorkerService : Service() {
         override fun runDiagnostic(probeType: String?, args: Bundle?): String = probes().run(probeType, args)
 
         override fun unloadResident(kind: String?) {
-            when (kind?.uppercase()) {
-                "TEXT" -> releaseText()
-                "TTS" -> releaseTts()
-                "STT" -> releaseStt()
-                "IMAGE" -> releaseImage()
-                "ALL" -> releaseAll()
+            when (val k = kind?.uppercase()) {
+                "TEXT", "TTS", "STT", "IMAGE", "ALL" -> requestRelease(k)
                 else -> Log.w(tag, "unloadResident ignored kind=$kind")
             }
         }
 
         override fun unloadActiveModel() {
-            releaseText()
+            requestRelease("TEXT")
         }
 
         override fun trimMemory(level: Int) {
-            if (level >= TRIM_MEMORY_RUNNING_LOW) releaseAll()
+            if (level >= TRIM_MEMORY_RUNNING_LOW) requestRelease("ALL")
         }
 
         override fun getWorkerPid(): Int = Process.myPid()
