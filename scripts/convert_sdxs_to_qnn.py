@@ -93,6 +93,44 @@ def extract_encodings(dlc_path, bin_dir, lib_dir, qairt_root):
         encs[tname] = {"scale": scale, "zero_point": -offset}
     return encs
 
+
+CLIP_MASK_FLOOR = -1.0e4
+
+
+def clamp_clip_causal_mask(src_onnx, dst_onnx):
+    """Clamp CLIP's causal-mask fill (torch.finfo.min, ~-3.4e38) to CLIP_MASK_FLOOR.
+
+    With 16-bit activations the huge mask constant wrecks the quantization range of the
+    attention-mask add, so every token after <|startoftext|> attends to garbage on HTP
+    (word-token cosine ~0.1 vs float). -1e4 still yields exp() == 0 in softmax.
+    """
+    import onnx
+    from onnx import numpy_helper
+    model = onnx.load(str(src_onnx))
+    patched = 0
+    for node in model.graph.node:
+        if node.op_type not in ("Constant", "ConstantOfShape"):
+            continue
+        for attr in node.attribute:
+            if attr.type != onnx.AttributeProto.TENSOR:
+                continue
+            arr = numpy_helper.to_array(attr.t)
+            if arr.dtype.kind == "f" and arr.size and arr.min() < CLIP_MASK_FLOOR:
+                arr = np.maximum(arr, CLIP_MASK_FLOOR).astype(arr.dtype)
+                attr.t.CopyFrom(numpy_helper.from_array(arr, attr.t.name))
+                patched += 1
+    for init in model.graph.initializer:
+        arr = numpy_helper.to_array(init)
+        if arr.dtype.kind == "f" and arr.size and arr.min() < CLIP_MASK_FLOOR:
+            init.CopyFrom(numpy_helper.from_array(np.maximum(arr, CLIP_MASK_FLOOR).astype(arr.dtype), init.name))
+            patched += 1
+    if patched == 0:
+        raise RuntimeError(f"No causal-mask constant below {CLIP_MASK_FLOOR} found in {src_onnx}")
+    onnx.save(model, str(dst_onnx))
+    print(f"[mask] Clamped {patched} causal-mask constant(s) to {CLIP_MASK_FLOOR}: {dst_onnx.name}")
+    return dst_onnx
+
+
 def convert_model(name, onnx_file, shape_args, calib_list, build_dir, bin_dir, lib_dir, qairt_root,
                   soc="sm8750", act_bw=16, weight_bw=8, force=False):
     print(f"\n=======================================================")
@@ -251,7 +289,8 @@ def main():
     calib_unet_dir = calib_root / "unet"
     calib_unet_dir.mkdir(parents=True, exist_ok=True)
     print("  -> Generating real text embeddings via text_encoder.onnx...")
-    te_sess = ort.InferenceSession(str(onnx_dir / "text_encoder.onnx"))
+    te_onnx = clamp_clip_causal_mask(onnx_dir / "text_encoder.onnx", build_dir / "text_encoder_masked.onnx")
+    te_sess = ort.InferenceSession(str(te_onnx))
     unet_lines = []
     unet_embs = []
     unet_lats = []
@@ -303,7 +342,7 @@ def main():
     )
 
     te_bin = convert_model(
-        "text_encoder", onnx_dir / "text_encoder.onnx",
+        "text_encoder", te_onnx,
         ["-s", "tokens", "1,77"],
         te_list, build_dir, bin_dir, lib_dir, qairt_root, soc=args.soc, force=args.force
     )
