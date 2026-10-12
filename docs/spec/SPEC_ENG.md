@@ -97,6 +97,11 @@ Workloads are governed by three hard scheduling tiers:
 ###### req-eng-04-3
 *   **Hardware / CPU Affinity ([`ENG-04.3`](#req-eng-04-3)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3) If the target NPU/GPU driver does not support hardware context switching, non-preemptible matrix workloads remain on GPU/NPU while streaming STT is pinned to high-efficiency CPU cores (ARM NEON).
 *   **Foreground Affinity & Swipe-Away (`ENG-04.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-3)):** Foreground spoke applications receive interactive priority. Tapping recent apps or swiping away demotes running tasks to batch background priority.
+###### req-eng-04-4
+*   **Client-Selectable Inference Lifecycle ([`ENG-04.4`](#req-eng-04-4)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04-4) Each request carries a lifecycle mode that the client picks through the client SDK (`:hub-client-sdk` / `BindXClient`).
+    *   **`STOP_WHEN_BACKGROUNDED` (default):** When the client app is swiped away or goes to the background, the daemon cancels its running and queued turns and frees the accelerator, which spares thermals and battery. The client gets a cancelled status, not a silent stall.
+    *   **`FINISH_IN_BACKGROUND`:** The client declares a long-running job that the user expects to finish without waiting in the app, such as a batch image or a long document summary. The turn keeps running after the app leaves the foreground, within OS limits. BindX never works around the OS app freezer, Doze, or background-execution limits; if the OS freezes or kills the process, the turn ends with a clear status that the client can retry. Battery and thermal throttling (`ENG-11`) still apply.
+    *   **SDK guidance:** The SDK documents how to choose. Use the default for interactive chat, voice, and anything the user watches. Use `FINISH_IN_BACKGROUND` only for jobs whose result is still wanted after the user leaves, and show the user that the job will continue. The SDK also explains that background turns run at `BATCH_BACKGROUND` priority (`ENG-04.1`) and may be slower or stopped by the OS.
 
 ---
 

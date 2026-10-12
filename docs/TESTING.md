@@ -423,6 +423,8 @@ adb logcat -d -s VadBargeIn:I | Select-String "TEST_VAD_BARGE_IN"
 
 ## 3. Automated Test Execution Commands (ADB Broadcasts)
 
+*   **Phone runs with the screen off (2026-10-12):** Run phone inference tests with the screen off or locked, so the run checks that the OS app freezer behaves as `ENG-04.4` and `ENG-15` expect. Do not keep BindX in the foreground just to get past the freezer. A broadcast from `adb shell` cannot start the BindX foreground service, so the frozen case is the one real backgrounded clients hit.
+
 Run these automated verification broadcasts via ADB to exercise native inference pipelines directly on physical hardware or emulators:
 
 ### 1. Test LiteRT GPU Acceleration (Adreno 830)
