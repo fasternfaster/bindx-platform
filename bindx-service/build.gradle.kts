@@ -94,6 +94,11 @@ android {
     }
 }
 
+// The QNN build of ONNX Runtime replaces the CPU-only artifact that dependencies pull in transitively.
+configurations.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
+}
+
 dependencies {
     implementation(libs.bindx.spec)
     implementation(libs.bindx.client)
@@ -122,8 +127,11 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
 
-    // ONNX Runtime Android Engine
-    implementation(libs.onnxruntime.android)
+    // ONNX Runtime Android Engine, QNN build (CPU plus the QNN execution provider for EPContext graphs).
+    // The QNN libraries come from jniLibs (QAIRT 2.50), not the AAR's qnn-runtime dependency.
+    implementation(libs.onnxruntime.android) {
+        exclude(group = "com.qualcomm.qti", module = "qnn-runtime")
+    }
 
     // Runtime Submodules & Engines
     implementation(project(":bindx-common"))

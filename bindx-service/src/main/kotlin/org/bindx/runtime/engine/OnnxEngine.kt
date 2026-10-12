@@ -16,6 +16,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Native pairing note: jniLibs libonnxruntime.so must export the same symbol version
  * that onnxruntime-android's libonnxruntime4j_jni.so needs (currently VERS_1.28.0).
  * Sherpa's prebuilt c-api is patched to the same VERS so STT and Piper share one ORT.
+ * Both come from the onnxruntime-android-qnn AAR (CPU plus the QNN execution provider used by
+ * [EpContextModel]); copy its jni/arm64-v8a/libonnxruntime.so into jniLibs when bumping the version.
  */
 class OnnxEngine(
     private val context: Context,

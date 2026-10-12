@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.engine.EpContextModel
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
@@ -33,6 +34,7 @@ internal class WorkerDiagnostics(
                 "WHISPER_BATCH_CHECK" -> whisperCheck(bundle)
                 "SHERPA_INIT_CHECK" -> sherpaCheck(bundle)
                 "WORKER_SELF_TERMINATE" -> selfTerminate()
+                "EPCONTEXT_CHECK" -> epContextCheck(bundle)
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
@@ -213,6 +215,54 @@ internal class WorkerDiagnostics(
                 "transcript='$finalTranscript'",
         )
         return JSONObject().put("ok", true).put("transcript", finalTranscript).toString()
+    }
+
+    /**
+     * Loads each EPContext graph in `dir` on the QNN HTP backend one at a time, checks its fixed
+     * 512 profile, runs it once on a fixed pseudo-random input, and logs load/run times and output stats.
+     */
+    private fun epContextCheck(args: Bundle): String {
+        val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
+        val graphs = listOf(
+            "vae_encoder_npu" to EpContextModel.SD15_VAE_ENCODER_512,
+            "unet" to EpContextModel.SD15_INPAINT_UNET_512,
+            "vae_decoder_npu" to EpContextModel.SD15_VAE_DECODER_512,
+        )
+        val out = JSONObject().put("dir", dir.absolutePath)
+        var ok = true
+        for ((sub, profile) in graphs) {
+            val t0 = System.nanoTime()
+            try {
+                EpContextModel.open(File(dir, sub), profile).use { model ->
+                    val loadMs = (System.nanoTime() - t0) / 1_000_000
+                    val rng = java.util.Random(42)
+                    val feeds = model.inputs.mapValues { (name, shape) ->
+                        val n = shape.fold(1L) { a, b -> a * b }.toInt()
+                        if (name == "timestep") floatArrayOf(500f) else FloatArray(n) { rng.nextGaussian().toFloat() * 0.5f }
+                    }
+                    model.run(feeds)
+                    val t1 = System.nanoTime()
+                    val result = model.run(feeds)
+                    val runMs = (System.nanoTime() - t1) / 1_000_000
+                    val stats = result.map { (k, v) ->
+                        val finite = v.all { it.isFinite() }
+                        val mean = v.average()
+                        val std = kotlin.math.sqrt(v.fold(0.0) { a, x -> a + (x - mean) * (x - mean) } / v.size)
+                        "$k n=${v.size} finite=$finite mean=${"%.4f".format(mean)} std=${"%.4f".format(std)}"
+                    }
+                    val shapes = model.inputs.entries.joinToString { "${it.key}${it.value.contentToString()}" }
+                    Log.i(tag, "TEST_EPCONTEXT_GRAPH graph=$sub profile=ok inputs=[$shapes] loadMs=$loadMs runMs=$runMs ${stats.joinToString()}")
+                    if (result.values.any { v -> v.any { !it.isFinite() } }) ok = false
+                    out.put(sub, JSONObject().put("loadMs", loadMs).put("runMs", runMs))
+                }
+            } catch (e: Exception) {
+                ok = false
+                Log.e(tag, "TEST_EPCONTEXT_FAILED graph=$sub: ${e.message}", e)
+                out.put(sub, JSONObject().put("error", e.message))
+            }
+        }
+        Log.i(tag, if (ok) "TEST_EPCONTEXT_SUCCESS" else "TEST_EPCONTEXT_FAILED")
+        return out.put("ok", ok).toString()
     }
 
     private fun failStt(message: String): String {

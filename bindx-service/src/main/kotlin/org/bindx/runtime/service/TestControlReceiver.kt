@@ -49,6 +49,7 @@ class TestControlReceiver : BroadcastReceiver() {
         const val ACTION_TEST_IPC_KILL_MID_TURN = "org.bindx.TEST_IPC_KILL_MID_TURN"
         const val ACTION_TEST_IPC_BG_CLEAN_DEATH = "org.bindx.TEST_IPC_BG_CLEAN_DEATH"
         const val ACTION_TEST_IPC_LOW_MEM_NOTIF = "org.bindx.TEST_IPC_LOW_MEM_NOTIF"
+        const val ACTION_TEST_EPCONTEXT = "org.bindx.runtime.ACTION_TEST_EPCONTEXT"
         const val ACTION_SET_GPU_MARGIN = "org.bindx.runtime.ACTION_SET_GPU_MARGIN"
         const val EXTRA_PACKAGE_NAME = "package_name"
         const val EXTRA_FOLDER_URI = "folder_uri"
@@ -169,6 +170,21 @@ class TestControlReceiver : BroadcastReceiver() {
                         worker.runDiagnostic("WORKER_SELF_TERMINATE", android.os.Bundle())
                     } catch (e: Exception) {
                         Log.i(TAG, "WORKER_SELF_TERMINATE_DISPATCHED: ${e.message}")
+                    }
+                }
+            }
+
+            ACTION_TEST_EPCONTEXT -> {
+                val pendingResult = goAsync()
+                scope.launch {
+                    try {
+                        val args = android.os.Bundle().apply { putString("dir", intent.getStringExtra("dir")) }
+                        val result = app.workerProcessManager.awaitWorker(app).runDiagnostic("EPCONTEXT_CHECK", args)
+                        Log.i(TAG, "TEST_EPCONTEXT_RESULT: $result")
+                    } catch (e: Exception) {
+                        Log.e(TAG, "TEST_EPCONTEXT_FAILED: ${e.message}", e)
+                    } finally {
+                        pendingResult.finish()
                     }
                 }
             }
