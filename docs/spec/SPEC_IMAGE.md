@@ -201,7 +201,7 @@ flowchart TD
 ###### req-eng-05-4-3
 Direct PyTorch execution via `torch.export` targeted to Qualcomm NPU backend, eliminating intermediate ONNX conversion steps. Scheduled after Phase 2 benchmarks are completed.
 
-### 4.4 Image Checkpoint Roster & Conditioning Roadmap ([`ENG-05.7`](#req-eng-05-7)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-7)
+### 4.4 Image Checkpoint Roster & Conditioning Roadmap ([`ENG-05.7`](#req-eng-05-7)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05-7)
 ###### req-eng-05-7
 Diffusion models exceed 1 GB and are excluded from the curated starter suite (`AST-03`). Detailed roadmap:
 ###### req-eng-05-7-1
@@ -211,12 +211,22 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite (`A
     *   **Realistic Vision v5.1 + LCM-LoRA (IMG-06):** 4–6 steps, photorealistic styling.
     *   **SDXL-Lightning (IMG-09):** 4 steps, 768/1024 resolution. Blocked on 2.5 GB ceiling (requires 3.8–4.2 GB flagship RAM exception).
 ###### req-eng-05-7-2
-*   **Phase 2 Checkpoints ([`ENG-05.7.2`](#req-eng-05-7-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-7-2)):**
+*   **Phase 2 Checkpoints ([`ENG-05.7.2`](#req-eng-05-7-2) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05-7-2)):**
     *   **SDXS-512-DreamShaper (IMG-15):** Pruned graph, 1 step, ~1.1 GB RSS, TAESD decoder.
     *   **SnapFusion / BK-SDM-v1.5 (IMG-16):** 8–20 steps, ~0.9–1.2 GB RSS.
     *   **Qualcomm AI Hub SD 1.5 (IMG-17):** HTP context binary, 20 steps (or 4 with LCM), ~1.6 GB RSS.
     *   **Qualcomm AI Hub SD 2.1 W8A16:** Device-specific HTP context binaries, metadata-driven graph and text-embedding compatibility (`ENG-05.1.1`); validate on Snapdragon 8 Elite for Galaxy.
     *   **W8A16 SD-Turbo (IMG-18):** Pruned NPU context binary, ~1.3 GB RSS.
+###### req-eng-05-7-5
+*   **SDXS-512-DreamShaper and DreamShaper-8 LCM on Hexagon ([`ENG-05.7.5`](#req-eng-05-7-5) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-7-5)):** 1-step SDXS and 4-step LCM context binaries on Hexagon v79. Sprint 12, 2026-10-12.
+###### req-eng-05-7-6
+*   **DreamShaper-8 CAST (IP-Adapter) on Hexagon ([`ENG-05.7.6`](#req-eng-05-7-6) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-6)):** `dreamshaper8-cast-npu-8elite`: image-prompt conditioning. Not built.
+###### req-eng-05-7-7
+*   **RealVisXL V5 Lightning on Hexagon ([`ENG-05.7.7`](#req-eng-05-7-7) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-7)):** SDXL, dual text encoders, 3.96 GB folder. Not built.
+###### req-eng-05-7-8
+*   **Animagine XL 3.1 Lightning on Hexagon ([`ENG-05.7.8`](#req-eng-05-7-8) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-8)):** SDXL, dual text encoders, 3.96 GB folder. Not built.
+###### req-eng-05-7-9
+*   **RealVis 5.1 Inpaint on Hexagon ([`ENG-05.7.9`](#req-eng-05-7-9) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-9)):** Inpaint UNet with a mask input. Not built.
 ###### req-eng-05-7-3
 *   **Phase 3 Checkpoints ([`ENG-05.7.3`](#req-eng-05-7-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-3)):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).
 ###### req-eng-05-3
