@@ -52,11 +52,14 @@ internal class ImageInferencePath(
         callback: PipedCallback,
         startTime: Long,
         tokenWriteEnd: ParcelFileDescriptor?,
+        selectionError: String? = null,
     ) {
         if (selectedModel == null) {
             closeQuietly(tokenWriteEnd)
             activeJobs.remove(request.requestId)
-            callback.onError(BindXError.ERROR_NOT_FOUND, "No text-to-image model found on device.")
+            val message = selectionError ?: "No text-to-image model found on device."
+            android.util.Log.w(tag, "TEXT_TO_IMAGE rejected: $message")
+            callback.onError(BindXError.ERROR_NOT_FOUND, message)
             return
         }
         if (tokenWriteEnd == null) {

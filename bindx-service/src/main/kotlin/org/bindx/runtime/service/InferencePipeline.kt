@@ -165,6 +165,11 @@ class InferencePipeline(
                 val request = effectiveRequest
                 app.lifecycleManager.onInferenceStarted()
 
+                val imageSelection = if (request.modality == Modality.TEXT_TO_IMAGE) {
+                    ImageModelSelection.select(availableModels, request.preferredModelId)
+                } else {
+                    null
+                }
                 val selectedModel = if (request.modality == Modality.TTS) {
                     // Prefer exact preferredModelId; never silently bind another voice's ONNX+map.
                     val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
@@ -174,12 +179,8 @@ class InferencePipeline(
                         ?: availableModels.find { it.modelId.contains("amy", ignoreCase = true) }
                         ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) }
                         ?: availableModels.firstOrNull()
-                } else if (request.modality == Modality.TEXT_TO_IMAGE) {
-                    val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
-                        ?.let { id -> availableModels.find { it.modelId == id && it.modality == Modality.TEXT_TO_IMAGE } }
-                    preferred
-                        ?: availableModels.find { it.modality == Modality.TEXT_TO_IMAGE && (it.modelId.contains("qnn", ignoreCase = true) || it.modelId == "stable_diffusion_v1_5" || it.fileUriString.contains("qnn", ignoreCase = true) || it.fileUriString.endsWith(".bin", ignoreCase = true)) }
-                        ?: availableModels.find { it.modality == Modality.TEXT_TO_IMAGE }
+                } else if (imageSelection != null) {
+                    imageSelection.model
                 } else if (request.modality == Modality.STT) {
                     // Batch Whisper must never load a multimodal TEXT_LLM (e.g. Gemma) that only
                     // advertises STT via modalitiesCsv — that yields "Failed to load Whisper model gemma…".
@@ -202,7 +203,7 @@ class InferencePipeline(
                 }
 
                 if (request.modality == Modality.TEXT_TO_IMAGE) {
-                    imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
+                    imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe, imageSelection?.error)
                     completedNormally = true
                     return@launch
                 }
