@@ -7,6 +7,7 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.engine.ClipTokenizer
 import org.bindx.runtime.engine.EpContextModel
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
@@ -227,18 +228,29 @@ internal class WorkerDiagnostics(
             "vae_encoder_npu" to EpContextModel.SD15_VAE_ENCODER_512,
             "unet" to EpContextModel.SD15_INPAINT_UNET_512,
             "vae_decoder_npu" to EpContextModel.SD15_VAE_DECODER_512,
+            "text_encoder_npu" to EpContextModel.CLIP_L_TEXT_ENCODER_77,
         )
+        val prompt = args.getString("prompt") ?: "a red sports car on a beach"
         val out = JSONObject().put("dir", dir.absolutePath)
         var ok = true
         for ((sub, profile) in graphs) {
             val t0 = System.nanoTime()
+            if (!File(dir, sub).isDirectory) {
+                Log.i(tag, "TEST_EPCONTEXT_GRAPH graph=$sub absent")
+                continue
+            }
             try {
                 EpContextModel.open(File(dir, sub), profile).use { model ->
                     val loadMs = (System.nanoTime() - t0) / 1_000_000
                     val rng = java.util.Random(42)
-                    val feeds = model.inputs.mapValues { (name, shape) ->
+                    val tokens = ClipTokenizer.encode(prompt)
+                    val feeds: Map<String, Any> = model.inputs.mapValues { (name, shape) ->
                         val n = shape.fold(1L) { a, b -> a * b }.toInt()
-                        if (name == "timestep") floatArrayOf(500f) else FloatArray(n) { rng.nextGaussian().toFloat() * 0.5f }
+                        when (name) {
+                            "timestep" -> floatArrayOf(500f)
+                            "tokens" -> tokens
+                            else -> FloatArray(n) { rng.nextGaussian().toFloat() * 0.5f }
+                        }
                     }
                     model.run(feeds)
                     val t1 = System.nanoTime()
@@ -253,6 +265,15 @@ internal class WorkerDiagnostics(
                     val shapes = model.inputs.entries.joinToString { "${it.key}${it.value.contentToString()}" }
                     Log.i(tag, "TEST_EPCONTEXT_GRAPH graph=$sub profile=ok inputs=[$shapes] loadMs=$loadMs runMs=$runMs ${stats.joinToString()}")
                     if (result.values.any { v -> v.any { !it.isFinite() } }) ok = false
+                    if ("tokens" in model.inputs) {
+                        val used = tokens.indexOfFirst { it == 49407 } + 1
+                        val emb = result.values.first()
+                        val outFile = File(context.getExternalFilesDir(null), "${sub}_out_f32.raw")
+                        val bb = java.nio.ByteBuffer.allocate(emb.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                        bb.asFloatBuffer().put(emb)
+                        outFile.writeBytes(bb.array())
+                        Log.i(tag, "TEST_EPCONTEXT_TOKENS graph=$sub prompt='$prompt' tokens=${tokens.take(used)} out=${outFile.absolutePath}")
+                    }
                     out.put(sub, JSONObject().put("loadMs", loadMs).put("runMs", runMs))
                 }
             } catch (e: Exception) {

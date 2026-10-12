@@ -107,6 +107,7 @@ add_library(
     bindx_qnn
     SHARED
     qnn/qnn_engine.cpp
+    qnn/clip_tokenizer_jni.cpp
 )
 
 target_include_directories(

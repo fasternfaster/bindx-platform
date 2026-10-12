@@ -178,7 +178,10 @@ class TestControlReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 scope.launch {
                     try {
-                        val args = android.os.Bundle().apply { putString("dir", intent.getStringExtra("dir")) }
+                        val args = android.os.Bundle().apply {
+                            putString("dir", intent.getStringExtra("dir"))
+                            putString("prompt", intent.getStringExtra("prompt"))
+                        }
                         val result = app.workerProcessManager.awaitWorker(app).runDiagnostic("EPCONTEXT_CHECK", args)
                         Log.i(TAG, "TEST_EPCONTEXT_RESULT: $result")
                     } catch (e: Exception) {
