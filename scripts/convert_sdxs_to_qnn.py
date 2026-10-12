@@ -79,19 +79,45 @@ def run_cmd(cmd, bin_dir, lib_dir, qairt_root, desc="Command"):
             print("Output summary:\n" + summary)
     return res
 
-def extract_encodings(dlc_path, bin_dir, lib_dir, qairt_root):
+DLC_ENCODING_RE = re.compile(
+    r"([^\s|][^|]*?) encoding : bitwidth (\d+), min ([-+\d.eE]+), max ([-+\d.eE]+), "
+    r"scale ([-+\d.eE]+), offset ([-+\d.eE]+)"
+)
+
+
+def parse_dlc_encodings(dlc_info_text):
+    """Tensor encodings from `qairt-dlc-info` text, keyed by tensor name.
+
+    Each one sits in the table's last column as
+    `<tensor> encoding : bitwidth 16, min -7.93, max 7.13, scale 0.000229883066, offset -34496.0`.
+    QNN offset is -zero_point.
+    """
+    encs = {}
+    for m in DLC_ENCODING_RE.finditer(dlc_info_text):
+        name = m.group(1).strip()
+        encs.setdefault(name, {
+            "scale": float(m.group(5)),
+            "zero_point": -int(round(float(m.group(6)))),
+            "bitwidth": int(m.group(2)),
+        })
+    return encs
+
+
+def extract_encodings(dlc_path, bin_dir, lib_dir, qairt_root, required):
+    """Encodings for the `required` tensors of a quantized DLC; raises when any is missing."""
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     env["PATH"] = f"{bin_dir};{lib_dir};" + env.get("PATH", "")
-    res = subprocess.run([sys.executable, str(bin_dir / "qairt-dlc-info"), "-i", str(dlc_path)], env=env, capture_output=True, text=True)
-    encs = {}
-    pattern = re.compile(r'\|\s*([a-zA-Z0-9_\-\.]+)\s*\|\s*([^\|]+)\|\s*([a-zA-Z0-9_]+)\s*\|\s*bitwidth\s+(\d+),\s*min\s+([\-\d\.]+),\s*max\s+([\-\d\.]+),\s*scale\s+([\-\d\.]+),\s*offset\s+([\-\d\.]+)')
-    for match in pattern.finditer(res.stdout):
-        tname = match.group(1).strip()
-        scale = float(match.group(7))
-        offset = int(float(match.group(8)))
-        encs[tname] = {"scale": scale, "zero_point": -offset}
-    return encs
+    env["PYTHONPATH"] = f"{qairt_root / 'lib' / 'python'};" + env.get("PYTHONPATH", "")
+    res = subprocess.run([sys.executable, str(bin_dir / "qairt-dlc-info"), "-i", str(dlc_path)],
+                         env=env, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"qairt-dlc-info failed for {dlc_path}: {(res.stderr or res.stdout).strip()[-400:]}")
+    encs = parse_dlc_encodings(res.stdout)
+    missing = [t for t in required if t not in encs]
+    if missing:
+        raise RuntimeError(f"{dlc_path.name}: no encoding for {missing} in qairt-dlc-info output")
+    return {t: {"scale": encs[t]["scale"], "zero_point": encs[t]["zero_point"]} for t in required}
 
 
 CLIP_MASK_FLOOR = -1.0e4
@@ -226,6 +252,8 @@ def main():
                         help="Keep intermediate qnn-build directory after successful deployment. (Default: False, cleans up).")
     parser.add_argument("--force", action="store_true", default=False,
                         help="Force re-quantization and context binary generation even if outputs already exist.")
+    parser.add_argument("--metadata-only", action="store_true", default=False,
+                        help="Only rewrite metadata.json from the quantized DLCs already in qnn-build.")
     parser.add_argument("--qairt-sdk", type=Path, default=None,
                         help="Path to Qualcomm QAIRT SDK root directory (defaults to $QAIRT_SDK_ROOT).")
     args = parser.parse_args()
@@ -235,6 +263,12 @@ def main():
     build_dir = repo_root / "qnn-build"
     soc_folder_name = "snapdragon_8_elite" if args.soc in ("sm8750", "snapdragon_8_elite") else args.soc
     final_model_dir = repo_root / "models" / f"sdxs_512-qnn_context_binary-w8a16-qualcomm_{soc_folder_name}"
+
+    if args.metadata_only:
+        qairt_root = resolve_qairt_root(args.qairt_sdk)
+        write_metadata(final_model_dir, build_dir, qairt_root / "bin" / "x86_64-windows-msvc",
+                       qairt_root / "lib" / "x86_64-windows-msvc", qairt_root)
+        return
 
     if not onnx_dir.exists():
         print(f"ERROR: ONNX export directory not found: {onnx_dir}", file=sys.stderr)
@@ -361,16 +395,30 @@ def main():
     shutil.copy(te_bin, final_model_dir / "text_encoder.bin")
     shutil.copy(unet_bin, final_model_dir / "unet.bin")
 
-    te_encs = extract_encodings(build_dir / "text_encoder_quant.dlc", bin_dir, lib_dir, qairt_root)
-    unet_encs = extract_encodings(build_dir / "unet_quant.dlc", bin_dir, lib_dir, qairt_root)
-    vae_encs = extract_encodings(build_dir / "vae_quant.dlc", bin_dir, lib_dir, qairt_root)
+    write_metadata(final_model_dir, build_dir, bin_dir, lib_dir, qairt_root)
 
-    te_out_quant = te_encs.get("text_embedding", {"scale": 0.000931931, "zero_point": 30087})
-    unet_lat_quant = unet_encs.get("latent", {"scale": 0.000128198, "zero_point": 30596})
-    unet_emb_quant = unet_encs.get("text_emb", {"scale": 0.000933051, "zero_point": 30128})
-    unet_out_quant = unet_encs.get("output_latent", {"scale": 0.000125909, "zero_point": 30693})
-    vae_lat_quant = vae_encs.get("latent", {"scale": 0.000229883, "zero_point": 34496})
-    vae_img_quant = vae_encs.get("image", {"scale": 0.000042584, "zero_point": 32604})
+    # Clean up intermediate build folder unless explicitly requested to keep
+    if not args.keep_build:
+        print(f"\nCleaning up intermediate build directory: {build_dir}...")
+        shutil.rmtree(build_dir, ignore_errors=True)
+        print("[OK] Intermediate build directory cleaned up successfully.")
+
+    print("\n[ALL STEPS COMPLETED SUCCESSFULLY!]")
+
+
+def write_metadata(final_model_dir, build_dir, bin_dir, lib_dir, qairt_root):
+    """Writes metadata.json with the I/O encodings read from the quantized DLCs."""
+    te_encs = extract_encodings(build_dir / "text_encoder_quant.dlc", bin_dir, lib_dir, qairt_root, ["text_embedding"])
+    unet_encs = extract_encodings(build_dir / "unet_quant.dlc", bin_dir, lib_dir, qairt_root,
+                                  ["latent", "text_emb", "output_latent"])
+    vae_encs = extract_encodings(build_dir / "vae_quant.dlc", bin_dir, lib_dir, qairt_root, ["latent", "image"])
+
+    te_out_quant = te_encs["text_embedding"]
+    unet_lat_quant = unet_encs["latent"]
+    unet_emb_quant = unet_encs["text_emb"]
+    unet_out_quant = unet_encs["output_latent"]
+    vae_lat_quant = vae_encs["latent"]
+    vae_img_quant = vae_encs["image"]
 
     metadata = {
         "model_id": "sdxs_512_dreamshaper",
@@ -446,14 +494,6 @@ def main():
     }
     (final_model_dir / "metadata.json").write_text(json.dumps(metadata, indent=4))
     print(f"Generated metadata.json in {final_model_dir}")
-
-    # Clean up intermediate build folder unless explicitly requested to keep
-    if not args.keep_build:
-        print(f"\nCleaning up intermediate build directory: {build_dir}...")
-        shutil.rmtree(build_dir, ignore_errors=True)
-        print("[OK] Intermediate build directory cleaned up successfully.")
-
-    print("\n[ALL STEPS COMPLETED SUCCESSFULLY!]")
 
 if __name__ == "__main__":
     main()
