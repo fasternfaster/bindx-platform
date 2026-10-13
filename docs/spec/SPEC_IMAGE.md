@@ -190,12 +190,12 @@ flowchart TD
 *   **Vulkan Bypass on Adreno 830 ([`INFRA-10`](#req-infra-10) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10)):** Native Vulkan backend is explicitly bypassed on Qualcomm Snapdragon 8 Elite / Adreno 830 due to proprietary driver shader compiler bugs. Native `libbindx_sd.so` build remains opt-in via `-Pbindx.buildSd=false` per `INFRA-10`.
 *   **Model Compatibility:** Executes standard unpruned Stable Diffusion 1.5, 2.1, and SDXL checkpoints. Rejects pruned graphs such as SDXS.
 
-### 4.2 Phase 2 Library: ORT-QNN EP on Hexagon HTP ([`ENG-05.4.1`](#req-eng-05-4-1), [`ENG-05.6`](#req-eng-05-6)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-1)
+### 4.2 Phase 2 Library: ORT-QNN EP on Hexagon HTP ([`ENG-05.4.1`](#req-eng-05-4-1), [`ENG-05.6`](#req-eng-05-6)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05-4-1)
 ###### req-eng-05-4-1
 ###### req-eng-05-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-6)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-6)
 *   **ONNX Runtime QNN Execution Provider:** Runs pruned W8A16 models on Qualcomm Hexagon NPU (IMG-11).
-*   **Fixed ONNX Graph Profiles (`ENG-05.6` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-6)):** Static profile calibrated for 512×512 resolution, batch size 1, sequence length 77. Compiled specifically for Hexagon v79 (`libQnnHtpV79Skel.so`). Compilations read local models without network permissions (`SEC-01`).
+*   **Fixed ONNX Graph Profiles (`ENG-05.6` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-6)):** Static profile calibrated for 512×512 resolution, batch size 1, sequence length 77. Compiled specifically for Hexagon v79 (`libQnnHtpV79Skel.so`). Compilations read local models without network permissions (`SEC-01`).
 
 ### 4.3 Phase 3 Library: ExecuTorch Qualcomm Backend ([`ENG-05.4.3`](#req-eng-05-4-3)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-3)
 ###### req-eng-05-4-3
@@ -226,16 +226,16 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite (`A
 ###### req-eng-05-7-8
 *   **Animagine XL 3.1 Lightning on Hexagon ([`ENG-05.7.8`](#req-eng-05-7-8) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-8)):** SDXL, dual text encoders, 3.96 GB folder. Not built.
 ###### req-eng-05-7-9
-*   **RealVis 5.1 Inpaint on Hexagon ([`ENG-05.7.9`](#req-eng-05-7-9) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-9)):** Inpaint UNet with a mask input. Not built.
+*   **RealVis 5.1 Inpaint on Hexagon ([`ENG-05.7.9`](#req-eng-05-7-9) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-7-9)):** Inpaint UNet with a mask input (`realvis51-inpaint-npu-8elite`), Sprint 13.
 ###### req-eng-05-7-3
 *   **Phase 3 Checkpoints ([`ENG-05.7.3`](#req-eng-05-7-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-3)):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).
 ###### req-eng-05-3
-*   **Conditioning & Image-to-Image ([`ENG-05.3`](#req-eng-05-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3), [`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3-1)):**
+*   **Conditioning & Image-to-Image ([`ENG-05.3`](#req-eng-05-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-3), [`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-3-1)):**
 ###### req-eng-05-7-4
 *   **LoRA Loading ([`ENG-05.7.4`](#req-eng-05-7-4) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4) / IMG-05):** Dynamic LoRA adapter merging on loaded SD graphs.
-*   **Image-to-Image (`ENG-05.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3) / IMG-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
+*   **Image-to-Image (`ENG-05.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-3) / IMG-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
 ###### req-eng-05-3-1
-*   **Inpainting ([`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3-1) / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
+*   **Inpainting ([`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-3-1) / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
 
 ---
 
