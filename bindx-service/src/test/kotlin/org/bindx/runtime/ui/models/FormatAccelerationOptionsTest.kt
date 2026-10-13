@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ENG-02.4.2: format -> allowed accelerators map + clamp. */
+/** ENG-16.2: format -> allowed accelerators map + clamp. */
 class FormatAccelerationOptionsTest {
     @Test
     fun `GGUF allows only AUTO and CPU_ONLY`() {

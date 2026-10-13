@@ -14,7 +14,7 @@ import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Paired VoIP capture and playback under [AudioManager.MODE_IN_COMMUNICATION] (SPOKE-04.1 / SPOKE-04.2).
+ * Paired VoIP capture and playback under [AudioManager.MODE_IN_COMMUNICATION] (VOICE-01 / VOICE-01.1).
  *
  * Encapsulates Android hardware HAL audio routing, USAGE_VOICE_COMMUNICATION focus,
  * paired AudioRecord and AudioTrack sharing an identical audioSessionId, and hardware AEC/NS.
@@ -96,7 +96,7 @@ class VoipSessionManager(
         val recBuf = minRec * 2
         val playBuf = minPlay * 2
 
-        // Record first — AEC binds to the capture session; Track must share that id (SPOKE-04.1).
+        // Record first — AEC binds to the capture session; Track must share that id (VOICE-01).
         val record =
             AudioRecord(
                 MediaRecorder.AudioSource.VOICE_COMMUNICATION,

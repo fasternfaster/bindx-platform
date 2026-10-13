@@ -76,7 +76,7 @@ CONFIG = {
         'prose_owner': {
             'Hardware Cascade Logic': 'ENG-02',
             'Snapdragon 8 Elite (SM8750 Baseline) Benchmark Matrix': 'ENG-02',
-            'Scheduling & Preemption Rules': 'ENG-04',
+            'Scheduling & Preemption Rules': 'RT-01',
             'Mid-Generation Streaming TTS Memory Budget Policy': 'ENG-07',
             'Audio Pipeline Runtime: On-Device Streaming STT': (MOVE, 'SPEC_STT.md', 'STT-02'),
             'Neural Speech Synthesis (TTS)': (MOVE, 'SPEC_TTS.md', 'TTS-03'),
@@ -84,13 +84,13 @@ CONFIG = {
             'Multimodal Vision Projectors & Omnimodal Execution': REFS,
         },
         # stacked anchor -> ID that gets the lines under the stack
-        'stack_owner': {'ENG-07.2.1': 'ENG-07.2'},
+        'stack_owner': {'TTS-03.2': 'ENG-07.2'},
         # titles from the spec text where no heading or label of the ID's own exists
         'titles': {
-            'ENG-01': 'Engine Decoupling',
+            'ENG-01': 'Inference Runtimes',
             'ENG-02': 'Hardware Acceleration Backends',
             'ENG-07.2': 'Dynamic Headroom Governor & Pre-Flight Queries',
-            'ENG-07.2.1': 'Additive Multi-Turn Residency',
+            'TTS-03.2': 'Additive Multi-Turn Residency',
         },
         # headings replaced on the canonical re-run (their words survive in the titles above)
         'retired': ['Zero-Copy GGUF Native `mmap` & llama.cpp',
@@ -973,6 +973,7 @@ NEW_GROUPS = {
     'SPEC_IMAGE.md': ('IMG', '### Domain: On-Device Image Generation (`IMG`)', 'TTS'),
     'SPEC_VISION.md': ('VIS', '### Domain: Vision Understanding (`VIS`)', 'IMG'),
     'SPEC_VOICE.md': ('VOICE', '### Domain: Full-Duplex Voice Session (`VOICE`)', 'VIS'),
+    'SPEC_RUNTIME.md': ('RT', '### Domain: Runtime Process & Scheduling (`RT`)', 'ENG'),
 }
 # rows written by the old registry rebuild; converted to normal rows
 LEGACY_NOTE = '**Legacy ID (no TRACE row), pending retirement.**'

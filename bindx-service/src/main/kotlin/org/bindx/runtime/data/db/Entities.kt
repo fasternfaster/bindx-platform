@@ -77,7 +77,7 @@ data class InferenceAuditLog(
     val timestamp: Long = System.currentTimeMillis(),
     /**
      * JSON bag of applied (resolved) inference settings for Inspector disclosure.
-     * Image turns: [AppliedImageGenSettings] (INSP-01.8). Null for non-image rows.
+     * Image turns: [AppliedImageGenSettings] (INSP-06). Null for non-image rows.
      */
     val appliedParamsJson: String? = null,
     /**

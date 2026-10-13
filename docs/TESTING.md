@@ -133,12 +133,12 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-ENG-015`** | Inference Worker Process | Daemon stays bound when worker dies; planned recycle suppression. | See [Detailed Specification](#tc-eng-015-inference-worker-process-lifecycle--crash-resilience) below. |
 
 #### TC-ENG-002: Hardware Acceleration Routing & Lifecycle
-* **Target Requirements:** `ENG-02`, `ENG-02.1`, `ENG-02.1.4`, `ENG-02.2`, `ENG-02.4`, `ENG-02.5`
+* **Target Requirements:** `ENG-02`, `ENG-01.3`, `ENG-01.3.4`, `ENG-02.2`, `ENG-16`, `IPC-01.9`
 * **Verification Objective:** Validate execution routing across Adreno OpenCL GPU and Hexagon NPU backends, ensuring client notification dispatch and affordance margin calibration.
 * **Execution & Assertions:**
   * **Backend Library Loading:** Execute test broadcasts for `PREFER_GPU` and `PREFER_NPU`; verify `libOpenCL.so` is loaded on Adreno and `libQnnHtp.so` on Hexagon.
-  * **Lifecycle Notifications (`ENG-02.5`):** The Spoke client UI follows `onStatusUpdate` lifecycle callbacks (see `TC-IPC-001` for the emulator status log).
-  * **GPU Memory Affordance Margin (`ENG-02.1.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
+  * **Lifecycle Notifications (`IPC-01.9`):** The Spoke client UI follows `onStatusUpdate` lifecycle callbacks (see `TC-IPC-001` for the emulator status log).
+  * **GPU Memory Affordance Margin (`ENG-01.3.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
 
 #### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
 * **Target Requirements:** `IMG-01`, `IMG-01.1.1`, `IMG-01.2.1`, `IMG-01.2.3`, `IMG-01.2.4`, `IPC-01.1.1`
@@ -197,7 +197,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * *Status:* Emulator lacks paired `mmproj`; physical device test open.
 
 #### TC-ENG-015: Inference Worker Process Lifecycle & Crash Resilience
-* **Target Requirements:** `ENG-15`, `ENG-15.1`, `ENG-15.2`, `ENG-15.3`, `ENG-15.4`, `ENG-15.5`, `ENG-15.6`, `ENG-15.7`
+* **Target Requirements:** `RT-04`, `RT-04.1`, `RT-04.2`, `RT-04.3`, `RT-04.4`, `RT-04.5`, `RT-04.6`, `RT-04.7`
 * **Verification Objective:** Daemon remains bound and functional when `:inference_worker` crashes; planned worker recycles suppress error 510; recovery rebind succeeds seamlessly.
 * **Automated Test Suites (JVM & SDK):**
   * **Worker Lifecycle:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.engine.WorkerProcessManagerTest` (`DISCONNECTED` to `READY` to death emits error 510; all registered listeners notified; `recycleWorker` sets `RECYCLING` state before `killProcess` and suppresses 510 emission).
@@ -206,9 +206,9 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **IPC Handoff:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.engine.TextInferencePathHandoffTest` validates Lane 2 write-end closure, 800 KB `largePromptPipe` handling, and Room database metrics from `onExecutionFinished`.
   * **SDK Client Resilience:** `:sdk:test --tests org.bindx.client.BindXClientTest.testWorkerCrashedFailsTurnAndKeepsDaemonConnection` verifies client retains `CONNECTED` status and active Binder stub.
   * **Runtime Purity:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.*` passed (158 tests, 0 failures), covering image, TTS, batch STT, Lane 4, and daemon purity handoffs. NPU/GPU failure recycle verified (161 runtime tests, 0 failures).
-* **Device check (`ENG-15.7`):** On a phone, confirm the daemon and worker stay up across Piper, Sherpa, QNN, and Whisper turns, and that daemon logs do not contain those engines' symbols.
+* **Device check (`RT-04.7`):** On a phone, confirm the daemon and worker stay up across Piper, Sherpa, QNN, and Whisper turns, and that daemon logs do not contain those engines' symbols.
 * **Emulator check:** `adb shell kill -9` and `run-as org.bindx.runtime kill -9` are denied on a production image. Broadcast `ACTION_TEST_WORKER_SELF_TERMINATE` on the first token. The worker exits, the daemon stays up, logcat shows `TEST_IPC_01_2_STATUS code=0` and `SPOKE_TURN_FAILED code=510 connection=CONNECTED`, and the Spoke error badge reads `Inference Error (510): Inference worker process died` without flipping the model pill to disconnected. Retry starts a new worker and finishes the answer. Native weights stay in `:inference_worker`.
-* **Future Scope (`ENG-15.6`, Not Implemented):**
+* **Future Scope (`RT-04.6`, Not Implemented):**
   * `sessionId` scopes an active multi-turn conversation within the calling app; sequential turns append to KV state.
   * Second conversation within the same app swaps snapshot.
   * Model unload flushes `session_kv/` directory before releasing native weights; resumes restore state when weight length and content hash match.
@@ -258,28 +258,28 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 
 #### TC-SPK-002: Context Anchor & Typography Verification
-* **Target Requirements:** `SPOKE-02.3`, `SPOKE-02.4`, `SPOKE-02.4.1`, `SPOKE-02.9`
+* **Target Requirements:** `SPOKE-11.2`, `SPOKE-11`, `SPOKE-11.1`, `SPOKE-02.9`
 * **Verification Objectives:** Automatic context compression trigger at > 70% window capacity; correct rendering of complex mathematical notations and markdown tables.
 * **Core Verification Procedure:**
   * Inject synthetic conversation history exceeding 70% of model context window.
   * Trigger compression; assert `Context Memory Anchor` reclaims 80%+ context space.
 * **Device check:** Superscripts such as `10^8` render. Tables, subscripts, braced superscripts, operator glyphs, and inline math nested in bold are covered by the unit tests below.
-* **Phone check (Lev 2026-10-08, `SPOKE-02.3`):** Compress lowered the context shown from 15% to 8%.
-* **Phone failure (Lev 2026-10-08, `SPOKE-02.4.1`):** That compress destroyed the chat.
-* **Code check (`SPOKE-02.4.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
-* **Phone check (`SPOKE-02.4.1`, Lev 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
-* **Anchor heading (`SPOKE-02.4.1`):** An expanded memory anchor hides a leading "Context Memory Anchor" line when the bubble header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
+* **Phone check (Lev 2026-10-08, `SPOKE-11.2`):** Compress lowered the context shown from 15% to 8%.
+* **Phone failure (Lev 2026-10-08, `SPOKE-11.1`):** That compress destroyed the chat.
+* **Code check (`SPOKE-11.1`):** `ConversationTreeCompressTest` keeps one root, leaves the earlier turns above the anchor, moves a trailing user turn under the anchor with the same id, omits pre-anchor history from the prompt, and folds an older anchor root back onto the previous thread. The gauge counts from the last anchor.
+* **Phone check (`SPOKE-11.1`, Lev 2026-10-08):** Passed. One thread, the anchor collapsed to a faint "Context compressed" row, and scrolling up showed the last turn. The gauge still dropped.
+* **Anchor heading (`SPOKE-11.1`):** An expanded memory anchor hides a leading "Context Memory Anchor" line when the bubble header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
 * **Remediation:**
   * Table parsing and rendering, math-only subscripts, braced superscript unwrapping, operator glyph coverage, and nested math parsing were fully resolved.
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
 
 #### TC-SPK-003: Inspector Audit, Collapsible UI & Image Disclosure
-* **Target Requirements:** `INSP-01.2.4`, `INSP-01.2.5`, `INSP-01.2.6`, `INSP-01.3.1`, `INSP-01.3.2`, `INSP-01.8`, `INSP-01.9`
+* **Target Requirements:** `INSP-01.2.4`, `INSP-01.2.5`, `INSP-01.2.6`, `INSP-04.1`, `INSP-04.2`, `INSP-06`, `INSP-06.1`
 * **Verification Objectives:** Speak controls bound to the typed `audioUri` audit column and persistently visible; full disclosure of image generation hyperparameters; collapsible token statistics; raw unformatted token view.
 * **Typed Audio Replay:**
   * Run a TTS turn and an STT turn with Keep user voice ON; verify the Inspector replays both from `audioUri`, details list the `file://` URI and byte size, and `responseText`/`promptText` contain no `[WAV Audio`.
   * Delete the WAV under `tts_audio/` or `stt_audio/`; verify the speak bar shows "Audio expired" and does not fall back to another file.
-* **Image Generation Disclosure (`INSP-01.8`, `INSP-01.9`):**
+* **Image Generation Disclosure (`INSP-06`, `INSP-06.1`):**
   * Following a `TEXT_TO_IMAGE` turn, Inspector Level 3 image panel provides a details chevron displaying applied Steps, CFG scale, Seed, Negative prompt, Inspect all steps, and Size (512x512).
   * Spoke Chat image panel renders the matching disclosure chevron.
   * User-uploaded Camera/Gallery images display Source/Folder.
@@ -287,17 +287,17 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inspector must record every Hub run without deduplicating follow-up turns.
   * *Automated Suites:* `AppliedImageGenSettingsTest`, `ImagePanelDetailsTest`.
 * **Device check:** Metric chevrons, character-count badges, and the two-row performance line do not clip. Media specs under an image icon wrap. The token row has a `<> Fmt` / `<> Raw` toggle, and block markdown renders headers, tables, and code.
-* **Live timer (`INSP-01.3.2`):** The in-bubble line uses the same subtle `Load:` / `Gen:` style as the finished metrics. `Load:` counts only after a load phase and is omitted when the model was already resident. When generation starts, a shown load time freezes and `Gen:` runs beside it until the turn finishes. Once tokens stream, the line shows this turn's tokens per second (tokens sent so far divided by generating time so far). Numbers move at most ten times a second. While the turn is generating, including a regenerate, the finished metrics line stays hidden. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
+* **Live timer (`INSP-04.2`):** The in-bubble line uses the same subtle `Load:` / `Gen:` style as the finished metrics. `Load:` counts only after a load phase and is omitted when the model was already resident. When generation starts, a shown load time freezes and `Gen:` runs beside it until the turn finishes. Once tokens stream, the line shows this turn's tokens per second (tokens sent so far divided by generating time so far). Numbers move at most ten times a second. While the turn is generating, including a regenerate, the finished metrics line stays hidden. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
 
 #### TC-SPK-004: Voice Hardware AEC Barge-In & Piper TTS Synthesis
-* **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.8`, `SPOKE-04.9`
+* **Target Requirements:** `VOICE-01`, `VOICE-04`, `TTS-03.8`, `TTS-03.6`, `VOICE-04.1`
 * **Verification Objectives:** Full-duplex voice interaction with hardware Acoustic Echo Cancellation (AEC); letter-by-letter acronym reading; multilingual script fallback; natural speech pacing; immediate playback cancellation on regenerate.
 * **AEC Hardware-in-the-Loop Assertions:**
   * **Emulator:** Verify session pairing (`MODE_IN_COMMUNICATION`, shared `audioSessionId`), `AudioTrack` PCM streaming, and graceful AEC fallback.
   * **Physical Device (Mandatory Gate):** Play 80dB TTS output through speaker via `AudioTrack` while microphone is actively recording with hardware AEC. Assert recorded speaker echo drops $\ge 15\text{ dB}$, active TTS playback terminates immediately upon user speech, and state switches to listening without feedback squeal.
 * **Device check:** Acronyms such as `QFT`, `AEC`, `LLM`, `TTS`, and `STT` are spelled letter by letter. An expanded thinking bubble reads the reasoning, then the answer. Cyrillic sentences use platform `TextToSpeech` and do not overlap Piper.
-* **Live TTS volume controls (`SPOKE-04.1`):** On the phone, start TTS during Live Voice and press volume up/down. Expected: the call-volume UI appears and playback loudness changes in both directions. Lev verified (2026-10-09).
-* **Finished thinking (`SPOKE-04.6`):** After thinking finishes and the answer starts, the block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it. Read-aloud includes thinking only while that block is expanded. A leading "Thinking Process" line is hidden when the header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
+* **Live TTS volume controls (`VOICE-01`):** On the phone, start TTS during Live Voice and press volume up/down. Expected: the call-volume UI appears and playback loudness changes in both directions. Lev verified (2026-10-09).
+* **Finished thinking (`TTS-03.8`):** After thinking finishes and the answer starts, the block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it. Read-aloud includes thinking only while that block is expanded. A leading "Thinking Process" line is hidden when the header already says that. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.ThinkingDisclosureTest`. Phone check is still open.
 * **Speech normalization:**
   * `EnglishG2P` splits compounds such as "spacetime" into "space-time". `SpeechTextSanitizer` expands scientific notation. `TtsPlayback` pauses 300ms between sentence chunks. Covered by `EnglishG2PTest`, `SpeechTextSanitizerTest`, and `TtsPlaybackTest`.
   * Mixed Latin and Cyrillic sentences keep both scripts, split at the script boundary, and pause 300ms between sentences.
@@ -310,8 +310,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     6. `SpokeParkingChrome` resolves `ModelChromeStatus.IDLE` on `TtsPlaybackState.PAUSED` to halt generating animation ring.
     7. `ChatMessageItem` deduplicates "Thinking Process" headings.
     *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
-  * **Active TTS cancellation (`SPOKE-04.9`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
-  * **Phone read-aloud (`TTS-03.6`, `SPOKE-04.8`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
+  * **Active TTS cancellation (`VOICE-04.1`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
+  * **Phone read-aloud (`TTS-03.6`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
     ```
     Sample Phone Number: (555) 123-4567
     Sample IP Address: 192.168.1.1
@@ -365,7 +365,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 
 The following procedures verify physical microphone, acoustic echo cancellation, and voice capture harnesses directly on hardware:
 
-#### TC-SPOKE-004: VoIP AEC Echo Isolation (`SPOKE-04.1`, `SPOKE-04.2`)
+#### TC-SPOKE-004: VoIP AEC Echo Isolation (`VOICE-01`, `VOICE-01.1`)
 * **Emulator Verification:** Confirm logcat emits `TEST_VOIP_SESSION_OPEN` with matching `sessionId` and graceful `aecAvailable=false` fallback.
 * **Physical Device Verification:**
   ```powershell
@@ -423,7 +423,7 @@ adb logcat -d -s VadBargeIn:I | Select-String "TEST_VAD_BARGE_IN"
 
 ## 3. Automated Test Execution Commands (ADB Broadcasts)
 
-*   **Phone runs with the screen off (2026-10-12):** Run phone inference tests with the screen off or locked, so the run checks that the OS app freezer behaves as `ENG-04.4` and `ENG-15` expect. Do not keep BindX in the foreground just to get past the freezer. A broadcast from `adb shell` cannot start the BindX foreground service, so the frozen case is the one real backgrounded clients hit.
+*   **Phone runs with the screen off (2026-10-12):** Run phone inference tests with the screen off or locked, so the run checks that the OS app freezer behaves as `RT-01.4` and `RT-04` expect. Do not keep BindX in the foreground just to get past the freezer. A broadcast from `adb shell` cannot start the BindX foreground service, so the frozen case is the one real backgrounded clients hit.
 
 Run these automated verification broadcasts via ADB to exercise native inference pipelines directly on physical hardware or emulators:
 

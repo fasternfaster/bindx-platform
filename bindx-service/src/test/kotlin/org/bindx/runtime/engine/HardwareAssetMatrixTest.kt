@@ -133,7 +133,7 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testLiteRtLlmChosenCpuOnlyIsNotFallback() {
-        // ENG-02.4.1: user selected CPU_ONLY — label chosen path, not Fallback.
+        // ENG-16.1: user selected CPU_ONLY — label chosen path, not Fallback.
         val report =
             HardwareAssetMatrix.evaluate(
                 modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B-it.litertlm",

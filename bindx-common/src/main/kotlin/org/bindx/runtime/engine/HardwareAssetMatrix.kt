@@ -88,7 +88,7 @@ object HardwareAssetMatrix {
         val isExplicitCpu =
             activeBackend?.equals("CPU", ignoreCase = true) == true ||
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
-        // ENG-02.4.1: intentional CPU_ONLY is chosen path, not cascade Fallback.
+        // ENG-16.1: intentional CPU_ONLY is chosen path, not cascade Fallback.
         val cpuChosen = preference == AccelerationPreference.CPU_ONLY
 
         val tier =

@@ -4,7 +4,7 @@
 
 BindX provides fully offline, on-device image diffusion executing on mobile hardware acceleration (Qualcomm Snapdragon Hexagon NPU via QNN or OpenCL/GPU fallback), producing high-fidelity images without cloud connectivity or data egress[cite: [2](#cite-2), [3](#cite-3)].
 
-Operating as an auxiliary generative modality within `:inference_worker` ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7)), image diffusion is isolated from the main daemon process, ensuring that driver panics, memory pressure, or shader compile faults never destabilize core platform services.
+Operating as an auxiliary generative modality within `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)), image diffusion is isolated from the main daemon process, ensuring that driver panics, memory pressure, or shader compile faults never destabilize core platform services.
 
 ```mermaid
 flowchart TD
@@ -92,7 +92,7 @@ Image diffusion runs on device on the Hexagon NPU via QNN: engine architecture, 
 **Summary:** Progressive Generation Token Feedback & Base64 URIs
 *   **Typed Final-Image Delivery:** The final image is a file, not Lane 2 bytes. The daemon calls `IInferenceCallback.onImageGenerated(GeneratedImage)` once, before `onComplete(stats)`. `GeneratedImage` carries `filePath` (Hub-side absolute path), `mimeType` (`image/png`), `width`, `height`, `byteSize`, `appliedParams` (`ImageGenerationParams` the engine actually ran with), and `imageFd` (read-only `ParcelFileDescriptor` of the same file so another app can copy it without storage access; the receiver closes it). SDK: `InferenceEvent.ImageReady`. Lane 2 is opened and closed (POSIX EOF) with zero bytes for image turns.
 *   **Persistent Storage:** Lossless output PNG is written to Hub external app files under `generated_images/img_<timestamp>.png` (~420 KB per 512×512 image). A failed write fails the turn (`ERROR_INTERNAL`). Spoke Chat copies the PNG from `imageFd` into its own `filesDir/generated_images/` and stores `![prompt](file:///…)` plus `MessageNode.imageSettingsJson`; no data URI, no `<!--bindx:image-settings-->` marker.
-*   **Modality Lifecycle Handoff:** Modality `TEXT_TO_IMAGE` is brokered by the daemon to `:inference_worker`, which instantiates `QnnEngine`. The call reports `onRoutingDecided`, invokes dynamic memory checks, runs the text encoder, UNet denoising loop, and VAE decoder, and completes with an authoritative Room audit log entry ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7)).
+*   **Modality Lifecycle Handoff:** Modality `TEXT_TO_IMAGE` is brokered by the daemon to `:inference_worker`, which instantiates `QnnEngine`. The call reports `onRoutingDecided`, invokes dynamic memory checks, runs the text encoder, UNet denoising loop, and VAE decoder, and completes with an authoritative Room audit log entry ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)).
 
 #### IMG-01.2.1 Progressive Step Previews & Denoising Progress
 ###### req-img-01-2-1
@@ -425,10 +425,10 @@ A visual bottom sheet accessible from the composer attachment menu allows users 
 *   **Preview Card Specs:** Chat bubbles display formatted specifications: dimensions, size (`%d×%d PNG • %d KB`), and generation duration (`⏱️ %.1fs`).
 *   **Fullscreen Viewer:** Tapping the preview opens a dark-theme fullscreen dialog supporting pinch-to-zoom, pan, direct save to device gallery (`Pictures/BindX` via MediaStore), and clipboard copy.
 
-##### Inspector Parameter Disclosure & Image Details Chevron ([`INSP-01.8`](SPEC_INSPECTOR.md#req-insp-01-8), [`INSP-01.9`](SPEC_INSPECTOR.md#req-insp-01-9))
+##### Inspector Parameter Disclosure & Image Details Chevron ([`INSP-06`](SPEC_INSPECTOR.md#req-insp-06), [`INSP-06.1`](SPEC_INSPECTOR.md#req-insp-06-1))
 
-*   **Applied Diffusion Settings Disclosure ([`INSP-01.8`](SPEC_INSPECTOR.md#req-insp-01-8)):** For `TEXT_TO_IMAGE` turns, the Conversation Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (512×512), reflecting post-Hub governance values.
-*   **Image Panel Details Chevron ([`INSP-01.9`](SPEC_INSPECTOR.md#req-insp-01-9)):** Generated image cards in Spoke Chat and Inspector expose a collapsible details chevron displaying applied diffusion parameters without cluttering primary chat bubbles.
+*   **Applied Diffusion Settings Disclosure ([`INSP-06`](SPEC_INSPECTOR.md#req-insp-06)):** For `TEXT_TO_IMAGE` turns, the Conversation Inspector displays the applied (resolved) parameter bag: steps, CFG scale, seed, negative prompt, `inspectAllSteps`, and resolution (512×512), reflecting post-Hub governance values.
+*   **Image Panel Details Chevron ([`INSP-06.1`](SPEC_INSPECTOR.md#req-insp-06-1)):** Generated image cards in Spoke Chat and Inspector expose a collapsible details chevron displaying applied diffusion parameters without cluttering primary chat bubbles.
 
 ### IMG-02.8 System Navigation Insets
 ###### req-img-02-8
@@ -467,22 +467,11 @@ Inbound token pipe drain asserts completion tokens against actual written `0x01`
 
 ---
 
-## INFRA-10 Vulkan Bypass on Adreno 830
-###### req-infra-10
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** Manual
-**Notes:** Default `bindx.buildSd=false` skips sd-jni Vulkan + nested KleidiAI (Windows MAX_PATH). Re-enable later via `bindx.buildSd=true`. **Also:** Vulkan path bypassed on Adreno 830 for proprietary driver compiler bugs (prefer OpenCL/QNN). Related: INFRA-05 when SD returns.
-**Summary:** Pause Vulkan stable-diffusion.cpp / libbindx_sd native build
-*   **Vulkan Bypass on Adreno 830 ([`INFRA-10`](#req-infra-10)):** Native Vulkan backend is explicitly bypassed on Qualcomm Snapdragon 8 Elite / Adreno 830 due to proprietary driver shader compiler bugs. Native `libbindx_sd.so` build remains opt-in via `-Pbindx.buildSd=false` per [`INFRA-10`](#req-infra-10).
-*   **Model Compatibility:** Executes standard unpruned Stable Diffusion 1.5, 2.1, and SDXL checkpoints. Rejects pruned graphs such as SDXS.
-
----
-
 ## Cross-Domain References
 
 ### Additive Memory Residency & Stage Unload Discipline ([`ENG-07.1`](SPEC_ENG.md#req-eng-07-1), [`ENG-07.2`](SPEC_ENG.md#req-eng-07-2))
 
-*Moved to [`SPEC_ENG.md`](SPEC_ENG.md) §4: [`ENG-07.1`](SPEC_ENG.md#req-eng-07-1) (2.5 GB ceiling), [`ENG-07.2`](SPEC_ENG.md#req-eng-07-2) and [`ENG-07.2.1`](SPEC_ENG.md#req-eng-07-2-1) (headroom governor and pre-flight queries).*
+*Moved to [`SPEC_ENG.md`](SPEC_ENG.md) §4: [`ENG-07.1`](SPEC_ENG.md#req-eng-07-1) (2.5 GB ceiling), [`ENG-07.2`](SPEC_ENG.md#req-eng-07-2) and [`TTS-03.2`](SPEC_TTS.md#req-tts-03-2) (headroom governor and pre-flight queries).*
 
 ---
 

@@ -59,7 +59,7 @@ private val ALL_ACCEL_PREFERENCES: Set<AccelerationPreference> =
     ACCEL_OPTIONS.map { it.preference }.toSet()
 
 /**
- * ENG-02.4.2: accelerators the active format/runtime can actually select.
+ * ENG-16.2: accelerators the active format/runtime can actually select.
  * GGUF / llama.cpp is CPU-only -> AUTO + CPU_ONLY.
  * LiteRT (and other formats) keep the full card set.
  */
@@ -90,7 +90,7 @@ internal fun unavailableAccelerationReason(
     }
 }
 
-/** Hardware acceleration radio cards, gated by model format (ENG-02.4.2). */
+/** Hardware acceleration radio cards, gated by model format (ENG-16.2). */
 @Composable
 internal fun ModelAccelerationCards(
     selected: AccelerationPreference,

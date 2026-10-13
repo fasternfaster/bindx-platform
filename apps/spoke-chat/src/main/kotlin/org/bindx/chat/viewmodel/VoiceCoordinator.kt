@@ -306,7 +306,7 @@ fun toggleVoiceListening(
         workingHint = ""
     }
 
-    /** Immediately halt active TTS playback and cancel pending audio chunks (SPOKE-04.9). */
+    /** Immediately halt active TTS playback and cancel pending audio chunks (VOICE-04.1). */
     fun stopPlayback() {
         audioAssistant?.stopPlayback()
     }

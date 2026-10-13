@@ -50,7 +50,7 @@ fun ChatTopAppBar(
                 horizontalArrangement = Arrangement.Center,
             ) {
                 // Model pill = name + dropdown only (shield slot reserved for future cloud escalate).
-                // ENG-02.8 parking strip sits in actions, between this picker and the speedometer.
+                // SPOKE-07.1 parking strip sits in actions, between this picker and the speedometer.
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = Color(0xFF212121),
@@ -148,7 +148,7 @@ fun ChatTopAppBar(
             }
         },
         actions = {
-            // ENG-02.8: parking strip RIGHT of model picker, LEFT of context speedometer.
+            // SPOKE-07.1: parking strip RIGHT of model picker, LEFT of context speedometer.
             if (parkingSlots.isNotEmpty()) {
                 ModelStatusParkingStrip(
                     slots = parkingSlots,

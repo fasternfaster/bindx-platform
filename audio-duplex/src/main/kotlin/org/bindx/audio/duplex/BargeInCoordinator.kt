@@ -21,7 +21,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 
 /**
- * Client-side full-duplex VoIP barge-in coordinator using post-AEC Silero VAD (SPOKE-04.3 / SPOKE-06.1).
+ * Client-side full-duplex VoIP barge-in coordinator using post-AEC Silero VAD (VOICE-03 / VOICE-06.1).
  *
  * Runs Silero VAD during TTS playback on the post-AEC VoIP capture stream, enforces transient
  * suppression on onset (150-250ms), asserts sustained speech energy (200-300ms), and flushes
@@ -99,7 +99,7 @@ open class BargeInCoordinator(
     }
 
     /**
-     * Silero VAD on VoIP post-AEC PCM while TTS plays (SPOKE-04.3 / SPOKE-06.1).
+     * Silero VAD on VoIP post-AEC PCM while TTS plays (VOICE-03 / VOICE-06.1).
      * Shares VoipSessionManager mic drain via onPcmCaptured.
      */
     fun startBargeInMonitor() {

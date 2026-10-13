@@ -3,7 +3,8 @@
 
   python scripts/restructure_ids.py <step> [--dry-run]
 
-Map rows: step, kind (rename | merge), old_id, new_id, note. All rows of one
+Map rows: step, kind (rename | merge | move), old_id, new_id, note[, target_file].
+All rows of one
 step are applied together:
 
   merge   OLD's anchor, heading and status lines go; its body is appended to
@@ -12,6 +13,13 @@ step are applied together:
           " / ", Tests and Cites are unioned; the status is the lower of the
           two (flagged when they differ). OLD's children must be mapped too.
   rename  OLD becomes NEW (heading and anchor follow).
+  move    OLD stays OLD (new_id == old_id) but its section goes to target_file.
+
+A renamed or moved ID whose home file (target_file, else the file of NEW's
+prefix in realign_spec_ids.PREFIX_FOR_FILE) is not the file holding its
+anchor has its section cut out and appended after the last requirement
+section of the home file (a SPEC_MAIN registry row becomes a full section).
+reorder_spec.py then puts it in tree order.
 
 Then every reference is renamed in all tracked text files of bindx-platform,
 bindx-plan and bindx-open (ID token, req- anchor, underscore log tag such as
@@ -58,8 +66,15 @@ def validate(rows, entries):
     olds = {r['old_id'] for r in rows}
     seen = {}
     for r in rows:
-        if r['kind'] not in ('rename', 'merge'):
+        if r['kind'] not in ('rename', 'merge', 'move'):
             raise Fail(f'bad kind {r["kind"]}')
+        if r['kind'] == 'move':
+            if r['new_id'] != r['old_id'] or not (r.get('target_file') or '').strip():
+                raise Fail(f'move {r["old_id"]} needs new_id == old_id and a target_file')
+            continue
+        t = home_of(r)
+        if t and not os.path.exists(os.path.join(G.SPEC_DIR, t)):
+            raise Fail(f'{r["new_id"]}: home file {t} does not exist')
         if r['old_id'] not in ids:
             raise Fail(f'{r["old_id"]} is not a SPEC ID')
         new = r['new_id']
@@ -72,10 +87,93 @@ def validate(rows, entries):
             if new in seen:
                 raise Fail(f'{new} is the target of {seen[new]} and {r["old_id"]}')
             seen[new] = r['old_id']
+    olds = {r['old_id'] for r in rows if r['kind'] != 'move'}
     for o in olds:  # every descendant of a moved ID is mapped
         for i in ids:
             if i.startswith(o + '.') and i not in olds:
                 raise Fail(f'{i} (child of {o}) is unmapped')
+
+
+def home_of(r):
+    t = (r.get('target_file') or '').strip()
+    if t:
+        return t
+    pre = r['new_id'].rsplit('-', 1)[0]
+    for f, p in R.PREFIX_FOR_FILE.items():
+        if p == pre and f.startswith('SPEC_'):
+            return f
+    return None
+
+
+def registry_section(lines, a, rid, title):
+    """Cut a SPEC_MAIN registry row (anchor at a) and return it as a section."""
+    row = lines[a + 1]
+    e = a + 2
+    while e < len(lines) and lines[e].startswith('    ') and lines[e].strip():
+        e += 1
+    m = re.match(r'^\*\s+\[`' + re.escape(rid) + r'`\]\([^)]*\)\s+(\[!\[\]\([^)]*\)\]\([^)]*\)(?: !\[\]\([^)]*\))?):\s*(.*)$', row)
+    if not m:
+        raise Fail(f'cannot parse registry row of {rid}: {row[:80]}')
+    desc = m.group(2).replace('](#cite-', '](../TRACE.md#cite-')
+    flds = [l[4:] for l in lines[a + 2:e]]
+    summ = [l for l in flds if l.startswith('**Summary:**')]
+    flds = [l for l in flds if not l.startswith('**Summary:**')]
+    sec = [f'## {rid} {title}', lines[a], m.group(1)] + flds + [desc] + summ
+    del lines[a:e]
+    return sec
+
+
+def move_sections(rows, titles, log):
+    movers = [r for r in rows if r['kind'] in ('rename', 'move')]
+    movers.sort(key=lambda r: r['new_id'].count('.'))
+    cache = {}
+
+    def load(f):
+        if f not in cache:
+            p = os.path.join(G.SPEC_DIR, f)
+            L, nl, bom = G.read(p)
+            cache[f] = {'path': p, 'lines': L, 'nl': nl, 'bom': bom}
+        return cache[f]
+    specs = sorted(f for f in os.listdir(G.SPEC_DIR) if f.startswith('SPEC_') and f.endswith('.md') and f != 'SPEC_GAP.md')
+    for r in movers:
+        rid, home = r['new_id'], home_of(r)
+        anchor = '###### ' + G.anchor_of(rid)
+        src = next((f for f in specs if anchor in load(f)['lines']), None)
+        if src is None:
+            raise Fail(f'{rid}: anchor not found after rename')
+        if home is None or src == home:
+            continue
+        sl = load(src)['lines']
+        a = sl.index(anchor)
+        if src == 'SPEC_MAIN.md' and a + 1 < len(sl) and sl[a + 1].startswith('*'):
+            sec = registry_section(sl, a, rid, titles[r['old_id']])
+        else:
+            s0, _, _, b = block(sl, rid)
+            sec = sl[s0:b]
+            del sl[s0:b]
+        tl = load(home)['lines']
+        last = None
+        for i, l in enumerate(tl):
+            am = G.ANCHOR_RE.match(l)
+            if am:
+                last = i
+        if last is None:
+            while tl and not tl[-1].strip():
+                tl.pop()
+            tl += [''] + sec + ['']
+        else:
+            b = block(tl, id_of(tl, last))[3]
+            tl[b:b] = [''] + sec
+        log['moved'].append((rid, src, home, len(sec)))
+    for f in cache.values():
+        G.write_in_place(f['path'], f['lines'], f['nl'], f['bom'])
+
+
+def id_of(lines, a):
+    h = G.HEAD_RE.match(lines[a - 1])
+    if h:
+        return h.group(1)
+    raise Fail(f'no heading above {lines[a]}')
 
 
 def block(lines, rid):
@@ -199,7 +297,7 @@ def main():
     entries = G.spec_entries()
     validate(rows, entries)
     ids = {e['id']: e for e in entries}
-    log = {'conflicts': [], 'deduped': [], 'merged': [], 'collapsed': [], 'registry_rows_dropped': [], 'links_retargeted': []}
+    log = {'moved': [], 'conflicts': [], 'deduped': [], 'merged': [], 'collapsed': [], 'registry_rows_dropped': [], 'links_retargeted': []}
     files = {}
     for e in entries:
         if e['file'] not in files:
@@ -215,7 +313,9 @@ def main():
         merge(files, ids[r['old_id']], ids[r['new_id']], log)
     # registry rows of merged IDs would duplicate their survivor's row: drop them (logged)
     ml = files['SPEC_MAIN.md']['lines']
-    merged_ids = {r['old_id'] for r in rows if r['kind'] == 'merge'}
+    # (also rows of top-level IDs renamed to a child: the registry lists top-level IDs only)
+    merged_ids = {r['old_id'] for r in rows if r['kind'] == 'merge' or (
+        r['kind'] == 'rename' and '.' not in r['old_id'] and '.' in r['new_id'])}
     for i in range(len(ml) - 1, -1, -1):
         mm = re.match(r'^\*\s+\[`(' + G.ID + r')`\]', ml[i])
         if mm and mm.group(1) in merged_ids:
@@ -225,7 +325,7 @@ def main():
         if not dry:
             G.write_in_place(f['path'], f['lines'], f['nl'], f['bom'])
     # renames everywhere (merged IDs rename to their survivor); two phases via temp tokens
-    pairs = [(r['old_id'], r['new_id']) for r in rows]
+    pairs = [(r['old_id'], r['new_id']) for r in rows if r['kind'] != 'move']
     counts = {}
     for path in R.scope_files():
         if os.path.basename(path) in SKIP:
@@ -255,6 +355,9 @@ def main():
                 1 for x, y in zip(text.splitlines(), upd.splitlines()) if x != y)
             if not dry:
                 R.write_in_place(path, upd.encode('utf-8'))
+    if not dry:
+        move_sections(rows, {e['id']: e['title'] for e in entries}, log)
+        R._CACHE.clear()   # the moves changed files read before
     # links whose anchor now lives in another spec file follow it (VIS-02 -> IPC-03)
     if not dry:
         homes = {}

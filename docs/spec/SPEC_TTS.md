@@ -9,7 +9,7 @@ As multimodal runtimes scale across text, vision, audio, and diffusion, the spee
 2. **Streaming Memory Budget & Scheduling ([`TTS-04`](#req-tts-04)):** Dynamic proportional headroom calculations balancing concurrent LLM token generation with mid-generation sentence synthesis.
 3. **Deterministic Engine Invariants ([`TTS-01`](#req-tts-01)):** Hardcoded tokenization safeguards that protect phonological integrity and prevent catastrophic pronunciation bugs.
 4. **Contextual Pronunciation User Preferences ([`TTS-02`](#req-tts-02)):** Configurable settings flags that tailor speech output to distinct listener contexts (e.g. casual audio-reader, gaming chat, code auditing, or screen-reader accessibility).
-5. **Spoke Playback & Fallback Orchestration ([`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04)):** Inter-sentence prosodic pacing, intra-sentence mixed script segmentation, and hardware AEC full-duplex VoIP barge-in playback.
+5. **Spoke Playback & Fallback Orchestration ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)):** Inter-sentence prosodic pacing, intra-sentence mixed script segmentation, and hardware AEC full-duplex VoIP barge-in playback.
 
 ```
 Raw Response Tokens (TEXT_LLM / Markdown)
@@ -261,16 +261,18 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Real-time factor < 0.15 on ARM CPU
 **Summary:** Production Offline Synthesis via OnnxRuntime & G2P
-*   **Production Offline Synthesis ([`TTS-03.1`](#req-tts-03-1)):** Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody. Operating as a pure neural transform engine ($\text{Text in} \rightarrow \text{PCM out}$), it streams synthesized raw 16 kHz PCM directly to the Lane 2 POSIX pipe. It contains zero Android audio APIs (`AudioTrack`, `AudioManager`). Automated regression tests (`TC-ENG-006`) execute in headless JVM / CI environments without hardware audio mocks. The engine runs in `:inference_worker` ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7)). That process split was phone-checked on SM-S938U on 2026-10-02.
+*   **Production Offline Synthesis ([`TTS-03.1`](#req-tts-03-1)):** Offline speech synthesis via `PiperTtsEngine` utilizing OnnxRuntime and raw G2P prosody. Operating as a pure neural transform engine ($\text{Text in} \rightarrow \text{PCM out}$), it streams synthesized raw 16 kHz PCM directly to the Lane 2 POSIX pipe. It contains zero Android audio APIs (`AudioTrack`, `AudioManager`). Automated regression tests (`TC-ENG-006`) execute in headless JVM / CI environments without hardware audio mocks. The engine runs in `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)). That process split was phone-checked on SM-S938U on 2026-10-02.
 
 ### TTS-03.2 Warm `OrtSession` Residency Across Sentence Chunks
 ###### req-tts-03-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Eliminates ~1s inter-chunk pauses
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Eliminates ~1s inter-chunk pauses / Dynamic proportional headroom governor (Sprint 7 Step 7.7) preserves warm LLM+diffusion residency when candidate footprint fits permissible headroom.
 *   **Warm `OrtSession` Residency Across Sentence Chunks ([`TTS-03.2`](#req-tts-03-2)):** Retains warm `OrtSession` state across consecutive sentence chunks of the same voice. Eliminates the ~1000ms model reload delay between sequential sentences, enabling smooth, streaming voice output without stutter.
-*   **Audit Audio Hints ([`INSP-03`](SPEC_INSPECTOR.md#req-insp-03)):** Saves audit audio under `tts_audio/`. In the target architecture, audio file URIs and byte counts are stored as structured columns on the Room `InferenceAuditLog` entity (`audioUri`, `audioBytes`) rather than parsed from bracketed text strings in the conversational response transcript.
+*   **Audit Audio Hints ([`INSP-05.3`](SPEC_INSPECTOR.md#req-insp-05-3)):** Saves audit audio under `tts_audio/`. In the target architecture, audio file URIs and byte counts are stored as structured columns on the Room `InferenceAuditLog` entity (`audioUri`, `audioBytes`) rather than parsed from bracketed text strings in the conversational response transcript.
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-02) Remaining burn-down (typed `audioUri`/`audioBytes` columns replacing `[WAV Audio: N bytes, file: ...]` audit text, pending phone re-check) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-02).
+
+**Summary:** Restore RAM-Aware Modality Co-Residency
 
 ### TTS-03.4 Multi-Language Neural TTS & Script Model/Dictionary Support
 ###### req-tts-03-4
@@ -283,16 +285,20 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 ### TTS-03.5 Markdown Table Text Speech Synthesis Support
 ###### req-tts-03-5
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Preserves text in table rows by stripping delimiter lines and converting pipe separators to prosody pauses. Phone verified (Lev 2026-10-05).
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Preserves text in table rows by stripping delimiter lines and converting pipe separators to prosody pauses. Phone verified (Lev 2026-10-05). / Preserves text in table rows; strips delimiters and joins cells with commas and period row endings. Phone verified (Lev 2026-10-05).
 *   **Markdown Table Text Speech Synthesis Support ([`TTS-03.5`](#req-tts-03-5)):** Preserves text within markdown table rows during speech synthesis preprocessing. Replaces pipe delimiters with prosodic pause separators (commas and sentence periods) rather than discarding the table lines, preventing tabular information from being silently omitted.
+
+*   **Markdown Table Row-by-Row Speech Formatting ([`TTS-03.5`](#req-tts-03-5)):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
 
 ### TTS-03.6 Alphanumeric Acronym & IP Address Normalization
 ###### req-tts-03-6
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03-6) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Phone 2026-10-08: `192.168.1.1` spoken as "one nine two point one six eight point one point one." No comma between octets.
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Phone 2026-10-08: `192.168.1.1` spoken as "one nine two point one six eight point one point one." No comma between octets. / Phone 2026-10-08: `(555) 123-4567` and `192.168.1.1` both matched. Address is "one nine two point one six eight point one point one."
 *   **Alphanumeric Acronym & IP Address Normalization ([`TTS-03.6`](#req-tts-03-6)):** Extends `EnglishG2P` acronym evaluation to recognize alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) and spell them letter-by-letter without hardcoded dictionary entries. Speaks each IPv4 octet digit-by-digit and separates octets with the word "point" and no comma (`192.168.1.1` → "one nine two point one six eight point one point one.").
+
+*   **Alphanumeric Acronym & IP Address Speech Normalization ([`TTS-03.6`](#req-tts-03-6)):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with the word "point" and no comma between octets (e.g., `"one nine two point one six eight point one point one."`).
 
 ### TTS-03.7 Piper Verbalization Classes
 ###### req-tts-03-7
@@ -302,7 +308,12 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 *   **Piper Verbalization Classes ([`TTS-03.7`](#req-tts-03-7)):** Extend `EnglishG2P` and `SpeechTextSanitizer` to the remaining NeMo / WeTextProcessing written-to-spoken classes: ordinal, date, time, fraction, range, roman, and the telephone, money, measure, and electronic forms not already spoken. Keep the classes already spoken: cardinals, decimals, scientific notation, percent, the current phone groups, and the IPv4 "point" line in [`TTS-03.6`](#req-tts-03-6). Adapt every new class to Piper. A long run of digit words takes a comma. Operators are spaced words (`minus`, `plus`, `times`). Raw `=`, `[`, `]`, `{`, `}`, `<`, and `>` are removed after they are translated. Do not embed the Python WFST runtimes. [`TTS-02.7`](#req-tts-02-7) stays the future user preference for grouping format.
 *Piper sidecar requirement moved to [`SPEC_AST.md`](SPEC_AST.md) §2.2 ([`AST-02.2.1`](SPEC_AST.md#req-ast-02-2-1)).*
 
-### Neural Speech Synthesis (TTS) ([`TTS-03`](#req-tts-03))
+### TTS-03.8 Expanded Thinking Bubble Speech Synthesis Inclusion
+###### req-tts-03-8
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Synthesizes thinking process before answer when manual speak is triggered on expanded thinking bubble. Phone verified (Lev 2026-10-04); note: pacing between sentences needs pause. 2026-10-09: a finished thinking block collapses to the faint chevron row, stays open while thinking runs, and a tap expands it. Read-aloud includes thinking only while that block is expanded. A leading Thinking Process line is hidden when the header already says that. JVM: `ThinkingDisclosureTest`. The collapse is not phone-checked.
+*   **Expanded Thinking Bubble Speech Synthesis Inclusion ([`TTS-03.8`](#req-tts-03-8)):** When triggering manual speech synthesis via the chat message "Read aloud" speaker button, if the thinking bubble is expanded, sanitized thinking reasoning is synthesized and played before the assistant answer. After thinking finishes and the answer starts, that block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it, and collapsing it returns to that faint row. A leading "Thinking Process" line is hidden in the thinking body, and in the answer, when that header already says it. Read-aloud includes thinking only while the block is expanded.
 
 ---
 
@@ -339,7 +350,7 @@ StreamingTtsBudget.decide()   ◄── OVERLAP | SERIAL | DEGRADED
 
 ### Budget Inputs & Headroom Thresholds
 
-Budget decisions evaluate dynamic headroom against secondary synthesis requirements rather than rigid byte caps on primary models:
+In the target architecture, budget decisions evaluate dynamic headroom against secondary synthesis requirements rather than rigid byte caps on primary models:
 
 | Budget Parameter | Formula / Target Value | Meaning |
 | :--- | :--- | :--- |
@@ -347,7 +358,7 @@ Budget decisions evaluate dynamic headroom against secondary synthesis requireme
 | `PermissibleFootprint` | $\text{AvailMem} - \text{TargetHeadroom}$ | Maximum allowable RAM for co-resident secondary inference pipelines. |
 | `PIPER_FOOTPRINT_BYTES` | **80 MB** | Coexistence cost for Piper ONNX weights + runtime workspace buffers. |
 
-### Decision Rules
+### Decision Rules (Target Architecture)
 
 1.  Override file / pref wins (`overlap` | `serial` | `degraded`).
 2.  `lowMemory == true` -> **SERIAL** (logs low memory state).
@@ -378,17 +389,17 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 
 ## Cross-Domain References
 
-### Spoke Playback Orchestration, Segmentation & Pacing ([`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04))
+### Spoke Playback Orchestration, Segmentation & Pacing ([`VOICE-01`](SPEC_VOICE.md#req-voice-01))
 
 Speech output rendered by Spoke applications interacts tightly with conversational UI and VoIP audio streams:
 
-*   **Streaming Synthesis Fallback Synchronization ([`SPOKE-04.1`](SPEC_SPOKE.md#req-spoke-04-1)):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
+*   **Streaming Synthesis Fallback Synchronization ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
     *   *Natural Inter-Sentence Pacing:* Between consecutive spoken sentence items, `TtsPlayback` inserts a 250–350ms silence pause before dispatching the next `MediaPlayer` playback or platform speech utterance, preventing rushed, unnatural pacing.
-*   **Intra-Sentence Mixed Script Segmentation ([`SPOKE-04.5`](SPEC_SPOKE.md#req-spoke-04-5)):** Segments mixed-language sentences at script boundaries (e.g., Russian Cyrillic words within Latin English sentences) into script-homogeneous fragments via `SpeechTextSanitizer.segmentByScript` and `splitSentencesAndScripts`. Latin spans stream through Piper neural TTS while Cyrillic/non-Latin spans route directly to platform `TextToSpeech` with auto-detected locale (`Locale("ru")`, etc.) without skipping words, preserving natural 300ms inter-sentence pacing.
-*   **Speech Sanitization, Normalization & Pacing ([`SPOKE-04.6`](SPEC_SPOKE.md#req-spoke-04-6)):** `EnglishG2P` resolves English compound terms (e.g. `spacetime` -> `space-time`, `wormhole`, `timescale`) via recursive subword decomposition without hardcoded UI dictionaries. `SpeechTextSanitizer` expands decimals (e.g. `5.3` -> "five point three"), large numbers with commas or trailing zeros (e.g. `100,000,000,000,000` -> "one hundred trillion"), scientific notation with positive/negative exponents and ASCII/LaTeX multiplication (e.g. `5.3 x10^22` -> "five point three times ten to the twenty-two", `$10^{-35}$` / `10⁻³⁵` -> "ten to the negative thirty-five"), and Unicode superscripts (`⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻`). `TtsPlayback` inserts a natural 300ms pause (`INTER_SENTENCE_PAUSE_MS = 300L`) between consecutive sentence chunks and treats linebreaks as pause boundaries.
-*   **Markdown Table Row-by-Row Speech Formatting ([`SPOKE-04.7`](SPEC_SPOKE.md#req-spoke-04-7)):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
-*   **Alphanumeric Acronym & IP Address Speech Normalization ([`SPOKE-04.8`](SPEC_SPOKE.md#req-spoke-04-8)):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with the word "point" and no comma between octets (e.g., `"one nine two point one six eight point one point one."`).
-*   **Spoke Regenerate Active TTS Immediate Cancellation ([`SPOKE-04.9`](SPEC_SPOKE.md#req-spoke-04-9)):** Immediately halts active TTS playback and purges in-flight synthesized sentence chunks via `audioAssistant.stopPlayback()` whenever turn regeneration is initiated or a new turn is submitted in Spoke Chat.
+*   **Intra-Sentence Mixed Script Segmentation ([`VOICE-04`](SPEC_VOICE.md#req-voice-04)):** Segments mixed-language sentences at script boundaries (e.g., Russian Cyrillic words within Latin English sentences) into script-homogeneous fragments via `SpeechTextSanitizer.segmentByScript` and `splitSentencesAndScripts`. Latin spans stream through Piper neural TTS while Cyrillic/non-Latin spans route directly to platform `TextToSpeech` with auto-detected locale (`Locale("ru")`, etc.) without skipping words, preserving natural 300ms inter-sentence pacing.
+*   **Speech Sanitization, Normalization & Pacing ([`TTS-03.8`](#req-tts-03-8)):** `EnglishG2P` resolves English compound terms (e.g. `spacetime` -> `space-time`, `wormhole`, `timescale`) via recursive subword decomposition without hardcoded UI dictionaries. `SpeechTextSanitizer` expands decimals (e.g. `5.3` -> "five point three"), large numbers with commas or trailing zeros (e.g. `100,000,000,000,000` -> "one hundred trillion"), scientific notation with positive/negative exponents and ASCII/LaTeX multiplication (e.g. `5.3 x10^22` -> "five point three times ten to the twenty-two", `$10^{-35}$` / `10⁻³⁵` -> "ten to the negative thirty-five"), and Unicode superscripts (`⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻`). `TtsPlayback` inserts a natural 300ms pause (`INTER_SENTENCE_PAUSE_MS = 300L`) between consecutive sentence chunks and treats linebreaks as pause boundaries.
+*   **Markdown Table Row-by-Row Speech Formatting ([`TTS-03.5`](#req-tts-03-5)):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
+*   **Alphanumeric Acronym & IP Address Speech Normalization ([`TTS-03.6`](#req-tts-03-6)):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with the word "point" and no comma between octets (e.g., `"one nine two point one six eight point one point one."`).
+*   **Spoke Regenerate Active TTS Immediate Cancellation ([`VOICE-04.1`](SPEC_VOICE.md#req-voice-04-1)):** Immediately halts active TTS playback and purges in-flight synthesized sentence chunks via `audioAssistant.stopPlayback()` whenever turn regeneration is initiated or a new turn is submitted in Spoke Chat.
 
 ---
 

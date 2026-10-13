@@ -1,7 +1,7 @@
 package org.bindx.manager.ui.components
 
 /**
- * Parking strip (Manager Tune lab / shared morph) for resident modality icons (ENG-02.8).
+ * Parking strip (Manager Tune lab / shared morph) for resident modality icons (SPOKE-07.1).
  *
  * Lives **outside** the model-name dropdown so 2+ modalities can animate in
  * parallel. Icons slide apart ([animateDpAsState] corridors) for swap/load/

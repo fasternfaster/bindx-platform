@@ -157,7 +157,7 @@ Active model memory mappings contribute heavily to daemon Proportional Set Size 
 *   **Background Death (`onStop`):** If the Spoke app enters the background (`onStop`), the SDK must never trigger automatic re-binding, reconnect loops, or exponential backoff. The daemon remains unmolested to allow foreground apps (e.g., Camera) full access to system RAM.
 *   **Fail-Fast Active Streams:** If `DeadObjectException` or abrupt pipe `EOF` occurs during active streaming, the SDK terminates the Flow immediately with a typed `BindXException(ERROR_SERVICE_TERMINATED)` (error 509), closes pipe file descriptors, and marks connection `DISCONNECTED`. The Spoke UI surfaces an interrupted turn card with a manual "Retry" action rather than hanging or retrying in a loop.
 *   **Permission revoke fail-stop ([`SEC-07`](SPEC_SEC.md#req-sec-07)):** OS runtime or BindX modality revoke mid-stream is handled inside the client SDK the same way—typed fail-fast, close pipes/sessions, leave Transcribing/Generating, and notify via the regular capability/permission callback. Apps do not reimplement revoke popups. See [`SPEC_SEC.md`](SPEC_SEC.md#req-sec-07).
-*   **Worker Crash Isolation ([`ENG-15.4`](SPEC_ENG.md#req-eng-15-4)):** If `:inference_worker` dies while the daemon lives, the active turn fails with `WorkerCrashedException` (`ERROR_WORKER_CRASHED`, 510), but the SDK keeps the bound daemon stub and leaves the connection `CONNECTED`.
+*   **Worker Crash Isolation ([`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4)):** If `:inference_worker` dies while the daemon lives, the active turn fails with `WorkerCrashedException` (`ERROR_WORKER_CRASHED`, 510), but the SDK keeps the bound daemon stub and leaves the connection `CONNECTED`.
 *   **Lazy Foreground Recovery:** Service binding occurs strictly on-demand when the Spoke returns to `onResume` and a user action requests inference.
 
 ### IPC-01.4 Termination Auditing & System Guidance
@@ -210,6 +210,14 @@ To prevent cross-app session hijacking, uncoordinated namespace collisions, and 
 *   **Unforgeable Identity Enforcement:** `callingUid` is resolved authoritatively from `Binder.getCallingUid()` and package identity is verified via `AppAuthenticator.authenticateCaller(callingUid)`. A client application cannot forge or spoof another application's prefix.
 *   **Elimination of the Empty Sinkhole:** Requests submitted without a `sessionId` (or null/blank) are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`) scoped strictly to that calling UID and package, preventing multiple apps or one-shot turns from pooling into a common empty string (`""`) audit record.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
+
+### IPC-01.9 SDK / IPC Lifecycle Event Dispatch
+###### req-ipc-01-9
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Same callback as IPC-01.2. Phone Lev 2026-09-30.
+**Summary:** SDK / IPC Lifecycle Event Dispatch (`onStatusUpdate`)
+*   **SDK / IPC Lifecycle Event Dispatch ([`IPC-01.9`](#req-ipc-01-9)):** The daemon emits phase updates only through `IInferenceCallback.onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis)` ([`IPC-01.2`](#req-ipc-01-2)). That callback tells the client when weights are loading, when a cross-modality swap is in progress, when LiteRT shaders are compiling, when the prompt is warming, and when generation has started. `SWAPPING` and `UNLOADING` stay chrome states, not extra status codes.
 
 ---
 
@@ -293,22 +301,14 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 ###### req-ipc-03
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc), [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Zero-copy SharedMemory bitmaps mapped read-only in worker.[cite: [10](../TRACE.md#cite-10)] / Status from evidence: Lane 3 SharedMemory frames shipped (`IPC-03`, `VIS-01.4`).
+**Notes:** Zero-copy SharedMemory bitmaps mapped read-only in worker.[cite: [10](../TRACE.md#cite-10)] / Status from evidence: Lane 3 SharedMemory frames shipped (`VIS-01.4`).
 **Cites:** [cite: [2](../TRACE.md#cite-2), [10](../TRACE.md#cite-10)]
 **Summary:** Lane 3: SharedMemory Vision Frame Streaming
 Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
 
-### SharedMemory Zero-Copy Abstraction
-
-*Specified in [`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-1) §4.1 ([`IPC-03.1`](#req-ipc-03-1)).*
-
-### Omnimodal Frame Ingestion in InferenceRequest
-
-*Specified in [`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-2) §4.2 ([`IPC-03.2`](#req-ipc-03-2)).*
-
 ### Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`)
 
-*Requirements: [`IPC-03.1`](#req-ipc-03-1) and [`IPC-03.3`](#req-ipc-03-3) ([`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-3) §4.3). The wire layout detail stays here.*
+*Requirements: [`IPC-03.1`](#req-ipc-03-1) and [`IPC-03.3`](#req-ipc-03-3).*
 
 Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
 
@@ -346,19 +346,19 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 *   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
 *   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
 *   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
-*   **Direct Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+*   **Direct Ingestion ([`RT-04.2`](SPEC_RUNTIME.md#req-rt-04-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
 *Earlier SPEC_IPC wording (kept for review):*
 `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+):
 *   **Allocation:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper cap is $3840 \times 2160$ pixels.
-*   **Direct Tensor Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+*   **Direct Tensor Ingestion ([`RT-04.2`](SPEC_RUNTIME.md#req-rt-04-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
 ### IPC-03.2 Omnimodal Frame Ingestion in InferenceRequest
 ###### req-ipc-03-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
 **Notes:** Carries BXF1 frame alongside text for vision encoder evaluation.
-`InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2)). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
+`InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes ([`RT-04.2`](SPEC_RUNTIME.md#req-rt-04-2)). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
 
 ### IPC-03.3 Frame Binary Wire Layouts & Visual Patch Constraints
 ###### req-ipc-03-3
@@ -366,8 +366,6 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
 **Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MB dynamic ashmem, compressed JPEG frame transport. Verified in FrameMemoryHelperTest and RgbaFrameTest. Override 2026-10-06 removed universal 1024px for Gemma.
 **Summary:** Ordered Frame List Batching (`BXF2`)
-> [!NOTE]
-> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues ([`ENG-15.6`](SPEC_ENG.md#req-eng-15-6)) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](#req-ipc-03).
 
 ---
 
@@ -392,7 +390,7 @@ Low-latency streaming speech recognition relies on dedicated high-throughput aud
     *   The ring buffer is created by the daemon and shared with the calling Spoke app (read/write) and `:inference_worker` (read-only).
     *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL `advanceAudioWritePointer()`) to the daemon.
     *   **Strict Custody & Audit Oversight:** The daemon maintains full custody of the stream, evaluating VAD, persisting voice retention WAV files (`stt_audio/session_*.wav` when enabled), and signaling `:inference_worker` to ingest frames.
-    *   **Worker Execution ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7), [`STT-02`](SPEC_STT.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
+    *   **Worker Execution ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7), [`STT-02`](SPEC_STT.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
 *   **Control Handshake:**
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
@@ -400,7 +398,7 @@ Low-latency streaming speech recognition relies on dedicated high-throughput aud
 
 *Earlier SPEC_IPC wording (kept for review):*
     *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL) to the daemon.
-    *   **Worker Execution ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7), [`STT-02`](SPEC_STT.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon (see [`SPEC_STT.md`](SPEC_STT.md)).
+    *   **Worker Execution ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7), [`STT-02`](SPEC_STT.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon (see [`SPEC_STT.md`](SPEC_STT.md)).
 
 ### IPC-04.2 Edge VAD Silence Gating
 ###### req-ipc-04-2
@@ -410,7 +408,7 @@ Low-latency streaming speech recognition relies on dedicated high-throughput aud
 **Summary:** Edge Silero VAD Audio Gating
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
 *   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
-*   **VoIP Acoustic Coupling ([`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction, achieving low partial latency (<250ms) for interactive voice dialogue.
+*   **VoIP Acoustic Coupling ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction, achieving low partial latency (<250ms) for interactive voice dialogue.
 
 *Earlier SPEC_IPC wording (kept for review):*
-*   **VoIP Acoustic Coupling ([`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction ([`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04)), achieving low partial latency (<250ms) for interactive voice dialogue.
+*   **VoIP Acoustic Coupling ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction ([`VOICE-01`](SPEC_VOICE.md#req-voice-01)), achieving low partial latency (<250ms) for interactive voice dialogue.

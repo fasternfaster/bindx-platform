@@ -393,7 +393,7 @@ object SpeechTextSanitizer {
 
     /**
      * Segments mixed-language sentences at script boundaries (e.g. Russian Cyrillic words
-     * within Latin English sentences) into script-homogeneous fragments (SPOKE-04.5).
+     * within Latin English sentences) into script-homogeneous fragments (VOICE-04).
      * If the input contains only one script (or no letters), returns a single-element list.
      */
     fun segmentByScript(text: String): List<String> {
@@ -458,7 +458,7 @@ object SpeechTextSanitizer {
 
     /**
      * Splits into sentences, and further segments mixed-language sentences
-     * into script-homogeneous chunks for sequential multi-lingual TTS (SPOKE-04.5).
+     * into script-homogeneous chunks for sequential multi-lingual TTS (VOICE-04).
      */
     fun splitSentencesAndScripts(text: String): List<String> {
         val sentences = splitSentences(text)

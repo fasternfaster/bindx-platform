@@ -86,7 +86,7 @@ class InferenceCoordinator(private val context: Context) {
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
-        // INSP-01.3.2: the in-bubble line starts counting as soon as the turn is waiting.
+        // INSP-04.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
 
         fun setGenerating(active: Boolean) {

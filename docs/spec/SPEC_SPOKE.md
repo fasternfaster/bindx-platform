@@ -109,9 +109,36 @@ graph TD
 **Notes:** Override Lev 2026-10-08: a live load, think, or reply outruns the 300s text, 120s vision, and 60s image walls. Cancel only after the silence window with no heartbeat, token, partial, thinking, or diffusion progress. Do not tear down the worker. Phone: long paste died before the first token; some long replies were cut off.
 *   **Liveness-gated turn watchdog ([`SPOKE-01.8`](#req-spoke-01-8)):** While the inference worker is alive, Spoke does not abort the turn and does not tear the worker down. Alive means a fresh worker heartbeat ([`IPC-01.2.1`](SPEC_IPC.md#req-ipc-01-2-1)), token, partial, thinking output, or diffusion progress. A long prompt that has not produced a first token yet, and a long reply that is still generating, both run to completion. That outruns the text 300s wall, the vision-describe 120s wall, and the image 60s wall. Spoke cancels only after silence: no heartbeat, token, partial, thinking, or diffusion progress for the existing idle window (35s on text and vision describe; the image idle value already in `InferenceCoordinator`). The 5s client-stall pipe write timeout and the 60s idle eviction between requests stay. Phone 2026-10-08: a long pasted query was cut off before the first token, and some long replies were cut off mid-answer.
 
+### SPOKE-01.9 Composer Long-Press Paste Support
+###### req-spoke-01-9
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-01-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Enables clipboard paste action in composer long-press context menu.
+*   **Composer Long-Press Paste Support ([`SPOKE-01.9`](#req-spoke-01-9)):** Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
+
+#### Hardware Cascade Logic
+
+1.  **`AUTO` (Default):**
+    *   `.litertlm` bundles: inspects binary for ahead-of-time (AOT) Qualcomm subgraphs (`TF_LITE_AUX`). If present, routes to Hexagon NPU. If absent, routes to Adreno GPU via OpenCL. NPU and GPU both require the [`ENG-01.3.2`](SPEC_ENG.md#req-eng-01-3-2) free-RAM check. A skipped accelerator continues to CPU. A thrown NPU or GPU delegate recycles the worker and fails the turn ([`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4)).
+    *   `.gguf` weights: routes to multi-core NEON CPU (`LlamaEngine`).
+    *   `.serialized.bin` contexts: routes to Hexagon HTP NPU (`QnnEngine`).
+2.  **`PREFER_GPU`:** Targets Qualcomm Adreno GPU OpenCL kernels directly (`libOpenCL.so` / MLDrift). Bypasses NPU. Attempted only when free RAM passes the [`ENG-01.3.2`](SPEC_ENG.md#req-eng-01-3-2) check (`!lowMemory` and `availMem >= file size + 900 MiB`). A failed RAM check selects CPU. A thrown GPU delegate recycles the worker and does not load CPU in that turn ([`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4)).
+3.  **`PREFER_NPU`:** Targets Qualcomm Hexagon Tensor Processor (HTP). Minimizes power and thermal draw. NPU and the GPU fallback use the same [`ENG-01.3.2`](SPEC_ENG.md#req-eng-01-3-2) free-RAM check. A skipped tier continues. A thrown NPU or GPU delegate recycles the worker and does not load CPU in that turn ([`RT-04.4`](SPEC_RUNTIME.md#req-rt-04-4)).
+4.  **`CPU_ONLY`:** Disables all hardware delegates; forces execution onto ARM NEON CPU cores.
+
+#### Snapdragon 8 Elite (SM8750 Baseline) Benchmark Matrix
+
+| Format | Engine Implementation | Runtime Module | Primary Hardware Target | Acceleration Preference | SM8750 Throughput / Latency | Tested Models |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`.litertlm`** | `LiteRtLlmEngine` (LiteRT-LM 0.17+) | `:engine-litert` | Qualcomm Adreno 830 GPU (`libOpenCL.so`) | `AUTO`, `PREFER_GPU`, `PREFER_NPU`, `CPU_ONLY` | **42.9 tok/s** (~23 ms/tok) on GPU; **31.7 tok/s** on CPU; **15.5 tok/s** on NPU compiler plugin | `gemma-4-E2B-it.litertlm`, `gemma-4-E4B-it.litertlm` |
+| **`.gguf`** | `LlamaEngine` (native `bindx_llama`) | `:bindx-service` | Multi-core ARM CPU (NEON / KleidiAI) | `AUTO`, `CPU_ONLY` | **81.8 tok/s** (Qwen 0.5B); **28-35 tok/s** (Gemma 2B Q4_0); **45 tok/s** (Bonsai 1.7B) | `qwen2.5-0.5b-instruct-q4_k_m.gguf`, `gemma-4-E2B_q4_0-it.gguf`, `Bonsai-1.7B-Q1_0.gguf` |
+| **`.serialized.bin`** | `QnnEngine` (QNN 2.22 SDK) | `:bindx-service` | Qualcomm Hexagon HTP v79 NPU | `PREFER_NPU`, `AUTO` | Direct NPU execution (< 15 ms latency) | Qualcomm AI Hub QNN Context Binaries |
+| **`.onnx` (TTS)** | `PiperTtsEngine` (ONNX Runtime) | `:bindx-service` | ARM CPU / NNAPI | Default | Real-time factor < 0.15 (mid-gen streaming) | `piper-en_US-lessac-low.onnx`, `en_US-ryan-medium.onnx` |
+| **`.bin` (STT)** | `WhisperEngine` (`whisper.cpp`) | `:bindx-service` | ARM CPU (NEON) | Default | Batch transcription < 1.2s per 5s audio | `whisper-tiny.en.bin` |
+
 ---
 
-## SPOKE-02 Live UI & Context Memory Compression
+## SPOKE-02 Message Rendering
 ###### req-spoke-02
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
@@ -134,62 +161,6 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Summary:** Markdown Heading Theming (`###` Dark Mode Fix)
 *   **Markdown Heading Theming ([`SPOKE-02.2`](#req-spoke-02-2)):** `MarkdownText` heading styles (`#`, `##`, `###`) inherit `MaterialTheme.colorScheme.onSurface` (or explicitly `#E0E0E0` / `#FFFFFF` in dark mode) to avoid contrast drops or hardcoded black text on dark backgrounds.
 
-### SPOKE-02.3 Context Speedometer Gauge
-###### req-spoke-02-3
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Phone 2026-10-08: compress lowered the gauge from 15% to 8%. The earlier "did not drop" note is withdrawn. Streaming throttle still publishes during a turn.
-**Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
-*   **Context Speedometer Gauge ([`SPOKE-02.3`](#req-spoke-02-3)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The gauge **must** update incrementally as tokens stream into the active Spoke Chat turn (not only on turn completion), so long responses show rising utilization in real time. A context compress snaps `liveContextTokens` to `calculateActiveTokens()` in that same action. That count starts at the last `Context Memory Anchor`, so the turns still visible above the anchor do not raise the gauge. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%. The earlier report that the gauge did not move is withdrawn.
-
-### SPOKE-02.4 Inference-Driven Context Compaction
-###### req-spoke-02-4
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-02-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** On-device static Context Memory Anchor is in the product; LLM summary is still the target. The collapsed same-thread anchor passed on the phone (`SPOKE-02.4.1`).
-**Summary:** Inference-Driven Context Compaction (LLM Memory Anchor)
-*   **Inference-Driven Context Compaction ([`SPOKE-02.4`](#req-spoke-02-4)):** Tapping the gauge triggers semantic compaction: replacing naive truncation with an on-device inference prompt (`prompt = "Summarize the preceding conversation into a dense memory anchor..."`) that summarizes ancestral history into a dense `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming $\ge 80\%$ context headroom without hard clipping. The on-device control already writes a static `Context Memory Anchor` (not the LLM summary) on the same thread, collapsed by default ([`SPOKE-02.4.1`](#req-spoke-02-4-1)). That collapsed thread passed on the phone.
-
-#### SPOKE-02.4.1 Non-destructive memory anchor
-###### req-spoke-02-4-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-4-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Phone 2026-10-08: one thread, faint collapsed "Context compressed" row, scrolling up shows the last turn. Gauge still drops. JVM: `ConversationTreeCompressTest`. 2026-10-09: an expanded anchor hides a leading Context Memory Anchor line when the header already says that. JVM: `ThinkingDisclosureTest`. That heading hide is not phone-checked.
-**Summary:** Single-thread collapsed memory anchor
-*   **Non-destructive memory anchor ([`SPOKE-02.4.1`](#req-spoke-02-4-1)):** Compressing inserts the `Context Memory Anchor` as the next message on the same thread, after the turns it summarizes. Earlier messages stay on that thread. The transcript is one scroll, so the user moves up to read the last thing said. The anchor is collapsed by default to a faint one-line "Context compressed" row. Tapping it expands the summary. Hide collapses it again. Compress does not add a root and does not require `< N / M >`. This replaces the earlier branch view, where the compressed transcript was only the anchor and the header switcher selected the previous root. A trailing user turn that has no reply moves under the anchor on this same thread and keeps its id, so the next reply still sees it. Later replies stay on this thread below the anchor. The gauge and the model prompt count and include only from the last anchor downward. A chat already saved with the anchor as its own root is folded back under the previous thread when the session opens, and that fold is saved. On an expanded anchor, a leading "Context Memory Anchor" line is hidden in the body when the bubble header already says that. Phone 2026-10-08: the first compress wiped the thread, and the branch-switcher build still hid the old turns. The single collapsed thread then passed on the phone.
-
-### SPOKE-02.5 Header Greeting & Name Preferences
-###### req-spoke-02-5
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Removes possessive apostrophes and provides local preference name editing.
-**Summary:** Header Greeting & Name Formatting (Possessive Fix)
-*   **Header Greeting & Name Preferences ([`SPOKE-02.5`](#req-spoke-02-5)):** Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Lev"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
-
-### SPOKE-02.6 Welcome Ambient Gradient
-###### req-spoke-02-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Idle background green radial gradient fading to dark on first message.
-**Summary:** Welcome Ambient Gradient & Entrance Pulse Animation
-*   **Welcome Ambient Gradient ([`SPOKE-02.6`](#req-spoke-02-6)):** Idle chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with an entrance pulse animation, fading smoothly to neutral dark (`#121212`) when the first turn starts.
-
-### SPOKE-02.7 Badge Pruning & Decluttering
-###### req-spoke-02-7
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Prunes chip clutter above composer to primary model/voice indicators.
-**Summary:** Composer Badge Pruning & Expandable Metadata Row
-*   **Badge Pruning & Decluttering ([`SPOKE-02.7`](#req-spoke-02-7)):** Chips above the message composer retain only primary session state (active model chip and voice status); secondary runtime metadata moves into an expandable drawer/info row.
-
-### SPOKE-02.8 Continuous Voice Waveform Canvas
-###### req-spoke-02-8
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Multi-layer sinusoidal Canvas waveform responding dynamically to mic RMS.
-**Summary:** Continuous Sinusoidal Voice Waveform Canvas HUD
-*   **Continuous Voice Waveform Canvas ([`SPOKE-02.8`](#req-spoke-02-8)):** Full-screen dynamic sinusoidal multi-layer waveform rendered in Compose `Canvas` reacting in real-time to microphone RMS amplitude.
-
 ### SPOKE-02.9 Inline Math & LaTeX Symbol Glyph Rendering
 ###### req-spoke-02-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-9) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
@@ -206,141 +177,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ---
 
-## SPOKE-04 Full-Duplex VoIP Audio Architecture & Barge-In
-###### req-spoke-04
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** VoIP duplex loop with hardware AEC, transient suppression, and Silero barge-in. Shipped recursive compound G2P ("spacetime"). Phone defects (Lev 2026-10-04) remediated in code (Sprint 8 Task 19): scientific notation powers without ^2 collision ("5.3 x10^22" -> "five point three times ten to the twenty-two"), decimal normalization ("5.3" -> "five point three"), large numbers with scale words ("100,000,000,000,000" -> "one hundred trillion"), colon pause tokens, pause animation halt, and newline pause boundaries; verified via CI unit tests, awaiting phone re-verification.
-**Summary:** Full-Duplex VoIP Speak-Over (AEC)
-Standard Android `TextToSpeech` and `SpeechRecognizer` hide internal audio pipelines, making reliable acoustic echo cancellation (AEC) and low-latency barge-in impossible. BindX establishes a strict boundary separating **Physical Audio I/O** from **Pure Neural Inference**:
-1. **Physical Audio I/O & Duplex Management:** Encapsulated entirely client-side in a dedicated helper library (`:audio-duplex`), managing all Android hardware HAL sessions, acoustic echo cancellation, and barge-in gating.
-2. **Pure Neural Transform Engine:** The BindX Runtime Daemon (`:bindx-service`) and Inference Worker (`:inference_worker`) operate strictly as pure DSP and neural transform engines ($\text{PCM in} \rightarrow \text{Text out}$; $\text{Text in} \rightarrow \text{PCM out}$). They touch zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`, `NoiseSuppressor`).
-3. **Circular SharedMemory Audio Transport:** Replaces double-hop Binder parcels with a circular `SharedMemory` ring buffer (~64 KB) supervised by the daemon.
-
-```mermaid
-flowchart TD
-    subgraph HardwareHAL["Device Audio Hardware (HAL)"]
-        Speaker["Speakerphone / Headset"]
-        Mic["Microphone (Hardware Input)"]
-    end
-
-    subgraph ClientDuplex[":audio-duplex Client Helper Library"]
-        direction TB
-        VoipMgr["VoipSessionManager<br/>• MODE_IN_COMMUNICATION<br/>• USAGE_VOICE_COMMUNICATION focus<br/>• Paired AudioRecord/AudioTrack (16 kHz mono)<br/>• Hardware AEC & NoiseSuppressor hook<br/>• WebRTC AEC3 software fallback"]
-        BargeCoord["BargeInCoordinator<br/>• Post-AEC Silero VAD (v5 ONNX)<br/>• 150-250ms transient suppression window<br/>• 200-300ms sustained speech gate<br/>• Atomic turn counter & state machine"]
-        TrackFlush["Track Flush & Cancellation<br/>• AudioTrack.flush()<br/>• bindxClient.cancelInference()<br/>• State -> LISTENING"]
-    end
-
-    subgraph DaemonAudit["BindX Daemon (:bindx-service) [Supervisor & Audit]"]
-        RingSuper["SharedMemory Ring Buffer Supervisor<br/>• Holds Read/Write descriptor (~64 KB)<br/>• Passes Read-Only descriptor to Worker<br/>• advanceAudioWritePointer() index pings (<1 KB AIDL)<br/>• Real-time byte metrics & WAV retention dumps"]
-    end
-
-    subgraph WorkerCompute["Inference Worker (:inference_worker) [Pure Compute]"]
-        SherpaEng["SherpaSttEngine (Pure Transform)<br/>• Consumes raw PCM from Read-Only Ashmem<br/>• Direct ByteBuffer access (0 Android audio APIs)"]
-        PiperEng["PiperTtsEngine (Pure Transform)<br/>• Synthesizes raw PCM to Lane 2 pipe<br/>• Zero Android audio APIs"]
-    end
-
-    Mic --> VoipMgr
-    VoipMgr --> BargeCoord
-    BargeCoord -->|"Barge-In Asserted"| TrackFlush
-    TrackFlush -.->|"cancelInference()"| RingSuper
-    VoipMgr -->|"Direct PCM Frame Write"| RingSuper
-    VoipMgr <-.->|"Shared audioSessionId"| VoipMgr
-    PiperEng -->|"Lane 2 Streamed PCM"| VoipMgr
-    VoipMgr --> Speaker
-    RingSuper -->|"Direct Read-Only Ashmem"| SherpaEng
-```
-
-### SPOKE-04.1 Session Pairing & Routing Protocol
-###### req-spoke-04-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Paired AudioRecord and AudioTrack using shared audioSessionId. Phone volume buttons control active live-voice TTS through `STREAM_VOICE_CALL`; verified by Lev (2026-10-09).
-**Summary:** VoIP Audio Routing & Session (`MODE_IN_COMMUNICATION`)
-
-### SPOKE-04.2 Encapsulation in `:audio-duplex`
-###### req-spoke-04-2
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Hardware reference loop achieving >=15 dB echo attenuation.
-**Summary:** System AcousticEchoCanceler & NoiseSuppressor Hook
-*   **Encapsulation in `:audio-duplex`:** All Android hardware HAL and telephony routing logic is isolated in `:audio-duplex` under `VoipSessionManager`:
-    *   **Audio Mode:** Sets `AudioManager.mode = MODE_IN_COMMUNICATION` and `speakerphoneOn = true` (or routes to Bluetooth SCO/headset).
-    *   **Focus:** Acquires audio focus using `USAGE_VOICE_COMMUNICATION`.
-    *   **Session Pairing ([`SPOKE-04.1`](#req-spoke-04-1)):** Pairs `AudioRecord` (16 kHz 16-bit linear mono) and `AudioTrack` with an identical `audioSessionId`.
-    *   **Hardware DSP Attachment ([`SPOKE-04.2`](#req-spoke-04-2)):** Attaches system `AcousticEchoCanceler` and `NoiseSuppressor` to the shared session ID.
-    *   **Software AEC Fallback:** If `AcousticEchoCanceler.isAvailable() == false` (e.g. emulators or budget chipsets lacking hardware DSP AEC), routes playback and capture PCM through embedded WebRTC AEC3 software fallback.
-*   **Direct Synthesis Playback:** Synthesized BindX TTS plays as raw PCM written directly to the paired `AudioTrack`. Platform `android.speech.tts.TextToSpeech` is always a row in [`STT-03.15`](SPEC_STT.md#req-stt-03-15), playing only when selected.
-*   **Streaming Synthesis Fallback Synchronization ([`SPOKE-04.1`](#req-spoke-04-1)):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
-    *   *Natural Inter-Sentence Pacing:* Between consecutive spoken sentence items, `TtsPlayback` inserts a 250–350ms silence pause before dispatching the next `MediaPlayer` playback or platform speech utterance, preventing rushed, unnatural pacing.
-*   **Sample Rate Matching:** Maintains identical 16 kHz sample rates across input and output. Rebuilds the audio session upon routing changes (e.g., speaker to Bluetooth).
-*   **Continuous Mic Capture:** Never stops or pauses `AudioRecord` when TTS begins playback; stopping capture destabilizes hardware echo cancellation reference loops.
-*   **Architectural Dependency ([`STT-02`](SPEC_STT.md#req-stt-02), [`IPC-04`](SPEC_IPC.md#req-ipc-04)):** The VoIP AEC pipeline is tightly coupled to the streaming STT loop to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
-*   **Replay Isolation:** Tapping the speaker icon on chat transcript cards executes one-shot playback; it remains completely isolated from the duplex VoIP state machine.
-*   **Acoustic Isolation Requirement:** Hardware AEC must achieve $\ge 15\text{ dB}$ attenuation on physical devices (`TC-SPK-004`). Emulators lack physical acoustic coupling and report `AcousticEchoCanceler.isAvailable() == false`, verified via WebRTC AEC3 fallback and headless byte-stream testing.
-*   **Deferred Numeric Gate:** `TEST_AEC_ECHO_ISOLATION` attach path is verified on SM-S938U; measured `deltaDb>=15` remains open and is carried to Sprint 18.
-
-### SPOKE-04.3 Barge-In Gating & State Machine Protocol
-###### req-spoke-04-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Transient suppression (150-250ms) + 200-300ms continuous speech gate to halt TTS.
-**Summary:** Post-AEC Silero VAD Barge-In Interrupt Loop
-
-### SPOKE-04.4 Client-Side `BargeInCoordinator`
-###### req-spoke-04-4
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Interim voice interruption active until full hardware AEC loop deploys.
-**Summary:** Tap-to-Stop Voice Interruption (Interim Strategy)
-*   **Client-Side `BargeInCoordinator`:** Encapsulated in `:audio-duplex`:
-    *   **Post-AEC Silero VAD ([`SPOKE-04.3`](#req-spoke-04-3)):** Consumes post-AEC PCM through client-side Silero VAD (v5, ~2 MB).
-    *   **Transient Suppression Gate:** Drops audio events during the first 150–250ms of TTS playback to prevent acoustic onset false-triggers.
-    *   **Sustained Energy Gate:** Requires 200–300ms of continuous post-AEC speech energy via Silero VAD before asserting barge-in.
-    *   **Interrupt Execution:** On confirmed barge-in: instantly flushes `AudioTrack` buffer, cancels active generation via `bindxClient.cancelInference()`, resets STT recognition state, and transitions immediately to `LISTENING`.
-    *   **Atomic State Machine:** Governed by an `AtomicInteger` turn counter: `IDLE -> LISTENING -> THINKING -> SPEAKING`. Stale turn callbacks are dropped.
-*   **Interim Tap-to-Stop Strategy ([`SPOKE-04.4`](#req-spoke-04-4)):** Tap-to-stop voice interruption is active until the full hardware AEC VoIP loop is deployed.
-
-### SPOKE-04.5 Multi-Lingual Speech Chunk Queue Synchronization & Locale Fallback
-###### req-spoke-04-5
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Prevents sentence channel drop races and routes multi-language chunks cleanly through platform TTS fallback. Segments mixed-language sentences by script so foreign words route to platform TTS without skipping words (`TC-SPK-004`).
-*   **Multi-Lingual Speech Chunk Queue Synchronization & Locale Fallback ([`SPOKE-04.5`](#req-spoke-04-5)):** Synchronizes sentence chunk synthesis across language boundaries. Prevents race conditions during engine fallback where unsupported phoneme chunks cause the sentence channel to drop subsequent chunks, routing unsupported languages cleanly through platform `TextToSpeech` without skipping sentences.
-    *   *Intra-Sentence Mixed Script Segmentation ([`SPOKE-04.5`](#req-spoke-04-5)):* Segments mixed-language sentences at script boundaries (e.g., Russian Cyrillic words within Latin English sentences) into script-homogeneous fragments via `SpeechTextSanitizer.segmentByScript` and `splitSentencesAndScripts`. Latin spans stream through Piper neural TTS while Cyrillic/non-Latin spans route directly to platform `TextToSpeech` with auto-detected locale (`Locale("ru")`, etc.) without skipping words, preserving natural 300ms inter-sentence pacing.
-    *   *Speech Sanitization, Normalization & Pacing ([`SPOKE-04`](#req-spoke-04), [`SPOKE-04.1`](#req-spoke-04-1)):* `EnglishG2P` resolves English compound terms (e.g. `spacetime` -> `space-time`, `wormhole`, `timescale`) via recursive subword decomposition without hardcoded UI dictionaries. `SpeechTextSanitizer` expands decimals (e.g. `5.3` -> "five point three"), large numbers with commas or trailing zeros (e.g. `100,000,000,000,000` -> "one hundred trillion"), scientific notation with positive/negative exponents and ASCII/LaTeX multiplication (e.g. `5.3 x10^22` -> "five point three times ten to the twenty-two", `$10^{-35}$` / `10⁻³⁵` -> "ten to the negative thirty-five"), and Unicode superscripts (`⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻`). `TtsPlayback` inserts a natural 300ms pause (`INTER_SENTENCE_PAUSE_MS = 300L`) between consecutive sentence chunks and treats linebreaks as pause boundaries.
-
-### SPOKE-04.6 Expanded Thinking Bubble Speech Synthesis Inclusion
-###### req-spoke-04-6
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-6) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Synthesizes thinking process before answer when manual speak is triggered on expanded thinking bubble. Phone verified (Lev 2026-10-04); note: pacing between sentences needs pause. 2026-10-09: a finished thinking block collapses to the faint chevron row, stays open while thinking runs, and a tap expands it. Read-aloud includes thinking only while that block is expanded. A leading Thinking Process line is hidden when the header already says that. JVM: `ThinkingDisclosureTest`. The collapse is not phone-checked.
-*   **Expanded Thinking Bubble Speech Synthesis Inclusion ([`SPOKE-04.6`](#req-spoke-04-6)):** When triggering manual speech synthesis via the chat message "Read aloud" speaker button, if the thinking bubble is expanded, sanitized thinking reasoning is synthesized and played before the assistant answer. After thinking finishes and the answer starts, that block collapses to the same faint chevron row as "Context compressed". It stays open while thinking is still running. A tap expands it, and collapsing it returns to that faint row. A leading "Thinking Process" line is hidden in the thinking body, and in the answer, when that header already says it. Read-aloud includes thinking only while the block is expanded.
-
-### SPOKE-04.7 Markdown Table Row-by-Row Speech Formatting
-###### req-spoke-04-7
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-7) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Preserves text in table rows; strips delimiters and joins cells with commas and period row endings. Phone verified (Lev 2026-10-05).
-*   **Markdown Table Row-by-Row Speech Formatting ([`SPOKE-04.7`](#req-spoke-04-7)):** Preserves textual contents inside markdown tables during speech synthesis (`Option A`). Separator rows (`|---|---|`) and structural pipe characters are stripped, while cell contents within header and data rows are joined with natural comma prosody and terminated by period boundaries, reading table data row-by-row without losing tabular information.
-
-### SPOKE-04.8 Alphanumeric Acronym & IP Address Speech Normalization
-###### req-spoke-04-8
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-8) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Phone 2026-10-08: `(555) 123-4567` and `192.168.1.1` both matched. Address is "one nine two point one six eight point one point one."
-*   **Alphanumeric Acronym & IP Address Speech Normalization ([`SPOKE-04.8`](#req-spoke-04-8)):** Generalizes acronym detection to treat mixed alphanumeric tokens (e.g. `IPv4`, `IPv6`, `MP3`, `4K`, `3D`) as acronyms with letter-by-letter and digit pronunciation without hardcoded dictionaries. Normalizes IPv4 address octets digit-by-digit with the word "point" and no comma between octets (e.g., `"one nine two point one six eight point one point one."`).
-
-### SPOKE-04.9 Spoke Regenerate Active TTS Immediate Cancellation
-###### req-spoke-04-9
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-9) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
-**Tests:** [`TC-SPK-004`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Halts active TTS playback and purges pending audio chunks when turn regeneration or new message occurs. Verified in VoicePlaybackCoordinatorTest.
-*   **Spoke Regenerate Active TTS Immediate Cancellation ([`SPOKE-04.9`](#req-spoke-04-9)):** Immediately halts active TTS playback and purges in-flight synthesized sentence chunks via `audioAssistant.stopPlayback()` whenever turn regeneration is initiated or a new turn is submitted in Spoke Chat.
-
----
-
-## SPOKE-05 Attachment Preservation on Branching
+## SPOKE-05 Session Lineage
 ###### req-spoke-05
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
@@ -380,35 +217,7 @@ flowchart TD
 
 ---
 
-## SPOKE-06 Client Preprocessing & Diarization
-###### req-spoke-06
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-006`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Client-side audio silence suppression and multi-speaker profile clustering.
-Audio is preprocessed on the client before it reaches the daemon: edge silence suppression and speaker diarization.
-**Summary:** Edge VAD & Speaker Diarization
-
-### SPOKE-06.1 Edge Silence Suppression
-###### req-spoke-06-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-006`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Drops silence buffers client-side to minimize IPC overhead.
-**Summary:** Client-Side Silero VAD Silence Suppression
-
-### SPOKE-06.2 Edge Silence Suppression
-###### req-spoke-06-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-006`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Clusters audio embeddings to distinguish speakers in multi-party audio.
-**Summary:** Client-Side Audio Embedding Speaker Diarization
-*   **Edge Silence Suppression ([`SPOKE-06.1`](#req-spoke-06-1)):** Client SDK Silero VAD in `:hub-client-sdk` filters mic silence before Binder dispatch, dropping inactive buffers.
-*   **Speaker Diarization ([`SPOKE-06.2`](#req-spoke-06-2)):** Clusters audio embeddings to label speakers ("Speaker 1", "Speaker 2"). Evaluates native lightweight C++ runtimes including [`parakeet.cpp`](https://github.com/mudler/parakeet.cpp) for offline speaker embedding extraction, diarization clustering, and persistent speaker name recall/registry in conversational and meeting apps (`:apps:smart-notes`).
-
-<a id="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711" name="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711"></a>
-
----
-
-## SPOKE-07 Spoke Top Bar Chrome & Document Reader Skill
+## SPOKE-07 Spoke Chat Chrome & Theming
 ###### req-spoke-07
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
@@ -420,17 +229,41 @@ flowchart TD
     TopBar --> TapPanel["Tap Model Name: Opens Full-Screen Pipeline Panel"]
 ```
 
-*   **Top Bar & Parking Strip Chrome:** Top bar displays the center text engine name only. Active inference modalities park on the fixed-size parking strip pill ([`ENG-02.8`](SPEC_ENG.md#req-eng-02-8)).
+*   **Top Bar & Parking Strip Chrome:** Top bar displays the center text engine name only. Active inference modalities park on the fixed-size parking strip pill ([`SPOKE-07.1`](#req-spoke-07-1)).
 
 *Pipeline panel layout ([`VIS-03`](SPEC_VISION.md#req-vis-03)) is in [`SPEC_VISION.md`](SPEC_VISION.md#req-vis-04) §4.4, vision link/decouple routing in §4 and §2.3 ([`VIS-03.1`](SPEC_VISION.md#req-vis-03-1)), remembered pictures ([`VIS-04`](SPEC_VISION.md#req-vis-04)) in §5. Speech-in, long-audio chunking and platform speech cards ([`STT-03.14`](SPEC_STT.md#req-stt-03-14), [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1), [`STT-03.15`](SPEC_STT.md#req-stt-03-15)) are in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §5.*
 
-### SPOKE-07.16 Spoke Chat Document Cache & Tool-Calling Reader Skill
-###### req-spoke-07-16
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Client-side document cache and on-demand tool reader skills avoiding context overflows.
-*   **Spoke Chat Document Cache & Tool-Calling Reader Skill ([`SPOKE-07.16`](#req-spoke-07-16)):** Implements a client-side document cache and skill execution engine in Spoke Chat for attached files (PDF, TXT, MD, CSV, DOCX). Attached documents are parsed and cached in app-private storage (`attachments/docs/`). Rather than naively concatenating full document contents into the prompt (which overflows constrained mobile LLM context windows), Spoke Chat registers tool-calling skills (`read_document_chunk(doc_id, offset, limit)`, `search_document(doc_id, query)`). The model issues structured tool calls during reasoning turns, and Spoke Chat executes the tool locally, returning the extracted text chunks into the conversation stream.
-    *   *Architectural Boundary (Spoke App vs. BindX Service):* Skill definition, tool schema registration, and skill execution are managed **client-side within Spoke Chat**, not inside `:bindx-service`. This preserves the daemon's Zero-Internet boundary ([`SEC-01`](SPEC_SEC.md#req-sec-01)), avoids bloat and complex IPC proxying for custom app skills, and allows spoke apps to implement custom domain-specific tools (calculators, local file readers, authenticated web APIs) without platform privileges.
+### SPOKE-07.1 Spoke Status Chrome Parking Strip
+###### req-spoke-07-1
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** Manual
+**Notes:** Shipped product: resident-only single combined fixed-size pill outside model dropdown; client-side SWAPPING (from+to, 2.5s VoxelMorphEngine) on modality flip; bubble modality icon (green privacy badge removed); Tune lab kept. Hub phases come from shipped `onStatusUpdate` (`IPC-01.2`); first Lane 2 token/partial may promote GENERATING when it races ahead of code 4 (not from mic/TTS/client flags). Same-modality load unloads then loads one icon. Code 3 clocks the warmup laser. Legend/HTML multi-slot = Future (TODO). Hub Runtime does not sell this chrome. Selector is the text engine name only (`VIS-03`). Vision bubble heading is `Name · Vision`.
+**Summary:** Spoke Status Chrome Parking Strip (outside model selector)
+*   **Spoke Status Chrome Parking Strip ([`SPOKE-07.1`](#req-spoke-07-1)):** Product chrome on the Spoke chat top bar **outside** the model-name dropdown (selector shows the text engine name only ([`VIS-03`](SPEC_VISION.md#req-vis-03)). The label stays on that text engine while a decoupled vision tool call is in flight). **Resident-only** slots for active inference modalities (typically one = the modality currently generating); not a permanent five-icon shelf. Rendered as a **single combined pill** with **fixed size** (does not grow on morph). When no in-flight Hub status is set, client-side modality flips (`TEXT_LLM` ↔ `TEXT_TO_IMAGE` / `VISION` / `STT` / `TTS`) emit `SWAPPING` with from+to slots for a **2.5s** `VoxelMorphEngine` corridor morph inside the pill. Generating modality comes from request routing. Icons may slide apart (Compose corridor gaps) when multi-resident; voxel morph runs in the active slot or corridor. No phase-word labels on the chrome itself. Shield / escalate slot inside the dropdown is reserved (do not invent escalate UI). Bubble headings show a **modality icon**; the green privacy badge is removed from bubble chrome. An in-flight `onStatusUpdate` ([`IPC-01.2`](SPEC_IPC.md#req-ipc-01-2) / [`IPC-01.9`](SPEC_IPC.md#req-ipc-01-9)) wins for the turn: a cross-modality code 1 uses that pair for the same 2.5s morph, then holds the destination slot loading until code 3 or 4. A same-modality code 1 keeps one icon and unloads it for 2.5s, then loads it for 2.5s, then holds the assembled icon until code 3 or 4. Code 3 clocks the warmup laser until code 4 replaces it. Hub `InferenceStatus` is the parking source of truth; when Lane 2 delivers the first streamed token/partial before Lane 1 status code 4, the client may promote parking to `GENERATING` (stream deduction, not invention). Do **not** invent `GENERATING` from mic-on/hold/VAD, local TTS playback, or client turn flags (`isGenerating`). Hub Runtime is a daemon and does **not** advertise this chrome as product UX; engine-side `HubModelChromeBus` stays in-process and does not cross Binder. Manager Tune lab remains for knobs. A vision turn reports modality `VISION` on the status detail and the parking icon even when the model's catalog primary is `TEXT_LLM`. While a turn is in flight the model pill keeps the text engine name. The parking icon follows the request in flight, including `VISION` on a decoupled describe call. The assistant bubble heading for a vision turn is `Name · Vision`. **Future:** legend / animated explainer on modality-icon tap (load/unload/parallel). **Future:** HTML lab multi-slot parking if needed for the website (app-side layout is authoritative).
+
+### SPOKE-07.2 Header Greeting & Name Preferences
+###### req-spoke-07-2
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Removes possessive apostrophes and provides local preference name editing.
+**Summary:** Header Greeting & Name Formatting (Possessive Fix)
+*   **Header Greeting & Name Preferences ([`SPOKE-07.2`](#req-spoke-07-2)):** Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Lev"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
+
+### SPOKE-07.3 Welcome Ambient Gradient
+###### req-spoke-07-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Idle background green radial gradient fading to dark on first message.
+**Summary:** Welcome Ambient Gradient & Entrance Pulse Animation
+*   **Welcome Ambient Gradient ([`SPOKE-07.3`](#req-spoke-07-3)):** Idle chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with an entrance pulse animation, fading smoothly to neutral dark (`#121212`) when the first turn starts.
+
+### SPOKE-07.4 Badge Pruning & Decluttering
+###### req-spoke-07-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Prunes chip clutter above composer to primary model/voice indicators.
+**Summary:** Composer Badge Pruning & Expandable Metadata Row
+*   **Badge Pruning & Decluttering ([`SPOKE-07.4`](#req-spoke-07-4)):** Chips above the message composer retain only primary session state (active model chip and voice status); secondary runtime metadata moves into an expandable drawer/info row.
 
 ---
 
@@ -441,9 +274,9 @@ flowchart TD
 **Notes:** Local on-device uncaught exception and native crash ring buffer with optional export.
 **Summary:** Automatic Crash Logging
 *Inspector retention and analytics ([`INSP-02`](SPEC_INSPECTOR.md#req-insp-02)) are specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-02) §9.*
-*   **Advanced Analytics & Retention UX ([`INSP-02.1`](SPEC_INSPECTOR.md#req-insp-02-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#req-insp-02) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#req-insp-01-3).
-*   **Request Attachment Cache & Thumbnails ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-01-8) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#req-insp-02).
-*   **Inspector Cached Photo Thumbnail Preview ([`INSP-02.2.1`](SPEC_INSPECTOR.md#req-insp-02-2-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-01-8).
+*   **Advanced Analytics & Retention UX ([`INSP-02.1`](SPEC_INSPECTOR.md#req-insp-02-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#req-insp-02) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#req-insp-04).
+*   **Request Attachment Cache & Thumbnails ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-06) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#req-insp-02).
+*   **Inspector Cached Photo Thumbnail Preview ([`INSP-02.2.1`](SPEC_INSPECTOR.md#req-insp-02-2-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-06).
 
 ### SPOKE-09.1 Automatic Crash Logging
 ###### req-spoke-09-1
@@ -455,12 +288,29 @@ flowchart TD
 
 ---
 
-## SPOKE-10 Composer Long-Press Paste Support
-###### req-spoke-10
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+## SPOKE-11 Context Window Management: Inference-Driven Compaction
+###### req-spoke-11
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Enables clipboard paste action in composer long-press context menu.
-*   **Composer Long-Press Paste Support ([`SPOKE-10`](#req-spoke-10)):** Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
+**Notes:** On-device static Context Memory Anchor is in the product; LLM summary is still the target. The collapsed same-thread anchor passed on the phone (`SPOKE-11.1`).
+**Summary:** Inference-Driven Context Compaction (LLM Memory Anchor)
+*   **Inference-Driven Context Compaction ([`SPOKE-11`](#req-spoke-11)):** Tapping the gauge triggers semantic compaction: replacing naive truncation with an on-device inference prompt (`prompt = "Summarize the preceding conversation into a dense memory anchor..."`) that summarizes ancestral history into a dense `Context Memory Anchor` node (`route = "Context Memory Anchor"`), reclaiming $\ge 80\%$ context headroom without hard clipping. The on-device control already writes a static `Context Memory Anchor` (not the LLM summary) on the same thread, collapsed by default ([`SPOKE-11.1`](#req-spoke-11-1)). That collapsed thread passed on the phone.
+
+### SPOKE-11.1 Non-destructive memory anchor
+###### req-spoke-11-1
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Phone 2026-10-08: one thread, faint collapsed "Context compressed" row, scrolling up shows the last turn. Gauge still drops. JVM: `ConversationTreeCompressTest`. 2026-10-09: an expanded anchor hides a leading Context Memory Anchor line when the header already says that. JVM: `ThinkingDisclosureTest`. That heading hide is not phone-checked.
+**Summary:** Single-thread collapsed memory anchor
+*   **Non-destructive memory anchor ([`SPOKE-11.1`](#req-spoke-11-1)):** Compressing inserts the `Context Memory Anchor` as the next message on the same thread, after the turns it summarizes. Earlier messages stay on that thread. The transcript is one scroll, so the user moves up to read the last thing said. The anchor is collapsed by default to a faint one-line "Context compressed" row. Tapping it expands the summary. Hide collapses it again. Compress does not add a root and does not require `< N / M >`. This replaces the earlier branch view, where the compressed transcript was only the anchor and the header switcher selected the previous root. A trailing user turn that has no reply moves under the anchor on this same thread and keeps its id, so the next reply still sees it. Later replies stay on this thread below the anchor. The gauge and the model prompt count and include only from the last anchor downward. A chat already saved with the anchor as its own root is folded back under the previous thread when the session opens, and that fold is saved. On an expanded anchor, a leading "Context Memory Anchor" line is hidden in the body when the bubble header already says that. Phone 2026-10-08: the first compress wiped the thread, and the branch-switcher build still hid the old turns. The single collapsed thread then passed on the phone.
+
+### SPOKE-11.2 Context Speedometer Gauge
+###### req-spoke-11-2
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Phone 2026-10-08: compress lowered the gauge from 15% to 8%. The earlier "did not drop" note is withdrawn. Streaming throttle still publishes during a turn.
+**Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
+*   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The gauge **must** update incrementally as tokens stream into the active Spoke Chat turn (not only on turn completion), so long responses show rising utilization in real time. A context compress snaps `liveContextTokens` to `calculateActiveTokens()` in that same action. That count starts at the last `Context Memory Anchor`, so the turns still visible above the anchor do not raise the gauge. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%. The earlier report that the gauge did not move is withdrawn.
 
 ---
 
@@ -473,12 +323,12 @@ The BindX Conversation Inspector provides a chat-first 3-level audit inspection 
 > [!NOTE]
 > Detailed specifications for the 3-Level Conversation Inspector and audit observability are canonically defined in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md):
 > *   **Level 1 App Rollup Table & Permission Visibility ([`INSP-01.1`](SPEC_INSPECTOR.md#req-insp-01-1)):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#req-insp-01-1)
-> *   **Level 2 Session Browser & Hierarchical Navigation ([`INSP-01.1.1`](SPEC_INSPECTOR.md#req-insp-01-1-1), [`INSP-01.1.2`](SPEC_INSPECTOR.md#req-insp-01-1-2)):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#req-insp-01-1-1)
+> *   **Level 2 Session Browser & Hierarchical Navigation ([`INSP-01.3`](SPEC_INSPECTOR.md#req-insp-01-3), [`INSP-01.3.1`](SPEC_INSPECTOR.md#req-insp-01-3-1)):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#req-insp-01-3)
 > *   **Level 3 Turn Audit Transcript Spine & Filter Chips ([`INSP-01.2`](SPEC_INSPECTOR.md#req-insp-01-2), [`INSP-01.2.1`](SPEC_INSPECTOR.md#req-insp-01-2-1), [`INSP-01.2.2`](SPEC_INSPECTOR.md#req-insp-01-2-2)):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#req-insp-01-2)
 > *   **Transcript Typography, Markdown Engine & Disclosure UI ([`INSP-01.2.3`](SPEC_INSPECTOR.md#req-insp-01-2-3) - [`INSP-01.2.6`](SPEC_INSPECTOR.md#req-insp-01-2-6)):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#req-insp-01-2-3)
-> *   **Latency Telemetry, TTFT & Performance Profiling ([`INSP-01.3`](SPEC_INSPECTOR.md#req-insp-01-3), [`INSP-01.3.1`](SPEC_INSPECTOR.md#req-insp-01-3-1)):** [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#req-insp-01-3)
-> *   **Transcript Selection, Speaker Attribution & Audio Replay ([`INSP-01.4`](SPEC_INSPECTOR.md#req-insp-01-4), [`INSP-01.4.1`](SPEC_INSPECTOR.md#req-insp-01-4-1), [`INSP-01.5`](SPEC_INSPECTOR.md#req-insp-01-5), [`INSP-01.6`](SPEC_INSPECTOR.md#req-insp-01-6)):** [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#req-insp-01-4)
-> *   **Image Parameter Disclosure & Attachment Previews ([`INSP-01.8`](SPEC_INSPECTOR.md#req-insp-01-8), [`INSP-01.9`](SPEC_INSPECTOR.md#req-insp-01-9)):** [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-01-8)
+> *   **Latency Telemetry, TTFT & Performance Profiling ([`INSP-04`](SPEC_INSPECTOR.md#req-insp-04), [`INSP-04.1`](SPEC_INSPECTOR.md#req-insp-04-1)):** [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#req-insp-04)
+> *   **Transcript Selection, Speaker Attribution & Audio Replay ([`INSP-05`](SPEC_INSPECTOR.md#req-insp-05), [`INSP-05.1`](SPEC_INSPECTOR.md#req-insp-05-1), [`INSP-05.2`](SPEC_INSPECTOR.md#req-insp-05-2), [`VOICE-05.2`](SPEC_VOICE.md#req-voice-05-2)):** [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#req-insp-05)
+> *   **Image Parameter Disclosure & Attachment Previews ([`INSP-06`](SPEC_INSPECTOR.md#req-insp-06), [`INSP-06.1`](SPEC_INSPECTOR.md#req-insp-06-1)):** [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#req-insp-06)
 
 ## Data Ownership & Retention Architecture (Spoke vs. Hub)
 

@@ -476,7 +476,7 @@ Users can toggle loaded models globally or per calling application. Disabled mod
 **Summary:** Modern Model Card UI Component (Multi-Line Layout)
 *   **Responsive 2-Line Layout:**
     *   **Top Line:** Model display name (with subtle 18x18dp `⊘` icon-only pill and card dimming if disabled), IBM Carbon modality task icon, and format/library badge (`GGUF`, `LiteRT`, `GGML`, `ONNX`, `Safetensors`, `BIN`).
-    *   **Bottom Line:** File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context window, tier badge with upward-filling horizontal 4-bar indicator, and compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per [`ENG-02.4.1`](SPEC_ENG.md#req-eng-02-4-1) / [`AST-05.4.2`](#req-ast-05-4-2) (chosen path, not a false Fallback label; immediate refresh on save).
+    *   **Bottom Line:** File size, compiled shader cache size (scanned from `litert_cache/` or runtime storage), context window, tier badge with upward-filling horizontal 4-bar indicator, and compact target chip (`🟢 NPU`, `🟢 GPU`, `🟢 CPU`, `🟡 CPU`, turning to muted `⚪ Disabled` when disabled), dynamically reflecting tuning acceleration preferences (`Prefer GPU` $\rightarrow$ `🟢 GPU`) per [`ENG-16.1`](SPEC_ENG.md#req-eng-16-1) / [`AST-05.4.2`](#req-ast-05-4-2) (chosen path, not a false Fallback label; immediate refresh on save).
     *   **Header Helper:** Subtle `"Tap for more details"` prompt under the Installed Models header.
     *   **Details Sheet:** Tapping opens storage paths, persistent disable toggles, rename/delete actions, and parameter tuning knobs.
 

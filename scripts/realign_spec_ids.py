@@ -55,6 +55,7 @@ PREFIX_FOR_FILE = {
     'SPEC_IPC.md': 'IPC', 'SPEC_SEC.md': 'SEC', 'SPEC_SPOKE.md': 'SPOKE',
     'SPEC_STT.md': 'STT', 'SPEC_TTS.md': 'TTS', 'SPEC_VISION.md': 'VIS',
     'SPEC_VOICE.md': 'VOICE', 'SPEC_IMAGE.md': 'IMG', 'SPEC_INSPECTOR.md': 'INSP',
+    'SPEC_RUNTIME.md': 'RT', 'SPEC_INFRA.md': 'INFRA',
     'IMAGE_ROADMAP.md': 'IRM',
 }
 TMP_RE = re.compile(r'\u27e6RID:\d+\u27e7|rid-tmp-\d+|RIDTMP_\d+')

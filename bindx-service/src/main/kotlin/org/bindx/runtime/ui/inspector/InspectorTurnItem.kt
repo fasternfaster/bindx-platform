@@ -250,7 +250,7 @@ fun NormalChatTurnItem(
                         speakerLabel = "User",
                         sessionId = sessionId,
                         sessionHeader = sessionHeader,
-                        // INSP-01.9: attachment metadata for Info (i); RichMedia also falls back from URL.
+                        // INSP-06.1: attachment metadata for Info (i); RichMedia also falls back from URL.
                         detailLines = if (hasAttachedImage) {
                             inspectorAttachmentDetailLines(log.attachmentUri.orEmpty(), "")
                         } else {
@@ -589,7 +589,7 @@ fun NormalChatTurnItem(
 
                 }
 
-                // INSP-01.8 / INSP-01.9: applied settings live on the image-panel details chevron
+                // INSP-06 / INSP-06.1: applied settings live on the image-panel details chevron
 
                 // Speak bar always when TTS/STT attached; Voice filter only toggles details.
                 if (ttsChunks.isNotEmpty() || precedingStt != null) {

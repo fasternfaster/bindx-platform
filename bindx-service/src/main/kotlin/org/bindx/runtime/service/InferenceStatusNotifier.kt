@@ -5,7 +5,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.runtime.engine.AccelerationPreference
 
 /**
- * One emit per phase for a single inference request (IPC-01.2 / ENG-02.5).
+ * One emit per phase for a single inference request (IPC-01.2 / IPC-01.9).
  * Consecutive duplicates of the same code are dropped.
  * Same-modality model changes leave swap fields empty.
  */

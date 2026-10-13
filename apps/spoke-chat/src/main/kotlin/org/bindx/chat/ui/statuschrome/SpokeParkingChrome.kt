@@ -16,7 +16,7 @@ import org.bindx.core.InferenceStatus
 /**
  * Parking slots. An in-flight [HubParkingStatus] from IPC-01.2 wins for the turn.
  * With no Hub status, Spoke still derives the resident pill and the client-side
- * modality-flip morph (ENG-02.8).
+ * modality-flip morph (SPOKE-07.1).
  *
  * Only modalities that are resident / in-flight for this turn. Typically one icon
  * (selected chat model, or the modality of the active generate). Do not seed every
@@ -131,7 +131,7 @@ fun deriveSpokeParkingSlots(
             status = target.status,
         )
     }
-    // ENG-02.8: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
+    // SPOKE-07.1: multi-resident when design allows — TEXT_LLM stays idle in RAM while STT runs.
     // Mic chrome must not unload/hide the parked text engine (Sherpa/Whisper are separate engines).
     // Prefer keeping STT parked (IDLE) when warm/selected so arming does not POP.
     // Active LOADING/WARMING/GENERATING come from HubParkingStatus (IPC-01.2 status and/or first Hub stream token).
@@ -180,7 +180,7 @@ fun rememberSpokeParkingSlots(
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
     sttParked: Boolean = false,
 ): List<ResidentModalitySlot> {
-    // Mic must not drive a TEXT→STT swap morph; STT parks beside idle TEXT (ENG-02.8).
+    // Mic must not drive a TEXT→STT swap morph; STT parks beside idle TEXT (SPOKE-07.1).
     val target =
         resolveSpokeParkingTarget(
             hubConnected = hubConnected,

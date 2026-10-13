@@ -620,7 +620,7 @@ private fun BranchSwitcher(
 }
 
 
-/** Modality icon for an assistant bubble heading (ENG-02.8 chrome alignment). */
+/** Modality icon for an assistant bubble heading (SPOKE-07.1 chrome alignment). */
 internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality {
     if (node.generatedImageUri != null) return ParkingModality.IMAGE
     val body = node.text

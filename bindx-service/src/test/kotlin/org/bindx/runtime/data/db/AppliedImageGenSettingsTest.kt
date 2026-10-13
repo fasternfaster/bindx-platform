@@ -5,7 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** INSP-01.8 — applied image settings JSON round-trip and Inspector display lines. */
+/** INSP-06 — applied image settings JSON round-trip and Inspector display lines. */
 class AppliedImageGenSettingsTest {
     @Test
     fun `round trip preserves applied diffusion flags`() {

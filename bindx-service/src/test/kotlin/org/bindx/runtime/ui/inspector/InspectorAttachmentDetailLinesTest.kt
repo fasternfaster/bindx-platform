@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** INSP-01.9 - Inspector image Info fallback lines for attachment URI metadata. */
+/** INSP-06.1 - Inspector image Info fallback lines for attachment URI metadata. */
 class InspectorAttachmentDetailLinesTest {
     @Test
     fun `file uri yields file name and uri lines`() {

@@ -23,7 +23,7 @@ BindX enables zero-cloud on-device neural inference across Android applications 
 │ • Local Gatekeeper & App Consent Engine (SEC-01..03)                   │
 │ • 4-Lane IPC Transport (Control, Text Pipes, Ashmem, Audio) (IPC-01..04)│
 │ • Native Inference Engines (llama, Sherpa, Piper, SD, QNN) (ENG-01..06)│
-│ • Additive RAM Residency, Eviction & Schedulers (ENG-04, ENG-07)       │
+│ • Additive RAM Residency, Eviction & Schedulers (RT-01, ENG-07)       │
 │ • Storage Access Framework (SAF) & Metadata Parser (AST-01, AST-02)    │
 └──────────────┬──────────────────────────────────────────┬──────────────┘
 │ 2. Protected Signature AIDL Bridge       │ 3. Secure Action IPC
@@ -55,15 +55,17 @@ The architecture is formally organized into 12 modular domain specifications and
 | **Security & Isolation** | [`SPEC_SEC.md`](SPEC_SEC.md) | Zero-Internet kernel sandbox, cryptographic auth, dynamic modality consent, cloud bridge, Google Play safeguards. |
 | **IPC Transport** | [`SPEC_IPC.md`](SPEC_IPC.md) | 1MB Binder ceiling bypass, POSIX pipes, SharedMemory ashmem frames, sliding audio chunks. |
 | **Native Execution** | [`SPEC_ENG.md`](SPEC_ENG.md) | llama.cpp, LiteRT OpenCL, QNN DSP, Additive RAM formula, streaming memory budgets, 16KB alignment. |
+| **Runtime Process & Scheduling** | [`SPEC_RUNTIME.md`](SPEC_RUNTIME.md) | Private inference worker process, priority scheduler & preemption, wake locks, watchdog throttling. |
 | **Model Assets** | [`SPEC_AST.md`](SPEC_AST.md) | SAF indexing, JSON sidecars, curated suite, declarative recipes & onboarding, structured model filtering, system prompt overrides. |
 | **Neural Speech Synthesis** | [`SPEC_TTS.md`](SPEC_TTS.md) | Piper ONNX runtime, streaming sentence budget, OOV linguistic safeguards, G2P phonotactics, configurable voice personas (Casual, Dev, Accessibility). |
 | **Speech-to-Text Recognition** | [`SPEC_STT.md`](SPEC_STT.md) | On-device streaming Sherpa-ONNX (Zipformer/RNN-T), pack contracts, latency budgets, batch scrubber, tokenizer constraints. |
-| **Full-Duplex Voice Loop** | [`SPEC_VOICE.md`](SPEC_VOICE.md) *(Draft Skeleton)* | Client `:audio-duplex` HAL pairing, hardware/software AEC, Silero VAD barge-in gating, turn state machine, waveform canvas. |
+| **Full-Duplex Voice Loop** | [`SPEC_VOICE.md`](SPEC_VOICE.md) | Client `:audio-duplex` HAL pairing, hardware/software AEC, Silero VAD barge-in gating, turn state machine, waveform canvas. |
 | **Conversation Inspector** | [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md) | 3-Level audit hierarchy (App Rollup, Session Browser, Turn Audit), performance profiling, markdown parity, retention lifecycle. |
 | **Image Generation** | [`SPEC_IMAGE.md`](SPEC_IMAGE.md) | On-device Hexagon NPU QNN diffusion, memory staging & unload discipline, `/image` slash commands, PNG delivery. |
 | **Vision Understanding** | [`SPEC_VISION.md`](SPEC_VISION.md) | Multimodal vision projectors (`mmproj`), Lane 3 SharedMemory frame streaming, linked vs decoupled tool routing, session image cache. |
 | **Spoke Chat UX** | [`SPEC_SPOKE.md`](SPEC_SPOKE.md) | Non-linear tree branching, markdown/LaTeX math formatting, context anchors & speedometer, document reader skills, pipeline panel. |
 | **Action Harness** | [`SPEC_ACT.md`](SPEC_ACT.md) | Quarantined accessibility module, floating HUD kill switch, screen ingestion, Shizuku ADB. |
+| **Infrastructure & Hygiene** | [`SPEC_INFRA.md`](SPEC_INFRA.md) | Build, CI & sideload workflows, submodule governance, toolchain decoupling, Spotless/ktlint, KDoc, dead code, coverage, PMD CPD. |
 | **Deployment & Sideloading** | [`DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical device deployment, 16 KB ELF alignment verification, shared debug signing, ADB model staging, troubleshooting. |
 | **Model Acquisition** | [`MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Direct 1-click mobile starter pack downloads, installation methods A-D, sidecar JSON schemas. |
 | **Image Generation Plan** | [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) | ORT-QNN and `stable-diffusion.cpp` image engines, model roster, stage unload, and phased proof. |
@@ -79,7 +81,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 | Badge | Type | Meaning in Platform | Governance Rule & Definition |
 | :--- | :---: | :--- | :--- |
 | [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md) | State | Fully Verified Runtime | Feature is fully implemented, verified via automated CI or physical device testing, and active in the platform runtime. |
-| [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md) | State | Active Refactor / Partial | Actively under development, **OR active on-device via an interim/compromised workaround**. If user-facing functionality is working on-device through an ad-hoc hack (e.g. text token scraping in `INSP-01.3`), it **MUST NOT be labeled `Future`**. It is classified as `In Progress` undergoing active architectural refactor, paired with an `Arch Divergence` link to [`SPEC_GAP.md`](SPEC_GAP.md). |
+| [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md) | State | Active Refactor / Partial | Actively under development, **OR active on-device via an interim/compromised workaround**. If user-facing functionality is working on-device through an ad-hoc hack (e.g. text token scraping in `INSP-04`), it **MUST NOT be labeled `Future`**. It is classified as `In Progress` undergoing active architectural refactor, paired with an `Arch Divergence` link to [`SPEC_GAP.md`](SPEC_GAP.md). |
 | [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md) | State | Planned Greenfield | Feature has zero execution code in the platform runtime. (May carry preemptive spec debt under [`SPEC_GAP.md`](SPEC_GAP.md) if the target specification carries design anti-patterns). |
 | [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md) | State | Regression / Failure | Previously functional capability that is failing recent automated tests or on-device verification. Requires priority remediation. |
 | [![](https://img.shields.io/badge/-CI%20Suite-2ea44f)](../TESTING.md) | Verification | Automated CI Suite | Tested on every commit via automated unit/integration suites (`JVM unit test` or automated Android test). |
@@ -117,16 +119,18 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: Native Engine & Lifecycle (`ENG`)
 *   [`ENG-01`](SPEC_ENG.md#req-eng-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01): Direct Virtual Memory Mapping (`mmap(MAP_PRIVATE)` from uncompressed GGUF file descriptors)[cite: [2](#cite-2), [10](#cite-10)].
 *   [`ENG-02`](SPEC_ENG.md#req-eng-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02): Hardware Acceleration Backends (LiteRT OpenCL on Adreno 830, Qualcomm QNN FastRPC discovery, MediaTek NeuroPilot)[cite: [10](#cite-10)].
-*   [`ENG-04`](SPEC_ENG.md#req-eng-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
 *   [`ENG-07`](SPEC_ENG.md#req-eng-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07): Additive Model Residency & 60s Idle Eviction (warm LLM + Piper co-residency; 60s idle timeout clamped 30-120s; fail-loud OrtSession invalidation on OOM; no mid-generation LLM eviction)[cite: [6](#cite-6), [8](#cite-8)].
 *   [`ENG-08`](SPEC_ENG.md#req-eng-08) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-08): Android 15+ 16 KB Page Alignment (`-Wl,-z,max-page-size=16384` for `0x4000` LOAD align, `useLegacyPackaging = false`, CMake `GGML_OPENMP OFF` avoiding 4KB `libomp.so`)[cite: [6](#cite-6)].
-*   [`ENG-09`](SPEC_ENG.md#req-eng-09) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-09): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
 *   [`ENG-10`](SPEC_ENG.md#req-eng-10) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-10): Vector Embeddings Axis (`all-MiniLM-L6-v2`, `bge-micro` for local semantic search)[cite: [10](#cite-10)].
-*   [`ENG-11`](SPEC_ENG.md#req-eng-11) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-11): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
 *   [`ENG-13`](SPEC_ENG.md#req-eng-13) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13): Multi-Model Benchmark Harness (Manager comparative testing for tok/s, TTFT, series load/unload, blind tests)[cite: [10](#cite-10)].
 *   [`ENG-14`](SPEC_ENG.md#req-eng-14) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14): System 1 Decision Runtime. Local Apache-2.0 Laya encoder. Modality `SYSTEM_1` returns a choice, a score, or a calibrated yes/no, not chat tokens.
-*   [`ENG-15`](SPEC_ENG.md#req-eng-15) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
-*   [`INFRA-04`](SPEC_ENG.md#req-infra-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04): Submodule & Upstream Dependency Governance (native engine submodules including `llama.cpp` and `stable-diffusion.cpp` are pinned to verified commits; periodic upstream upgrade cadence is strictly gated on comprehensive CI/CD builds and automated emulator/device verification tests to prevent regressions).
+*   [`ENG-16`](SPEC_ENG.md#req-eng-16) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16): Model Tuning: Acceleration Cards & Sampling Controls.
+
+### Domain: Runtime Process & Scheduling (`RT`)
+*   [`RT-01`](SPEC_RUNTIME.md#req-rt-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-rt-01): Workload Priority Scheduler & Preemption (Tiers: `STREAMING_REALTIME` > `INTERACTIVE_UI` > `BATCH_BACKGROUND`; cooperative 4-token preemption; CPU NEON pinning)[cite: [10](#cite-10)].
+*   [`RT-02`](SPEC_RUNTIME.md#req-rt-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-02): Background Inference Protection (`PARTIAL_WAKE_LOCK` `bindx:inference_wakelock` preventing CEM freezer traps)[cite: [10](#cite-10)].
+*   [`RT-03`](SPEC_RUNTIME.md#req-rt-03) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-rt-03): Quota, Thermal & Battery Guard Watchdog (background throttler alerting on continuous inference loops)[cite: [10](#cite-10)].
+*   [`RT-04`](SPEC_RUNTIME.md#req-rt-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04): Private inference worker process `:inference_worker`. The daemon keeps auth, audit, and public AIDL. The worker runs the native engines, writes Lane 2, and maps Lane 3. Worker death is error 510 and leaves the daemon binding up.
 
 ### Domain: Speech-to-Text Recognition (`STT`)
 *   [`STT-01`](SPEC_STT.md#req-stt-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01): Acoustic Tokenization Standards & Linguistic Normalization (Vocabulary mapping, blank token decoding, Inverse Text Normalization, OOV subword decomposition).
@@ -142,21 +146,20 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: On-Device Image Generation (`IMG`)
 *   [`IMG-01`](SPEC_IMAGE.md#req-img-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01): On-Device Image Diffusion. Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on Galaxy S25 Ultra via `TC-ENG-005` (latency 4.4s, peak RSS 1220 MB < 2.5 GB ceiling). Delivers valid PNG markdown data URI over AIDL token callback (canonically specified in [`SPEC_IMAGE.md`](SPEC_IMAGE.md))[cite: [10](#cite-10)].
 *   [`IMG-02`](SPEC_IMAGE.md#req-img-02) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02): Spoke Image Generation UX.
-*   [`INFRA-10`](SPEC_IMAGE.md#req-infra-10) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10): Pause Vulkan stable-diffusion.cpp / libbindx_sd native build.
 
 ### Domain: Vision Understanding (`VIS`)
 *   [`VIS-01`](SPEC_VISION.md#req-vis-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01): Multimodal Vision Projector Runtimes.
 *   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
 *   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
-*   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
+*   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
 
 ### Domain: Full-Duplex Voice Session (`VOICE`)
-*   [`VOICE-01`](SPEC_VOICE.md#req-voice-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-01): Physical Audio I/O & Session Pairing Protocol.
+*   [`VOICE-01`](SPEC_VOICE.md#req-voice-01) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-01): Physical Audio I/O & Session Pairing Protocol.
 *   [`VOICE-02`](SPEC_VOICE.md#req-voice-02) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-02): Acoustic Echo Cancellation (AEC) & DSP Isolation.
 *   [`VOICE-03`](SPEC_VOICE.md#req-voice-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-03): Barge-In Gating, VAD & Turn State Machine.
 *   [`VOICE-04`](SPEC_VOICE.md#req-voice-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-04): Speech Chunk Queue Synchronization & Multi-Lingual Pacing.
 *   [`VOICE-05`](SPEC_VOICE.md#req-voice-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-05): Live Voice UI, Waveform & Exclusivity Rules.
-*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
+*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   [`AST-01`](SPEC_AST.md#req-ast-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
@@ -170,17 +173,17 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: Spoke UX & Observability (`SPOKE`)
 *   [`SPOKE-01`](SPEC_SPOKE.md#req-spoke-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01): Tree-Based Conversation Branching & Transcripts (`ConversationTree` non-linear forks, in-place edit preserving history, `< N / M >` switcher, multi-turn selectable transcripts with conversational copy attribution, session actions)[cite: [10](#cite-10)].
 *   [`SPOKE-02`](SPEC_SPOKE.md#req-spoke-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02): Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
-*   [`SPOKE-04`](SPEC_SPOKE.md#req-spoke-04) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04): Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150-250ms ignore window, 200-300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
 *   [`SPOKE-05`](SPEC_SPOKE.md#req-spoke-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05): Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
-*   [`SPOKE-06`](SPEC_SPOKE.md#req-spoke-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
 *   [`SPOKE-07`](SPEC_SPOKE.md#req-spoke-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
 *   [`SPOKE-09`](SPEC_SPOKE.md#req-spoke-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export)[cite: [10](#cite-10)].
-*   [`SPOKE-10`](SPEC_SPOKE.md#req-spoke-10) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-10): Composer Long-Press Paste Support.
+*   [`SPOKE-11`](SPEC_SPOKE.md#req-spoke-11) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11): Context Window Management: Inference-Driven Compaction.
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
 *   [`INSP-01`](SPEC_INSPECTOR.md#req-insp-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01): 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
 *   [`INSP-02`](SPEC_INSPECTOR.md#req-insp-02) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02): Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import). `INSP-02.2` caches request files and pictures for that retention window and adds an Inspector preview link[cite: [10](#cite-10)].
-*   [`INSP-03`](SPEC_INSPECTOR.md#req-insp-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-03): Audit Audio Storage (`tts_audio/`) with Typed Room Columns.
+*   [`INSP-04`](SPEC_INSPECTOR.md#req-insp-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04): Latency Telemetry, TTFT & Performance Profiling.
+*   [`INSP-05`](SPEC_INSPECTOR.md#req-insp-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-05): Transcript Selection, Speaker Attribution & Audio Replay.
+*   [`INSP-06`](SPEC_INSPECTOR.md#req-insp-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-06): Image Generation Parameter Disclosure & Attachment Previews.
 
 ### Domain: Agentic Action Harness (`ACT`)
 *   [`ACT-01`](SPEC_ACT.md#req-act-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-01): Quarantined Harness Architecture (`org.bindx.harness` isolated APK module, zero accessibility permissions in daemon/manager, signature AIDL bridge)[cite: [2](#cite-2), [10](#cite-10)].
@@ -189,54 +192,17 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`ACT-04`](SPEC_ACT.md#req-act-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-act-04): Action Execution Drivers (Driver A: `AccessibilityService.dispatchGesture()` for taps/swipes; Driver B: Local Shizuku wireless ADB shell injection)[cite: [10](#cite-10)].
 
 ### Domain: Infrastructure & Hygiene (`INFRA`)
-###### req-infra-01
-*   [`INFRA-01`](#req-infra-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing for sideload builds, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
-    **Tests:** [`TC-INF-001`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-    **Notes:** Alpha/Stable APK workflows, shared debug[cite: [6](../TRACE.md#cite-6)]
-    **Cites:** [cite: [5](../TRACE.md#cite-5), [6](../TRACE.md#cite-6), [9](../TRACE.md#cite-9)]
-    **Summary:** Build, CI & Sideload Distribution
-###### req-infra-02
-*   [`INFRA-02`](#req-infra-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
-    **Tests:** [`TC-INF-002`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-    **Notes:** Purged legacy `ai_hub` references; standardized directly to canonical `bindx_*`[cite: [5](../TRACE.md#cite-5)]
-    **Cites:** [cite: [5](../TRACE.md#cite-5), [6](../TRACE.md#cite-6)]
-    **Summary:** Codebase Hygiene & Identifier Scrub
-###### req-infra-03
-*   [`INFRA-03`](#req-infra-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03) ![](https://img.shields.io/badge/-Unverified-cf222e): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
-    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-    **Notes:** Splits in progress; inventory remainder still open
-###### req-infra-03-1
-*   [`INFRA-03.1`](#req-infra-03-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-03-1) ![](https://img.shields.io/badge/-Unverified-cf222e): Repo Line-Count Inventory (Kotlin/Java/C++/Gradle).
-    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-    **Notes:** Rank source files by LOC; exclude build/
-###### req-infra-03-2
-*   [`INFRA-03.2`](#req-infra-03-2) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03-2) ![](https://img.shields.io/badge/-Unverified-cf222e): Refactor Priority Queue for Oversized Modules.
-    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
-    **Notes:** SafModelLoader + ModelTuningSheet splits landed; AudioAssistant paused after VoiceTestHarness; manager parked; ChatViewModel paused outside the sprint queue
-###### req-infra-05
-*   [`INFRA-05`](#req-infra-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-05) ![](https://img.shields.io/badge/-Unverified-cf222e): Environment Variable & Toolchain Decoupling (`.env`).
-    **Tests:** Manual
-    **Notes:** Migrate host compiler / NDK shader-tools paths out of CMake into untracked `.env` + committed `sample.env`. Needed when SD/Vulkan native build returns.
-###### req-infra-06
-*   [`INFRA-06`](#req-infra-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-06) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Spotless + ktlint (first-party Kotlin / Gradle KTS).
-    **Tests:** `./gradlew spotlessCheck`
-    **Notes:** Merged to master from `chore/infra-06-spotless-ktlint`. **Loose end:** does **not** yet format `bindx-open` (composite `includeBuild`) — decide separately; tracked in TODO.
-###### req-infra-07
-*   [`INFRA-07`](#req-infra-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-07) ![](https://img.shields.io/badge/-Unverified-cf222e): Public / non-trivial KDoc sweep.
-    **Tests:** Manual
-    **Notes:** Recurring: function-head KDoc on public/non-trivial APIs (what, not how).
-###### req-infra-08
-*   [`INFRA-08`](#req-infra-08) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-08) ![](https://img.shields.io/badge/-Unverified-cf222e): Dead / unused code sweep.
-    **Tests:** Manual
-    **Notes:** Recurring: unused imports, dead branches, abandoned helpers after each slice.
-###### req-infra-09
-*   [`INFRA-09`](#req-infra-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-09) ![](https://img.shields.io/badge/-Unverified-cf222e): Start tracking code coverage (JaCoCo / AGP).
-    **Tests:** Manual
-    **Notes:** Wire JVM unit-test coverage on `:bindx-service` / `:bindx-open:spec`; document logcat asserts where hardware cannot be unit-tested.
-###### req-infra-11
-*   [`INFRA-11`](#req-infra-11) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-11) ![](https://img.shields.io/badge/-Manual%20Test-e3b341): PMD CPD (Copy-Paste Detector).
-    **Tests:** `./gradlew cpdCheck`
-    **Notes:** Wired `de.aaschmid.cpd` 3.5 at platform root (also `cpdJavaCheck`); Spotless-aligned excludes. **Loose ends:** baseline `ignoreFailures=true`; first baseline **28** Kotlin duplications (`build/reports/cpd/cpdCheck.text`) — top: WAV header `PiperTtsEngine`↔`AuditRetention` (~614 tok), image fullscreen `ImageActionHelper`↔`InspectorRichMediaFullscreen` (~401), apps list `ManageConnectedAppsScreen`↔`AppsTabContent` (~358). Burn-down + flip `ignoreFailures` tracked in TODO. Sonar duplication = separate SonarScanner/quality-profile concern.
+*   [`INFRA-01`](SPEC_INFRA.md#req-infra-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows.
+*   [`INFRA-02`](SPEC_INFRA.md#req-infra-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization.
+*   [`INFRA-03`](SPEC_INFRA.md#req-infra-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor.
+*   [`INFRA-04`](SPEC_INFRA.md#req-infra-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-04): Submodule & Upstream Dependency Governance (native engine submodules including `llama.cpp` and `stable-diffusion.cpp` are pinned to verified commits; periodic upstream upgrade cadence is strictly gated on comprehensive CI/CD builds and automated emulator/device verification tests to prevent regressions).
+*   [`INFRA-05`](SPEC_INFRA.md#req-infra-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-05): Environment Variable & Toolchain Decoupling.
+*   [`INFRA-06`](SPEC_INFRA.md#req-infra-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-06): Spotless + ktlint.
+*   [`INFRA-07`](SPEC_INFRA.md#req-infra-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-07): Public / non-trivial KDoc sweep.
+*   [`INFRA-08`](SPEC_INFRA.md#req-infra-08) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-08): Dead / unused code sweep.
+*   [`INFRA-09`](SPEC_INFRA.md#req-infra-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-09): Start tracking code coverage.
+*   [`INFRA-10`](SPEC_INFRA.md#req-infra-10) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10): Pause Vulkan stable-diffusion.cpp / libbindx_sd native build.
+*   [`INFRA-11`](SPEC_INFRA.md#req-infra-11) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-11): PMD CPD.
 
 ### Domain: Distributed Remote Runtime (`REMOTE`)
 ###### req-remote-01
@@ -258,6 +224,14 @@ IDs merged into a surviving ID by `scripts/restructure_ids.py` (map: `docs/spec/
 | VIS-07.13 | VIS-04 | Session Image Memory & KV-Cache Prefill | vision-pilot |
 | VIS-07 | VIS-05 | Spoke Vision UX | vision-pilot |
 | VIS-02 | IPC-03 | Lane 3: SharedMemory Frame Transport & Wire Layouts | vision-pilot |
+| SPOKE-04 | VOICE-01 | Full-Duplex VoIP Audio Architecture & Barge-In | tree |
+| SPOKE-04.1 | VOICE-01 | Session Pairing & Routing Protocol | tree |
+| SPOKE-04.3 | VOICE-03 | Barge-In Gating & State Machine Protocol | tree |
+| SPOKE-04.5 | VOICE-04 | Multi-Lingual Speech Chunk Queue Synchronization & Locale Fallback | tree |
+| SPOKE-04.7 | TTS-03.5 | Markdown Table Row-by-Row Speech Formatting | tree |
+| SPOKE-04.8 | TTS-03.6 | Alphanumeric Acronym & IP Address Speech Normalization | tree |
+| SPOKE-06 | VOICE-06 | Client Preprocessing & Diarization | tree |
+| ENG-07.2.1 | TTS-03.2 | Additive Multi-Turn Residency | tree |
 
 ---
 

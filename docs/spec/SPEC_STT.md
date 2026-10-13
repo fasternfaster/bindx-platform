@@ -4,7 +4,7 @@
 
 The BindX Speech-to-Text (STT) pipeline transforms raw streaming microphone and audio frames into real-time text tokens while operating completely on-device without internet permissions[cite: [2](#cite-2), [3](#cite-3)].
 
-Operating as a pure DSP neural transform ($\text{PCM in} \rightarrow \text{Text out}$), the engine is decoupled from Android hardware audio capture APIs and executes inside the private `:inference_worker` process ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7)).
+Operating as a pure DSP neural transform ($\text{PCM in} \rightarrow \text{Text out}$), the engine is decoupled from Android hardware audio capture APIs and executes inside the private `:inference_worker` process ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)).
 
 ```mermaid
 flowchart TD
@@ -95,7 +95,7 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Real-time speech recognition engine
 **Summary:** On-Device Streaming STT (Sherpa-ONNX Zipformer / RNN-T)
-*   **Streaming STT Architecture ([`STT-02.1`](#req-stt-02-1)):** Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer ([`IPC-04.1`](SPEC_IPC.md#req-ipc-04-1)), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` ([`ENG-15.7`](SPEC_ENG.md#req-eng-15-7)) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
+*   **Streaming STT Architecture ([`STT-02.1`](#req-stt-02-1)):** Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer ([`IPC-04.1`](SPEC_IPC.md#req-ipc-04-1)), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
 
 ### STT-02.2 Latency Budget & Streaming Endpointing
 ###### req-stt-02-2
@@ -119,8 +119,6 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 **Tests:** [`TC-ENG-003`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Catalog URI = pack root for loadFromDir
 *   **Sherpa Bundle Directory Load Contract ([`STT-02.4`](#req-stt-02-4)):** Catalog entities produced by [`AST-01.5`](SPEC_AST.md#req-ast-01-5) expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
-
-### Audio Pipeline Runtime: On-Device Streaming STT ([`STT-02`](#req-stt-02))
 
 ---
 
@@ -229,13 +227,13 @@ The daemon enforces strict user privacy controls over raw microphone audio:
 *   **Debug & Replay Retention:** When "Keep User Voice" is explicitly enabled in Settings (`ModalitySwitchesCard`), the daemon records incoming PCM chunks to disk under `stt_audio/session_<id>.wav`. These WAV artifacts enable offline tuning, barge-in threshold calibration, and Inspector audio replay.
 *   **Automated Pruning Lifecycle:** Retention files under `stt_audio/` are governed by `audit_retention_days` (default 14 days, 0 = keep forever) and are automatically purged by the daemon cleanup worker alongside expired Room audit rows.
 
-### Workload Priority Scheduling & Hardware Affinity ([`ENG-04`](SPEC_ENG.md#req-eng-04))
+### Workload Priority Scheduling & Hardware Affinity ([`RT-01`](SPEC_RUNTIME.md#req-rt-01))
 
 Speech recognition is subject to hard real-time latency constraints:
 
-*   **Priority Tier ([`ENG-04.1`](SPEC_ENG.md#req-eng-04-1)):** STT chunk processing is classified as `STREAMING_REALTIME`—the highest execution tier—taking strict precedence over `INTERACTIVE_UI` (conversational text generation) and `BATCH_BACKGROUND` (diffusion, indexing).
-*   **Cooperative Preemption ([`ENG-04.2`](SPEC_ENG.md#req-eng-04-2)):** Active LLM text generation executes in short token chunks (~4 tokens), yielding ~20ms execution slices to allow streaming STT to drain the Lane 4 SharedMemory ring buffer without dropping audio frames.
-*   **Hardware & CPU Affinity ([`ENG-04.3`](SPEC_ENG.md#req-eng-04-3)):** Because mobile GPU/NPU drivers frequently lack preemption support, streaming STT is pinned to high-efficiency CPU cores (ARM NEON) while heavy matrix operations occupy the NPU/GPU, preventing resource starvation during simultaneous voice dialogue.
+*   **Priority Tier ([`RT-01.1`](SPEC_RUNTIME.md#req-rt-01-1)):** STT chunk processing is classified as `STREAMING_REALTIME`—the highest execution tier—taking strict precedence over `INTERACTIVE_UI` (conversational text generation) and `BATCH_BACKGROUND` (diffusion, indexing).
+*   **Cooperative Preemption ([`RT-01.2`](SPEC_RUNTIME.md#req-rt-01-2)):** Active LLM text generation executes in short token chunks (~4 tokens), yielding ~20ms execution slices to allow streaming STT to drain the Lane 4 SharedMemory ring buffer without dropping audio frames.
+*   **Hardware & CPU Affinity ([`RT-01.3`](SPEC_RUNTIME.md#req-rt-01-3)):** Because mobile GPU/NPU drivers frequently lack preemption support, streaming STT is pinned to high-efficiency CPU cores (ARM NEON) while heavy matrix operations occupy the NPU/GPU, preventing resource starvation during simultaneous voice dialogue.
 
 ---
 

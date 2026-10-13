@@ -5,7 +5,7 @@ import org.bindx.core.InferenceStatusDetail
 
 /**
  * In-flight Hub phase for the Spoke parking strip (IPC-01.2).
- * Null means the strip uses the client-side ENG-02.8 derivation.
+ * Null means the strip uses the client-side SPOKE-07.1 derivation.
  */
 data class HubParkingStatus(
     val code: Int,

@@ -14,7 +14,7 @@ object LiteRtAccelAffordance {
     /** Presets for GPU headroom margin in megabytes */
     val MARGIN_OPTIONS = listOf(0, 100, 250, 500)
 
-    /** Default headroom margin: 100 MiB (ENG-02.1.4) */
+    /** Default headroom margin: 100 MiB (ENG-01.3.4) */
     const val DEFAULT_MARGIN_MB: Int = 100
 
     /** Peak GPU/NPU load needs weights plus workspace beyond the file size. Default fallback 500 MiB. */

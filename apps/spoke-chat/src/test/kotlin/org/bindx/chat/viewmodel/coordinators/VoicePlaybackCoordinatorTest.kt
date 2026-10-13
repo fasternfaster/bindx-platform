@@ -47,7 +47,7 @@ class VoicePlaybackCoordinatorTest {
         playbackCoordinator.setPlayingNode("node-ai-1")
         assertEquals("node-ai-1", playbackCoordinator.ttsPlayingNodeId)
 
-        // Calling stop halts active TTS playback and resets playing node (SPOKE-04.9)
+        // Calling stop halts active TTS playback and resets playing node (VOICE-04.1)
         playbackCoordinator.stop()
         assertNull(playbackCoordinator.ttsPlayingNodeId)
         assertEquals(org.bindx.chat.audio.TtsPlaybackState.IDLE, assistant!!.playbackState)

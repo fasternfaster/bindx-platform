@@ -1,7 +1,7 @@
 package org.bindx.chat.ui.components
 
 /**
- * Spoke Chat / Inspector image-panel details (`INSP-01.9`).
+ * Spoke Chat / Inspector image-panel details (`INSP-06.1`).
  *
  * Generated images: settings arrive typed on
  * `GeneratedImage.appliedParams` and are stored on `MessageNode.imageSettingsJson`

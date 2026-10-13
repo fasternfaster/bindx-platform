@@ -10,7 +10,7 @@ import org.bindx.audio.duplex.VoipSessionManager
 import org.bindx.audio.duplex.rmsDb
 
 /**
- * Physical-device AEC check (SPOKE-04.2 / Sprint 2 Step 2.4).
+ * Physical-device AEC check (VOICE-01.1 / Sprint 2 Step 2.4).
  *
  * ```
  * adb shell am broadcast -a org.bindx.chat.TEST_AEC_ECHO_ISOLATION -n org.bindx.chat/.audio.AecEchoIsolationReceiver

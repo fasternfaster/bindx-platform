@@ -1,7 +1,7 @@
 package org.bindx.chat.ui.statuschrome
 
 /**
- * Spoke chat top-bar parking strip for resident modality icons (ENG-02.8).
+ * Spoke chat top-bar parking strip for resident modality icons (SPOKE-07.1).
  *
  * No black bounding pill - icons sit bare between the model picker and the
  * context speedometer. Slot outer size matches the speedometer graphic (30.dp).

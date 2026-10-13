@@ -87,7 +87,7 @@ internal class SttInferencePath(
             return
         }
         // WhisperEngine is a separate resident from TEXT_LLM; do not emit a cross-modality
-        // swap that would unload TEXT chrome / imply eviction (ENG-02.8 multi-resident).
+        // swap that would unload TEXT chrome / imply eviction (SPOKE-07.1 multi-resident).
         val swapFrom = ""
         val swapTo = ""
         val prefs = ModelTuningPrefs.prefs(context)

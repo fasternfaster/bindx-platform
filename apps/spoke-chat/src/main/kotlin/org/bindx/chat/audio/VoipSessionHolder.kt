@@ -17,7 +17,7 @@ internal class VoipSessionHolder(private val context: Context) {
     var current: VoipSessionManager? = null
         private set
 
-    /** Open paired Record/Track + AEC for live neural TTS (SPOKE-04.1/04.2). */
+    /** Open paired Record/Track + AEC for live neural TTS (VOICE-01 / VOICE-01.1). */
     fun ensure(): VoipSessionManager? {
         current?.let { if (it.isOpen) return it }
         return try {

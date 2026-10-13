@@ -44,7 +44,7 @@ class RouteLabelTest {
 
     @Test
     fun gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb() {
-        // ENG-02.1.4: 2.58 GB Gemma 4 E2B must allocate on GPU when ~3.2 GB RAM is available
+        // ENG-01.3.4: 2.58 GB Gemma 4 E2B must allocate on GPU when ~3.2 GB RAM is available
         val gemma4E2bBinary = 2_770_211_635L // 2.58 GiB
         val availMemBinary = 3_435_973_836L // 3.2 GiB
         assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = availMemBinary, modelSizeBytes = gemma4E2bBinary))

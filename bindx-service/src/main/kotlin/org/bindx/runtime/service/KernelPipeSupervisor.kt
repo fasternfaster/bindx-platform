@@ -29,7 +29,7 @@ import org.bindx.core.writeStreamFully
 import org.bindx.runtime.engine.DaemonWriteEnd
 
 /**
- * Kernel-Brokered Lane 2 Pipe Supervisor (ENG-15.2).
+ * Kernel-Brokered Lane 2 Pipe Supervisor (RT-04.2).
  *
  * Bridges the worker's outbound token pipe ([workerReadEnd]) and the client's outbound
  * token pipe ([clientWriteEnd]) using kernel-level zero-copy page splicing (`splice()`).

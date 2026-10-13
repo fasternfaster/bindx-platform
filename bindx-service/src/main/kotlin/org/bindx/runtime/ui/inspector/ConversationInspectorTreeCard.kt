@@ -69,7 +69,7 @@ fun ConversationInspectorTreeCard(
     }
     val auditActions = rememberInspectorAuditActions()
 
-    // INSP-01.1.2 Task 4: system back walks Transcript -> Sessions -> App Sessions
+    // INSP-01.3.1 Task 4: system back walks Transcript -> Sessions -> App Sessions
     // instead of leaving the Manager dashboard. Disabled on Apps so outer back still works.
     BackHandler(enabled = navState !is InspectorNav.Apps) {
         inspectorNavBackStep(navState)?.let { navState = it }

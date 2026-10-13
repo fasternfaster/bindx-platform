@@ -1,7 +1,7 @@
 package org.bindx.chat.data
 
 /**
- * Throttles live context-token gauge publishes during streaming (SPOKE-02.3).
+ * Throttles live context-token gauge publishes during streaming (SPOKE-11.2).
  *
  * Call [consider] on each stream/display refresh with an estimate (typically
  * [ConversationTree.calculateActiveTokens]); call [snap] at turn end (or session

@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * Best-effort Hub-side status chrome bus (ENG-02.8 / IPC-01.2 preview).
+ * Best-effort Hub-side status chrome bus (SPOKE-07.1 / IPC-01.2 preview).
  *
  * In-process residency bus. Spoke's in-flight phases come from AIDL
  * [onStatusUpdate] (IPC-01.2). This bus does not cross Binder: idle unload

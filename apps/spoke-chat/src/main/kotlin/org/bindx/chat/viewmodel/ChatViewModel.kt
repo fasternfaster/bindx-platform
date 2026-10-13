@@ -191,7 +191,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /**
-     * Live used-token count for the context speedometer (SPOKE-02.3).
+     * Live used-token count for the context speedometer (SPOKE-11.2).
      * Updated on a ~150ms throttle while tokens stream; snapped to
      * [ConversationTree.calculateActiveTokens] at turn end / session switch.
      */

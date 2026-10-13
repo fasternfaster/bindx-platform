@@ -431,7 +431,7 @@ internal class TtsPlayback(
         val tts = textToSpeech ?: return
         if (!isTtsInitialized) return
 
-        // Adapt language based on character script (SPOKE-04.5)
+        // Adapt language based on character script (VOICE-04)
         val locale = SpeechTextSanitizer.detectLanguageLocale(text)
         try {
             val avail = tts.isLanguageAvailable(locale)
@@ -579,11 +579,11 @@ internal class TtsPlayback(
     }
 
     /**
-     * Play a WAV file through the VoIP [AudioTrack] (SPOKE-04.1). Returns false to fall back to MediaPlayer.
+     * Play a WAV file through the VoIP [AudioTrack] (VOICE-01). Returns false to fall back to MediaPlayer.
      */
     private suspend fun playWavViaVoipTrack(file: File, generation: Long): Boolean {
         if (generation != ttsGeneration) return true
-        // Transcript speaker-icon replay must stay on MediaPlayer (SPOKE-04 replay isolation).
+        // Transcript speaker-icon replay must stay on MediaPlayer (VOICE-01 replay isolation).
         if (!host.isContinuousMode) return false
         val bytes = try {
             file.readBytes()
@@ -791,7 +791,7 @@ internal class TtsPlayback(
         notifyPlayback(TtsPlaybackState.IDLE)
     }
 
-    /** Cancel active TTS playback, flush in-flight synthesized chunks, and return to idle (SPOKE-04.9). */
+    /** Cancel active TTS playback, flush in-flight synthesized chunks, and return to idle (VOICE-04.1). */
     fun stopPlayback() = stopSpeaking()
 
     /** Freeze the current player and keep the cached WAV so [resumeSpeaking] can continue it. */

@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import org.bindx.chat.R
 
 /**
- * Lifecycle states for Spoke / Hub model-status chrome (IPC-01.2 / ENG-02.5 preview codes).
+ * Lifecycle states for Spoke / Hub model-status chrome (IPC-01.2 / IPC-01.9 preview codes).
  * Shared by the Tune lab and [ModelStatusParkingStrip].
  */
 enum class ModelChromeStatus(val displayName: String) {

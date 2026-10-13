@@ -1,15 +1,95 @@
-step,kind,old_id,new_id,note
-vision-pilot,merge,VIS-06,VIS-01,duplicate title Multimodal Vision Projector Runtimes; VIS-01 survives
-vision-pilot,rename,VIS-06.1,VIS-01.2,
-vision-pilot,rename,VIS-06.2,VIS-01.3,
-vision-pilot,rename,VIS-06.3,VIS-01.4,
-vision-pilot,rename,VIS-06.4,VIS-01.5,
-vision-pilot,merge,VIS-07.1,VIS-05,duplicate title Client Media Ingestion Previews & Storage Invariants
-vision-pilot,rename,VIS-07.1.1,VIS-05.1,
-vision-pilot,rename,VIS-07.1.2,VIS-05.2,
-vision-pilot,rename,VIS-07.2,VIS-05.3,
-vision-pilot,merge,VIS-07.12,VIS-03,duplicate title Modality Pipeline Routing
-vision-pilot,rename,VIS-07.12.1,VIS-03.1,
-vision-pilot,merge,VIS-07.13,VIS-04,duplicate title Session Image Memory & KV-Cache Prefill
-vision-pilot,merge,VIS-07,VIS-05,parent Spoke Vision UX emptied by the folds above
-vision-pilot,merge,VIS-02,IPC-03,Lane 3 frame transport duplicates IPC-03
+step,kind,old_id,new_id,note,target_file
+vision-pilot,merge,VIS-06,VIS-01,duplicate title Multimodal Vision Projector Runtimes; VIS-01 survives,
+vision-pilot,rename,VIS-06.1,VIS-01.2,,
+vision-pilot,rename,VIS-06.2,VIS-01.3,,
+vision-pilot,rename,VIS-06.3,VIS-01.4,,
+vision-pilot,rename,VIS-06.4,VIS-01.5,,
+vision-pilot,merge,VIS-07.1,VIS-05,duplicate title Client Media Ingestion Previews & Storage Invariants,
+vision-pilot,rename,VIS-07.1.1,VIS-05.1,,
+vision-pilot,rename,VIS-07.1.2,VIS-05.2,,
+vision-pilot,rename,VIS-07.2,VIS-05.3,,
+vision-pilot,merge,VIS-07.12,VIS-03,duplicate title Modality Pipeline Routing,
+vision-pilot,rename,VIS-07.12.1,VIS-03.1,,
+vision-pilot,merge,VIS-07.13,VIS-04,duplicate title Session Image Memory & KV-Cache Prefill,
+vision-pilot,merge,VIS-07,VIS-05,parent Spoke Vision UX emptied by the folds above,
+vision-pilot,merge,VIS-02,IPC-03,Lane 3 frame transport duplicates IPC-03,
+tree,merge,SPOKE-04,VOICE-01,voice loop owned by SPEC_VOICE; parent restated VOICE-01..04,
+tree,merge,SPOKE-04.1,VOICE-01,duplicate title; Session Pairing & Routing Protocol,
+tree,rename,SPOKE-04.2,VOICE-01.1,,
+tree,merge,SPOKE-04.3,VOICE-03,duplicate title; Barge-In Gating & State Machine,
+tree,rename,SPOKE-04.4,VOICE-03.1,,
+tree,merge,SPOKE-04.5,VOICE-04,duplicate title; Multi-Lingual Speech Chunk Queue Synchronization,
+tree,rename,SPOKE-04.9,VOICE-04.1,,
+tree,rename,SPOKE-04.6,TTS-03.8,,
+tree,merge,SPOKE-04.7,TTS-03.5,duplicate title; Markdown table speech,
+tree,merge,SPOKE-04.8,TTS-03.6,duplicate title; Alphanumeric Acronym & IP Address Normalization,
+tree,rename,SPOKE-02.8,VOICE-05.1,,
+tree,rename,INSP-01.6,VOICE-05.2,,
+tree,merge,SPOKE-06,VOICE-06,duplicate title; Edge Silence Suppression & Diarization,
+tree,rename,SPOKE-06.1,VOICE-06.1,,
+tree,rename,SPOKE-06.2,VOICE-06.2,retitled Speaker Diarization,
+tree,merge,ENG-07.2.1,TTS-03.2,warm Piper OrtSession residency is owned by TTS-03.2,
+tree,rename,ENG-02.1,ENG-01.3,,
+tree,rename,ENG-02.1.1,ENG-01.3.1,,
+tree,rename,ENG-02.1.2,ENG-01.3.2,,
+tree,rename,ENG-02.1.3,ENG-01.3.3,,
+tree,rename,ENG-02.1.4,ENG-01.3.4,,
+tree,rename,ENG-02.6,ENG-01.3.5,,
+tree,rename,ENG-02.6.1,ENG-01.3.5.1,,
+tree,rename,ENG-02.4,ENG-16,,
+tree,rename,ENG-02.4.1,ENG-16.1,,
+tree,rename,ENG-02.4.2,ENG-16.2,,
+tree,rename,ENG-02.7,ENG-16.3,,
+tree,rename,ENG-02.7.1,ENG-16.3.1,,
+tree,rename,ENG-02.7.2,ENG-16.3.2,,
+tree,rename,ENG-02.7.3,ENG-16.3.3,,
+tree,rename,ENG-02.5,IPC-01.9,,
+tree,rename,ENG-02.8,SPOKE-07.1,,
+tree,rename,ENG-04,RT-01,,
+tree,rename,ENG-04.1,RT-01.1,,
+tree,rename,ENG-04.2,RT-01.2,,
+tree,rename,ENG-04.3,RT-01.3,,
+tree,rename,ENG-04.4,RT-01.4,,
+tree,rename,ENG-09,RT-02,,
+tree,rename,ENG-11,RT-03,,
+tree,rename,ENG-15,RT-04,,
+tree,rename,ENG-15.1,RT-04.1,,
+tree,rename,ENG-15.2,RT-04.2,,
+tree,rename,ENG-15.3,RT-04.3,,
+tree,rename,ENG-15.4,RT-04.4,,
+tree,rename,ENG-15.5,RT-04.5,,
+tree,rename,ENG-15.6,RT-04.6,,
+tree,rename,ENG-15.7,RT-04.7,,
+tree,rename,SPOKE-02.5,SPOKE-07.2,,
+tree,rename,SPOKE-02.6,SPOKE-07.3,,
+tree,rename,SPOKE-02.7,SPOKE-07.4,,
+tree,rename,SPOKE-07.16,ENG-10.4,,
+tree,rename,SPOKE-02.4,SPOKE-11,,
+tree,rename,SPOKE-02.4.1,SPOKE-11.1,,
+tree,rename,SPOKE-02.3,SPOKE-11.2,,
+tree,rename,SPOKE-10,SPOKE-01.9,,
+tree,rename,INSP-01.1.1,INSP-01.3,,
+tree,rename,INSP-01.1.2,INSP-01.3.1,,
+tree,rename,INSP-01.3,INSP-04,,
+tree,rename,INSP-01.3.1,INSP-04.1,,
+tree,rename,INSP-01.3.2,INSP-04.2,,
+tree,rename,INSP-01.4,INSP-05,,
+tree,rename,INSP-01.4.1,INSP-05.1,,
+tree,rename,INSP-01.5,INSP-05.2,,
+tree,rename,INSP-03,INSP-05.3,,
+tree,rename,INSP-01.8,INSP-06,,
+tree,rename,INSP-01.9,INSP-06.1,,
+tree,rename,INSP-01.10,INSP-02.3,,
+tree,move,INFRA-01,INFRA-01,own file,SPEC_INFRA.md
+tree,move,INFRA-02,INFRA-02,own file,SPEC_INFRA.md
+tree,move,INFRA-03,INFRA-03,own file,SPEC_INFRA.md
+tree,move,INFRA-03.1,INFRA-03.1,own file,SPEC_INFRA.md
+tree,move,INFRA-03.2,INFRA-03.2,own file,SPEC_INFRA.md
+tree,move,INFRA-04,INFRA-04,own file,SPEC_INFRA.md
+tree,move,INFRA-05,INFRA-05,own file,SPEC_INFRA.md
+tree,move,INFRA-06,INFRA-06,own file,SPEC_INFRA.md
+tree,move,INFRA-07,INFRA-07,own file,SPEC_INFRA.md
+tree,move,INFRA-08,INFRA-08,own file,SPEC_INFRA.md
+tree,move,INFRA-09,INFRA-09,own file,SPEC_INFRA.md
+tree,move,INFRA-10,INFRA-10,own file,SPEC_INFRA.md
+tree,move,INFRA-11,INFRA-11,own file,SPEC_INFRA.md

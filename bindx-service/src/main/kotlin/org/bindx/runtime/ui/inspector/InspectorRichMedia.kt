@@ -164,7 +164,7 @@ fun InspectorRichMediaContent(
             var detailsExpanded by remember(imageUrl) { mutableStateOf(false) }
             val globalCollapsed = LocalInspectorImagesCollapsed.current
             var imageCollapsed by remember(imageUrl, globalCollapsed) { mutableStateOf(globalCollapsed) }
-            // INSP-01.9: when callers omit detailLines (e.g. user attachment), still expose Info
+            // INSP-06.1: when callers omit detailLines (e.g. user attachment), still expose Info
             // with file/URI metadata so Inspector matches Spoke Chat's details affordance.
             val effectiveDetailLines = remember(detailLines, imageUrl, imageSpecs) {
                 if (detailLines.isNotEmpty()) {
@@ -266,7 +266,7 @@ fun InspectorRichMediaContent(
                             )
                         }
 
-                        // INSP-01.9 parity with Spoke Chat: Info + copy + download.
+                        // INSP-06.1 parity with Spoke Chat: Info + copy + download.
                         // Collapse keeps the chevron (Inspector-only). No eye/fullscreen icon ?
                         // tapping the picture already opens fullscreen (same as Spoke).
                         Row(
@@ -429,7 +429,7 @@ private fun InspectorThumbnailCell(label: String, bmp: Bitmap?, missing: Boolean
 }
 
 /**
- * Fallback INSP-01.9 detail lines for Inspector image panels when typed diffusion /
+ * Fallback INSP-06.1 detail lines for Inspector image panels when typed diffusion /
  * upload metadata was not passed in (common for user-attached audit images).
  */
 internal fun inspectorAttachmentDetailLines(
