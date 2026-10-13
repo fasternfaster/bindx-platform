@@ -184,6 +184,7 @@ class TestControlReceiver : BroadcastReceiver() {
                             putString("image", intent.getStringExtra("image"))
                             putString("mask", intent.getStringExtra("mask"))
                             putString("steps", intent.getStringExtra("steps"))
+                            putString("strength", intent.getStringExtra("strength"))
                         }
                         // probe: EPCONTEXT_CHECK (default), INPAINT_INPUTS_CHECK or INPAINT_E2E_CHECK.
                         val probe = intent.getStringExtra("probe") ?: "EPCONTEXT_CHECK"

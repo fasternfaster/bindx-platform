@@ -17,6 +17,25 @@ class EpContextInpaintPipeline(private val dir: File) {
 
     class Result(val argb: IntArray, val timingsMs: Map<String, Long>)
 
+    /**
+     * Image-to-image on the inpaint UNet, as diffusers StableDiffusionInpaintPipeline with a mask of
+     * all ones: the source latent is noised to the start sigma for [strength] and denoised from there,
+     * with the full-repaint mask and the masked-image latent of the all-masked (zero) image.
+     */
+    fun imageToImage(
+        prompt: String,
+        negativePrompt: String,
+        imageArgb: IntArray,
+        strength: Float,
+        steps: Int = 28,
+        guidance: Float = 7.5f,
+        seed: Long = 42L,
+    ): Result = generate(
+        prompt, negativePrompt, imageArgb,
+        IntArray(InpaintConditioning.SIZE * InpaintConditioning.SIZE) { -1 },
+        steps, guidance, seed, strength,
+    )
+
     fun generate(
         prompt: String,
         negativePrompt: String,
@@ -25,6 +44,7 @@ class EpContextInpaintPipeline(private val dir: File) {
         steps: Int = 28,
         guidance: Float = 7.5f,
         seed: Long = 42L,
+        strength: Float = 1f,
     ): Result {
         val timings = linkedMapOf<String, Long>()
         fun <T> timed(name: String, block: () -> T): T {
@@ -46,11 +66,17 @@ class EpContextInpaintPipeline(private val dir: File) {
         }
         val scheduler = DpmSolverMultistepKarras(steps)
         val rng = java.util.Random(seed)
-        var latents = FloatArray(4 * 64 * 64) { rng.nextGaussian().toFloat() * scheduler.initNoiseSigma }
+        val noise = FloatArray(4 * 64 * 64) { rng.nextGaussian().toFloat() }
+        var latents = if (strength >= 1f) {
+            FloatArray(noise.size) { noise[it] * scheduler.initNoiseSigma }
+        } else {
+            scheduler.startAtStrength(strength)
+            scheduler.addNoise(enc.imageLatent, noise)
+        }
         timed("unet") {
             EpContextModel.open(File(dir, "unet"), EpContextModel.SD15_INPAINT_UNET_512).use { unet ->
                 val out = unet.outputs.keys.single()
-                for (t in scheduler.timesteps) {
+                for (t in scheduler.activeTimesteps) {
                     val sample = InpaintConditioning.unetSample(latents, enc.latentMask, enc.maskedImageLatent)
                     val ts = floatArrayOf(t.toFloat())
                     val epsC = unet.run(mapOf("sample" to sample, "timestep" to ts, "encoder_hidden_states" to cond)).getValue(out)
@@ -73,7 +99,7 @@ class EpContextInpaintPipeline(private val dir: File) {
         val argb = IntArray(n) { i ->
             (0xFF shl 24) or (px(image[i]) shl 16) or (px(image[n + i]) shl 8) or px(image[2 * n + i])
         }
-        Log.i(TAG, "inpaint steps=$steps guidance=$guidance timesteps=${scheduler.timesteps.toList()} timings=$timings")
+        Log.i(TAG, "inpaint steps=$steps strength=$strength guidance=$guidance timesteps=${scheduler.activeTimesteps.toList()} timings=$timings")
         return Result(argb, timings)
     }
 }

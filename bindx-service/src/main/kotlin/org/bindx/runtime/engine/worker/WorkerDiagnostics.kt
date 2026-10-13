@@ -319,18 +319,27 @@ internal class WorkerDiagnostics(
         }
     }
 
-    /** End-to-end NPU inpaint of `image` with `mask` and `prompt`; writes inpaint_out.png to the app files dir. */
+    /**
+     * End-to-end NPU inpaint of `image` with `mask` and `prompt`, or image-to-image when `strength` is
+     * given without a mask; writes inpaint_out.png to the app files dir.
+     */
     private fun inpaintE2eCheck(args: Bundle): String {
         val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
         val image = readPixels512(args.getString("image") ?: return errorJson("missing image"))
-        val mask = readPixels512(args.getString("mask") ?: return errorJson("missing mask"))
+        val strength = args.getString("strength")?.toFloatOrNull()
+        val maskPath = args.getString("mask")
         val prompt = args.getString("prompt") ?: "a red sports car on a beach"
         val steps = args.getString("steps")?.toIntOrNull() ?: 28
-        val r = EpContextInpaintPipeline(dir).generate(prompt, "", image, mask, steps = steps)
+        val pipeline = EpContextInpaintPipeline(dir)
+        val r = when {
+            maskPath != null -> pipeline.generate(prompt, "", image, readPixels512(maskPath), steps = steps, strength = strength ?: 1f)
+            strength != null -> pipeline.imageToImage(prompt, "", image, strength, steps = steps)
+            else -> return errorJson("missing mask or strength")
+        }
         val bmp = android.graphics.Bitmap.createBitmap(r.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, android.graphics.Bitmap.Config.ARGB_8888)
         val out = File(context.getExternalFilesDir(null), "inpaint_out.png")
         out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        Log.i(tag, "TEST_INPAINT_E2E_SUCCESS prompt='$prompt' steps=$steps timings=${r.timingsMs} out=${out.absolutePath}")
+        Log.i(tag, "TEST_INPAINT_E2E_SUCCESS prompt='$prompt' steps=$steps strength=$strength timings=${r.timingsMs} out=${out.absolutePath}")
         return JSONObject().put("ok", true).put("timings", JSONObject(r.timingsMs as Map<*, *>)).toString()
     }
 

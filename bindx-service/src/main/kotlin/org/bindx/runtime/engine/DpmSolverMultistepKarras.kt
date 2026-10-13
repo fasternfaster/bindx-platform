@@ -71,6 +71,36 @@ class DpmSolverMultistepKarras(val numSteps: Int) {
 
     val initNoiseSigma = 1.0f
 
+    /** First step index; above 0 after [startAtStrength]. */
+    var startIndex = 0
+        private set
+
+    /** Timesteps still to run, from [startIndex]. */
+    val activeTimesteps: IntArray get() = timesteps.copyOfRange(startIndex, numSteps)
+
+    /**
+     * Image-to-image start as diffusers get_timesteps: skip numSteps - int(numSteps * strength)
+     * steps. Call before the first [step]; returns the start index.
+     */
+    fun startAtStrength(strength: Float): Int {
+        require(strength > 0f && strength <= 1f) { "strength must be in (0, 1]" }
+        check(stepIndex == startIndex && prevX0 == null) { "scheduler already stepped" }
+        val init = minOf((numSteps * strength.toDouble()).toInt(), numSteps)
+        require(init >= 1) { "strength $strength gives no steps at $numSteps steps" }
+        startIndex = numSteps - init
+        stepIndex = startIndex
+        return startIndex
+    }
+
+    /** diffusers add_noise at the start sigma: alpha * x0 + sigmaT * noise. */
+    fun addNoise(x0: FloatArray, noise: FloatArray): FloatArray {
+        require(x0.size == noise.size)
+        val s = sigmas[startIndex]
+        val a = alpha(s)
+        val st = sigmaT(s)
+        return FloatArray(x0.size) { (a * x0[it] + st * noise[it]).toFloat() }
+    }
+
     private fun alpha(s: Double) = 1.0 / sqrt(s * s + 1.0)
     private fun sigmaT(s: Double) = s * alpha(s)
     private fun lambda(s: Double) = ln(alpha(s)) - ln(sigmaT(s))
