@@ -253,6 +253,9 @@ def check_links_and_junction():
     # SPEC_MAIN Master Requirement Registry: every row a link to its exact anchor
     from reorder_spec import registry_problems
     problems += registry_problems()
+    # TRACE is generated from SPEC: one row per SPEC ID, nothing else, identical to the generator output
+    from sync_trace_from_spec import trace_spec_problems
+    problems += trace_spec_problems()
     junction = os.path.join(PLATFORM, 'docs', 'sprints')
     if os.path.isdir(junction) and os.path.realpath(junction) != os.path.realpath(os.path.join(PLAN, 'docs', 'sprints')):
         problems.append('docs/sprints junction does not point into bindx-plan')
@@ -277,7 +280,8 @@ def sync_is_noop():
     try:
         shutil.copytree(os.path.join(PLATFORM, 'docs'), os.path.join(tmp, 'docs'))
         os.makedirs(os.path.join(tmp, 'scripts'))
-        shutil.copy2(os.path.join(HERE, 'sync_trace_badges.py'), os.path.join(tmp, 'scripts'))
+        for name in ('sync_trace_badges.py', 'sync_trace_from_spec.py'):
+            shutil.copy2(os.path.join(HERE, name), os.path.join(tmp, 'scripts'))
         for name in ('IN_PROGRESS.md',):
             src = os.path.join(PLATFORM, name)
             if os.path.isfile(src):

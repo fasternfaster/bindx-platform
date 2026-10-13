@@ -61,14 +61,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import realign_spec_ids as R  # noqa: E402
 import sync_trace_badges as S  # noqa: E402
+import sync_trace_from_spec as G  # noqa: E402
 
-MOVE, REFS = 'MOVE', 'REFS'
+MOVE, REFS, POST = 'MOVE', 'REFS', 'POST'
 REGISTRY = 'REGISTRY'
+
+DEFAULTS = {'prose_owner': {}, 'stack_owner': {}, 'adopt': {}, 'new_anchors': [],
+            'titles': {}, 'retired': []}
 
 CONFIG = {
     'SPEC_MAIN.md': REGISTRY,
     'SPEC_ENG.md': {
-        'domain': 'ENG',
         # prose heading title (cleaned) -> owner ID, or (MOVE, file, after ID), or REFS
         'prose_owner': {
             'Hardware Cascade Logic': 'ENG-02',
@@ -82,14 +85,17 @@ CONFIG = {
         },
         # stacked anchor -> ID that gets the lines under the stack
         'stack_owner': {'ENG-07.2.1': 'ENG-07.2'},
-        'adopt': {'ENG-02.1': 'SPEC_VISION.md'},
-        # TRACE IDs defined in a list label here that never had an anchor
-        'new_anchors': ['ENG-10.2'],
+        # titles from the spec text where no heading or label of the ID's own exists
         'titles': {
-            'ENG-02': 'Engine Decoupling & Hardware Acceleration Backends',
+            'ENG-01': 'Engine Decoupling',
+            'ENG-02': 'Hardware Acceleration Backends',
             'ENG-07.2': 'Dynamic Headroom Governor & Pre-Flight Queries',
+            'ENG-07.2.1': 'Additive Multi-Turn Residency',
         },
-        'retired': ['Auxiliary Runtimes & Execution Protection'],
+        # headings replaced on the canonical re-run (their words survive in the titles above)
+        'retired': ['Zero-Copy GGUF Native `mmap` & llama.cpp',
+                    'Engine Decoupling & Hardware Acceleration Backends',
+                    'Restore RAM-Aware Modality Co-Residency'],
     },
 }
 
@@ -145,6 +151,8 @@ def strip_badges(text):
 def clean_title(text):
     t = strip_badges(text)
     t = REF_GROUP_RE.sub('', t)
+    # parenthetical ID ranges such as ([`A-01.2`](#..) - [`A-01.6`](#..))
+    t = re.sub(r'\s*\((?:[^()]*?\[`?[A-Z]+-\d+(?:\.\d+)*`?\]\([^)]*\))+[^()]*\)', '', t)
     t = NUMBER_RE.sub('', t.strip())
     m = GEN_HEAD_RE.match(t)
     if m:
@@ -250,6 +258,21 @@ def parse(lines, cfg, here_ids, trace):
             ids = [r for r in heading_ids(text) if r in here_ids]
             while stack and stack[-1][0] >= old:
                 stack.pop()
+            forced = None
+            if ids:
+                follow, j = [], i + 1
+                while j < len(lines):
+                    s2 = lines[j].strip()
+                    a = ANCHOR_LINE_RE.match(s2)
+                    if a:
+                        follow.append(id_of(a.group(1)))
+                    elif s2 and strip_badges(s2).strip():
+                        break
+                    j += 1
+                if not [r for r in ids if r in follow]:
+                    # names anchored IDs but no anchor follows: a prose heading of the first
+                    forced = ids[0]
+                    ids = []
             if ids:
                 # requirement heading: replaced by generated per-ID headings
                 follow, j = [], i + 1
@@ -263,12 +286,17 @@ def parse(lines, cfg, here_ids, trace):
                     j += 1
                 own = [r for r in dict.fromkeys(ids) if r in follow]
                 title = clean_title(text)
-                if len(own) == 1 and title not in cfg['retired']:
-                    dedicated.setdefault(own[0], title)
-                elif title not in cfg['titles'].values():
-                    retired.append(title)
+                # a section title naming several IDs titles the first of them
+                # unless that ID already has its own heading (then it retires)
+                if title in cfg['retired'] or own[0] in dedicated or own[0] in cfg['titles']:
+                    if title not in cfg['titles'].values():
+                        retired.append(title)
+                else:
+                    dedicated[own[0]] = title
                 newlvl = depth(own[0]) + 1 if own else 2
-                stack.append((old, newlvl, None))
+                gen = GEN_HEAD_RE.match(text)
+                # prose under a canonical `## ID Title` heading belongs to that ID
+                stack.append((old, newlvl, gen.group(1) if gen and gen.group(1) in here_ids else None))
                 units.append(Unit(None))     # void until the next anchor
                 i += 1
                 continue
@@ -279,11 +307,20 @@ def parse(lines, cfg, here_ids, trace):
                 units.append(Unit(None))
                 i += 1
                 continue
-            owner = cfg['prose_owner'].get(title)
+            owner = cfg['prose_owner'].get(title, forced)
             enclosing = stack[-1] if stack else None
+            if owner is None and old == 2:
+                if heading_ids(text):
+                    owner = REFS          # names only other files' requirements
+                elif cur_id is not None:
+                    owner = POST          # closing prose (citations, notes) after the requirements
+                else:
+                    owner = 'PRE'
             if owner is None:
-                owner = enclosing[2] if enclosing and enclosing[2] is not None else cur_id
-            if isinstance(owner, tuple) or owner == REFS:
+                owner = enclosing[2] if enclosing and enclosing[2] is not None else (cur_id or 'PRE')
+            if owner in ('PRE', POST):
+                newlvl = enclosing[1] + (old - enclosing[0]) if enclosing and enclosing[2] == owner else old
+            elif isinstance(owner, tuple) or owner == REFS:
                 base = enclosing[1] if enclosing and enclosing[2] == owner else 2
                 newlvl = base + (old - enclosing[0] if enclosing and enclosing[2] == owner else 1)
             else:
@@ -291,6 +328,7 @@ def parse(lines, cfg, here_ids, trace):
                     newlvl = enclosing[1] + (old - enclosing[0])
                 else:
                     newlvl = depth(owner) + 2
+                newlvl = max(newlvl, depth(owner) + 2)   # always below its owner's heading
             newlvl = min(newlvl, 6)
             stack.append((old, newlvl, owner))
             units.append(Unit(owner, heading=text, level=newlvl, title=title))
@@ -366,7 +404,23 @@ def render(path, lines, cfg, homes, trace, req_data):
     """Return (new lines, moved {file: {after_id: [lines]}}, report)."""
     here = {id_of(a) for a, p in homes.items() if os.path.normcase(p) == os.path.normcase(path)}
     here |= set(cfg['adopt']) | set(cfg['new_anchors'])
-    title_line, units, dedicated, retired = parse(lines, cfg, here, trace)
+    # each ID's status block (status line + Tests/Notes/Cites lines) is SPEC-owned and
+    # travels verbatim with its anchor
+    status, kept, k = {}, [], 0
+    while k < len(lines):
+        kept.append(lines[k])
+        m = ANCHOR_LINE_RE.match(lines[k])
+        if m and k + 1 < len(lines):
+            sm = G.STATE_RE.search(lines[k + 1])
+            if sm and sm.group(2) == anchor_of(id_of(m.group(1))) and not G.VERIF_RE.sub('', strip_badges(lines[k + 1])).strip():
+                j = k + 2
+                while j < len(lines) and G.is_field_line(lines[j]):
+                    j += 1
+                status[id_of(m.group(1))] = lines[k + 1:j]
+                k = j
+                continue
+        k += 1
+    title_line, units, dedicated, retired = parse(kept, cfg, here, trace)
     for u in units:
         if u.owner is None and any(l.strip() for l in u.lines):
             raise Fail(f'content with no owner: {u.lines[:2]}')
@@ -377,8 +431,11 @@ def render(path, lines, cfg, homes, trace, req_data):
     def body(owner, part=None):
         out = []
         for u in by_owner.get(owner, []):
-            if part is not None and (units.index(u) < part[0]) != part[1]:
-                continue
+            if part is not None:
+                # plain body lines lead; prose sections keep their side of the children
+                early = u.heading is None or units.index(u) < part[0]
+                if early != part[1]:
+                    continue
             blk = []
             if u.heading is not None:
                 blk.append('#' * u.level + ' ' + prose_heading(u.heading, path, homes, trace))
@@ -422,10 +479,27 @@ def render(path, lines, cfg, homes, trace, req_data):
                             return t
                     break
             break
-        info = req_data.get(r)
-        if info:
-            return clean_title(CITE_RE.sub('', re.sub(r'^.*?\|', '', '|' + info['summary'])).strip())
-        raise Fail(f'{r}: no title')
+        # a list label or a heading elsewhere in this file that names the ID
+        for l in lines:
+            m = LABEL_RE.match(l) or HEAD_RE.match(l)
+            if not m or ANCHOR_LINE_RE.match(l):
+                continue
+            text = strip_badges(m.group(1) if LABEL_RE.match(l) else m.group(2))
+            label = text.split(':')[0] if LABEL_RE.match(l) else text
+            if heading_ids(label) == [r]:
+                t = clean_title(re.sub(r'\(\s*\[?`?[A-Z]+-\d[^)]*\)', '', label))
+                if t and not GEN_HEAD_RE.match(t):
+                    return t
+        # the ID's SPEC_MAIN registry row: `*   [`ID`](...) badge: Title (detail).`
+        for l in load(os.path.join(R.SPEC_DIR, 'SPEC_MAIN.md'))[0]:
+            m = REG_ROW_RE.match(l)
+            if m and (m.group(1) or m.group(2)) == r:
+                text = re.sub(r'^:\s*(\*\*[^*]*\*\*\s*)?', '', strip_badges(m.group(3)).strip())
+                text = re.sub(r'\s*\(`[^`()]*`\)', '', text)
+                t = clean_title(re.split(r' \(|\[cite:|\.$', text)[0])
+                if t:
+                    return t
+        raise Fail(f'{r}: no title in the spec text (add one to CONFIG titles, taken from the spec)')
 
     out = [title_line, '']
     out += tidy(body('PRE'))
@@ -447,7 +521,9 @@ def render(path, lines, cfg, homes, trace, req_data):
         out.append('#' * (depth(r) + 1) + f' {r} {title_for(r)}')
         out.append(f'###### {anchor_of(r)}')
         info = req_data.get(r)
-        if info and info.get('state') in S.STATE_BADGES:
+        if r in status:
+            out.extend(status[r])
+        elif info and info.get('state') in S.STATE_BADGES:
             out.append(S.make_badge(r, info, '../TRACE.md'))
         kids = [c for c in ids if parent(c) == r]
         split = min([first_unit(c) for c in kids], default=len(units))
@@ -466,6 +542,9 @@ def render(path, lines, cfg, homes, trace, req_data):
     if by_owner.get(REFS):
         out += ['---', '', f'## {CROSS_TITLE}', '']
         out += body(REFS)
+    if by_owner.get(POST):
+        out += ['---', '']
+        out += body(POST)
     out = tidy(out) + ['']
     moved = {}
     for owner, us in by_owner.items():
@@ -568,7 +647,7 @@ def structure_flags(lines, req_data):
             fence = not fence
         if fence:
             continue
-        for a in S.BADGE_RE.findall(l):
+        for a in ([] if l.lstrip().startswith('|') else S.BADGE_RE.findall(l)):
             badges[a] += 1
         if l.startswith('## '):
             sect = l
@@ -619,6 +698,9 @@ def old_slug_map(path, old_lines, new_lines, dedicated_old, moved_targets):
         if m:
             heads.append(m.group(2))
     assert len(heads) == len(slugs)
+    new_by_title = {}
+    for ns, nt in zip(R.heading_slugs(new_text), heading_titles_raw(new_lines)):
+        new_by_title.setdefault(clean_title(nt), ns)
     for slug, text in zip(slugs, heads):
         if slug in new_slugs or slug.startswith('req-'):
             continue
@@ -631,9 +713,9 @@ def old_slug_map(path, old_lines, new_lines, dedicated_old, moved_targets):
             mapping[slug] = (path, anchor_of(rid))
             continue
         # prose heading whose slug changed (new level/link form): same title
-        cand = [s for s in new_slugs if s == R.slugify_gh(clean_title(text))]
+        cand = new_by_title.get(clean_title(text))
         if cand:
-            mapping[slug] = (path, cand[0])
+            mapping[slug] = (path, cand)
         else:
             raise Fail(f'no new target for old heading slug #{slug}')
     return mapping
@@ -704,11 +786,13 @@ def rewrite_links(files, slug_maps, moved_anchor_to):
 # ------------------------------------------------------------------ main
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in CONFIG:
-        print(f'usage: reorder_spec.py <{"|".join(CONFIG)}>')
+    if len(sys.argv) != 2 or not os.path.isfile(os.path.join(R.SPEC_DIR, sys.argv[1])):
+        print('usage: reorder_spec.py SPEC_<NAME>.md')
         return 2
     name = sys.argv[1]
-    cfg = CONFIG[name]
+    cfg = CONFIG.get(name, {})
+    if cfg != REGISTRY:
+        cfg = {**DEFAULTS, 'domain': R.PREFIX_FOR_FILE[name], **cfg}
     if cfg == REGISTRY:
         return rebuild_registry()
     target = os.path.join(R.SPEC_DIR, name)
@@ -780,11 +864,12 @@ def main():
     if a_before + added != a_after or any(n != 1 for n in a_after.values()):
         problems.append(f'anchor set changed: -{a_before - a_after} +{a_after - a_before}')
     old_titles = collections.Counter(heading_titles(old_target)[1:])
-    new_titles = collections.Counter(t for p in touched for t in heading_titles(new[p]))
+    new_titles = collections.Counter(t for p in specs for t in heading_titles(new.get(p, texts[p])))
     missing = old_titles - new_titles - collections.Counter(cfg['retired'])
     if missing:
         problems.append(f'heading titles lost: {dict(missing)}')
-    if sorted(retired) != sorted(cfg['retired']):
+    # configured titles not present any more (canonical re-run) are fine
+    if sorted(retired) != sorted(t for t in cfg['retired'] if t in old_titles):
         problems.append(f'retired section titles {retired} != configured {cfg["retired"]}')
     if blocks([texts[p] for p in touched]) != blocks([new[p] for p in touched]):
         problems.append('a fenced block or table changed')
@@ -883,6 +968,7 @@ NEW_GROUPS = {
     'SPEC_VISION.md': ('VIS', '### Domain: Vision Understanding (`VIS`)', 'IMG'),
     'SPEC_VOICE.md': ('VOICE', '### Domain: Full-Duplex Voice Session (`VOICE`)', 'VIS'),
 }
+# rows written by the old registry rebuild; converted to normal rows
 LEGACY_NOTE = '**Legacy ID (no TRACE row), pending retirement.**'
 
 
@@ -904,7 +990,7 @@ def top_level_homes():
             m = ANCHOR_LINE_RE.match(l)
             if m:
                 rid = id_of(m.group(1))
-                if '.' not in rid.rsplit('-', 1)[1]:
+                if '.' not in rid.rsplit('-', 1)[1] or os.path.basename(path) == 'SPEC_MAIN.md':
                     homes[rid] = path
     return homes
 
@@ -956,7 +1042,7 @@ def rebuild_registry():
           f'{len(before_problems)} registry problems')
 
     head, groups, order, rows = [], {}, [], {}
-    cur, pending = None, []
+    cur, pending, last = None, [], None
     for l in lines[start + 1:end]:
         g = GROUP_RE.match(l)
         if g:
@@ -975,8 +1061,11 @@ def rebuild_registry():
             rid = m.group(1) or m.group(2)
             if rid in rows:
                 raise Fail(f'duplicate registry row {rid}')
-            rows[rid] = (pending, m.group(3))
+            rows[rid] = (pending, m.group(3), [])
+            last = rid
             pending = []
+        elif l.startswith('    ') and l.strip() and rows:
+            rows[last][2].append(l)  # indented TRACE field lines (Tests / Notes / Cites)
         elif l.strip():
             raise Fail(f'unexpected registry line: {l[:80]}')
     if pending:
@@ -1003,17 +1092,19 @@ def rebuild_registry():
 
     added, legacy = [], []
     for rid in homes:
-        if rid in rows:
-            continue
         info = req_data.get(rid)
-        if info:
-            text = clean_title(CITE_RE.sub('', info['summary']).strip())
-            rows[rid] = ([], ' ' + S.make_badge(rid, info, '../TRACE.md') + ': ' + text + '.')
-            added.append(rid)
+        if rid in rows and LEGACY_NOTE not in rows[rid][1]:
+            continue
+        if not info:
+            raise Fail(f'{rid} has no TRACE row: give it a status in SPEC and run sync_trace_from_spec.py')
+        text = clean_title(CITE_RE.sub('', info['summary']).strip())
+        new = ' ' + S.make_badge(rid, info, '../TRACE.md') + ': ' + text + '.'
+        if rid in rows:  # former legacy row becomes a normal row
+            legacy.append((rid, rows[rid][1]))
+            rows[rid] = (rows[rid][0], new, rows[rid][2])
         else:
-            title = legacy_title(homes[rid], rid)
-            rows[rid] = ([], f': {LEGACY_NOTE} {title}.')
-            legacy.append(rid)
+            rows[rid] = ([], new, [])
+            added.append(rid)
 
     by_group = collections.defaultdict(list)
     for rid in rows:
@@ -1031,11 +1122,11 @@ def rebuild_registry():
             raise Fail(f'registry group {g} would be empty')
         out += ['', groups[g]]
         for rid in ids:
-            anchors, rest = rows[rid]
+            anchors, rest, cont = rows[rid]
             home = homes[rid]
             url = ('#' + anchor_of(rid) if os.path.normcase(home) == os.path.normcase(main)
                    else os.path.basename(home) + '#' + anchor_of(rid))
-            out += anchors + [f'*   [`{rid}`]({url}){rest}']
+            out += anchors + [f'*   [`{rid}`]({url}){rest}'] + cont
     new_lines = lines[:start] + out + lines[end:]
 
     # verification before writing
@@ -1051,8 +1142,9 @@ def rebuild_registry():
         return c
     old_b, new_b = bodies(lines), bodies(new_lines)
     gained = new_b - old_b
-    expected = collections.Counter(rid + rows[rid][1] for rid in added + legacy)
-    if old_b - new_b or gained != expected:
+    expected = collections.Counter(rid + rows[rid][1] for rid in added + [r for r, _ in legacy])
+    dropped = collections.Counter(rid + old for rid, old in legacy)
+    if old_b - new_b != dropped or gained != expected:
         problems.append(f'registry content changed: lost {dict(old_b - new_b)} extra {dict(gained - expected)}')
     if lines[:start] != new_lines[:start] or lines[end:] != new_lines[len(new_lines) - (len(lines) - end):]:
         problems.append('lines outside the registry changed')
@@ -1067,18 +1159,8 @@ def rebuild_registry():
         problems += [f'registry: {p}' for p in after]
     rows_total = len(rows)
     print(f'registry rebuilt: {rows_total} rows, all linked; added {len(added)} from TRACE {added}, '
-          f'{len(legacy)} legacy {legacy}')
+          f'{len(legacy)} legacy rows made normal {[r for r, _ in legacy]}')
     return post_write(files, baseline_broken, baseline_bundle, originals, problems)
-
-
-def legacy_title(path, rid):
-    lines = load(path)[0]
-    k = next(i for i, l in enumerate(lines) if l.strip() == f'###### {anchor_of(rid)}')
-    for l in reversed(lines[:k]):
-        m = HEAD_RE.match(l)
-        if m and not ANCHOR_LINE_RE.match(l):
-            return clean_title(m.group(2))
-    raise Fail(f'{rid}: no heading above its anchor')
 
 
 if __name__ == '__main__':

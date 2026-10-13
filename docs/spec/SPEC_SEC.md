@@ -1,7 +1,11 @@
 # Specification: Security, Authentication & Isolation (`SEC`)
 
-## 1. Zero-Internet Daemon Boundary ([`SEC-01`](#req-sec-01)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01)
+## SEC-01 Zero-Internet Daemon Boundary
 ###### req-sec-01
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SEC-001`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Manifest omits `INTERNET` permission[cite: [3](../TRACE.md#cite-3)]
+**Cites:** [cite: [2](../TRACE.md#cite-2), [3](../TRACE.md#cite-3)]
 The inference engine daemon (`org.bindx.runtime` / `:bindx-service`) operates under an ironclad zero-trust network isolation model:
 *   **Manifest Hardening:** The Android manifest completely omits `android.permission.INTERNET`.
 *   **Kernel Enforcement:** Linux kernel-level sandbox controls physically block socket creation (`AF_INET`, `AF_INET6`) at the process UID level. Any attempt by native code or Java libraries to open a network socket triggers an immediate kernel fault (`EACCES` / Permission denied).
@@ -10,8 +14,13 @@ The inference engine daemon (`org.bindx.runtime` / `:bindx-service`) operates un
 
 ---
 
-## 2. Calling App Authentication & Identity Verification ([`SEC-02`](#req-sec-02)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02)
+## SEC-02 Calling App Authentication & Identity Verification
 ###### req-sec-02
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SEC-002`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** SHA-256 fingerprint validation[cite: [3](../TRACE.md#cite-3)]
+**Cites:** [cite: [3](../TRACE.md#cite-3)]
+**Summary:** Calling App UID & Cert Authentication
 Third-party spoke applications binding to `BindXService` must be authenticated cryptographically before any IPC transaction is processed:
 *   **UID Verification:** The daemon captures the caller UID via `Binder.getCallingUid()` on the incoming transaction thread.
 *   **Cryptographic Certificate Pinning:** `AppAuthenticator` queries `PackageManager` for the caller's signing certificates via `GET_SIGNING_CERTIFICATES` (or `GET_SIGNATURES` on API < 28), calculates the cryptographic SHA-256 fingerprint, and validates it against registered trust stores.
@@ -20,16 +29,20 @@ Third-party spoke applications binding to `BindXService` must be authenticated c
 
 ---
 
-## 3. Dynamic Modality Consent Escalation & Quota Management ([`SEC-03`](#req-sec-03)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03)
+## SEC-03 Dynamic Modality Consent Escalation & Quota Management
 ###### req-sec-03
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-SEC-003`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Full-width translucent bottom sheet[cite: [10](../TRACE.md#cite-10)]
+**Cites:** [cite: [2](../TRACE.md#cite-2), [10](../TRACE.md#cite-10)]
 Permissions to run inference are granular, modality-specific, and granted dynamically:
 *   **Modality Granularity:** Approvals are separated into explicit capability kill-switches:
     *   `TEXT_LLM`: Conversational reasoning and text generation.
     *   `TEXT_TO_SPEECH`: Neural voice synthesis (`Piper`).
     *   `SPEECH_TO_TEXT`: Audio transcription (`Sherpa-ONNX` / `Whisper`).
-    *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame (`IMG-01.3`).
+    *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame ([`IMG-01.3`](SPEC_IMAGE.md#req-img-01-3)).
     *   `VISION`: Multimodal image and document evaluation (`mmproj`).
-    *   `SYSTEM_1`: On-device typed decisions (`ENG-14`). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
+    *   `SYSTEM_1`: On-device typed decisions ([`ENG-14`](SPEC_ENG.md#req-eng-14)). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
 *   **Upfront Multi-Modality Scoping Handshake:** Spoke applications declare their required capabilities upfront in the initial connection handshake:
     ```kotlin
     bindxClient.connect(requestedModalities = setOf(TEXT_LLM, SPEECH_TO_TEXT, TEXT_TO_SPEECH))
@@ -56,37 +69,61 @@ Permissions to run inference are granular, modality-specific, and granted dynami
 *   **Instantaneous Revocation Semantics:**
     *   Users can revoke authorization per package name in BindX Settings ("Connected Applications").
     *   Revocation immediately deletes the database record, terminates active POSIX streaming pipes, invalidates tokens, and rejects subsequent IPC calls with `ERROR_UNAUTHORIZED` (401).
-    *   **Client UX is SDK-owned (`SEC-07`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07) After a prior grant is revoked, the BindX client SDK—not each spoke app—detects the loss, surfaces the re-ask popup, and fail-stops active turns. See [`SEC-07`](#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
+    *   **Client UX is SDK-owned ([`SEC-07`](#req-sec-07)):** After a prior grant is revoked, the BindX client SDK—not each spoke app—detects the loss, surfaces the re-ask popup, and fail-stops active turns. See [`SEC-07`](#req-sec-07).
 
 ---
 
-## 4. Cloud Fallback & Gateway Isolation ([`SEC-04`](#req-sec-04)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04)
+## SEC-04 Cloud Fallback & Gateway Isolation
 ###### req-sec-04
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+**Tests:** [`TC-SEC-004`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Secured by `BIND_CLOUD` permission. HTTP stays in the manager.[cite: [3](../TRACE.md#cite-3)]
+**Cites:** [cite: [3](../TRACE.md#cite-3)]
+**Summary:** Signature Cloud Gateway Bridge
 Cloud fallback inference is completely physically isolated from the runtime daemon:
 *   **Process & Package Separation:** Cloud networking is delegated entirely to the internet-enabled manager application (`org.bindx.manager` / `:bindx-ui`).
 *   **Signature Permission Bridge:** `CloudGatewayService` in `:bindx-ui` is exposed via a signature-level permission: `org.bindx.manager.permission.BIND_CLOUD`.
 *   **Prohibited Third-Party Cloud Binding:** Third-party spoke apps cannot bind to `CloudGatewayService` directly. Only `bindx-service`, signed with the identical developer certificate, can broker fallback requests when explicitly configured by the user.
 *   **Keystore Credential Vault:** Third-party API keys (Gemini, Claude, OpenAI) are encrypted in `EncryptedSharedPreferences` backed by the hardware-backed Android Keystore.
+
+### SEC-04.1 Gemini Adapter
 ###### req-sec-04-1
-*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Google AI free tier with cumulative monthly token cap. Key stays in the manager vault.
+**Summary:** Gemini generateContent Adapter
+*   **Gemini Adapter ([`SEC-04.1`](#req-sec-04-1)):** The manager maps `InferenceRequest` prompt, system prompt, temperature, and max tokens onto Gemini `generateContent` and streams text back as `onToken`. The Google AI free-tier key stays in the manager keystore. The daemon does not open a socket. The manager enforces a strict, configurable cumulative token cutoff counter (`gemini_free_tier_token_cap`, default enabled) tracking total monthly tokens in local encrypted preferences; once reached, requests fail fast with `ERROR_QUOTA_EXCEEDED` (429) to prevent unintended billing.
+
+### SEC-04.2 OpenAI-Compatible Adapter
 ###### req-sec-04-2
-*   **OpenAI-Compatible Adapter ([`SEC-04.2`](#req-sec-04-2)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-2) The manager posts `{baseUrl}/v1/chat/completions`. `baseUrl` is the public OpenAI host or a user-entered LAN address running an OpenAI-compatible server. A key is optional when the base URL is not the public host. Streamed chunks become `onToken`. The route is recorded as cloud, with the amber privacy badge.
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-006`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Configurable base URL, including a LAN host.
+**Summary:** OpenAI-Compatible Chat Completions Adapter
+*   **OpenAI-Compatible Adapter ([`SEC-04.2`](#req-sec-04-2)):** The manager posts `{baseUrl}/v1/chat/completions`. `baseUrl` is the public OpenAI host or a user-entered LAN address running an OpenAI-compatible server. A key is optional when the base URL is not the public host. Streamed chunks become `onToken`. The route is recorded as cloud, with the amber privacy badge.
 *   **Subtle Privacy Badging:** Client applications must visually display source provenance:
     *   `🛡️ On-Device 100% Private`: Green chip (`#1B3828` background, `#81C784` text).
     *   `☁️ Internet / Cloud`: Amber chip (`#3E2723` background, `#FFB74D` text).
 
 ---
 
-## 5. Hub Modality Permission Defaults & Master Kill Switches ([`SEC-05`](#req-sec-05)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05)
+## SEC-05 Hub Modality Permission Defaults & Master Kill Switches
 ###### req-sec-05
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-005`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Settings toggle: grant-all vs ask-each[cite: [5](../TRACE.md#cite-5)]
+**Cites:** [cite: [5](../TRACE.md#cite-5)]
 *   **Default Grant-All vs Prompt-Each:** BindX Settings provides a configuration toggle (`consent_default_grant_all`) determining whether all requested modalities are checked by default during first-time authorization, or if users must opt-in to each modality individually.
 *   **Master Hardware Kill Switches:** Users can toggle master kill switches (`ModalitySwitchesCard`) to disable entire pipelines globally (`Text LLM`, `Audio STT/TTS`, `Vision`, `Image Gen`).
 *   **Immediate Reclamation:** Disabling a modality immediately unmaps resident native model memory from RAM and causes subsequent requests for that modality to be rejected with `ERROR_MODALITY_DISABLED` (405).
 
 ---
 
-## 6. Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge ([`SEC-06`](#req-sec-06)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06)
+## SEC-06 Install-Time Opt-In Anonymous Telemetry & Hardened Model Manager Bridge
 ###### req-sec-06
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-007`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Anonymized perf metrics/crashes; zero prompt/response leakage; strictly sent via Model Manager.
 *   **First-Run Opt-In Consent:** When BindX is installed, an onboarding consent dialog explicitly asks user permission to collect anonymous performance metrics and crash logs. The default state is strictly OFF until opted in.
 *   **Zero Prompt or Response Leakage:** Under no circumstances are prompt texts, system instructions, completion texts, generated images, or audio snippets ever collected, persisted for transmission, or transmitted to any remote server.
 *   **Permitted Anonymized Metric Dimensions:**
@@ -97,27 +134,31 @@ Cloud fallback inference is completely physically isolated from the runtime daem
     *   Aggregate usage counters: total prompts, total tokens, average tokens per session
     *   Connected client applications: package names / identifiers and total count
     *   Coarse geographic region / country and session frequency
-*   **Hardened Transmission Path:** Telemetry can ONLY be sent through BindX Model Manager (`bindx-ui`). The core daemon (`:bindx-service`) maintains its Zero-Internet boundary (`SEC-01`) and exposes an internal signature-gated metric collector (`IMetricsBridge`) exclusively to the manager. No third-party application can request, read, or exfiltrate these telemetry records.
+*   **Hardened Transmission Path:** Telemetry can ONLY be sent through BindX Model Manager (`bindx-ui`). The core daemon (`:bindx-service`) maintains its Zero-Internet boundary ([`SEC-01`](#req-sec-01)) and exposes an internal signature-gated metric collector (`IMetricsBridge`) exclusively to the manager. No third-party application can request, read, or exfiltrate these telemetry records.
 
 ---
 
-## 7. SDK-Owned Permission Revoke & Re-Ask Across Modalities ([`SEC-07`](#req-sec-07))
+## SEC-07 SDK-Owned Permission Revoke & Re-Ask Across Modalities
 ###### req-sec-07
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)
-
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-008`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** SDK owns revoke detect + re-ask popup + hadGrantedThenRevoked; apps degrade via callback; not first-launch. See [`SPEC_SEC.md`](SPEC_SEC.md#req-sec-07).
+**Summary:** SDK-Owned Permission Revoke & Re-Ask (All Modalities)
 Permission revoke handling for **every modality** lives in the BindX client SDK (`:hub-client-sdk` / `BindXClient`). Spoke apps must not reimplement revoke detection, re-ask popups, or `hadGrantedThenRevoked` tracking.
 
 > **Lev (2026-10-06):** First-launch onboarding stays smooth and is **not** SDK-owned. After a prior grant is revoked, the SDK owns revoke detection and the re-ask popup. Apps handle degraded capability only via the regular SDK callback (for example switching to platform STT/TTS while BindX access is unavailable).
 
-### 7.1 Ownership Boundary
+### Ownership Boundary
+
 *   **SDK owns:** Detecting that a previously granted OS runtime permission or BindX modality consent is no longer held; persisting `hadGrantedThenRevoked` per modality (and per required OS permission); showing a consistent "access was lost — send a request again" popup; providing an easy ask-again path when the user switches from platform STT/TTS onto a BindX engine; fail-stopping active streams so the UI is never stuck in Transcribing / Generating / Speaking.
-*   **SDK does not own:** First-launch / never-granted smooth onboarding (app UX, Hub recipes `AST-04`, Sprint 12). Cold first grant remains the onboarding path.
+*   **SDK does not own:** First-launch / never-granted smooth onboarding (app UX, Hub recipes [`AST-04`](SPEC_AST.md#req-ast-04), Sprint 12). Cold first grant remains the onboarding path.
 *   **App owns (via SDK callback only):** Reacting to the degraded-capability callback—for example falling back to platform `SpeechRecognizer` / `TextToSpeech`, disabling a BindX-only control, or waiting for the user to approve the re-ask. Apps must not invent their own revoke dialogs or re-ask state machines.
 
-### 7.2 Grant / Revoke Distinctions (All Modalities)
+### Grant / Revoke Distinctions (All Modalities)
+
 Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IMAGE`, `VISION`, and `SYSTEM_1`, covering both:
 *   **OS runtime permissions** required by that modality's client path (e.g. `RECORD_AUDIO` for BindX STT / duplex voice, `CAMERA` for vision capture).
-*   **BindX Hub modality consent** (`SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03)) for that package.
+*   **BindX Hub modality consent** ([`SEC-03`](#req-sec-03)) for that package.
 
 | Situation | Who owns UX | Required behavior |
 | :--- | :--- | :--- |
@@ -125,33 +166,47 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 | **Had granted, then revoked** | **SDK** | Detect loss (resume, bind, or pre-flight before a BindX turn). Persist `hadGrantedThenRevoked = true` for that modality/permission. Show popup: access was lost and the app needs to send a request again. Offer primary **Request again** (and settings deep-link when OS permanently denied). |
 | **On platform STT/TTS, then switch to BindX engine** | **SDK** | Easy ask-again path using the same revoke/re-ask machinery when BindX mic/consent is missing—not a dead end and not first-launch onboarding chrome. |
 
-### 7.3 Never Stuck in Transcribing / Generating ([`SEC-07.1`](#req-sec-07-1)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-1)
+### SEC-07.1 Never Stuck in Transcribing / Generating
 ###### req-sec-07-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-008`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Never stuck Transcribing/Generating/Speaking after OS or Hub revoke mid-turn.
+**Summary:** Fail-Stop Active Turns on Revoke
 *   If OS permission or BindX modality consent is revoked (or discovered missing after a prior grant) **during** an active turn, the SDK must immediately:
     *   Cancel / close the active inference or audio stream (pipes, Lane 4 session, capture).
     *   Emit a typed fail-fast error / `InferenceEvent` (or dedicated permission callback) so chrome leaves Transcribing / Generating / Speaking.
     *   Leave the connection in a usable degraded state rather than spinning or retry-looping permission prompts mid-stream.
 *   Permanent "Transcribing…", "Generating…", or mute mic-on without progress is a spec violation.
 
-### 7.4 `hadGrantedThenRevoked` Tracking ([`SEC-07.2`](#req-sec-07-2)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-2)
+### SEC-07.2 `hadGrantedThenRevoked` Tracking
 ###### req-sec-07-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-008`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Per modality/OS permission; selects re-ask copy vs first-launch.
+**Summary:** Persist hadGrantedThenRevoked
 *   The SDK persists, per calling app install (and per modality / OS permission key), whether the user previously granted and later revoked.
 *   That flag selects **re-ask / access-lost** copy and flow instead of first-launch onboarding copy.
 *   Clearing app data may reset the flag; a fresh install is first-launch again.
 
-### 7.5 Regular SDK Callback for Degraded State ([`SEC-07.3`](#req-sec-07-3)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-3)
+### SEC-07.3 Regular SDK Callback for Degraded State
 ###### req-sec-07-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SEC-008`](../TESTING.md#1-security--authentication-test-cases-sec)
+**Notes:** Apps fall back (e.g. platform STT/TTS) via regular SDK callback only.
+**Summary:** Degraded-State SDK Callback
 *   After revoke detection (and alongside or after the re-ask popup), the SDK notifies the app through the **normal** client callback / Flow surface (capability or permission state)—not a one-off ad-hoc channel each app invents.
 *   Apps use that callback to degrade gracefully (e.g. switch Speech-In to platform STT, Speech-Out to platform TTS, or disable BindX-only actions) until the user grants again.
-*   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §5.2 (`STT-03.15`).
+*   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §5.2 ([`STT-03.15`](SPEC_STT.md#req-stt-03-15)).
 
-### 7.6 Implementation Notes / Sprint Hook
-*   **Future sprint item:** Implement `SEC-07` in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track in the Permissions epic backlog / next SDK hardening sprint; do not leave revoke UX in spoke-only code.
-*   Hub-side record deletion and `ERROR_UNAUTHORIZED` remain `SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03); this requirement is the **client SDK** half of the same revoke story.
+#### Implementation Notes / Sprint Hook
+
+*   **Future sprint item:** Implement [`SEC-07`](#req-sec-07) in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track in the Permissions epic backlog / next SDK hardening sprint; do not leave revoke UX in spoke-only code.
+*   Hub-side record deletion and `ERROR_UNAUTHORIZED` remain [`SEC-03`](#req-sec-03); this requirement is the **client SDK** half of the same revoke story.
 
 ---
 
-## 8. Architectural Invariant: Strict Single-Hub Routing
+## Architectural Invariant: Strict Single-Hub Routing
+
 A core architectural law of the BindX platform:
 > *"If an app uses AI, it must do it all through BindX so everything can be logged, audited, and controlled. Direct client-side bypass to cloud models is strictly prohibited."*
 
@@ -160,9 +215,8 @@ A core architectural law of the BindX platform:
 *   **Permissible Edge Exception (<5 MB):** Ultra-compact micro-models running locally inside the spoke client process strictly for pre-IPC sensor gating (such as Silero VAD for silence suppression) are permitted without routing through the daemon.
 *   **Zero Incentive for Private Runtimes:** The client SDK and daemon APIs are designed to be as simple as cloud clients (`prompt(text)` + collect tokens) while offering full parameter overrides, eliminating any motivation for spoke developers to bundle duplicate `llama.cpp` binaries or redundant GGUF weights.
 
----
+## Google Play Compliance Safeguards
 
-## 9. Google Play Compliance Safeguards
 To protect apps across the ecosystem from store friction and compliance penalties:
 *   **No Dynamic Code Loading (DCL):** Native shared objects (`.so`) are pre-compiled and packaged inside application APKs. Downloaded files from Hugging Face or user SAF folders are strictly static neural weights (`.gguf`, `.onnx`, `.safetensors`).
 *   **No Broad Storage Permissions:** All model discovery operates via the Android Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) or internal app storage (`/sdcard/Android/data/...`), completely avoiding Google Play restricted permissions such as `MANAGE_EXTERNAL_STORAGE`.

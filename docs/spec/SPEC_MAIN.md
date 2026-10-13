@@ -145,21 +145,21 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`INFRA-10`](SPEC_IMAGE.md#req-infra-10) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-10): Pause Vulkan stable-diffusion.cpp / libbindx_sd native build.
 
 ### Domain: Vision Understanding (`VIS`)
-*   [`VIS-01`](SPEC_VISION.md#req-vis-01): **Legacy ID (no TRACE row), pending retirement.** Multimodal Vision Projector Runtimes.
-*   [`VIS-02`](SPEC_VISION.md#req-vis-02): **Legacy ID (no TRACE row), pending retirement.** Lane 3: SharedMemory Frame Transport & Wire Layouts.
-*   [`VIS-03`](SPEC_VISION.md#req-vis-03): **Legacy ID (no TRACE row), pending retirement.** Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
-*   [`VIS-04`](SPEC_VISION.md#req-vis-04): **Legacy ID (no TRACE row), pending retirement.** Session Image Memory & KV-Cache Prefill.
-*   [`VIS-05`](SPEC_VISION.md#req-vis-05): **Legacy ID (no TRACE row), pending retirement.** Client Media Ingestion, Previews & Storage Invariants.
+*   [`VIS-01`](SPEC_VISION.md#req-vis-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01): Multimodal Vision Projector Runtimes.
+*   [`VIS-02`](SPEC_VISION.md#req-vis-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-02): Lane 3: SharedMemory Frame Transport & Wire Layouts.
+*   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
+*   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
+*   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
 *   [`VIS-06`](SPEC_VISION.md#req-vis-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-06): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md))[cite: [10](#cite-10)].
 *   [`VIS-07`](SPEC_VISION.md#req-vis-07) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-07): Spoke Vision UX.
 
 ### Domain: Full-Duplex Voice Session (`VOICE`)
-*   [`VOICE-01`](SPEC_VOICE.md#req-voice-01): **Legacy ID (no TRACE row), pending retirement.** Physical Audio I/O & Session Pairing Protocol.
-*   [`VOICE-02`](SPEC_VOICE.md#req-voice-02): **Legacy ID (no TRACE row), pending retirement.** Acoustic Echo Cancellation (AEC) & DSP Isolation.
-*   [`VOICE-03`](SPEC_VOICE.md#req-voice-03): **Legacy ID (no TRACE row), pending retirement.** Barge-In Gating, VAD & Turn State Machine.
-*   [`VOICE-04`](SPEC_VOICE.md#req-voice-04): **Legacy ID (no TRACE row), pending retirement.** Speech Chunk Queue Synchronization & Multi-Lingual Pacing.
-*   [`VOICE-05`](SPEC_VOICE.md#req-voice-05): **Legacy ID (no TRACE row), pending retirement.** Live Voice UI, Waveform & Exclusivity Rules.
-*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06): **Legacy ID (no TRACE row), pending retirement.** Edge Silence Suppression & Diarization.
+*   [`VOICE-01`](SPEC_VOICE.md#req-voice-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-01): Physical Audio I/O & Session Pairing Protocol.
+*   [`VOICE-02`](SPEC_VOICE.md#req-voice-02) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-02): Acoustic Echo Cancellation (AEC) & DSP Isolation.
+*   [`VOICE-03`](SPEC_VOICE.md#req-voice-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-03): Barge-In Gating, VAD & Turn State Machine.
+*   [`VOICE-04`](SPEC_VOICE.md#req-voice-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-04): Speech Chunk Queue Synchronization & Multi-Lingual Pacing.
+*   [`VOICE-05`](SPEC_VOICE.md#req-voice-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-05): Live Voice UI, Waveform & Exclusivity Rules.
+*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   [`AST-01`](SPEC_AST.md#req-ast-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
@@ -193,15 +193,59 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 
 ### Domain: Infrastructure & Hygiene (`INFRA`)
 ###### req-infra-01
-*   [`INFRA-01`](#req-infra-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing for sideload builds, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
+*   [`INFRA-01`](#req-infra-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-01) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Build, CI & Sideload Workflows (Rolling Alpha APKs for daemon + Spoke Chat, versioned Stable APKs for all 4 apps, shared debug signing for sideload builds, re-enabling Manager and Smart Notes in CI)[cite: [5](#cite-5), [6](#cite-6), [9](#cite-9)].
+    **Tests:** [`TC-INF-001`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
+    **Notes:** Alpha/Stable APK workflows, shared debug[cite: [6](../TRACE.md#cite-6)]
+    **Cites:** [cite: [5](../TRACE.md#cite-5), [6](../TRACE.md#cite-6), [9](../TRACE.md#cite-9)]
+    **Summary:** Build, CI & Sideload Distribution
 ###### req-infra-02
-*   [`INFRA-02`](#req-infra-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
+*   [`INFRA-02`](#req-infra-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Codebase Hygiene & Canonical Identifier Standardization (all legacy `ai_hub` identifiers, databases `bindx.db`, SharedPreferences keys `bindx_prefs`, `bindx_model_display_names`, `bindx_model_classifications`, notification channels `bindx_*`, and encrypted vaults `bindx_vault` fully standardized to canonical `bindx` naming)[cite: [5](#cite-5), [6](#cite-6)].
+    **Tests:** [`TC-INF-002`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
+    **Notes:** Purged legacy `ai_hub` references; standardized directly to canonical `bindx_*`[cite: [5](../TRACE.md#cite-5)]
+    **Cites:** [cite: [5](../TRACE.md#cite-5), [6](../TRACE.md#cite-6)]
+    **Summary:** Codebase Hygiene & Identifier Scrub
 ###### req-infra-03
-*   [`INFRA-03`](#req-infra-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
+*   [`INFRA-03`](#req-infra-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03) ![](https://img.shields.io/badge/-Unverified-cf222e): Large Source File Audit & Focused Split Refactor (inventory Kotlin/Java/C++ by line count; prioritize oversized modules for decomposition into smaller single-responsibility files).
+    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
+    **Notes:** Splits in progress; inventory remainder still open
+###### req-infra-03-1
+*   [`INFRA-03.1`](#req-infra-03-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-03-1) ![](https://img.shields.io/badge/-Unverified-cf222e): Repo Line-Count Inventory (Kotlin/Java/C++/Gradle).
+    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
+    **Notes:** Rank source files by LOC; exclude build/
+###### req-infra-03-2
+*   [`INFRA-03.2`](#req-infra-03-2) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-infra-03-2) ![](https://img.shields.io/badge/-Unverified-cf222e): Refactor Priority Queue for Oversized Modules.
+    **Tests:** [`TC-INF-003`](../TESTING.md#7-infrastructure--hygiene-test-cases-inf)
+    **Notes:** SafModelLoader + ModelTuningSheet splits landed; AudioAssistant paused after VoiceTestHarness; manager parked; ChatViewModel paused outside the sprint queue
+###### req-infra-05
+*   [`INFRA-05`](#req-infra-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-05) ![](https://img.shields.io/badge/-Unverified-cf222e): Environment Variable & Toolchain Decoupling (`.env`).
+    **Tests:** Manual
+    **Notes:** Migrate host compiler / NDK shader-tools paths out of CMake into untracked `.env` + committed `sample.env`. Needed when SD/Vulkan native build returns.
+###### req-infra-06
+*   [`INFRA-06`](#req-infra-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-06) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f): Spotless + ktlint (first-party Kotlin / Gradle KTS).
+    **Tests:** `./gradlew spotlessCheck`
+    **Notes:** Merged to master from `chore/infra-06-spotless-ktlint`. **Loose end:** does **not** yet format `bindx-open` (composite `includeBuild`) — decide separately; tracked in TODO.
+###### req-infra-07
+*   [`INFRA-07`](#req-infra-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-07) ![](https://img.shields.io/badge/-Unverified-cf222e): Public / non-trivial KDoc sweep.
+    **Tests:** Manual
+    **Notes:** Recurring: function-head KDoc on public/non-trivial APIs (what, not how).
+###### req-infra-08
+*   [`INFRA-08`](#req-infra-08) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-08) ![](https://img.shields.io/badge/-Unverified-cf222e): Dead / unused code sweep.
+    **Tests:** Manual
+    **Notes:** Recurring: unused imports, dead branches, abandoned helpers after each slice.
+###### req-infra-09
+*   [`INFRA-09`](#req-infra-09) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-infra-09) ![](https://img.shields.io/badge/-Unverified-cf222e): Start tracking code coverage (JaCoCo / AGP).
+    **Tests:** Manual
+    **Notes:** Wire JVM unit-test coverage on `:bindx-service` / `:bindx-open:spec`; document logcat asserts where hardware cannot be unit-tested.
+###### req-infra-11
+*   [`INFRA-11`](#req-infra-11) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-infra-11) ![](https://img.shields.io/badge/-Manual%20Test-e3b341): PMD CPD (Copy-Paste Detector).
+    **Tests:** `./gradlew cpdCheck`
+    **Notes:** Wired `de.aaschmid.cpd` 3.5 at platform root (also `cpdJavaCheck`); Spotless-aligned excludes. **Loose ends:** baseline `ignoreFailures=true`; first baseline **28** Kotlin duplications (`build/reports/cpd/cpdCheck.text`) — top: WAV header `PiperTtsEngine`↔`AuditRetention` (~614 tok), image fullscreen `ImageActionHelper`↔`InspectorRichMediaFullscreen` (~401), apps list `ManageConnectedAppsScreen`↔`AppsTabContent` (~358). Burn-down + flip `ignoreFailures` tracked in TODO. Sonar duplication = separate SonarScanner/quality-profile concern.
 
 ### Domain: Distributed Remote Runtime (`REMOTE`)
 ###### req-remote-01
-*   [`REMOTE-01`](#req-remote-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
+*   [`REMOTE-01`](#req-remote-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01) ![](https://img.shields.io/badge/-Unverified-cf222e): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
+    **Tests:** Manual
+    **Notes:** Standalone distributed server hosting heavy models on high-VRAM desktop GPUs with dynamic load pooling.
 
 ---
 
