@@ -146,7 +146,7 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 *   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §5.2 (`STT-03.15`).
 
 ### 7.6 Implementation Notes / Sprint Hook
-*   **TODO / future sprint item:** Implement `SEC-07` in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track under `TODO.md` Group 0 / next SDK hardening sprint; do not leave revoke UX in spoke-only code.
+*   **Future sprint item:** Implement `SEC-07` in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track in the Permissions epic backlog / next SDK hardening sprint; do not leave revoke UX in spoke-only code.
 *   Hub-side record deletion and `ERROR_UNAUTHORIZED` remain `SEC-03` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-03); this requirement is the **client SDK** half of the same revoke story.
 
 ---

@@ -277,7 +277,7 @@ def sync_is_noop():
         shutil.copytree(os.path.join(PLATFORM, 'docs'), os.path.join(tmp, 'docs'))
         os.makedirs(os.path.join(tmp, 'scripts'))
         shutil.copy2(os.path.join(HERE, 'sync_trace_badges.py'), os.path.join(tmp, 'scripts'))
-        for name in ('TODO.md', 'IN_PROGRESS.md'):
+        for name in ('IN_PROGRESS.md',):
             src = os.path.join(PLATFORM, name)
             if os.path.isfile(src):
                 shutil.copy2(src, tmp)

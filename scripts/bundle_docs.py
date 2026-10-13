@@ -111,7 +111,6 @@ def generate_bundled_markdown(base_dir, output_path, sync=True):
     bundle_manifest.extend(planning_chapters(base_dir))
     bundle_manifest.extend([
         ('IN_PROGRESS.md', 'Active Sprint Execution Status & Live Voice STT Architecture Pivot'),
-        ('TODO.md', 'Engineering Task Queue (Unfinished Work Only, Zero Checked Items)'),
         ('SECURITY.md', 'Security Policy, Boundary Architecture & Vulnerability Reporting'),
         ('AGENTS.md', 'Multi-Project Guidelines & Cross-Repository Synchronization Rules')
     ])

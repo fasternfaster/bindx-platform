@@ -119,7 +119,7 @@ adb install -r apps/spoke-chat/build/outputs/apk/debug/spoke-chat-debug.apk
 | <a id="cite-2" name="cite-2"></a>**`[2]`** | [`docs/spec/SPEC_MAIN.md`](docs/spec/SPEC_MAIN.md) | Master Architecture, System Topology & 4-Lane IPC Strategy |
 | <a id="cite-3" name="cite-3"></a>**`[3]`** | [`docs/spec/SPEC_SEC.md`](docs/spec/SPEC_SEC.md) | Zero-Internet Daemon Boundary & Security Isolation |
 | <a id="cite-4" name="cite-4"></a>**`[4]`** | [`docs/TESTING.md`](docs/TESTING.md) | Automated Test Matrix & Verification Strategy |
-| <a id="cite-5" name="cite-5"></a>**`[5]`** | [`TODO.md`](TODO.md) | Engineering Task Queue & Implementation Priorities |
+| <a id="cite-5" name="cite-5"></a>**`[5]`** | [`docs/SPRINTS.md`](docs/SPRINTS.md) | Master Sprint Index & Epic Backlogs |
 | <a id="cite-6" name="cite-6"></a>**`[6]`** | [`docs/DEVICE_DEPLOY.md`](docs/DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
 | <a id="cite-7" name="cite-7"></a>**`[7]`** | [`docs/MODEL_GUIDE.md`](docs/MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
 | <a id="cite-8" name="cite-8"></a>**`[8]`** | [`docs/spec/SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07`](docs/spec/SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07) | Additive Memory Residency & Streaming TTS Budget |
