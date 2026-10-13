@@ -9,6 +9,7 @@ import java.io.File
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.engine.ClipTokenizer
 import org.bindx.runtime.engine.EpContextModel
+import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
@@ -36,6 +37,7 @@ internal class WorkerDiagnostics(
                 "SHERPA_INIT_CHECK" -> sherpaCheck(bundle)
                 "WORKER_SELF_TERMINATE" -> selfTerminate()
                 "EPCONTEXT_CHECK" -> epContextCheck(bundle)
+                "INPAINT_INPUTS_CHECK" -> inpaintInputsCheck(bundle)
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
@@ -284,6 +286,49 @@ internal class WorkerDiagnostics(
         }
         Log.i(tag, if (ok) "TEST_EPCONTEXT_SUCCESS" else "TEST_EPCONTEXT_FAILED")
         return out.put("ok", ok).toString()
+    }
+
+    /**
+     * Builds inpainting conditioning from `image` and `mask` files (decoded and scaled to 512x512),
+     * runs `dir`/vae_encoder_npu, and writes the 9-channel UNet sample (zero noise latent) and the
+     * scaled source-image latent to the app files dir.
+     */
+    private fun inpaintInputsCheck(args: Bundle): String {
+        val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
+        val image = readPixels512(args.getString("image") ?: return errorJson("missing image"))
+        val mask = readPixels512(args.getString("mask") ?: return errorJson("missing mask"))
+        val t0 = System.nanoTime()
+        EpContextModel.open(File(dir, "vae_encoder_npu"), EpContextModel.SD15_VAE_ENCODER_512).use { enc ->
+            val t1 = System.nanoTime()
+            val e = InpaintConditioning.encode(enc, image, mask)
+            val encMs = (System.nanoTime() - t1) / 1_000_000
+            val sample = InpaintConditioning.unetSample(FloatArray(4 * 64 * 64), e.latentMask, e.maskedImageLatent)
+            val files = context.getExternalFilesDir(null)
+            writeF32(File(files, "inpaint_unet_sample_f32.raw"), sample)
+            writeF32(File(files, "inpaint_image_latent_f32.raw"), e.imageLatent)
+            val maskCount = e.latentMask.count { it > 0.5f }
+            Log.i(
+                tag,
+                "TEST_INPAINT_INPUTS_SUCCESS loadMs=${(t1 - t0) / 1_000_000} encodeMs=$encMs (2 encodes) " +
+                    "latentMaskOnes=$maskCount/4096 maskedLatentMean=${"%.4f".format(e.maskedImageLatent.average())} " +
+                    "imageLatentMean=${"%.4f".format(e.imageLatent.average())}",
+            )
+            return JSONObject().put("ok", true).put("encodeMs", encMs).toString()
+        }
+    }
+
+    private fun readPixels512(path: String): IntArray {
+        val src = android.graphics.BitmapFactory.decodeFile(path) ?: throw IllegalArgumentException("cannot decode $path")
+        val bmp = android.graphics.Bitmap.createScaledBitmap(src, InpaintConditioning.SIZE, InpaintConditioning.SIZE, true)
+        val px = IntArray(InpaintConditioning.SIZE * InpaintConditioning.SIZE)
+        bmp.getPixels(px, 0, InpaintConditioning.SIZE, 0, 0, InpaintConditioning.SIZE, InpaintConditioning.SIZE)
+        return px
+    }
+
+    private fun writeF32(file: File, data: FloatArray) {
+        val bb = java.nio.ByteBuffer.allocate(data.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.asFloatBuffer().put(data)
+        file.writeBytes(bb.array())
     }
 
     private fun failStt(message: String): String {

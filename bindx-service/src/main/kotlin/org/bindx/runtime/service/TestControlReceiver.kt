@@ -181,8 +181,12 @@ class TestControlReceiver : BroadcastReceiver() {
                         val args = android.os.Bundle().apply {
                             putString("dir", intent.getStringExtra("dir"))
                             putString("prompt", intent.getStringExtra("prompt"))
+                            putString("image", intent.getStringExtra("image"))
+                            putString("mask", intent.getStringExtra("mask"))
                         }
-                        val result = app.workerProcessManager.awaitWorker(app).runDiagnostic("EPCONTEXT_CHECK", args)
+                        // probe: EPCONTEXT_CHECK (default) or INPAINT_INPUTS_CHECK.
+                        val probe = intent.getStringExtra("probe") ?: "EPCONTEXT_CHECK"
+                        val result = app.workerProcessManager.awaitWorker(app).runDiagnostic(probe, args)
                         Log.i(TAG, "TEST_EPCONTEXT_RESULT: $result")
                     } catch (e: Exception) {
                         Log.e(TAG, "TEST_EPCONTEXT_FAILED: ${e.message}", e)
