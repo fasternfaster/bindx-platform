@@ -159,7 +159,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`VOICE-03`](SPEC_VOICE.md#req-voice-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-03): Barge-In Gating, VAD & Turn State Machine.
 *   [`VOICE-04`](SPEC_VOICE.md#req-voice-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-04): Speech Chunk Queue Synchronization & Multi-Lingual Pacing.
 *   [`VOICE-05`](SPEC_VOICE.md#req-voice-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-05): Live Voice UI, Waveform & Exclusivity Rules.
-*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
+*   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   [`AST-01`](SPEC_AST.md#req-ast-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].

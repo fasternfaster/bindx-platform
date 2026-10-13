@@ -206,7 +206,7 @@ Audited transcripts support deep text selection, attribution, and audio playback
 
 ## VOICE-06 Edge Silence Suppression & Diarization
 ###### req-voice-06
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-voice-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-006`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Status from evidence: `VOICE-06.1` In Progress, `VOICE-06.2` Future. / Client-side audio silence suppression and multi-speaker profile clustering.
 *   **Edge Silence Suppression:** Client SDK Silero VAD filtering mic silence before Binder dispatch.
