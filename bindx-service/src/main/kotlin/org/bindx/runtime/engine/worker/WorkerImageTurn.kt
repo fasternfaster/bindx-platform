@@ -99,6 +99,9 @@ internal class WorkerImageTurn(
                 }
             }
             val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
+            // Inpaint/img2img inputs as the pipeline saw them (512x512), kept for the Inspector.
+            var editSource: IntArray? = null
+            var editMask: IntArray? = null
             val bitmap = if (inpaintDir != null) {
                 val source = request.frameMemory?.let { readFrame512(it) }
                 if (source == null) {
@@ -107,6 +110,8 @@ internal class WorkerImageTurn(
                     return
                 }
                 val mask = request.maskMemory?.let { readFrame512(it) }
+                editSource = source
+                editMask = mask
                 lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
                 val pipeline = EpContextInpaintPipeline(inpaintDir)
                 val onStep = { done: Int, total: Int ->
@@ -291,6 +296,10 @@ internal class WorkerImageTurn(
                 writer = null
                 return
             }
+            // Inspector companions: same stem as the output, so audit retention prunes them together.
+            val stem = imageFile.nameWithoutExtension
+            val sourceFile = editSource?.let { writeArgbPng(it, File(imagesDir, "${stem}_source.png")) }
+            val maskFile = editMask?.let { writeArgbPng(it, File(imagesDir, "${stem}_mask.png")) }
             if (!sawOutput) {
                 imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
                 lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
@@ -307,6 +316,9 @@ internal class WorkerImageTurn(
                 width = imageWidth,
                 height = imageHeight,
                 seedRandom = wasRandomSeed,
+                strength = if (inpaintDir != null) strength else 0f,
+                sourceFile = sourceFile,
+                maskFile = maskFile,
             )
             val appliedJson = JSONObject(applied.toJson())
                 .put("loadDurationMs", imageLoadDurationMs)
@@ -385,6 +397,16 @@ internal class WorkerImageTurn(
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun writeArgbPng(argb: IntArray, file: File): String? = try {
+        val bmp = Bitmap.createBitmap(argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
+        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        bmp.recycle()
+        file.absolutePath
+    } catch (e: Exception) {
+        Log.w(tag, "inspector companion ${file.name} not saved: ${e.message}")
+        null
     }
 
     private companion object {

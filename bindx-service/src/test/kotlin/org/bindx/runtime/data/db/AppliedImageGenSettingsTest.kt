@@ -73,4 +73,19 @@ class AppliedImageGenSettingsTest {
         assertEquals(7284363191902356596L, parsed.seed)
         assertTrue(parsed.toDisplayLines().contains("Seed: 7284363191902356596 (rand)"))
     }
+
+    @Test
+    fun `edit turn keeps source, mask and strength for the Inspector`() {
+        val edit = AppliedImageGenSettings(
+            steps = 28, cfgScale = 7.5f, seed = 42L, negativePrompt = null, inspectAllSteps = false,
+            strength = 0.5f, sourceFile = "/x/img_1_source.png", maskFile = "/x/img_1_mask.png",
+        )
+        val parsed = requireNotNull(AppliedImageGenSettings.fromJson(edit.toJson()))
+        assertEquals("/x/img_1_source.png", parsed.sourceFile)
+        assertEquals("/x/img_1_mask.png", parsed.maskFile)
+        assertEquals(0.5f, parsed.strength)
+        val txt = requireNotNull(AppliedImageGenSettings.fromJson(edit.copy(strength = 0f, sourceFile = null, maskFile = null).toJson()))
+        assertNull(txt.sourceFile)
+        assertTrue(txt.toDisplayLines().none { it.startsWith("Edit:") })
+    }
 }

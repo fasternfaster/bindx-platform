@@ -64,6 +64,9 @@ fun InspectorRichMediaContent(
     sessionHeader: String? = null,
     durationMs: Long = 0L,
     detailLines: List<String> = emptyList(),
+    /** Inpaint/uncrop/img2img source and mask files: the image renders as original | mask | generated thumbnails. */
+    editSourceUri: String? = null,
+    editMaskUri: String? = null,
 ) {
     val context = LocalContext.current
 
@@ -112,6 +115,7 @@ fun InspectorRichMediaContent(
             // Decode image from Base64 or File
             var bitmap by remember(imageUrl) { mutableStateOf<Bitmap?>(null) }
             var imageSpecs by remember(imageUrl, durationMs) { mutableStateOf("") }
+            var decodeDone by remember(imageUrl) { mutableStateOf(false) }
             val fullscreenHost = LocalInspectorFullscreenImageHost.current
 
             LaunchedEffect(imageUrl, durationMs) {
@@ -149,6 +153,7 @@ fun InspectorRichMediaContent(
                     } catch (_: Exception) {}
                 }
                 }
+                decodeDone = true
             }
 
             fun openFullscreen() {
@@ -214,7 +219,15 @@ fun InspectorRichMediaContent(
                         .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(8.dp))
                         .padding(6.dp),
                 ) {
-                    Box(
+                    if (editSourceUri != null) {
+                        InspectorEditThumbnails(
+                            sourceUri = editSourceUri,
+                            maskUri = editMaskUri,
+                            generated = bitmap,
+                            generatedMissing = decodeDone && bitmap == null,
+                            onOpenGenerated = { openFullscreen() },
+                        )
+                    } else Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(if (imageCollapsed) 56.dp else 240.dp)
@@ -231,7 +244,7 @@ fun InspectorRichMediaContent(
                                 contentScale = ContentScale.Fit,
                             )
                         } else {
-                            Text("preview", fontSize = 12.sp, color = Color(0xFF90A4AE))
+                            Text(if (decodeDone) "image file missing" else "loading…", fontSize = 12.sp, color = Color(0xFF90A4AE))
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -360,6 +373,60 @@ fun InspectorRichMediaContent(
     )
 }
 
+
+/** Original | mask | generated strip for image-edit turns; each thumbnail opens fullscreen on tap. */
+@Composable
+private fun InspectorEditThumbnails(
+    sourceUri: String,
+    maskUri: String?,
+    generated: Bitmap?,
+    generatedMissing: Boolean,
+    onOpenGenerated: () -> Unit,
+) {
+    val fullscreenHost = LocalInspectorFullscreenImageHost.current
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        InspectorFileThumbnail("Original", sourceUri) { bmp -> fullscreenHost?.show(bmp, "Original", "${bmp.width} × ${bmp.height} px") }
+        if (maskUri != null) {
+            InspectorFileThumbnail("Mask", maskUri) { bmp -> fullscreenHost?.show(bmp, "Mask", "${bmp.width} × ${bmp.height} px") }
+        }
+        InspectorThumbnailCell("Generated", generated, generatedMissing, onOpenGenerated)
+    }
+}
+
+@Composable
+private fun InspectorFileThumbnail(label: String, uri: String, onOpen: (Bitmap) -> Unit) {
+    var bmp by remember(uri) { mutableStateOf<Bitmap?>(null) }
+    var done by remember(uri) { mutableStateOf(false) }
+    LaunchedEffect(uri) {
+        bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching { BitmapFactory.decodeFile(uri.removePrefix("file://")) }.getOrNull()
+        }
+        done = true
+    }
+    InspectorThumbnailCell(label, bmp, done && bmp == null) { bmp?.let(onOpen) }
+}
+
+@Composable
+private fun InspectorThumbnailCell(label: String, bmp: Bitmap?, missing: Boolean, onOpen: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(88.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF151B22))
+                .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(6.dp))
+                .clickable(enabled = bmp != null) { onOpen() },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bmp != null) {
+                Image(bitmap = bmp.asImageBitmap(), contentDescription = label, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            } else {
+                Text(if (missing) "missing" else "…", fontSize = 10.sp, color = Color(0xFF90A4AE))
+            }
+        }
+        Text(label, fontSize = 10.sp, color = Color(0xFFB0BEC5), modifier = Modifier.padding(top = 2.dp))
+    }
+}
 
 /**
  * Fallback SPOKE-03.9 detail lines for Inspector image panels when typed diffusion /

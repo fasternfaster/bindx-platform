@@ -18,6 +18,12 @@ data class AppliedImageGenSettings(
     val width: Int = 512,
     val height: Int = 512,
     val seedRandom: Boolean = false,
+    /** Inpaint/img2img denoise strength; 0 for text-to-image. */
+    val strength: Float = 0f,
+    /** 512x512 source the edit pipeline used (inpaint, uncrop, img2img); null for text-to-image. */
+    val sourceFile: String? = null,
+    /** 512x512 mask the pipeline used (user or uncrop border mask); null for img2img and text-to-image. */
+    val maskFile: String? = null,
 ) {
     fun toJson(): String = JSONObject()
         .apply {
@@ -34,6 +40,9 @@ data class AppliedImageGenSettings(
             put("inspectAllSteps", inspectAllSteps)
             put("width", width)
             put("height", height)
+            if (strength > 0f) put("strength", strength.toDouble())
+            sourceFile?.let { put("sourceFile", it) }
+            maskFile?.let { put("maskFile", it) }
         }.toString()
 
     /** Human-readable lines for Inspector Level 3 Turn Audit. */
@@ -47,6 +56,10 @@ data class AppliedImageGenSettings(
         )
         add("Inspect all steps: $inspectAllSteps")
         add("Size: $width × $height")
+        if (sourceFile != null) {
+            add("Edit: " + if (maskFile != null) "inpaint (masked)" else "img2img (no mask)")
+            add("Strength: ${formatCfg(strength)}")
+        }
     }
 
     companion object {
@@ -73,6 +86,9 @@ data class AppliedImageGenSettings(
                     width = o.optInt("width", 512),
                     height = o.optInt("height", 512),
                     seedRandom = o.optBoolean("seedRandom", false),
+                    strength = o.optDouble("strength", 0.0).toFloat(),
+                    sourceFile = o.optString("sourceFile", "").ifBlank { null },
+                    maskFile = o.optString("maskFile", "").ifBlank { null },
                 )
             } catch (_: Exception) {
                 null

@@ -474,6 +474,8 @@ fun NormalChatTurnItem(
                         sessionHeader = sessionHeader,
                         durationMs = log.durationMs,
                         detailLines = appliedImage?.toDisplayLines().orEmpty(),
+                        editSourceUri = appliedImage?.sourceFile,
+                        editMaskUri = appliedImage?.maskFile,
                     )
                 }
 
