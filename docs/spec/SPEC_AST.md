@@ -61,7 +61,7 @@ flowchart TD
 ### 1.4 Sherpa-ONNX STT Multi-File Bundle Indexing ([`AST-01.5`](#req-ast-01-5)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
 ###### req-ast-01-5
 
-Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics. Canonical STT runtime contracts and bundle layouts are defined in [`SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223`](SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223).
+Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics. Canonical STT runtime contracts and bundle layouts are defined in [`SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015-ast-0223`](SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015).
 
 > **[Canonical Bundle Directory Layout Callout]**  
 > `models/sherpa-zipformer-en-2023-06-26/`  
@@ -142,9 +142,13 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 | **Piper TTS (`.onnx`)** (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)) | **Mandatory** (`.onnx.json`) | Engine reads `phoneme_id_map` and sample rate directly from JSON. | Deserialization failure results in invalid phonemes and empty audio. |
 | **GGUF Models (`.gguf`)** (`AST-02.2.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-2)) | **Optional** (`.json`) | Internal GGUF key-value metadata is read automatically by `llama.cpp`. | Optional overrides for display alias or context bounds. |
 | **LiteRT (`.litertlm`)** (`AST-02.2.2`) | **Optional** (`.json`) | Model subgraphs and metadata are read from package boundaries. | Suppress false parse warnings on non-BindX JSON (`AST-02.2.4`). |
-| **Sherpa STT Bundles** (`AST-02.2.3` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
+| **Sherpa STT Bundles** ([`AST-02.2.3`](#req-ast-02-2-3) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)) | **Canonical Manifest (`manifest.json`)** | Scanner resolves explicit relative `entry_points` map (`encoder`, `decoder`, `joiner`, `tokens`). | Completeness gate (`AST-01.5.3`) on declared entry points. |
 | **Whisper GGML (`.bin`)** (`AST-02.2.5` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-5)) | **None** | Magic `0x67676d6c` plus Whisper hparams (`n_mels` 80 or 128, vocab, layers, known ftype). The filename is not a signal. | Ready as batch STT (`WHISPER_CPP`, format `GGML`). Tier follows `n_audio_layer` (tiny/base NANO, small SMALL, medium MEDIUM, large LARGE). Non-Whisper GGML and QNN/Genie `.bin` are not STT. |
 
+###### req-ast-02-2-3
+*   **Sherpa STT Bundle Manifest ([`AST-02.2.3`](#req-ast-02-2-3)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3) Sherpa STT bundles are indexed through a canonical `manifest.json` whose relative `entry_points` name the encoder, decoder, joiner and tokens files. The directory layout and manifest schema are specified in [`SPEC_STT.md`](SPEC_STT.md#3-asset-packaging--directory-manifest-contracts-ast-015) §3.
+###### req-ast-02-2-1
+*   **Sidecar Deserialization Requirement ([`AST-02.2.1`](#req-ast-02-2-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)):** Piper requires both `.onnx` weights and the adjacent `.onnx.json` config containing `phoneme_id_map` and sample rate. Loading via Android Storage Access Framework (SAF) (`content://`) must parse the adjacent JSON descriptor; failure to deserialize results in an empty phoneme dictionary and an unusable 0.5s audio chirp. Store Piper voices under app-specific storage (`file://`) to guarantee resolution.
 ###### req-ast-02-2-4
 *   **LiteRT False Warning Suppression ([`AST-02.2.4`](#req-ast-02-2-4)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-02-2-4) Pass-1 catalog scanners must ignore or downgrade spurious `Error reading json` logs when arbitrary auxiliary JSON descriptors reside next to `.litertlm` bundles (sidecars are optional).
 *   **UI & Cache Indication:** The UI clarifies that models generate internal cache files under application storage and do not strictly require adjacent JSON configs to function (except Piper TTS).
@@ -186,7 +190,7 @@ Verified for devices with 2.5 GB to 4 GB RAM and $<1\text{ GB}$ total storage fo
 | **Speech-to-Text (Batch Q5)** | Whisper Tiny Q5_1 | 39 MB | GGML (`Q5_1`) | `whisper.cpp` |
 | **Text-to-Speech (TTS)** | Piper en_US Lessac Medium | 35 MB | ONNX + JSON | `PiperTtsEngine` |
 
-*   **Image Models Excluded:** Text-to-image checkpoints (e.g., Stable Diffusion checkpoints) exceed 1 GB and are governed separately under [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) (`ENG-05.7`); they are excluded from the starter suite. Leftover BK-SDM download entries in the install script and manager catalog are IMG-01.
+*   **Image Models Excluded:** Text-to-image checkpoints (e.g., Stable Diffusion checkpoints) exceed 1 GB and are governed separately under [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md) (`IMG-01.7`); they are excluded from the starter suite. Leftover BK-SDM download entries in the install script and manager catalog are IRM-01.
 *   **Manual Download Links:** Direct download URLs and manual setup instructions are maintained in [`MODEL_GUIDE.md`](../MODEL_GUIDE.md).
 
 ### 3.2 Acquisition Pipelines ([`AST-03.2`](#req-ast-03-2), [`AST-03.3`](#req-ast-03-3), [`AST-03.4`](#req-ast-03-4))
@@ -343,7 +347,7 @@ flowchart TD
 
 *   **Unified Cascading Invariant:** Prompt templates and generation dials follow the identical resolution engine: Engine Default $\rightarrow$ Model Default $\rightarrow$ App Request $\rightarrow$ User Hub Override.
 *   **Hub Override & Important! Final-Say:** The Hub-level override (with the **Important!** lock in BindX Manager Model Tuning) represents the user/device administrator's definitive authority:
-    *   **Generation Dials (`ENG-05.2.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-3), `IPC-01.1.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
+    *   **Generation Dials (`IMG-01.2.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-3), `IPC-01.1.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)):** A checked Important! lock forces Hub's saved parameter (e.g. `temperature`, `steps`, `cfgScale`) over the Spoke's request.
     *   **System Instructions (`AST-06.1`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-06-1) If a global privacy/safety preamble or administrative policy is configured in Hub Settings, it takes precedence (either prepending or replacing as configured), matching parameter lock semantics.
 *   **Developer Shielding Acknowledgment (`onParamsAcknowledged`):** Whenever Hub policy or an Important! lock modifies, bounds, or prepends to the app's requested system prompt or generation dials, the daemon emits `IInferenceCallback.onParamsAcknowledged(InferenceAck)` with reason codes (`IMPORTANT_OVERRIDE`, `HUB_FINAL_SAY`, or `CLAMPED`) so the calling app can observe the override.
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).

@@ -3,7 +3,7 @@ package org.bindx.runtime.ui.inspector
 import java.util.Locale
 
 /**
- * Inspector text guards (SPOKE-03.2.6, SPEC_INSPECTOR).
+ * Inspector text guards (INSP-01.2.6, SPEC_INSPECTOR).
  *
  * An audit row with an inline image data: URI carries the whole PNG as `![prompt](data:image/png;base64,…)`
  * (≈0.6–0.9 MB of text). Laying that out in a Compose `Text` (Raw view, the global Raw filter,

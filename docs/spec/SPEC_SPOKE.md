@@ -15,7 +15,7 @@ Conversations are modeled as acyclic directed trees rather than flat linear list
 *   **Data Structure:** Every turn is a `MessageNode(nodeId, parentId, childrenIds, role, content, metadata)`.
 *   **Non-Destructive Edits:** Editing an earlier prompt creates a new sibling fork under the same `parentId`, leaving the original branch intact.
 ###### req-spoke-05
-*   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05), `SPOKE-07.2`):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
+*   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05), `VIS-07.2`):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
 *   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
 ###### req-spoke-01-1-1
 *   **Active Branch Path Display on Regenerate/Edit ([`SPOKE-01.1.1`](#req-spoke-01-1-1)):** [![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-01-1-1) Regenerating an assistant turn, or editing a prompt and regenerating, creates a **new sibling branch** under the same parent. Do **not** delete or prune follow-on messages from the conversation tree; prior branch history remains intact as siblings. The chat transcript must show only the **active branch path** (ancestors plus descendants of the newly selected turn). Follow-ons that belong to a different sibling path must not appear as if they were children of the new turn. Users navigate between all retained branches with the existing `< N / M >` switcher controls.
@@ -76,26 +76,26 @@ graph TD
 *   **Inline Math & LaTeX Symbol Glyph Rendering ([`SPOKE-02.9`](#req-spoke-02-9)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02-9) `MarkdownText` inline parser unwraps inline math expressions bounded by `$...$` and `$$...$$`, converts common LaTeX mathematical operators (`\times` -> `×`, `\approx` -> `≈`, `\cdot` -> `·`, `\le` / `\leq` -> `≤`, `\ge` / `\geq` -> `≥`, `\pm` -> `±`, `\degree` -> `°`, and Greek letters) into Unicode glyph symbols, and renders full LaTeX, KaTeX, and MathJax block and inline mathematical formulas (fractions `\frac{a}{b}`, square roots `\sqrt{x}`, summations `\sum`, integrals `\int`, matrices, and delimiters `$$...$$`, `$...$`, `\(...\)`, `\[...\]`) across chat bubbles. Markdown tables (`|:--- |:---`) render as bordered, horizontally scrollable grids; `_`/`_{}` subscripts (math-only) and `^`/`^{}` superscripts convert across all multi-character sequences (e.g. $H_2O$, $CO_2$, $10^{22}$, $x_{12}$) without cutting off after the first character or leaving stray braces; extended operator/logic glyphs are mapped; and math nested inside `**bold**` / `*italic*` is parsed so no literal `$` appears.
 ###### req-spoke-02-10
 *   **HTML Block & Interactive Canvas Preview ([`SPOKE-02.10`](#req-spoke-02-10)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-10) When a reply contains HTML (including interactive canvas), Spoke offers **Code** vs **Preview**. Preview uses a hardware-accelerated **WebView** (or WebLayer) in the chat stream or an adjacent split panel (system Chromium: `rAF`, Canvas 2D, WebGL). Untrusted HTML/JS loads only in a **sandboxed iframe** with `sandbox="allow-scripts"` only (omit `allow-same-origin` → opaque/null origin); block cookie / `localStorage` / parent-DOM access. Canvas demos use a standard HTML5 document with `canvas#stage` plus the model script inside that iframe. Tracked in Sprint 20 (carried from Sprint 8); not a Compose HTML/CSS/JS engine.
-###### req-spoke-03-7
-*   **Composer Long-Press Paste Support ([`SPOKE-03.7`](#req-spoke-03-7)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-03-7) Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
+###### req-spoke-10
+*   **Composer Long-Press Paste Support ([`SPOKE-10`](#req-spoke-10)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-10) Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
 
 ---
 
-## 2. 3-Level Conversation Inspector ([`SPOKE-03`](#req-spoke-03))
-###### req-spoke-03
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-03)
+## 2. 3-Level Conversation Inspector ([`INSP-01`](#req-insp-01))
+###### req-insp-01
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01)
 
 The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`), giving complete transparency into on-device inference latency, tokens, memory, and privacy across all connected spoke applications.
 
 > [!NOTE]
 > Detailed specifications for the 3-Level Conversation Inspector and audit observability are canonically defined in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md):
-> *   **Level 1 App Rollup Table & Permission Visibility (`SPOKE-03.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031)
-> *   **Level 2 Session Browser & Hierarchical Navigation (`SPOKE-03.1.1`, `SPOKE-03.1.2`):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312)
-> *   **Level 3 Turn Audit Transcript Spine & Filter Chips (`SPOKE-03.2`, `SPOKE-03.2.1`, `SPOKE-03.2.2`):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322)
-> *   **Transcript Typography, Markdown Engine & Disclosure UI (`SPOKE-03.2.3` - `SPOKE-03.2.6`):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326)
-> *   **Latency Telemetry, TTFT & Performance Profiling (`SPOKE-03.3`, `SPOKE-03.3.1`):** [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331)
-> *   **Transcript Selection, Speaker Attribution & Audio Replay (`SPOKE-03.4`, `SPOKE-03.4.1`, `SPOKE-03.5`, `SPOKE-03.6`):** [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036)
-> *   **Image Parameter Disclosure & Attachment Previews (`SPOKE-03.8`, `SPOKE-03.9`):** [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821)
+> *   **Level 1 App Rollup Table & Permission Visibility (`INSP-01.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-insp-011)
+> *   **Level 2 Session Browser & Hierarchical Navigation (`INSP-01.1.1`, `INSP-01.1.2`):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-insp-0111-insp-0112)
+> *   **Level 3 Turn Audit Transcript Spine & Filter Chips (`INSP-01.2`, `INSP-01.2.1`, `INSP-01.2.2`):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-insp-012-insp-0121-insp-0122)
+> *   **Transcript Typography, Markdown Engine & Disclosure UI (`INSP-01.2.3` - `INSP-01.2.6`):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-insp-0123---insp-0126)
+> *   **Latency Telemetry, TTFT & Performance Profiling (`INSP-01.3`, `INSP-01.3.1`):** [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-insp-013-insp-0131)
+> *   **Transcript Selection, Speaker Attribution & Audio Replay (`INSP-01.4`, `INSP-01.4.1`, `INSP-01.5`, `INSP-01.6`):** [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-insp-014-insp-0141-insp-015-insp-016)
+> *   **Image Parameter Disclosure & Attachment Previews (`INSP-01.8`, `INSP-01.9`):** [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221)
 
 
 ---
@@ -152,12 +152,12 @@ flowchart TD
     *   **Session Pairing (`SPOKE-04.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1) Pairs `AudioRecord` (16 kHz 16-bit linear mono) and `AudioTrack` with an identical `audioSessionId`.
     *   **Hardware DSP Attachment (`SPOKE-04.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-2) Attaches system `AcousticEchoCanceler` and `NoiseSuppressor` to the shared session ID.
     *   **Software AEC Fallback:** If `AcousticEchoCanceler.isAvailable() == false` (e.g. emulators or budget chipsets lacking hardware DSP AEC), routes playback and capture PCM through embedded WebRTC AEC3 software fallback.
-*   **Direct Synthesis Playback:** Synthesized BindX TTS plays as raw PCM written directly to the paired `AudioTrack`. Platform `android.speech.tts.TextToSpeech` is always a row in `SPOKE-07.15`, playing only when selected.
+*   **Direct Synthesis Playback:** Synthesized BindX TTS plays as raw PCM written directly to the paired `AudioTrack`. Platform `android.speech.tts.TextToSpeech` is always a row in `STT-03.15`, playing only when selected.
 *   **Streaming Synthesis Fallback Synchronization (`SPOKE-04.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-04-1)):** In `TtsPlayback`, chunked neural Piper synthesis streams into an ordered `PlaybackItem` event queue. When an on-device chunk fails (e.g. unsupported Cyrillic/multilingual script or null payload), the producer drains remaining text into a fallback event and enqueues it. The consumer completes playing any active `MediaPlayer`/`AudioTrack` WAV chunks before initiating platform `TextToSpeech` on the fallback text. Defensive mutual exclusion resets any active media player before platform speech begins, eliminating dual/overlapping playback and premature audio focus abandonment.
     *   *Natural Inter-Sentence Pacing:* Between consecutive spoken sentence items, `TtsPlayback` inserts a 250–350ms silence pause before dispatching the next `MediaPlayer` playback or platform speech utterance, preventing rushed, unnatural pacing.
 *   **Sample Rate Matching:** Maintains identical 16 kHz sample rates across input and output. Rebuilds the audio session upon routing changes (e.g., speaker to Bluetooth).
 *   **Continuous Mic Capture:** Never stops or pauses `AudioRecord` when TTS begins playback; stopping capture destabilizes hardware echo cancellation reference loops.
-*   **Architectural Dependency (`ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03), `IPC-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)):** The VoIP AEC pipeline is tightly coupled to the streaming STT loop to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
+*   **Architectural Dependency (`STT-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02), `IPC-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)):** The VoIP AEC pipeline is tightly coupled to the streaming STT loop to eliminate acoustic feedback where the microphone captures speakerphone TTS and transcribes its own output.
 *   **Replay Isolation:** Tapping the speaker icon on chat transcript cards executes one-shot playback; it remains completely isolated from the duplex VoIP state machine.
 *   **Acoustic Isolation Requirement:** Hardware AEC must achieve $\ge 15\text{ dB}$ attenuation on physical devices (`TC-SPK-004`). Emulators lack physical acoustic coupling and report `AcousticEchoCanceler.isAvailable() == false`, verified via WebRTC AEC3 fallback and headless byte-stream testing.
 *   **Deferred Numeric Gate:** `TEST_AEC_ECHO_ISOLATION` attach path is verified on SM-S938U; measured `deltaDb>=15` remains open and is carried to Sprint 18.
@@ -207,20 +207,20 @@ flowchart TD
 *   **Speaker Diarization (`SPOKE-06.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2) Clusters audio embeddings to label speakers ("Speaker 1", "Speaker 2"). Evaluates native lightweight C++ runtimes including [`parakeet.cpp`](https://github.com/mudler/parakeet.cpp) for offline speaker embedding extraction, diarization clustering, and persistent speaker name recall/registry in conversational and meeting apps (`:apps:smart-notes`).
 
 <a id="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711" name="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711"></a>
-### 4.3 Multimodal Voice HUD & Attachment Ingestion (`SPOKE-07.1`, `SPOKE-07.2`)
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2)
-*   **Multimodal Voice Hooks (`SPOKE-07.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-1) Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are scaled client-side to the **active model's visual budget** (Gemma soft-token budgets per `SPOKE-07.1.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-1-1); other towers retain their native patch ceilings) before Lane 3 dispatch ($\le 42\text{ MB}$ for 10 frames). Detailed specifications are canonically defined in [`SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071`](SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071).
-*   **Attached Photo Thumbnails (`SPOKE-07.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-2) Displays inline thumbnail previews of attached photos in message bubbles while cached in app-private storage (`attachments/`). Manages pre-send draft composer preview chips, EXIF orientation correction, and display name extraction. Detailed specifications are canonically defined in [`SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072`](SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072).
+### 4.3 Multimodal Voice HUD & Attachment Ingestion (`VIS-07.1`, `VIS-07.2`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-07-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-07-2)
+*   **Multimodal Voice Hooks (`VIS-07.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-07-1) Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are scaled client-side to the **active model's visual budget** (Gemma soft-token budgets per `VIS-07.1.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-07-1-1); other towers retain their native patch ceilings) before Lane 3 dispatch ($\le 42\text{ MB}$ for 10 frames). Detailed specifications are canonically defined in [`SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071`](SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-vis-071).
+*   **Attached Photo Thumbnails (`VIS-07.2`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-07-2) Displays inline thumbnail previews of attached photos in message bubbles while cached in app-private storage (`attachments/`). Manages pre-send draft composer preview chips, EXIF orientation correction, and display name extraction. Detailed specifications are canonically defined in [`SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072`](SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-vis-072).
 
 
-#### Spoke Image Generation Controls & Actions (`SPOKE-07.3`..`SPOKE-07.11`)
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-11)
+#### Spoke Image Generation Controls & Actions (`IMG-02.3`..`IMG-02.11`)
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-3) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-11)
 
 > [!NOTE]
-> All Spoke Chat image generation controls, composer slash commands (`/image`, `/draw` - `SPOKE-07.3`), parameter customization (`SPOKE-07.4`), timeout & retry policy (`SPOKE-07.5`), context token sanitization (`SPOKE-07.6`), interactive viewer & specs (`SPOKE-07.7`), window insets (`SPOKE-07.8`), clipboard sharing (`SPOKE-07.9`), image bubble action gating (`SPOKE-07.10`), and post-generation CHUNK accounting (`SPOKE-07.11`) have been consolidated into the dedicated specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
+> All Spoke Chat image generation controls, composer slash commands (`/image`, `/draw` - `IMG-02.3`), parameter customization (`IMG-02.4`), timeout & retry policy (`IMG-02.5`), context token sanitization (`IMG-02.6`), interactive viewer & specs (`IMG-02.7`), window insets (`IMG-02.8`), clipboard sharing (`IMG-02.9`), image bubble action gating (`IMG-02.10`), and post-generation CHUNK accounting (`IMG-02.11`) have been consolidated into the dedicated specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
 
-### 4.4 Modality Pipeline Routing & Decoupled Tool Delegation (`SPOKE-07.12`..`SPOKE-07.15`)
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-15)
+### 4.4 Spoke Top Bar Chrome & Document Reader Skill ([`SPOKE-07.16`](#req-spoke-07-16))
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16)
 
 ```mermaid
 flowchart TD
@@ -228,55 +228,21 @@ flowchart TD
     TopBar --> TapPanel["Tap Model Name: Opens Full-Screen Pipeline Panel"]
 ```
 
-```mermaid
-flowchart TD
-    subgraph PipelinePanel["Full-Screen Pipeline Panel"]
-        SpeechIn["Speech-In Slot (Streaming STT / Batch STT / Platform)"]
-        VisionSlot["Vision Slot (Integrated Multimodal vs. Decoupled Tool)"]
-        TextCenter["Center Slot: Primary Text Engine"]
-        SpeechOut["Speech-Out Slot (Piper TTS / Platform TTS)"]
-        ImageGen["Image Gen Slot (Dedicated QNN / SD Engine)"]
-
-        SpeechIn --> TextCenter
-        VisionSlot --> TextCenter
-        TextCenter --> SpeechOut
-        TextCenter --> ImageGen
-    end
-
-    subgraph VisionExecution["Vision Execution Routing"]
-        Linked["Linked Multimodal (e.g., Gemma 4 + mmproj)<br/>Frames sent directly; describe in think tags"]
-        Decoupled["Decoupled Tool Delegation<br/>Vision model describes photo -> Text model answers from text"]
-    end
-
-    VisionSlot --> Linked
-    VisionSlot --> Decoupled
-```
-
 *   **Top Bar & Parking Strip Chrome:** Top bar displays the center text engine name only. Active inference modalities park on the fixed-size parking strip pill (`ENG-02.8`).
-*   **Pipeline Panel Layout (`SPOKE-07.12`):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)
-    *   **Top Section:** Speech-In and Vision slots.
-    *   **Center Section:** Selected primary Text LLM engine.
-    *   **Bottom Section:** Speech-Out and Image Generation slots.
-    *   **Card Styling:** Shared model cards with gray `#242424` fill and 1 dp outline; only the active slot retains a modality-colored outline (`#333333` for others). Native row detail is `"Included modality"` or `"Included modality • NK ctx"` in slot color.
-    *   **Multimodal Link Prompts:** Unlinked vision or speech-in card shows italic amber *"Use multimodal link?"* before tier. Tapping that card or Decouple opens that slot's picker. Picking center model links it; picking another model unlinks. Linked satellite is hidden, and center card shows integrated line with no image count or audio duration.
-    *   **Thinking Block Styling:** Markdown renders inside think blocks; blank lines stay inside open blocks. Image attachment does not toast; composer chip serves as confirmation. Document attachment toasts file size.
-*   **Vision Link vs. Decouple Routing (`SPOKE-07.12` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-12)):** Dual routing architecture orchestrating native multimodal center models (Linked) vs two-pass visual description injection into text-only models (Decoupled Tool Delegation). Detailed specifications are canonically defined in [`SPEC_VISION.md#4-modality-pipeline-routing-linked-vs-decoupled-tool-delegation-spoke-0712-vis-03`](SPEC_VISION.md#4-modality-pipeline-routing-linked-vs-decoupled-tool-delegation-spoke-0712-vis-03).
-    *   **Vision GPU Affordance & Timeout Resilience (`SPOKE-07.12.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-12-1) Calibrates memory affordance checks and execution timeouts so vision models like Gemma 4 E2B allocate on GPU. Detailed specifications are canonically defined in [`SPEC_VISION.md#23-gpu-memory-affordance-calibration--timeout-resilience-eng-0214-spoke-07121`](SPEC_VISION.md#23-gpu-memory-affordance-calibration--timeout-resilience-eng-0214-spoke-07121).
-*   **Remembered Pictures in Sessions (`SPOKE-07.13`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-13) Attached photos and documents are prefilled into the session KV cache (`ENG-15.6`), allowing subsequent questions to reuse image tokens without re-encoding. Detailed specifications are canonically defined in [`SPEC_VISION.md#5-session-image-memory--kv-cache-prefill-spoke-0713-vis-04`](SPEC_VISION.md#5-session-image-memory--kv-cache-prefill-spoke-0713-vis-04).
-*   **Speech-In Transcription Tool (`SPOKE-07.14`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14) Separates Streaming STT from Batch STT (Whisper) with a 30-second scrubber, hold-for-review composer drafting, and text card audio toggle. Detailed specifications are canonically defined in [`SPEC_STT.md#5-batch-transcription-vs-live-voice--audio-scrubber-spoke-0714-spoke-07141`](SPEC_STT.md#5-batch-transcription-vs-live-voice--audio-scrubber-spoke-0714-spoke-07141) and [`SPEC_STT.md#6-spoke-dictation-hold-for-review--composer-staging-spoke-0714-spoke-0715`](SPEC_STT.md#6-spoke-dictation-hold-for-review--composer-staging-spoke-0714-spoke-0715).
-*   **Sequential Long Audio Chunking (`SPOKE-07.14.1`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14-1) Splits audio exceeding 30 seconds into sequential 30-second mono 16 kHz float32 chunks without inter-chunk KV clearing. Detailed specifications are canonically defined in [`SPEC_STT.md#5-batch-transcription-vs-live-voice--audio-scrubber-spoke-0714-spoke-07141`](SPEC_STT.md#5-batch-transcription-vs-live-voice--audio-scrubber-spoke-0714-spoke-07141).
-*   **Platform Speech Cards (`SPOKE-07.15`):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-15) Speech-In and Speech-Out pickers always offer the platform recognizer (`SpeechRecognizer`) and synthesizer (`TextToSpeech`) with privacy warning notices. Detailed STT routing is canonically defined in [`SPEC_STT.md#6-spoke-dictation-hold-for-review--composer-staging-spoke-0714-spoke-0715`](SPEC_STT.md#6-spoke-dictation-hold-for-review--composer-staging-spoke-0714-spoke-0715).
+
+*Pipeline panel layout ([`VIS-07.12`](SPEC_VISION.md#req-vis-07-12)) is in [`SPEC_VISION.md`](SPEC_VISION.md#44-pipeline-panel-layout-vis-0712) §4.4, vision link/decouple routing in §4 and §2.3 ([`VIS-07.12.1`](SPEC_VISION.md#req-vis-07-12-1)), remembered pictures ([`VIS-07.13`](SPEC_VISION.md#req-vis-07-13)) in §5. Speech-in, long-audio chunking and platform speech cards ([`STT-03.14`](SPEC_STT.md#req-stt-03-14), [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1), [`STT-03.15`](SPEC_STT.md#req-stt-03-15)) are in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §5.*
+
 ###### req-spoke-07-16
 *   **Spoke Chat Document Cache & Tool-Calling Reader Skill ([`SPOKE-07.16`](#req-spoke-07-16)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16) Implements a client-side document cache and skill execution engine in Spoke Chat for attached files (PDF, TXT, MD, CSV, DOCX). Attached documents are parsed and cached in app-private storage (`attachments/docs/`). Rather than naively concatenating full document contents into the prompt (which overflows constrained mobile LLM context windows), Spoke Chat registers tool-calling skills (`read_document_chunk(doc_id, offset, limit)`, `search_document(doc_id, query)`). The model issues structured tool calls during reasoning turns, and Spoke Chat executes the tool locally, returning the extracted text chunks into the conversation stream.
     *   *Architectural Boundary (Spoke App vs. BindX Service):* Skill definition, tool schema registration, and skill execution are managed **client-side within Spoke Chat**, not inside `:bindx-service`. This preserves the daemon's Zero-Internet boundary (`SEC-01`), avoids bloat and complex IPC proxying for custom app skills, and allows spoke apps to implement custom domain-specific tools (calculators, local file readers, authenticated web APIs) without platform privileges.
 
-### 4.5 Retention, Attachments & Crash Diagnostics ([`SPOKE-08`](#req-spoke-08), [`SPOKE-09`](#req-spoke-09))
-###### req-spoke-08
+### 4.5 Retention, Attachments & Crash Diagnostics ([`INSP-02`](#req-insp-02), [`SPOKE-09`](#req-spoke-09))
+###### req-insp-02
 ###### req-spoke-09
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09)
-*   **Advanced Analytics & Retention UX (`SPOKE-08.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-08-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331).
-*   **Request Attachment Cache & Thumbnails (`SPOKE-08.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063).
-*   **Inspector Cached Photo Thumbnail Preview (`SPOKE-08.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821).
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09)
+*   **Advanced Analytics & Retention UX (`INSP-02.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-insp-013-insp-0131).
+*   **Request Attachment Cache & Thumbnails (`INSP-02.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03).
+*   **Inspector Cached Photo Thumbnail Preview (`INSP-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221).
 ###### req-spoke-09-1
 *   **Automatic Crash Logging ([`SPOKE-09.1`](#req-spoke-09-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Captures uncaught Kotlin/Java exceptions and native crashes for Runtime and Spoke Chat into an on-device ring buffer under private storage, with optional Inspector export and zero automatic network uploads.
 
@@ -292,6 +258,6 @@ flowchart TD
     *   **Never stores user voice prompts:** Microphone PCM is discarded immediately after transcription; utterances exist solely as text nodes.
 *   **BindX Daemon Ownership & Pruning:**
     *   Owns system audit records (`inference_audit_logs`), TTS audio artifacts (`tts_audio/`), optional retained voice audio (`stt_audio/`), and request attachment caches (`attachment_cache/`).
-    *   Daemon audit logging, configurable retention windows (`audit_retention_days`), and Keep User Voice privacy settings are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063).
+    *   Daemon audit logging, configurable retention windows (`audit_retention_days`), and Keep User Voice privacy settings are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03).
 *   **Platform Speech Privacy Warnings:** When using platform speech engines, Spoke Chat surfaces dialogs and persistent badges warning that audio or transcripts may leave the device.
 

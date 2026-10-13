@@ -4,7 +4,7 @@ import org.json.JSONObject
 
 /**
  * Applied (resolved) diffusion settings persisted on [InferenceAuditLog.appliedParamsJson]
- * for Inspector Level 3 disclosure (`SPOKE-03.8`).
+ * for Inspector Level 3 disclosure (`INSP-01.8`).
  *
  * Values are what Hub actually ran after App→Hub / Important! resolution — not the raw ask.
  */

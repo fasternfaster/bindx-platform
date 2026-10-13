@@ -689,7 +689,7 @@ fun ChatScreen(
                     )
                 }
 
-                // SPOKE-07.8: Activity-hosted fullscreen image overlay (not Dialog).
+                // IMG-02.8: Activity-hosted fullscreen image overlay (not Dialog).
                 // Same window as ChatInputDock, so WindowInsets.navigationBars is non-zero.
                 val fullscreenRequest = fullscreenHost.request
                 if (fullscreenRequest != null) {

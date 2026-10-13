@@ -1,7 +1,7 @@
 package org.bindx.runtime.engine.worker
 
 /**
- * Holds model releases while an inference job runs in the worker (ENG-05.7).
+ * Holds model releases while an inference job runs in the worker (IMG-01.7).
  *
  * Host memory trims and staging unloads arrive on binder threads and used to free the
  * diffusion model between its load and its first UNet step. A release requested while

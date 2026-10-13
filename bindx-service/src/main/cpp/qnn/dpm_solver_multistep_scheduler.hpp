@@ -179,7 +179,7 @@ public:
         if (max_abs > threshold) {
             float factor = threshold / max_abs;
             __android_log_print(ANDROID_LOG_INFO, "BindXQnn",
-                "ENG-05.2.4 Dynamic thresholding step=%d max_abs=%.4f factor=%.4f", step, max_abs, factor);
+                "IMG-01.2.4 Dynamic thresholding step=%d max_abs=%.4f factor=%.4f", step, max_abs, factor);
             for (size_t i = 0; i < num_elements; ++i) {
                 sample[i] *= factor;
             }

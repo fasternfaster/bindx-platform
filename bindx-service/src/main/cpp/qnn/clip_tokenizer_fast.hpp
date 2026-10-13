@@ -15,7 +15,7 @@
 /**
  * Lightweight CLIP BPE for the QNN SD path.
  *
- * ENG-05.2.4: Vocab construction MUST match OpenAI CLIP / sd.cpp CLIPTokenizer:
+ * IMG-01.2.4: Vocab construction MUST match OpenAI CLIP / sd.cpp CLIPTokenizer:
  *   1) bytes_to_unicode base chars in CLIP order (not std::unordered_map iteration)
  *   2) the same chars with "</w>" in that same order (ids 256..511)
  *   3) BPE merges in file order (ids 512..)

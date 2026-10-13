@@ -387,7 +387,7 @@ internal class PlatformSpeechRecognizer(
 
     /**
      * Ask the recognizer for a final result without destroying the instance.
-     * Used by Gboard-style composer dictation stop (SPOKE-07.14).
+     * Used by Gboard-style composer dictation stop (STT-03.14).
      */
     fun finishListening() {
         unmuteSystemBeep()

@@ -11,7 +11,7 @@ import org.bindx.runtime.ui.inspector.splitThinkingTrace
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 
 /**
- * Audit response shaping and ENG-05.2.3 params ack emission.
+ * Audit response shaping and IMG-01.2.3 params ack emission.
  * Extracted from [InferencePipeline]. Behavior unchanged.
  */
 internal object InferenceAckSupport {
@@ -36,7 +36,7 @@ internal object InferenceAckSupport {
 
     /**
      * Emit [IInferenceCallback.onParamsAcknowledged] when asked!=provided for params or model/tier.
-     * Safe no-op when nothing differs. ENG-05.2.3.
+     * Safe no-op when nothing differs. IMG-01.2.3.
      */
     fun emitInferenceAckIfNeeded(
         callback: PipedCallback,

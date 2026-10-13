@@ -60,7 +60,7 @@ flowchart TD
 
 ### 2.2 Parameter Bags & Asked ≠ Provided Negotiation ([`IPC-01.1.1`](#req-ipc-01-1-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-1-1)
 ###### req-ipc-01-1-1
-*   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_IMAGE.md`](SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 / `ENG-05.2.3` for image bag fields and dial semantics).
+*   **Envelope Decoupling:** `InferenceRequest` is a thin envelope carrying nested parcelable bags: `TextGenerationParams` and `ImageGenerationParams` (see [`SPEC_IMAGE.md`](SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 / `IMG-01.2.3` for image bag fields and dial semantics).
 *   **Resolution Precedence:** Unified hierarchical cascading config resolves as $\text{Resolved} = \text{Merge}(\text{Engine Default}, \text{Model Default}, \text{App Request}, \text{User Hub Override})$ uniformly across generation dials and system instructions (`AST-06.1`). A checked **Important!** lock in Hub Model Tuning gives Hub immutable final-say for that parameter or prompt preamble. (The User layer is specified but not wired yet; shipping resolvers implement App → Hub + Important!).
 *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ast-01) Active implementation divergence (legacy asymmetric prompt precedence vs. generation dials) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ast-01).
 *   **Shield Acknowledgment (`onParamsAcknowledged`):**  
@@ -102,8 +102,8 @@ void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
     All keys are mandatory and strictly ordered. When no cross-model swap occurs (the same modality, or only one swap side), `swapFrom` and `swapTo` remain empty. `elapsedMillis` is milliseconds since the request started.
 ###### req-ipc-01-2-1
 *   **Worker liveness heartbeat ([`IPC-01.2.1`](#req-ipc-01-2-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-2-1) While a turn is non-terminal, the inference worker emits `STATUS_WORKER_ALIVE` (code `5`) about every 10s, including during native weight load, shader compile, prefill, thinking, and generate. The beat carries `elapsedMillis` since the request started and uses the same detail envelope. It is sent from a path that still runs when the engine thread is inside a long native call, so a live load is distinguishable from a hang. Spoke treats each beat as activity on its silence watchdog (`SPOKE-01.8`). Code `5` does not change parking phase and must not demote `STATUS_GENERATING`.
-### 2.3.1 Typed Diffusion Events (`ENG-05.2.1`)
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-2-1)
+### 2.3.1 Typed Diffusion Events (`IMG-01.2.1`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-2-1)
 TEXT_TO_IMAGE turns write nothing on Lane 2 (open, then POSIX EOF). Progress, previews, and the final image are typed oneway callbacks on the same `IInferenceCallback`:
 ```aidl
 void onDiffusionProgress(in DiffusionProgress progress); // step (1-based), totalSteps, percent, elapsedMillis
@@ -218,41 +218,64 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 
 ---
 
-## 4. Lane 3: Vision Frame Lane (`IPC-03`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+## 4. Lane 3: Vision Frame Lane ([`IPC-03`](#req-ipc-03)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03)
+###### req-ipc-03
 
-### 4.1 SharedMemory Zero-Copy Abstraction (`IPC-03.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
+
+### 4.1 SharedMemory Zero-Copy Abstraction ([`IPC-03.1`](#req-ipc-03-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1)
+###### req-ipc-03-1
+*   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
+*   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
+*   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
+*   **Direct Ingestion (`ENG-15.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2), `VIS-06.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-06-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+
+*Earlier SPEC_IPC wording (kept for review):*
 `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+):
 *   **Allocation:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper cap is $3840 \times 2160$ pixels.
-*   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
-*   **Direct Tensor Ingestion (`ENG-15.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2), `ENG-12.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-12-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+*   **Direct Tensor Ingestion (`ENG-15.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-2), `VIS-06.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-06-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
-### 4.2 Omnimodal Frame Ingestion in InferenceRequest (`IPC-03.2`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+### 4.2 Omnimodal Frame Ingestion in InferenceRequest ([`IPC-03.2`](#req-ipc-03-2)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2)
+###### req-ipc-03-2
 `InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes (`ENG-15.2`). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
 
-### 4.3 Frame Binary Wire Layouts & Visual Patch Constraints (`IPC-03.3`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
+### 4.3 Frame Binary Wire Layouts & Visual Patch Constraints ([`IPC-03.3`](#req-ipc-03-3)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3)
+###### req-ipc-03-3
 
 > [!NOTE]
-> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues (`ENG-15.6`) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02).
+> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues (`ENG-15.6`) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-vis-02).
 
 
 ---
 
-## 5. Lane 4: Audio Chunk Lane (`IPC-04`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
+## 5. Lane 4: Audio Chunk Lane ([`IPC-04`](#req-ipc-04)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
+###### req-ipc-04
 
-### 5.1 Sliding PCM Streaming Protocol (`IPC-04.1`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
+Low-latency streaming speech recognition relies on dedicated high-throughput audio IPC decoupled from standard Android Binder payload limitations:
+
+### 5.1 Sliding PCM Streaming Protocol ([`IPC-04.1`](#req-ipc-04-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
+###### req-ipc-04-1
 *   **Audio Format:** 16 kHz, 16-bit linear mono PCM.
 *   **SharedMemory (Ashmem) Circular Audio Ring Buffer:**
     *   To eliminate double-hop Binder IPC context switches and scheduling jitter, audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, capacity for ~2 seconds of 16 kHz 16-bit linear PCM).
     *   The ring buffer is created by the daemon and shared with the calling Spoke app (read/write) and `:inference_worker` (read-only).
-    *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL) to the daemon.
+    *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL `advanceAudioWritePointer()`) to the daemon.
     *   **Strict Custody & Audit Oversight:** The daemon maintains full custody of the stream, evaluating VAD, persisting voice retention WAV files (`stt_audio/session_*.wav` when enabled), and signaling `:inference_worker` to ingest frames.
-    *   **Worker Execution (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7), `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon (see [`SPEC_STT.md`](SPEC_STT.md)).
+    *   **Worker Execution (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7), `STT-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
 *   **Control Handshake:**
     *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
     *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
     *   `oneway cancel()` aborts active recognition immediately.
 
-### 5.2 Edge VAD Silence Gating (`IPC-04.2`) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
+*Earlier SPEC_IPC wording (kept for review):*
+    *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL) to the daemon.
+    *   **Worker Execution (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7), `STT-02` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon (see [`SPEC_STT.md`](SPEC_STT.md)).
+
+### 5.2 Edge VAD Silence Gating ([`IPC-04.2`](#req-ipc-04-2)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
+###### req-ipc-04-2
 *   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
 *   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
+*   **VoIP Acoustic Coupling (`SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction, achieving low partial latency (<250ms) for interactive voice dialogue.
+
+*Earlier SPEC_IPC wording (kept for review):*
 *   **VoIP Acoustic Coupling (`SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction (`SPOKE-04`), achieving low partial latency (<250ms) for interactive voice dialogue.

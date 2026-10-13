@@ -5,7 +5,7 @@ import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
 
 /**
- * Speech-in picker helpers (SPOKE-07.14 / SPOKE-07.15): Streaming vs Batch grouping,
+ * Speech-in picker helpers (STT-03.14 / STT-03.15): Streaming vs Batch grouping,
  * platform rows, and selection-driven Hub vs platform routing.
  */
 object SpeechInCatalog {

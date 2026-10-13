@@ -127,7 +127,7 @@ static inline bool getTensorScaleOffset(const Qnn_Tensor_t& t, float& scale, int
 
 
 /**
- * Stage context binaries named in metadata.json "model_files" (ENG-05.7.2).
+ * Stage context binaries named in metadata.json "model_files" (IMG-01.7.2).
  * text encoder = key containing "text_encoder", unet = "unet", vae decoder = "vae" without "encoder".
  */
 struct DiffusionStageFiles {
@@ -394,7 +394,7 @@ public:
                 diffusion_.isNchw = true;
             }
         }
-        // ENG-05.7: schedule comes from metadata.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
+        // IMG-01.7: schedule comes from metadata.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
         {
             static const std::regex archKey("\"architecture\"\\s*:\\s*\"([^\"]*)\"");
             static const std::regex stepCount("_(\\d+)step");
@@ -415,7 +415,7 @@ public:
         return true;
     }
 
-    // ENG-05.2.1: progressCb(step0, total, rgbaOrNull, rgbaBytes) -> continue?
+    // IMG-01.2.1: progressCb(step0, total, rgbaOrNull, rgbaBytes) -> continue?
     // rgba is 512*512*4 ARGB when a preview was decoded this step; nullptr for progress-only.
     using DiffusionProgressCb = std::function<bool(int /*step*/, int /*total*/, const uint8_t* /*rgba*/, size_t /*n*/)>;
 
@@ -446,7 +446,7 @@ public:
                 sum += v;
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 VAE in: scale=%.8g offset=%d out_scale=%.8g out_offset=%d "
+                "IMG-01.2.4 VAE in: scale=%.8g offset=%d out_scale=%.8g out_offset=%d "
                 "latent_fp32 min=%.4f max=%.4f mean=%.4f (no /0.18215; baked into AI Hub VAE)",
                 vaeInScale, vaeInOffset, vaeOutScale, vaeOutOffset,
                 mn, mx, static_cast<float>(sum / sampleFp32.size()));
@@ -536,7 +536,7 @@ public:
         const auto xModuloBounds = std::minmax_element(zeroByXModulo8, zeroByXModulo8 + 8);
         const auto yModuloBounds = std::minmax_element(zeroByYModulo8, zeroByYModulo8 + 8);
         __android_log_print(ANDROID_LOG_INFO, TAG,
-            "ENG-05.1.1 VAE output q_min=%u q_max=%u channel_mean=[%.5g,%.5g,%.5g] "
+            "IMG-01.1.1 VAE output q_min=%u q_max=%u channel_mean=[%.5g,%.5g,%.5g] "
             "q_zero=%zu q_maxed=%zu black_pixels=%zu zero_xmod8=[%zu,%zu] zero_ymod8=[%zu,%zu] "
             "row_mean=[%.5g,%.5g] max_adjacent_row_mean_delta=%.5g isNchw=%d isBipolar=%d",
             static_cast<unsigned int>(*vaeBounds.first), static_cast<unsigned int>(*vaeBounds.second),
@@ -586,7 +586,7 @@ public:
             if (std::abs(delta_x) > 0.015f) {
                 if (step == 0 || step == 1 || step == 19) {
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.2.4 FPN cancel step=%d c=%d delta_x=%.5f", step, c, delta_x);
+                        "IMG-01.2.4 FPN cancel step=%d c=%d delta_x=%.5f", step, c, delta_x);
                 }
                 for (int h = 0; h < height; ++h) {
                     for (int w = 1; w < width; w += 2) {
@@ -608,7 +608,7 @@ public:
             if (std::abs(delta_y) > 0.015f) {
                 if (step == 0 || step == 1 || step == 19) {
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.2.4 FPN cancel step=%d c=%d delta_y=%.5f", step, c, delta_y);
+                        "IMG-01.2.4 FPN cancel step=%d c=%d delta_y=%.5f", step, c, delta_y);
                 }
                 for (int h = 1; h < height; h += 2) {
                     for (int w = 0; w < width; ++w) {
@@ -694,7 +694,7 @@ public:
             }
             if (!negativePrompt.empty() && cfgScale > 3.5f) {
                 __android_log_print(ANDROID_LOG_INFO, TAG,
-                    "ENG-05.2.4 Capping SD 2.1 CFG scale from %.1f to 3.5 due to active negative prompt", cfgScale);
+                    "IMG-01.2.4 Capping SD 2.1 CFG scale from %.1f to 3.5 due to active negative prompt", cfgScale);
                 cfgScale = 3.5f;
             }
         } else {
@@ -719,7 +719,7 @@ public:
             return false;
         }
         {
-            // ENG-05.2.4: log CLIP ids so phone A/B can confirm "a</w>"==320 etc.
+            // IMG-01.2.4: log CLIP ids so phone A/B can confirm "a</w>"==320 etc.
             std::string tokDump;
             const size_t nShow = std::min(condTokens.size(), static_cast<size_t>(12));
             for (size_t i = 0; i < nShow; ++i) {
@@ -727,7 +727,7 @@ public:
                 tokDump += std::to_string(condTokens[i]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 CLIP tokens (first %zu): [%s] pad=%d (expect a</w>=320)",
+                "IMG-01.2.4 CLIP tokens (first %zu): [%s] pad=%d (expect a</w>=320)",
                 nShow, tokDump.c_str(), padToken);
         }
 
@@ -806,7 +806,7 @@ public:
         if (isSd21) {
             apply_prompt_token_weighting(condTextEmbFp32.data(), activeTokenCount, 1.0f);
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 Applied prompt token weighting (1.0x) to %d active tokens", activeTokenCount);
+                "IMG-01.2.4 Applied prompt token weighting (1.0x) to %d active tokens", activeTokenCount);
         }
 
         std::vector<uint16_t> unetCondTextEmb(unetTextEmbeddingCount);
@@ -822,7 +822,7 @@ public:
         // Stage 2: UNet Denoising Loop
         // ---------------------------------------------------------
         auto startUnet = std::chrono::steady_clock::now();
-        // ENG-05.2.4: resolve UNet quant params from tensor metadata (SD1.5 AI Hub fallbacks).
+        // IMG-01.2.4: resolve UNet quant params from tensor metadata (SD1.5 AI Hub fallbacks).
         // QNN offset = -zero_point. Legacy hardcoded path used zp with (q - zp)*scale.
         float timestepScale = 0.014770733192563057f;
         int32_t timestepOffset = 0;
@@ -861,7 +861,7 @@ public:
                 break;
             }
         }
-        // ENG-05.7: largest timestep the UNet input can carry; a quantized uint16 timestep saturates above it.
+        // IMG-01.7: largest timestep the UNet input can carry; a quantized uint16 timestep saturates above it.
         int64_t maxTimestep = 999;
         if (timestepQuantFromMeta && timestepDataType == QNN_DATATYPE_UFIXED_POINT_16) {
             maxTimestep = std::min<int64_t>(999, static_cast<int64_t>(std::floor((65535.0f + static_cast<float>(timestepOffset)) * timestepScale)));
@@ -897,7 +897,7 @@ public:
                 tsDump += std::to_string(timesteps[static_cast<size_t>(i)]);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG,
-                "ENG-05.2.4 %s schedule steps=%d cfg=%.2f timestep_dtype=0x%04x timestep_scale=%.8g offset=%d meta=%d "
+                "IMG-01.2.4 %s schedule steps=%d cfg=%.2f timestep_dtype=0x%04x timestep_scale=%.8g offset=%d meta=%d "
                 "max_timestep=%lld latent_in_scale=%.8g latent_in_offset=%d unet_out_scale=%.8g unet_out_offset=%d timesteps=[%s]",
                 diffusion_.isLcm ? "LCM" : isSd21 ? "DPM-Solver++ (2M)" : "DDIM",
                 steps, cfgScale, static_cast<unsigned int>(timestepDataType),
@@ -916,7 +916,7 @@ public:
                 actualSeed = static_cast<uint64_t>(std::chrono::high_resolution_clock::now().time_since_epoch().count());
             }
         }
-        __android_log_print(ANDROID_LOG_INFO, TAG, "ENG-05.2.4 Initialized latent RNG with seed=%llu (requested=%lld)",
+        __android_log_print(ANDROID_LOG_INFO, TAG, "IMG-01.2.4 Initialized latent RNG with seed=%llu (requested=%lld)",
                             (unsigned long long)actualSeed, (long long)seed);
         std::mt19937_64 rng(actualSeed);
         std::normal_distribution<float> dist(0.0f, 1.0f);
@@ -949,7 +949,7 @@ public:
                 const float maxRep = (65535.0f + static_cast<float>(timestepOffset)) * timestepScale;
                 if (static_cast<float>(t) > maxRep + 0.5f && s == 0) {
                     __android_log_print(ANDROID_LOG_WARN, TAG,
-                        "ENG-05.2.4 timestep quant saturates: t=%lld > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
+                        "IMG-01.2.4 timestep quant saturates: t=%lld > max_representable=%.2f (scale=%.8g) - early steps share q=65535",
                         static_cast<long long>(t), maxRep, timestepScale);
                 }
             } else {
@@ -972,7 +972,7 @@ public:
                     for (float v : vec) { double d = v - mean; sq += d * d; }
                     double stddev = std::sqrt(sq / static_cast<double>(vec.size()));
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.2.4 %s: min=%.4f max=%.4f mean=%.4f stddev=%.4f",
+                        "IMG-01.2.4 %s: min=%.4f max=%.4f mean=%.4f stddev=%.4f",
                         name, mn, mx, static_cast<float>(mean), static_cast<float>(stddev));
                 };
                 logStats("condTextEmbFp32", condTextEmbFp32);
@@ -1012,7 +1012,7 @@ public:
                     std::string dimStr;
                     for (size_t d = 0; d < dims.size(); ++d) { if (d) dimStr += ','; dimStr += std::to_string(dims[d]); }
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.2.4 UNet input[%zu]: name='%s' id=%u ver=%d dt=0x%04x dims=[%s] ptr=%p size=%u val32=%d uval16=%u",
+                        "IMG-01.2.4 UNet input[%zu]: name='%s' id=%u ver=%d dt=0x%04x dims=[%s] ptr=%p size=%u val32=%d uval16=%u",
                         idx, getTensorName(in), id, in.version, static_cast<unsigned int>(getTensorDataType(in)),
                         dimStr.c_str(), ptr, sz, val0, uval0);
                 }
@@ -1035,7 +1035,7 @@ public:
                 noisePredCond[i] = (static_cast<int32_t>(unetOutCond[i]) + unetOutOffset) * unetOutScale;
             }
 
-            // ENG-05.2.4 debug stage dump: exact quantized buffers handed to the UNet plus raw TE/UNet
+            // IMG-01.2.4 debug stage dump: exact quantized buffers handed to the UNet plus raw TE/UNet
             // outputs, for replay through the same context binary in the HTP simulator.
             // Gated: only when debug.bindx.sd_dump=1 (adb shell setprop debug.bindx.sd_dump 1).
             if (s == 0 && isStageDumpEnabled()) {
@@ -1043,7 +1043,7 @@ public:
                 auto dumpRaw = [&](const char* name, const void* data, size_t bytes) {
                     std::ofstream f(dumpDir + name, std::ios::binary | std::ios::trunc);
                     if (f) f.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(bytes));
-                    __android_log_print(ANDROID_LOG_INFO, TAG, "ENG-05.2.4 stage dump %s bytes=%zu ok=%d",
+                    __android_log_print(ANDROID_LOG_INFO, TAG, "IMG-01.2.4 stage dump %s bytes=%zu ok=%d",
                         name, bytes, f ? 1 : 0);
                 };
                 dumpRaw("te_out_raw_u16.raw", condRawTextEmb.data(), condRawTextEmb.size() * sizeof(uint16_t));
@@ -1052,7 +1052,7 @@ public:
                 dumpRaw("unet_in_timestep_i32.raw", timestepInt32Vec.data(), sizeof(int32_t));
                 dumpRaw("unet_out_raw_u16.raw", unetOutCond.data(), unetOutCond.size() * sizeof(uint16_t));
                 __android_log_print(ANDROID_LOG_INFO, TAG,
-                    "ENG-05.2.4 stage dump quant: te_out scale=%.9g offset=%d unet_text scale=%.9g offset=%d "
+                    "IMG-01.2.4 stage dump quant: te_out scale=%.9g offset=%d unet_text scale=%.9g offset=%d "
                     "latent scale=%.9g offset=%d unet_out scale=%.9g offset=%d",
                     teOutScale, teOutOffset, unetTextScale, unetTextOffset,
                     latentInScale, latentInOffset, unetOutScale, unetOutOffset);
@@ -1107,7 +1107,7 @@ public:
                     }
                     const double standardDeviation = std::sqrt(squaredDeviation / static_cast<double>(values.size()));
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.1.1 %s step=1 min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
+                        "IMG-01.1.1 %s step=1 min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
                         label, *bounds.first, *bounds.second, mean, standardDeviation);
                 };
                 const auto rawBounds = std::minmax_element(unetOutCond.begin(), unetOutCond.end());
@@ -1121,7 +1121,7 @@ public:
                 }
                 const double rawStandardDeviation = std::sqrt(rawSquaredDeviation / static_cast<double>(unetOutCond.size()));
                 __android_log_print(ANDROID_LOG_INFO, TAG,
-                    "ENG-05.1.1 raw_unet_output step=1 dtype=0x%04x q_min=%u q_max=%u q_mean=%.5g q_stddev=%.5g",
+                    "IMG-01.1.1 raw_unet_output step=1 dtype=0x%04x q_min=%u q_max=%u q_mean=%.5g q_stddev=%.5g",
                     static_cast<unsigned int>(getTensorDataType(diffusion_.unetOutputs[0])),
                     static_cast<unsigned int>(*rawBounds.first), static_cast<unsigned int>(*rawBounds.second),
                     rawMean, rawStandardDeviation);
@@ -1138,7 +1138,7 @@ public:
                     predictedCleanVelocity[i] = sqrtAlpha * sampleFp32[i] - sqrtOneMinusAlpha * noisePredCombined[i];
                 }
                 __android_log_print(ANDROID_LOG_INFO, TAG,
-                    "ENG-05.1.1 alpha_bar step=1 t=%lld value=%.8g", static_cast<long long>(t), alphaBar);
+                    "IMG-01.1.1 alpha_bar step=1 t=%lld value=%.8g", static_cast<long long>(t), alphaBar);
                 logFloatStats("pred_x0_epsilon", predictedCleanEpsilon);
                 logFloatStats("pred_x0_v", predictedCleanVelocity);
                 std::ofstream fSample("/sdcard/Android/data/org.bindx.runtime/files/sample_dump.raw", std::ios::binary);
@@ -1178,11 +1178,11 @@ public:
                 }
                 const double standardDeviation = std::sqrt(squaredDeviation / static_cast<double>(sampleFp32.size()));
                 __android_log_print(ANDROID_LOG_INFO, TAG,
-                    "ENG-05.1.1 latent step=%d/%d min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
+                    "IMG-01.1.1 latent step=%d/%d min=%+.5g max=%+.5g mean=%+.5g stddev=%.5g",
                     s + 1, steps, *bounds.first, *bounds.second, mean, standardDeviation);
             }
 
-            // ENG-05.2.1: stream progress every step; decode preview sparsely (or every step if inspectAllSteps)
+            // IMG-01.2.1: stream progress every step; decode preview sparsely (or every step if inspectAllSteps)
             if (progressCb) {
                 const int interval = std::max(1, steps / 5);
                 const bool wantPreview = inspectAllSteps
@@ -1198,11 +1198,11 @@ public:
                         previewPtr = previewRgba.data();
                         previewN = previewRgba.size();
                         __android_log_print(ANDROID_LOG_INFO, TAG,
-                            "ENG-05.2.1 preview step=%d/%d inspectAll=%d", s + 1, steps, inspectAllSteps ? 1 : 0);
+                            "IMG-01.2.1 preview step=%d/%d inspectAll=%d", s + 1, steps, inspectAllSteps ? 1 : 0);
                     }
                 }
                 if (!progressCb(s, steps, previewPtr, previewN)) {
-                    __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.2.1 progress callback aborted at step %d", s);
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "IMG-01.2.1 progress callback aborted at step %d", s);
                     return false;
                 }
             }
@@ -1221,13 +1221,13 @@ public:
                 latentDump.flush();
                 if (latentDump) {
                     __android_log_print(ANDROID_LOG_INFO, TAG,
-                        "ENG-05.1.1 wrote final FP32 latent dump (%zu bytes)",
+                        "IMG-01.1.1 wrote final FP32 latent dump (%zu bytes)",
                         sampleFp32.size() * sizeof(float));
                 } else {
-                    __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.1.1 failed writing final FP32 latent dump");
+                    __android_log_print(ANDROID_LOG_WARN, TAG, "IMG-01.1.1 failed writing final FP32 latent dump");
                 }
             } else {
-                __android_log_print(ANDROID_LOG_WARN, TAG, "ENG-05.1.1 unable to open final FP32 latent dump path");
+                __android_log_print(ANDROID_LOG_WARN, TAG, "IMG-01.1.1 unable to open final FP32 latent dump path");
             }
         }
 
@@ -1814,7 +1814,7 @@ Java_org_bindx_runtime_engine_QnnEngine_generateImageNative(
             listenerClass, "onProgress", "(II[B)Z");
         if (!onProgressMethod) {
             __android_log_print(ANDROID_LOG_ERROR, TAG,
-                "ENG-05.2.1 Could not find DiffusionProgressListener.onProgress(II[B)Z");
+                "IMG-01.2.1 Could not find DiffusionProgressListener.onProgress(II[B)Z");
             env->ExceptionClear();
         } else {
             listenerGlobal = env->NewGlobalRef(jprogress_listener);

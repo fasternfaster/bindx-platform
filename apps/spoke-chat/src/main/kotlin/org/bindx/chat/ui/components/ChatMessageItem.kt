@@ -205,7 +205,7 @@ fun ChatMessageItem(
             }
             val rawRoute = node.route ?: "Assistant"
             val cleanRoute = rawRoute
-                .substringBefore(" | Gen:") // ENG-05.2.1: progress belongs in bubble, not model title
+                .substringBefore(" | Gen:") // IMG-01.2.1: progress belongs in bubble, not model title
                 .replace("(Local CPU)", "• CPU")
                 .replace("(Local NPU)", "• NPU")
                 .replace("(Local)", "")

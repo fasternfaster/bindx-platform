@@ -3,7 +3,7 @@
     On-device streaming STT integration test (Sherpa-ONNX streaming chunk receiver & typed audit audio).
 .DESCRIPTION
     Tests the IPC-04.1 audio chunk stream receiver over Binder (TestControlReceiver -> BindXService).
-    Asserts chunk ingestion, partial token emission, final transcript, and Room WAV audit retention (SPOKE-03).
+    Asserts chunk ingestion, partial token emission, final transcript, and Room WAV audit retention (INSP-01).
 .PARAMETER Device
     ADB serial. Default: first authorized device, else emulator-5554.
 .PARAMETER Fixture

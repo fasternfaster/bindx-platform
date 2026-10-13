@@ -5,13 +5,13 @@ import android.util.Log
 /**
  * Structured model performance logging (load duration + TTFT).
  *
- * Semantics (Lev / SPOKE-03.3):
+ * Semantics (Lev / INSP-01.3):
  * - loadDurationMs: cold/warm model load only; shown separately in UI when > 0.
  * - ttftMs: generation-relative — first token after generate starts (excludes load).
  * - genDurationMs: generate-start → complete (excludes load). tok/s = tokens / gen.
  *
  * Logcat-only for now. Future: persist samples in Room for Inspector time-series
- * graphs (`SPOKE-03.3`, `ENG-13`, `SPOKE-08.1`). Do not build full graphs yet.
+ * graphs (`INSP-01.3`, `ENG-13`, `INSP-02.1`). Do not build full graphs yet.
  *
  * TODO(Room time-series): add `ModelPerfSample` entity
  *   { id, modelId, modality, coldLoad, loadDurationMs, ttftMs, genDurationMs, timestamp, requestId }

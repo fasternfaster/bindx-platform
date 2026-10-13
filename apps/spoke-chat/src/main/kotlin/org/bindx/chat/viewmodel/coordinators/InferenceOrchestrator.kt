@@ -289,7 +289,7 @@ class InferenceOrchestrator(
 
 
     /**
-     * SPOKE-07.14.1: long Gemma dictation WAV (>30s) becomes sequential mono 16 kHz clips.
+     * STT-03.14.1: long Gemma dictation WAV (>30s) becomes sequential mono 16 kHz clips.
      * Float32 PCM is written beside each clip for tensor ingestion; same session keeps KV.
      */
     private fun expandDictationClips(

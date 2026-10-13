@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
 /**
- * Diffusion tuning controls for TEXT_TO_IMAGE models in BindX Manager (ENG-05.2.2).
+ * Diffusion tuning controls for TEXT_TO_IMAGE models in BindX Manager (IMG-01.2.2).
  * Exposes Steps (1-100), CFG Scale (1.0-15.0), Seed, and Negative Prompt.
  */
 @Composable
@@ -261,7 +261,7 @@ internal fun ModelDiffusionKnobs(
             ImportantLockRow(checked = negativeImportant, onCheckedChange = onNegativeImportantChange)
         }
 
-        // 5. ENG-05.2.1 Inspect all steps (debug / Inspector)
+        // 5. IMG-01.2.1 Inspect all steps (debug / Inspector)
         Column {
             TuningKnobLabel(
                 title = "Inspect all steps",

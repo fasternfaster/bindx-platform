@@ -355,7 +355,7 @@ internal object ScannedModelAssembler {
             )
         }
 
-        // Pass 4c: Emit unified Sherpa STT pack entities (AST-01.5 / ENG-03.4)
+        // Pass 4c: Emit unified Sherpa STT pack entities (AST-01.5 / STT-02.4)
         for (pack in sherpaPacksByDir.values.distinctBy { it.dirKey }) {
             val parentDirName =
                 pack.parentDirName ?: pack.dirKey

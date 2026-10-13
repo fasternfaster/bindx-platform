@@ -205,10 +205,10 @@ internal class WorkerImageTurn(
                                     ),
                                 )
                             } else {
-                                Log.w(tag, "ENG-05.2.1 preview dropped: ${jpeg.size} B > ${DiffusionPreview.MAX_BYTES} B")
+                                Log.w(tag, "IMG-01.2.1 preview dropped: ${jpeg.size} B > ${DiffusionPreview.MAX_BYTES} B")
                             }
                         } catch (e: Exception) {
-                            Log.w(tag, "ENG-05.2.1 preview encode failed: ${e.message}")
+                            Log.w(tag, "IMG-01.2.1 preview encode failed: ${e.message}")
                         }
                     }
                     true

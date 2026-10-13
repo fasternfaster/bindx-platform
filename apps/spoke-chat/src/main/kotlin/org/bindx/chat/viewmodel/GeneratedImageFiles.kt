@@ -10,7 +10,7 @@ import org.bindx.core.DiffusionProgress
 import org.bindx.core.GeneratedImage
 
 /**
- * Spoke-side storage for TEXT_TO_IMAGE output (ENG-05.2 / ENG-05.2.1).
+ * Spoke-side storage for TEXT_TO_IMAGE output (IMG-01.2 / IMG-01.2.1).
  *
  * The Hub now sends typed Lane 1 events instead of Base64 markdown on Lane 2:
  * - [DiffusionPreview] JPEG bytes -> a per-step file under `cacheDir/diffusion_previews/`

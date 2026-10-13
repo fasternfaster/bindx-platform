@@ -106,7 +106,7 @@ interface InferenceAuditDao {
     @Query("DELETE FROM inference_audit_logs")
     suspend fun clearAllLogs()
 
-    /** SPOKE-03.10: delete individual Inspector turns / sessions. Callers chunk to stay under SQLite's bind limit. */
+    /** INSP-01.10: delete individual Inspector turns / sessions. Callers chunk to stay under SQLite's bind limit. */
     @Query("DELETE FROM inference_audit_logs WHERE id IN (:ids)")
     suspend fun deleteLogsByIds(ids: List<Long>)
 }

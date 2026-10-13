@@ -352,7 +352,7 @@ fun ModelTuningSheet(
                                 modelFormat = modelFormat,
                             )
                         } else {
-                            // Dedicated NPU Card (ENG-05.2.2)
+                            // Dedicated NPU Card (IMG-01.2.2)
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),

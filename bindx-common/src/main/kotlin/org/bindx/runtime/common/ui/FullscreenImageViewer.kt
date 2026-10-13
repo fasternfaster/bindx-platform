@@ -83,7 +83,7 @@ internal fun clampImagePan(
  * Host in Activity content (not a Dialog) so navigation-bar insets work.
  *
  * Image content supports pinch-to-zoom, pan when zoomed, double-tap toggle,
- * pinch-out / double-tap reset to fit (SPOKE-07.7). Chrome actions and dismiss stay fixed.
+ * pinch-out / double-tap reset to fit (IMG-02.7). Chrome actions and dismiss stay fixed.
  */
 @Composable
 fun FullscreenImageViewer(

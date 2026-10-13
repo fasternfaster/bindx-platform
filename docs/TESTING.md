@@ -141,8 +141,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **GPU Memory Affordance Margin (`ENG-02.1.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
 
 #### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
-* **Target Requirements:** `ENG-05`, `ENG-05.1.1`, `ENG-05.2.1`, `ENG-05.2.3`, `ENG-05.2.4`, `IPC-01.1.1`
-* **Verification Objective:** Generate a 512x512 image over AIDL via Qualcomm QNN NPU within memory and latency targets, delivered as a typed `GeneratedImage` (file path + read-only fd) on `IInferenceCallback.onImageGenerated` before `onComplete`, with no wire tags or Base64 on Lane 2. `scripts/test_sprint6_sd.ps1` asserts `TEST_ENG_05_2_IMAGE` and a clean Lane 2.
+* **Target Requirements:** `IMG-01`, `IMG-01.1.1`, `IMG-01.2.1`, `IMG-01.2.3`, `IMG-01.2.4`, `IPC-01.1.1`
+* **Verification Objective:** Generate a 512x512 image over AIDL via Qualcomm QNN NPU within memory and latency targets, delivered as a typed `GeneratedImage` (file path + read-only fd) on `IInferenceCallback.onImageGenerated` before `onComplete`, with no wire tags or Base64 on Lane 2. `scripts/test_sprint6_sd.ps1` asserts `TEST_IMG_01_2_IMAGE` and a clean Lane 2.
 * **Physical Device Baseline (Samsung Galaxy S25 Ultra / Snapdragon 8 Elite):**
   * **Latency:** Measured latency 4.4s.
   * **Memory:** Peak RSS 1220 MB (< 2.5 GB design ceiling).
@@ -150,40 +150,40 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Test Script:** Automated verification script `powershell scripts/test_sprint6_sd.ps1` passes all assertions.
   * **Qualcomm SD 2.1 Compatibility:** On Snapdragon 8 Elite for Galaxy, select the Qualcomm AI Hub SD 2.1 W8A16 bundle directory. Verify graph discovery succeeds without SD 1.5 graph aliases, encoder and UNet text-conditioning tensor shapes match the binary metadata (`[1, 77, 1024]`), generation completes at 512×512, and Lane 2 remains empty. Record latency and peak RSS; emulator verification is not a substitute for HTP device verification.
 
-##### ENG-05.2.1 Progressive Denoising Previews & Progress (Shipped)
+##### IMG-01.2.1 Progressive Denoising Previews & Progress (Shipped)
 * **Hub / Native Layer:**
   * Emits progress updates on every DDIM step.
   * Generates sparse VAE JPEG previews (~steps/5) by default.
   * When `inspectAllSteps` is enabled (via parameter bag or Hub Model Tuning), emits previews on every step.
-  * Progress, preview JPEG bytes, and the final PNG file path arrive as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview` / `onImageGenerated`, logcat `TEST_ENG_05_2_1_PROGRESS`, `TEST_ENG_05_2_1_PREVIEW`, `TEST_ENG_05_2_IMAGE` from `TestControlInferenceProbe`). Lane 2 stays empty (no `TEST_INFERENCE_TOKEN` lines, no `<!--bindx:` tags, no `data:image/`).
+  * Progress, preview JPEG bytes, and the final PNG file path arrive as typed Lane 1 callbacks (`onDiffusionProgress` / `onDiffusionPreview` / `onImageGenerated`, logcat `TEST_IMG_01_2_1_PROGRESS`, `TEST_IMG_01_2_1_PREVIEW`, `TEST_IMG_01_2_IMAGE` from `TestControlInferenceProbe`). Lane 2 stays empty (no `TEST_INFERENCE_TOKEN` lines, no `<!--bindx:` tags, no `data:image/`).
 * **Spoke Application Layer:**
   * Live replace-preview directly within the chat message bubble.
   * Displays progress percentage and step counts in the bubble only (never overwriting model title).
   * Displays generation duration when *Show Performance Metrics* is toggled on.
-  * Automatically hides Speak / Replay actions on image-only bubbles (`SPOKE-07.10`).
+  * Automatically hides Speak / Replay actions on image-only bubbles (`IMG-02.10`).
 * **Hardware Verification:** Confirm progressive previews and step progress on a Qualcomm device. The emulator has no QNN hardware.
 
-##### ENG-05.2.4 Diffusion Quality & Step Schedule (Shipped)
+##### IMG-01.2.4 Diffusion Quality & Step Schedule (Shipped)
 * **Native Tuning:**
   * Eliminated redundant `/0.18215` factor into AI Hub VAE.
   * Configured `clip_sample=false`.
   * Enforced CLIP `</w>` vocabulary order.
   * Implemented HuggingFace trailing DDIM schedule with TE/UNet/VAE quantization metadata.
-  * Logcat verification: `BindXQnn` / `ENG-05.2.4 VAE in`.
+  * Logcat verification: `BindXQnn` / `IMG-01.2.4 VAE in`.
 * **Hardware Verification:** On a Qualcomm device, confirm natural color and contrast and stable subject appearance across step counts.
 * **Step Limit Configuration:**
   * Hub `DIFFUSION_STEPS_MAX` ceiling raised from 50 to 100 (SharedPreferences coercion only; no QNN hard limit).
 
-##### ENG-05.2.3 Parameter Bags, Important! Locks, and Acknowledgment
+##### IMG-01.2.3 Parameter Bags, Important! Locks, and Acknowledgment
 * **Architecture & Precedence:**
-  * Precedence hierarchy (`User -> App -> Hub`), Important! Hub locks, and `InferenceAckReason` codes are defined in [`SPEC_IMAGE.md`](spec/SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 (`ENG-05.2.3`) and mirrored in [`SPEC_IPC.md`](spec/SPEC_IPC.md) (`IPC-01.1.1`).
+  * Precedence hierarchy (`User -> App -> Hub`), Important! Hub locks, and `InferenceAckReason` codes are defined in [`SPEC_IMAGE.md`](spec/SPEC_IMAGE.md)#25-sdk--aidl-diffusion-parameter-exposure-eng-0523-ipc-0111 (`IMG-01.2.3`) and mirrored in [`SPEC_IPC.md`](spec/SPEC_IPC.md) (`IPC-01.1.1`).
 * **Automated JVM Unit Tests (Host / No GPU Required):**
   * `ModelTuningPrefsResolutionTest`: Verifies App -> Hub parameter resolution and Important! dial overrides.
   * `InferenceParamBagsTest` (in `bindx-open`): Verifies parameter bag sentinels and acknowledgment CSV parsing without hardware dependencies.
 * **Device check:** Run diffusion end to end with `ImageGenerationParams`, Important! Hub locks, and `TEST_INFERENCE_PARAMS_ACK` / Spoke `PARAMS_ACK`.
 
 #### TC-ENG-012: Vision Projector & Multimodal Evaluation (`mmproj`)
-* **Target Requirements:** `ENG-12`, `ENG-12.3`
+* **Target Requirements:** `VIS-06`, `VIS-06.3`
 * **Verification Objective:** Validate visual token evaluation by coupling text GGUF models with multimodal projectors (`mmproj`) via `libmtmd`.
 * **Execution Procedure & Assertions:**
   * Load text GGUF and its paired `mmproj` through `libmtmd`.
@@ -192,8 +192,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     ```powershell
     adb shell am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId '<id>' --es prompt 'What is in this image?' --ez frame true -p org.bindx.runtime
     ```
-  * Assert logcat emits: `TEST_ENG_12_3_FRAME`, `TEST_ENG_12_3_INGEST`, and `TEST_ENG_12_3_EVAL`.
-  * Assert a model lacking a projector emits `TEST_ENG_12_3_NO_PROJECTOR`.
+  * Assert logcat emits: `TEST_VIS_06_3_FRAME`, `TEST_VIS_06_3_INGEST`, and `TEST_VIS_06_3_EVAL`.
+  * Assert a model lacking a projector emits `TEST_VIS_06_3_NO_PROJECTOR`.
   * *Status:* Emulator lacks paired `mmproj`; physical device test open.
 
 #### TC-ENG-015: Inference Worker Process Lifecycle & Crash Resilience
@@ -242,12 +242,12 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-004`** | AEC Barge-In & Speech Synthesis | Hardware AEC echo cancellation, TTS acronyms, multilingual fallback, active cancel. | See [Detailed Specification](#tc-spk-004-voice-hardware-aec-barge-in--piper-tts-synthesis) below. |
 | **`TC-SPK-005`** | Session Lineage | Multi-turn parent/branch tracking across AIDL. | Assert parent session ID and branch ID propagate to Room audit records. |
 | **`TC-SPK-006`** | Client-Side VAD | Silence suppression before Binder transmission. | Silero VAD drops silence frames; reduces IPC bandwidth > 60%. |
-| **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`SPOKE-07.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
+| **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`IMG-02.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
 | **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set retention window to 7 days; advance clock; verify expired WAVs deleted. |
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
 
 #### TC-SPK-001: Branching Tree & Streaming Recomposition
-* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `SPOKE-07.2`
+* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-07.2`
 * **Verification Objectives:** Non-destructive branching edits across conversation history; live in-place streaming recomposition; frame retention across branches.
 * **Core Verification Procedure:**
   * Edit turn index 3 of 10 in conversation tree.
@@ -274,12 +274,12 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Covered by `./gradlew :apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.MarkdownTextTest`.
 
 #### TC-SPK-003: Inspector Audit, Collapsible UI & Image Disclosure
-* **Target Requirements:** `SPOKE-03.2.4`, `SPOKE-03.2.5`, `SPOKE-03.2.6`, `SPOKE-03.3.1`, `SPOKE-03.3.2`, `SPOKE-03.8`, `SPOKE-03.9`
+* **Target Requirements:** `INSP-01.2.4`, `INSP-01.2.5`, `INSP-01.2.6`, `INSP-01.3.1`, `INSP-01.3.2`, `INSP-01.8`, `INSP-01.9`
 * **Verification Objectives:** Speak controls bound to the typed `audioUri` audit column and persistently visible; full disclosure of image generation hyperparameters; collapsible token statistics; raw unformatted token view.
 * **Typed Audio Replay:**
   * Run a TTS turn and an STT turn with Keep user voice ON; verify the Inspector replays both from `audioUri`, details list the `file://` URI and byte size, and `responseText`/`promptText` contain no `[WAV Audio`.
   * Delete the WAV under `tts_audio/` or `stt_audio/`; verify the speak bar shows "Audio expired" and does not fall back to another file.
-* **Image Generation Disclosure (`SPOKE-03.8`, `SPOKE-03.9`):**
+* **Image Generation Disclosure (`INSP-01.8`, `INSP-01.9`):**
   * Following a `TEXT_TO_IMAGE` turn, Inspector Level 3 image panel provides a details chevron displaying applied Steps, CFG scale, Seed, Negative prompt, Inspect all steps, and Size (512x512).
   * Spoke Chat image panel renders the matching disclosure chevron.
   * User-uploaded Camera/Gallery images display Source/Folder.
@@ -287,7 +287,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inspector must record every Hub run without deduplicating follow-up turns.
   * *Automated Suites:* `AppliedImageGenSettingsTest`, `ImagePanelDetailsTest`.
 * **Device check:** Metric chevrons, character-count badges, and the two-row performance line do not clip. Media specs under an image icon wrap. The token row has a `<> Fmt` / `<> Raw` toggle, and block markdown renders headers, tables, and code.
-* **Live timer (`SPOKE-03.3.2`):** The in-bubble line uses the same subtle `Load:` / `Gen:` style as the finished metrics. `Load:` counts only after a load phase and is omitted when the model was already resident. When generation starts, a shown load time freezes and `Gen:` runs beside it until the turn finishes. Once tokens stream, the line shows this turn's tokens per second (tokens sent so far divided by generating time so far). Numbers move at most ten times a second. While the turn is generating, including a regenerate, the finished metrics line stays hidden. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
+* **Live timer (`INSP-01.3.2`):** The in-bubble line uses the same subtle `Load:` / `Gen:` style as the finished metrics. `Load:` counts only after a load phase and is omitted when the model was already resident. When generation starts, a shown load time freezes and `Gen:` runs beside it until the turn finishes. Once tokens stream, the line shows this turn's tokens per second (tokens sent so far divided by generating time so far). Numbers move at most ten times a second. While the turn is generating, including a regenerate, the finished metrics line stays hidden. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.components.BubbleTurnTimerTest`. Phone check is still open.
 
 #### TC-SPK-004: Voice Hardware AEC Barge-In & Piper TTS Synthesis
 * **Target Requirements:** `SPOKE-04`, `SPOKE-04.1`, `SPOKE-04.5`, `SPOKE-04.6`, `SPOKE-04.8`, `SPOKE-04.9`
@@ -311,44 +311,44 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     7. `ChatMessageItem` deduplicates "Thinking Process" headings.
     *CI Unit Tests:* `SpeechTextSanitizerTest`, `EnglishG2PTest`, and `HubParkingStatusTest`.
   * **Active TTS cancellation (`SPOKE-04.9`):** Verified via `VoicePlaybackCoordinatorTest` (`testImmediatePlaybackCancellationOnStop`). Immediately halts active TTS playback and purges in-flight synthesized chunks via `audioAssistant.stopPlayback()` when the user taps Regenerate (`retryResponse`) or submits a new turn (`sendMessage`, `branchAndExecute`), resetting `ttsPlayingNodeId` to null.
-  * **Phone read-aloud (`ENG-06.6`, `SPOKE-04.8`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
+  * **Phone read-aloud (`TTS-03.6`, `SPOKE-04.8`):** Lev 2026-10-08. Both lines matched. `(555) 123-4567` stayed intelligible. `192.168.1.1` was "one nine two point one six eight point one point one", with no comma between octets.
     ```
     Sample Phone Number: (555) 123-4567
     Sample IP Address: 192.168.1.1
     ```
 
 #### TC-SPK-007: Voice Action HUD, Multimodal Persistence & Image Follow-Up
-* **Target Requirements:** `SPOKE-07.2`, `SPOKE-07.11`, `SPOKE-07.12`, `SPOKE-07.12.1`, `SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`
-* **Verification Objectives:** Multimodal attachment in voice overlay; image persistence and branching; plain text follow-up turns after image generation (`SPOKE-07.11`); decoupled vision execution timeout resilience (`SPOKE-07.12.1`).
+* **Target Requirements:** `VIS-07.2`, `IMG-02.11`, `VIS-07.12`, `VIS-07.12.1`, `VIS-07.13`, `STT-03.14`, `STT-03.15`
+* **Verification Objectives:** Multimodal attachment in voice overlay; image persistence and branching; plain text follow-up turns after image generation (`IMG-02.11`); decoupled vision execution timeout resilience (`VIS-07.12.1`).
 * **Automated Test Suites (JVM):**
   * **Frame Buffers:** `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.frame.RgbaFrameTest` (RGBA packing, 4K fit, dual attaches on single buffer).
   * **Routing & Retry:** `ImageGenTurnTest`, `ModalityIntentRouterTest`, `LlmRetryPolicyTest` (verifies text follow-up is not treated as slash command; error 508 remains retryable).
 * **Hardware Broadcast & Ingestion:**
   * From live voice overlay, capture a camera photo and pick an image via SAF.
   * Expected logcat tags: `TEST_SPOKE_07_VOICE_HELD`, `TEST_SPOKE_07_VOICE_RESUMED`, and `TEST_SPOKE_07_FRAME` reporting width and height (native tensor ingest covered by `TC-ENG-012`).
-* **Follow-Up Turn Handling (`SPOKE-07.11`):**
+* **Follow-Up Turn Handling (`IMG-02.11`):**
   * Following `/image …`, send a standard text follow-up question.
   * Assert single `COMPLETE` status (no false error 508); chat shows one user + one assistant turn; apps remain responsive.
   * Inspector Level 3 appends exactly one new Q/A record.
   * Logcat verifies `BindXPerf` metrics (load, TTFT, gen) and residency policy (`diffusion decision=KEEP|EVICT`). High RAM preserves both models warm; low RAM unloads QNN diffusion before loading text LLM.
   * Spoke performance metrics display load duration separately when cold; generation speed reports tok/s exclusively.
-* **Pipeline Architecture (`SPOKE-07.12`, `SPOKE-07.12.1`):**
+* **Pipeline Architecture (`VIS-07.12`, `VIS-07.12.1`):**
   * Top bar reflects text engine name.
   * Request carries one frame and worker clears cache.
   * Linked vision models describe within thinking process; unlinked vision models describe first, followed by text engine response without frame forwarding.
   * Vision bubble header displays `Name · Vision`.
-  * **Two-Pass Execution Timeout Resilience (`SPOKE-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
+  * **Two-Pass Execution Timeout Resilience (`VIS-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
 * **Device check:** Reopening chat after a restart keeps the attached image thumbnail. A branch keeps the attached image. The composer shows a draft thumbnail, persisted bitmaps honor EXIF orientation, and photo names drop GUID prefixes. `AttachmentCoordinatorTest` covers the naming rules.
-* **Future Scope (`SPOKE-07.13`, `SPOKE-07.14`, `SPOKE-07.15`, Not Implemented):**
-  * Conversation answering from cached image sessions (`SPOKE-07.13`).
+* **Future Scope (`VIS-07.13`, `STT-03.14`, `STT-03.15`, Not Implemented):**
+  * Conversation answering from cached image sessions (`VIS-07.13`).
   * Dedicated pickers separating Streaming STT and Batch STT; platform STT/TTS labeled as external without privacy guarantees.
   * Hold-for-review mode filling composer until Send is confirmed.
   * Batch capture audio scrubber displaying elapsed time and remaining seconds (30s cap).
   * Persistent toggle for dictation audio on text cards (30s limit).
-  * Sequential chunking of long Gemma recordings with system prompt (`SPOKE-07.14.1`).
+  * Sequential chunking of long Gemma recordings with system prompt (`STT-03.14.1`).
 
 #### TC-SPK-009: Attachment Cache & Inspector Audit Linkage
-* **Target Requirements:** `SPOKE-08.2`, `SPOKE-08.2.1`
+* **Target Requirements:** `INSP-02.2`, `INSP-02.2.1`
 * **Verification Objectives:** Image attachments persist to dedicated runtime cache; audit logs bind local file URIs; scheduled retention policies purge expired media.
 * **Core Verification Procedure:**
   * Dispatch an image request.

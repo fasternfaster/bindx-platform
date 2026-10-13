@@ -55,7 +55,7 @@ fun NormalChatTurnItem(
     /** When true, metrics/delete/Fmt-Raw live in transcript dock + filters drawer. */
     dockedChrome: Boolean = false,
 ) {
-    // 0. Raw / Unformatted Response Inspection Toggle (SPOKE-03.2.6)
+    // 0. Raw / Unformatted Response Inspection Toggle (INSP-01.2.6)
     var isRawMode by remember(showRawTokens) { mutableStateOf(showRawTokens) }
 
     // 1. Separate System Prompt from User Prompt
@@ -250,7 +250,7 @@ fun NormalChatTurnItem(
                         speakerLabel = "User",
                         sessionId = sessionId,
                         sessionHeader = sessionHeader,
-                        // SPOKE-03.9: attachment metadata for Info (i); RichMedia also falls back from URL.
+                        // INSP-01.9: attachment metadata for Info (i); RichMedia also falls back from URL.
                         detailLines = if (hasAttachedImage) {
                             inspectorAttachmentDetailLines(log.attachmentUri.orEmpty(), "")
                         } else {
@@ -332,7 +332,7 @@ fun NormalChatTurnItem(
                     log.modality.equals("IMAGE_GENERATION", ignoreCase = true)
 
                 if (isRawMode) {
-                    // Raw, unformatted token response view (SPOKE-03.2.6)
+                    // Raw, unformatted token response view (INSP-01.2.6)
                     Spacer(modifier = Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -589,7 +589,7 @@ fun NormalChatTurnItem(
 
                 }
 
-                // SPOKE-03.8 / SPOKE-03.9: applied settings live on the image-panel details chevron
+                // INSP-01.8 / INSP-01.9: applied settings live on the image-panel details chevron
 
                 // Speak bar always when TTS/STT attached; Voice filter only toggles details.
                 if (ttsChunks.isNotEmpty() || precedingStt != null) {

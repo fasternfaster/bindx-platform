@@ -20,7 +20,7 @@ object ImageActionHelper {
 /**
  * Request payload for the Activity-hosted fullscreen image overlay.
  *
- * SPOKE-07.8: Compose Dialog creates a floating WindowManager dialog that
+ * IMG-02.8: Compose Dialog creates a floating WindowManager dialog that
  * (on targetSdk 35 / edge-to-edge) never receives real navigationBars
  * WindowInsets. Host the viewer in the Activity content tree instead
  * (same approach as LiveVoiceOverlay).

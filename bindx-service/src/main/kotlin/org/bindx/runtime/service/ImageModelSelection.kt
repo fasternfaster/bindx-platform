@@ -4,7 +4,7 @@ import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
 
 /**
- * Picks the TEXT_TO_IMAGE model for a request (ENG-05.7).
+ * Picks the TEXT_TO_IMAGE model for a request (IMG-01.7).
  *
  * A requested model ID must match an indexed TEXT_TO_IMAGE model exactly. An unknown ID is an
  * error, never a quiet switch to another installed image model. With no ID, a QNN model is

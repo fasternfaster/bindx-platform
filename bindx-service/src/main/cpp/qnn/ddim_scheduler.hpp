@@ -15,7 +15,7 @@
  * - eta = 0                       (deterministic DDIM)
  * - prediction_type = "epsilon"
  *
- * ENG-05.2.4: HF trailing spacing + set_alpha_to_one=true (final alpha=1.0).
+ * IMG-01.2.4: HF trailing spacing + set_alpha_to_one=true (final alpha=1.0).
  * clip_sample must stay false - SD1.5 scheduler_config and Qualcomm demos; clamping
  * pred_x0 to [-1,1] at CFG~7.5 over many steps collapses subject (15-step squirrel ok,
  * 50-step becomes unrelated scene). Color/contrast is a separate VAE-scale bug.

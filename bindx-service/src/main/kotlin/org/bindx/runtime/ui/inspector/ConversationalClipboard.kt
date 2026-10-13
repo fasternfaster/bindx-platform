@@ -5,7 +5,7 @@ import androidx.compose.ui.text.AnnotatedString
 
 /**
  * Custom Compose [ClipboardManager] for BindX Inspector that provides
- * conversational speaker attribution when text is copied across turns (SPOKE-01.2.1, SPOKE-03.4).
+ * conversational speaker attribution when text is copied across turns (SPOKE-01.2.1, INSP-01.4).
  *
  * - Single-bubble selection: copies raw text without prepending speaker labels.
  * - Multi-bubble selection: injects "User:\n<text>\n\n<Model Name>:\n<text>" into the clipboard.

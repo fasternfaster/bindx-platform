@@ -7,7 +7,7 @@ import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.InferenceAuditLog
 
 /**
- * SPOKE-03.10: user-initiated deletion of Inspector history (single turn, session, or everything)
+ * INSP-01.10: user-initiated deletion of Inspector history (single turn, session, or everything)
  * without wiping app data/cache. Deletes the Room rows first, then best-effort removes media files
  * those rows referenced, but only inside Hub-owned directories.
  */

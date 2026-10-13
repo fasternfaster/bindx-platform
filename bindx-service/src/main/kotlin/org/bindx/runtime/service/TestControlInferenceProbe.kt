@@ -56,7 +56,7 @@ internal object TestControlInferenceProbe {
         val maskPathExtra = intent.getStringExtra("mask")
         val uncropExtra = intent.getStringExtra("uncrop")?.toIntOrNull() ?: 0
         val strengthExtra = intent.getStringExtra("strength")?.toFloatOrNull() ?: 0f
-        // ENG-05.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
+        // IMG-01.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
         val imageParamsExtra = if (
             modality == Modality.TEXT_TO_IMAGE &&
             (stepsExtra > 0 || cfgExtra > 0f || hasSeed || hasNegPrompt || seedExtra == -1L || strengthExtra > 0f)
@@ -135,7 +135,7 @@ internal object TestControlInferenceProbe {
                 if (attachFrame && modality == Modality.TEXT_LLM) {
                     val rgba = TestControlIpcHarness.rgba(8, 8)
                     request = FrameMemoryHelper.attach(request, rgba, 8, 8)
-                    Log.i(TAG, "TEST_ENG_12_3_REQUEST 8x8")
+                    Log.i(TAG, "TEST_VIS_06_3_REQUEST 8x8")
                 }
                 if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
                     val png = java.io.File(imagePathExtra).readBytes()
@@ -175,13 +175,13 @@ internal object TestControlInferenceProbe {
                     }
                     // Typed TEXT_TO_IMAGE events (Lane 2 stays empty).
                     override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {
-                        Log.i(TAG, "TEST_ENG_05_2_1_PROGRESS step=${progress?.step} total=${progress?.totalSteps} pct=${progress?.percent}")
+                        Log.i(TAG, "TEST_IMG_01_2_1_PROGRESS step=${progress?.step} total=${progress?.totalSteps} pct=${progress?.percent}")
                     }
                     override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {
-                        Log.i(TAG, "TEST_ENG_05_2_1_PREVIEW step=${preview?.step} ${preview?.width}x${preview?.height} bytes=${preview?.bytes?.size} mime=${preview?.mimeType}")
+                        Log.i(TAG, "TEST_IMG_01_2_1_PREVIEW step=${preview?.step} ${preview?.width}x${preview?.height} bytes=${preview?.bytes?.size} mime=${preview?.mimeType}")
                     }
                     override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
-                        Log.i(TAG, "TEST_ENG_05_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
+                        Log.i(TAG, "TEST_IMG_01_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
                         try { image?.imageFd?.close() } catch (_: Exception) {}
                     }
                 }

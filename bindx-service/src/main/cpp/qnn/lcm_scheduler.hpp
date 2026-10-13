@@ -6,7 +6,7 @@
 #include <vector>
 
 /**
- * Latent Consistency Model scheduler (ENG-05.7), matching diffusers LCMScheduler defaults:
+ * Latent Consistency Model scheduler (IMG-01.7), matching diffusers LCMScheduler defaults:
  * scaled_linear betas 0.00085..0.012 over 1000 steps, original_inference_steps 50,
  * timestep_scaling 10, epsilon prediction.
  */

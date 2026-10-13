@@ -43,26 +43,25 @@ flowchart TD
 
 ---
 
-## 2. Streaming Speech-to-Text Core Runtime ([`ENG-03`](#req-eng-03)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)
-###### req-eng-03
+## 2. Streaming Speech-to-Text Core Runtime ([`STT-02`](#req-stt-02)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02)
+###### req-stt-02
 
 The core interactive speech recognition pipeline in BindX operates as a real-time, low-latency streaming transducer engine:
 
-###### req-eng-03-1
-*   **Streaming STT Architecture ([`ENG-03.1`](#req-eng-03-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-1) Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer (`IPC-04.1`), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` (`ENG-15.7`) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
-###### req-eng-03-2
-*   **Latency Budget & Streaming Endpointing ([`ENG-03.2`](#req-eng-03-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Integrates streaming endpoint detection to finalize utterances promptly upon speech termination. Tapping mic-stop or barge-in interruption immediately cancels and resets the recognition stream without background hangs or residual token bleed.
-###### req-eng-03-3
-*   **Batch Whisper Deprecation & Fast Finalize ([`ENG-03.3`](#req-eng-03-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-03-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion. Interactive live voice stays strictly on a selected streaming Sherpa pack. Batch STT is a separate picker row. Its recorder is a player scrubber that shows elapsed length and seconds remaining, and it stops at 30 seconds. A Sherpa load or runtime failure invokes `onError` and does not fall back to Whisper.
-###### req-eng-03-4
-*   **Sherpa Bundle Directory Load Contract ([`ENG-03.4`](#req-eng-03-4)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
+###### req-stt-02-1
+*   **Streaming STT Architecture ([`STT-02.1`](#req-stt-02-1)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02-1) Production interactive voice routes to streaming on-device STT powered by Sherpa-ONNX (Zipformer / RNN-T) compiled as native runtime `libbindx_stt.so` with `SherpaSttEngine` JNI layer. Operating as a pure DSP transform engine ($\text{PCM in} \rightarrow \text{Text out}$), it ingests 16 kHz 16-bit linear PCM from the Lane 4 SharedMemory ring buffer (`IPC-04.1`), computing acoustic features frame-by-frame with <50ms processing latency per chunk. The engine runs in `:inference_worker` (`ENG-15.7`) and contains zero Android hardware audio APIs (`AudioRecord`, `AudioTrack`, `AudioManager`, `AcousticEchoCanceler`). Automated regression tests (`TC-ENG-003`) execute in headless JVM / CI environments by streaming raw byte fixtures with zero physical audio hardware mocks required. That process split was phone-checked on Samsung Galaxy S25 Ultra (SM-S938U) on 2026-10-02 (`Sherpa NeMo` streaming returned live partial transcripts).
+###### req-stt-02-2
+*   **Latency Budget & Streaming Endpointing ([`STT-02.2`](#req-stt-02-2)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02-2) Partial transcription tokens emit to the spoke voice HUD within 250ms of speech onset. Integrates streaming endpoint detection to finalize utterances promptly upon speech termination. Tapping mic-stop or barge-in interruption immediately cancels and resets the recognition stream without background hangs or residual token bleed.
+###### req-stt-02-3
+*   **Batch Whisper Deprecation & Fast Finalize ([`STT-02.3`](#req-stt-02-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-02-3) Whisper batch execution via `whisper_full` is unusable for interactive live voice. The 30-second fixed encoder window lacks streaming word partials, causes audio processing timers to climb 30s+, and ignores mic-stop events until late batch completion. Interactive live voice stays strictly on a selected streaming Sherpa pack. Batch STT is a separate picker row. Its recorder is a player scrubber that shows elapsed length and seconds remaining, and it stops at 30 seconds. A Sherpa load or runtime failure invokes `onError` and does not fall back to Whisper.
+###### req-stt-02-4
+*   **Sherpa Bundle Directory Load Contract ([`STT-02.4`](#req-stt-02-4)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
 
 ---
 
-## 3. Asset Packaging & Directory Manifest Contracts ([`AST-01.5`](#req-ast-01-5), [`AST-02.2.3`](#req-ast-02-2-3))
-###### req-ast-01-5
-###### req-ast-02-2-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-02-2-3)
+## 3. Asset Packaging & Directory Manifest Contracts ([`AST-01.5`](SPEC_AST.md#req-ast-01-5))
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ast-01-5)
+*Requirement: [`AST-02.2.3`](SPEC_AST.md#req-ast-02-2-3) ([`SPEC_AST.md`](SPEC_AST.md#req-ast-02-2-3) §2.2). This section stays as the manifest reference.*
 
 Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles) are indexed as **one catalog model per folder** via self-describing directory manifest envelopes, never fragmented rows per `.onnx` shard or fragile regex heuristics.
 
@@ -111,98 +110,79 @@ Placed at the root of the STT bundle directory to declare self-describing identi
 
 ---
 
-## 4. IPC Audio Stream Transport & SharedMemory Ring Buffer ([`IPC-04`](#req-ipc-04))
-###### req-ipc-04
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04)
+## 4. IPC Audio Stream Transport & SharedMemory Ring Buffer
 
-Low-latency streaming speech recognition relies on dedicated high-throughput audio IPC decoupled from standard Android Binder payload limitations:
-
-### 4.1 Sliding PCM Streaming Protocol ([`IPC-04.1`](#req-ipc-04-1))
-###### req-ipc-04-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-04-1)
-*   **Audio Format:** 16 kHz, 16-bit linear mono PCM.
-*   **SharedMemory (Ashmem) Circular Audio Ring Buffer:**
-    *   To eliminate double-hop Binder IPC context switches and scheduling jitter, audio is streamed through a circular `android.os.SharedMemory` ring buffer (~64 KB, capacity for ~2 seconds of 16 kHz 16-bit linear PCM).
-    *   The ring buffer is created by the daemon and shared with the calling Spoke app (read/write) and `:inference_worker` (read-only).
-    *   **Low-Jitter Index Pings:** The client writes PCM frames directly into the shared ring buffer and dispatches lightweight atomic head/tail index updates (<1 KB synchronous AIDL `advanceAudioWritePointer()`) to the daemon.
-    *   **Strict Custody & Audit Oversight:** The daemon maintains full custody of the stream, evaluating VAD, persisting voice retention WAV files (`stt_audio/session_*.wav` when enabled), and signaling `:inference_worker` to ingest frames.
-    *   **Worker Execution (`ENG-15.7` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-15-7), `ENG-03` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-03)):** The resident `SherpaSttEngine` in `:inference_worker` consumes PCM frames directly from the mapped buffer, emitting partial transcripts back through the daemon.
-*   **Control Handshake:**
-    *   `startAudioSession(String sessionId)` initializes the shared ring buffer.
-    *   `endAudioSession(String sessionId)` triggers trailing acoustic endpointing.
-    *   `oneway cancel()` aborts active recognition immediately.
-
-### 4.2 Edge VAD Silence Gating ([`IPC-04.2`](#req-ipc-04-2))
-###### req-ipc-04-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-04-2)
-*   **Silero VAD Integration:** Client SDK executes a lightweight (<2 MB) Silero VAD classifier on post-AEC audio prior to IPC dispatch.
-*   **Bandwidth Optimization:** Mic audio below the speech probability threshold is dropped client-side, reducing Binder IPC traffic and daemon CPU wakeups by $>60\%$ during user pauses.
-*   **VoIP Acoustic Coupling (`SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)):** The stream receives reference-canceled PCM from `VoipSessionManager` under `MODE_IN_COMMUNICATION` to prevent speaker loopback during duplex interaction, achieving low partial latency (<250ms) for interactive voice dialogue.
+*Audio IPC transport ([`IPC-04`](SPEC_IPC.md#req-ipc-04), [`IPC-04.1`](SPEC_IPC.md#req-ipc-04-1), [`IPC-04.2`](SPEC_IPC.md#req-ipc-04-2)) is specified in [`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-04) §5.*
 
 ---
 
-## 5. Batch Transcription vs. Live Voice & Audio Scrubber ([`SPOKE-07.14`](#req-spoke-07-14), [`SPOKE-07.14.1`](#req-spoke-07-14-1))
-###### req-spoke-07-14
-###### req-spoke-07-14-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14-1)
+## 5. Speech Input UX ([`STT-03`](#req-stt-03)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03)
+###### req-stt-03
+
+Parent for the Spoke speech-input UX requirements shipped in Sprint 10: batch transcription vs. live voice with the audio scrubber (`STT-03.14`, `STT-03.14.1`) and dictation hold-for-review with platform speech cards (`STT-03.15`).
+
+### 5.1 Batch Transcription vs. Live Voice & Audio Scrubber ([`STT-03.14`](#req-stt-03-14), [`STT-03.14.1`](#req-stt-03-14-1))
+###### req-stt-03-14
+###### req-stt-03-14-1
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14-1)
 
 BindX enforces strict architectural separation between real-time streaming speech recognition and asynchronous batch audio transcription:
 
-*   **Modality & Tool Separation (`SPOKE-07.14` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14)):** A multimodal text model is not an STT modality. The Speech-In picker cleanly separates Streaming STT (Sherpa packs) from Batch STT (Whisper).
+*   **Modality & Tool Separation (`STT-03.14` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14)):** A multimodal text model is not an STT modality. The Speech-In picker cleanly separates Streaming STT (Sherpa packs) from Batch STT (Whisper).
 *   **Visual Player Scrubber:** Batch STT records with a dedicated visual player scrubber displaying elapsed length and seconds remaining, strictly capped at a 30-second recording window.
 *   **Text Card Audio Toggle:** When the active center text model supports direct audio tensor ingestion, a persistent toggle enables including up to 30 seconds of dictation audio directly with the prompt payload.
-*   **Sequential Long Audio Chunking (`SPOKE-07.14.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14-1)):** Audio longer than 30 seconds is split into sequential 30-second mono 16 kHz float32 chunks in $[-1, 1]$ (750 tokens per chunk at 25 tokens/s). Chunks are sent in order with instructions to keep listening before replying, maintaining KV state across chunks without inter-chunk cache clearance.
+*   **Sequential Long Audio Chunking (`STT-03.14.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14-1)):** Audio longer than 30 seconds is split into sequential 30-second mono 16 kHz float32 chunks in $[-1, 1]$ (750 tokens per chunk at 25 tokens/s). Chunks are sent in order with instructions to keep listening before replying, maintaining KV state across chunks without inter-chunk cache clearance.
 
 ---
 
-## 6. Spoke Dictation Hold-for-Review & Composer Staging (`SPOKE-07.14`, [`SPOKE-07.15`](#req-spoke-07-15))
-###### req-spoke-07-15
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-15)
+### 5.2 Spoke Dictation Hold-for-Review & Composer Staging (`STT-03.14`, [`STT-03.15`](#req-stt-03-15))
+###### req-stt-03-15
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-14) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-15)
 
 Dictation workflows inside client applications require deliberate user staging prior to dispatch:
 
 *   **Hold = stage-for-review (Gboard mic, Default ON):** Like the Gboard microphone, dictation stages transcript into the composer draft and saves the clip without auto-submitting or barging in. Tapping the composer Send button dispatches the turn.
 *   **Incremental Dictation Staging:** Successive microphone activations append newly recognized text to the active composer draft without clearing or overwriting existing buffer content.
 *   **Engine selection:** When a BindX STT model is selected, dictation runs BindX STT (`usesHubStt=true`). When none is selected, fall back to platform `SpeechRecognizer`.
-*   **Platform Speech Cards & Privacy Warnings (`SPOKE-07.15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-15)):** The Speech-In picker always offers the platform speech recognizer (`android.speech.SpeechRecognizer`) and a platform voice row alongside on-device BindX models, even when BindX packs are installed. Platform cards display explicit notices warning that platform speech engines are not governed by BindX zero-internet isolation and cannot guarantee privacy. Selecting the platform row explicitly delegates to system `SpeechRecognizer`.
+*   **Platform Speech Cards & Privacy Warnings (`STT-03.15` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-stt-03-15)):** The Speech-In picker always offers the platform speech recognizer (`android.speech.SpeechRecognizer`) and a platform voice row alongside on-device BindX models, even when BindX packs are installed. Platform cards display explicit notices warning that platform speech engines are not governed by BindX zero-internet isolation and cannot guarantee privacy. Selecting the platform row explicitly delegates to system `SpeechRecognizer`.
 *   **Permission revoke / re-ask (`SEC-07` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-sec-07)):** When BindX STT (or other modalities) lose a prior OS or Hub grant, revoke detection and the re-ask popup live in the BindX SDK—not in Spoke. Switching from platform `SpeechRecognizer` to a BindX STT pack uses the SDK ask-again path. Apps react to the regular degraded-capability SDK callback (e.g. stay on or return to platform STT) and must never leave chrome stuck on Transcribing. See [`SPEC_SEC.md`](SPEC_SEC.md#7-sdk-owned-permission-revoke--re-ask-across-modalities-sec-07).
 
 ---
 
-## 7. Acoustic Tokenization Standards & Linguistic Normalization ([`STT-01`](#req-stt-01)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01)
+## 6. Acoustic Tokenization Standards & Linguistic Normalization ([`STT-01`](#req-stt-01)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-stt-01)
 ###### req-stt-01
 
 On-device neural transducers operate over acoustic tokens that differ fundamentally from Text LLM byte-pair encodings or TTS phoneme inventories:
 
-### 7.1 Neural Transducer Token Architecture
+### 6.1 Neural Transducer Token Architecture
 Sherpa-ONNX streaming Zipformer / RNN-T models combine three distinct neural components:
 1.  **Acoustic Encoder (Zipformer):** Conformal downsampling layers transform 80-channel filterbank (Fbank) features into subsampled acoustic embeddings.
 2.  **Predictor / Decoder:** Stateless or recurrent decoder predicting linguistic representations from previous non-blank tokens.
 3.  **Joint Network (Joiner):** Combines acoustic and linguistic representations into a joint probability distribution over the vocabulary.
 
-### 7.2 Vocabulary Mapping (`tokens.txt`)
+### 6.2 Vocabulary Mapping (`tokens.txt`)
 *   **Token File Contract:** The vocabulary is defined in `tokens.txt` mapping integer token IDs ($0 \dots V-1$) to BPE subwords, character symbols, or word-piece fragments.
 *   **Blank Symbol Handling:** Token index `0` is strictly reserved as the Transducer blank symbol ($\epsilon$). Greedy search decodes by advancing the acoustic frame when blank is emitted and outputting tokens when a non-blank index is predicted.
 
-### 7.3 Inverse Text Normalization (ITN) & Orthography
+### 6.3 Inverse Text Normalization (ITN) & Orthography
 *   **Spoken-to-Written Conversion:** While raw acoustic models emit phonetic or lower-case word fragments, the STT normalization layer formats spoken idioms into standard orthography:
     *   Cardinal & Ordinal Numbers: *"twenty five"* $\rightarrow$ `25`; *"first of may"* $\rightarrow$ `May 1st`.
     *   Currencies & Metrics: *"ten dollars"* $\rightarrow$ `$10`; *"fifty milligrams"* $\rightarrow$ `50mg`.
     *   Dates & Times: *"three thirty p m"* $\rightarrow$ `3:30 PM`.
 *   **Punctuation & Truecasing:** When an auxiliary punctuation/truecasing model is present, capitalized sentence boundaries and punctuation are inserted into the final transcript without stalling interim partial tokens.
 
-### 7.4 Out-of-Vocabulary (OOV) Subword Decomposition
+### 6.4 Out-of-Vocabulary (OOV) Subword Decomposition
 *   **Subword BPE Recombination:** Unrecognized words, technical jargon, proper names, and domain terminology not present as whole-word tokens are transcribed as sequences of subword BPE units.
 *   **Phonetic Preservation:** Because the acoustic encoder matches spectral representations to subword tokens, proper nouns and neologisms maintain close phonetic fidelity rather than being dropped or triggering out-of-vocabulary crashes.
 
-### 7.5 Multilingual Acoustic Dictionaries
+### 6.5 Multilingual Acoustic Dictionaries
 *   **Script-Specific Token Sets:** Multi-language transducer models utilize unified BPE vocabularies containing Latin, Cyrillic, CJK, and Arabic scripts.
 *   **Language-Tagged Routing:** Streaming requests specify target language hints where applicable to bias acoustic decoding toward the intended script vocabulary without cross-script phonetic bleeding.
 
 ---
 
-## 8. Audio Retention & Privacy Audit (`SPOKE-08.2`)
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-08-2)
+## 7. Audio Retention & Privacy Audit (`INSP-02.2`)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2)
 
 The daemon enforces strict user privacy controls over raw microphone audio:
 
@@ -212,7 +192,7 @@ The daemon enforces strict user privacy controls over raw microphone audio:
 
 ---
 
-## 9. Workload Priority Scheduling & Hardware Affinity (`ENG-04`)
+## 8. Workload Priority Scheduling & Hardware Affinity (`ENG-04`)
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-04)
 
 Speech recognition is subject to hard real-time latency constraints:

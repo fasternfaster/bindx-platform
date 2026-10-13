@@ -40,7 +40,7 @@ object LlmRetryPolicy {
         errorCode: Int?,
         modality: String = Modality.TEXT_LLM,
     ): Boolean {
-        // Never automatically retry diffusion / text-to-image (SPOKE-07.5)
+        // Never automatically retry diffusion / text-to-image (IMG-02.5)
         if (modality == Modality.TEXT_TO_IMAGE) return false
         // attemptIndex is 1-based completed attempts so far
         if (attemptIndex >= MAX_ATTEMPTS) return false

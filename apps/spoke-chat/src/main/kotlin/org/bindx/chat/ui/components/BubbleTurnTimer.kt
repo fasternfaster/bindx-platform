@@ -3,7 +3,7 @@ package org.bindx.chat.ui.components
 import org.bindx.chat.data.MessageNode
 import org.bindx.core.InferenceStatus
 
-/** Load clock, then a frozen load time beside the generating clock (SPOKE-03.3.2). */
+/** Load clock, then a frozen load time beside the generating clock (INSP-01.3.2). */
 enum class BubbleTimerPhase {
     LOAD,
     GENERATE,

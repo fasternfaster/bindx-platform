@@ -27,7 +27,7 @@ Permissions to run inference are granular, modality-specific, and granted dynami
     *   `TEXT_LLM`: Conversational reasoning and text generation.
     *   `TEXT_TO_SPEECH`: Neural voice synthesis (`Piper`).
     *   `SPEECH_TO_TEXT`: Audio transcription (`Sherpa-ONNX` / `Whisper`).
-    *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame (`ENG-05.3`).
+    *   `TEXT_TO_IMAGE`: Local diffusion image generation. Checkpoints and task order are in [`IMAGE_ROADMAP.md`](../IMAGE_ROADMAP.md). They are not starter-pack models. An image-to-image edit uses a Lane 3 frame (`IMG-01.3`).
     *   `VISION`: Multimodal image and document evaluation (`mmproj`).
     *   `SYSTEM_1`: On-device typed decisions (`ENG-14`). Not a chat model. The result is a choice, a score, or a calibrated yes/no.
 *   **Upfront Multi-Modality Scoping Handshake:** Spoke applications declare their required capabilities upfront in the initial connection handshake:
@@ -143,7 +143,7 @@ Applies uniformly to `TEXT_LLM`, `SPEECH_TO_TEXT`, `TEXT_TO_SPEECH`, `TEXT_TO_IM
 ###### req-sec-07-3
 *   After revoke detection (and alongside or after the re-ask popup), the SDK notifies the app through the **normal** client callback / Flow surface (capability or permission state)—not a one-off ad-hoc channel each app invents.
 *   Apps use that callback to degrade gracefully (e.g. switch Speech-In to platform STT, Speech-Out to platform TTS, or disable BindX-only actions) until the user grants again.
-*   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §6 (`SPOKE-07.15`).
+*   Cross-ref: platform vs BindX engine selection in [`SPEC_STT.md`](SPEC_STT.md) §5.2 (`STT-03.15`).
 
 ### 7.6 Implementation Notes / Sprint Hook
 *   **TODO / future sprint item:** Implement `SEC-07` in `:hub-client-sdk` (and wire Spoke Chat as the reference consumer). Track under `TODO.md` Group 0 / next SDK hardening sprint; do not leave revoke UX in spoke-only code.

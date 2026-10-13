@@ -5,7 +5,7 @@ import java.nio.ByteOrder
 
 /**
  * Split long dictation WAV into sequential mono 16 kHz float32 clips of at most 30s
- * for Gemma-style audio tensor turns (SPOKE-07.14.1).
+ * for Gemma-style audio tensor turns (STT-03.14.1).
  */
 object GemmaAudioChunker {
     const val SAMPLE_RATE = 16_000

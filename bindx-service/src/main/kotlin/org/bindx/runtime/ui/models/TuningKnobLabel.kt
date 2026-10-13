@@ -80,7 +80,7 @@ internal fun TuningKnobLabel(
 }
 
 /**
- * Per-dial **Important!** Hub lock (ENG-05.2.3). When checked, Hub value always wins over app request;
+ * Per-dial **Important!** Hub lock (IMG-01.2.3). When checked, Hub value always wins over app request;
  * client may still be told via InferenceAck.
  */
 @Composable

@@ -203,7 +203,7 @@ object AuditRetention {
         bytes[11] == 'E'.code.toByte()
 
     /**
-     * Persists an attached Lane 3 SharedMemory frame to daemon cache under independent retention (SPOKE-08.2).
+     * Persists an attached Lane 3 SharedMemory frame to daemon cache under independent retention (INSP-02.2).
      * Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox.
      * Returns the file:// URI of the cached JPEG file, or null if persistence fails.
      */

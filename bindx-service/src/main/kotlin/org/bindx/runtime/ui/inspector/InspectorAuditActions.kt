@@ -26,7 +26,7 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.privacy.AuditDeletion
 
-/** SPOKE-03.10: Inspector history deletion hooks. Null outside the Hub app (previews, tests). */
+/** INSP-01.10: Inspector history deletion hooks. Null outside the Hub app (previews, tests). */
 internal class InspectorAuditActions(
     val deleteLogs: (List<InferenceAuditLog>) -> Unit,
     val clearAll: () -> Unit,

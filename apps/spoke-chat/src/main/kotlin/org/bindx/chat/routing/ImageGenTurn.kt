@@ -1,7 +1,7 @@
 package org.bindx.chat.routing
 
 /**
- * Current-turn image-generation detection (`SPOKE-07.3` slash dispatch).
+ * Current-turn image-generation detection (`IMG-02.3` slash dispatch).
  *
  * Only the composer text for THIS send is considered. A prior `/image` / `/draw`
  * turn must not keep Spoke in image mode or re-kick diffusion on a follow-up.

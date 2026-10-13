@@ -116,9 +116,16 @@ def heading_slugs(text):
     return out
 
 
+def collapse_dashes(slug):
+    return re.sub(r'-+', '-', slug)
+
+
 def anchors_in(text):
+    """Anchors the checker accepts: heading slugs, their collapsed-dash form,
+    and id=/name= attributes. The rewriter covers all three: heading slugs and
+    their collapsed form in apply_one, req- attributes through anchor_re,."""
     found = set(heading_slugs(text))
-    found |= {re.sub(r'-+', '-', s) for s in found}
+    found |= {collapse_dashes(s) for s in found}
     found |= set(re.findall(r'(?:id|name)=["\']([^"\']+)["\']', text))
     return found
 
@@ -158,13 +165,23 @@ def scope_files():
     return files
 
 
-def read(path):
-    with open(path, 'rb') as f:
-        raw = f.read()
+_CACHE = {}  # file id -> (raw, text); filled once per run, updated by every write.
+# Keyed by file id so both names of a hard link share one entry.
+
+
+def _decode(raw):
     try:
         return raw, raw.decode('utf-8')
     except UnicodeDecodeError:
         return raw, None
+
+
+def read(path):
+    key = file_id(path)
+    if key not in _CACHE:
+        with open(path, 'rb') as f:
+            _CACHE[key] = _decode(f.read())
+    return _CACHE[key]
 
 
 def write_in_place(path, data):
@@ -173,6 +190,7 @@ def write_in_place(path, data):
         f.seek(0)
         f.write(data)
         f.truncate()
+    _CACHE[file_id(path)] = _decode(data)
 
 
 def md_files(files):
@@ -311,7 +329,7 @@ def load_map():
         rows = list(csv.DictReader(f))
     news = {}
     for r in rows:
-        if r['kind'] not in ('rename', 'roadmap'):
+        if r['kind'] not in ('rename', 'roadmap', 'untraced'):
             continue
         new = r['new_id']
         if new in news:
@@ -324,7 +342,10 @@ def load_map():
 
 
 def present(rid, texts):
+    """texts: list of file texts, or one pre-joined string (fast path)."""
     t, a = token_re(rid), anchor_re(rid)
+    if isinstance(texts, str):
+        return bool(t.search(texts) or a.search(texts))
     return any(t.search(x) or a.search(x) for x in texts)
 
 
@@ -373,6 +394,11 @@ def apply_one(old, new, n, files):
             for a, b in zip(before, after):
                 if a != b:
                     moved[(os.path.normcase(path), a)] = b
+                    # links may use the collapsed single-dash form, which the
+                    # checker accepts too; rewrite those in the same style
+                    ca, cb = collapse_dashes(a), collapse_dashes(b)
+                    if ca != a:
+                        moved.setdefault((os.path.normcase(path), ca), cb)
     if moved:
         for path in md_files(files):
             raw, text = read(path)
@@ -394,12 +420,34 @@ def apply_one(old, new, n, files):
     return originals, changed, len(moved)
 
 
+def apply_labels(labels):
+    """Rename informal labels (e.g. mermaid "INSP-01") that would clash with
+    real target IDs. Exact token match, only inside each row's target_file."""
+    by_file = {}
+    for r in labels:
+        by_file.setdefault(r['target_file'], []).append(r)
+    for name, rs in by_file.items():
+        path = os.path.join(SPEC_DIR, name)
+        raw, text = read(path)
+        updated = text
+        for n, r in enumerate(rs, 1):
+            updated = token_re(r['old_id']).sub(f'\u27e6LBL:{n}\u27e7', updated)
+        for n, r in enumerate(rs, 1):
+            updated = updated.replace(f'\u27e6LBL:{n}\u27e7', r['new_id'])
+        left = [r['old_id'] for r in rs if token_re(r['old_id']).search(updated)]
+        if left or '\u27e6LBL:' in updated:
+            raise Failure(f'label rename incomplete in {name}: {left}')
+        if updated != text:
+            write_in_place(path, updated.encode('utf-8'))
+    return ', '.join(by_file)
+
+
 def restore(originals):
     for path, raw in originals.items():
         write_in_place(path, raw)
 
 
-def verify(old, new, files, baseline_links, baseline_bundle):
+def verify(old, new, files, baseline_links, baseline_bundle, kind='rename'):
     texts = {p: read(p)[1] or '' for p in files}
     left = [os.path.relpath(p, REPOS_ROOT) for p, t in texts.items()
             if token_re(old).search(t) or anchor_re(old).search(t) or under_re(old).search(t)]
@@ -411,8 +459,12 @@ def verify(old, new, files, baseline_links, baseline_bundle):
     heads = sum(len(re.findall(r'^######\s+' + re.escape(anchor_of(new)) + r'\s*$', texts.get(os.path.join(SPEC_DIR, f), ''), re.M))
                 for f in os.listdir(SPEC_DIR) if f.endswith('.md'))
     rows = len(re.findall(r'^\|[^\n]*\*\*`' + re.escape(new) + r'`\*\*', read(TRACE)[1], re.M))
-    if (heads, rows) != (1, 1):
+    if kind == 'rename' and (heads, rows) != (1, 1):
         raise Failure(f'{new}: {heads} spec anchor heading(s) and {rows} TRACE row(s); want 1 and 1')
+    if kind == 'untraced' and (heads, rows) != (1, 0):
+        raise Failure(f'{new}: untraced spec ID wants 1 spec anchor and no TRACE row, found {heads} and {rows}')
+    if kind == 'roadmap' and (heads, rows) != (0, 0):
+        raise Failure(f'{new}: roadmap code must not have a requirement anchor or TRACE row')
     new_broken = broken_links(files) - baseline_links
     if new_broken:
         raise Failure('new unresolved links: ' + '; '.join(f'{a} -> {b}' for a, b in sorted(new_broken)[:10]))
@@ -434,8 +486,8 @@ def main():
             return 2
     rows = load_map()
     files = scope_files()
-    texts = [read(p)[1] or '' for p in files]
-    renames = [r for r in rows if r['kind'] in ('rename', 'roadmap')]
+    texts = '\n\x00\n'.join(read(p)[1] or '' for p in files)
+    renames = [r for r in rows if r['kind'] in ('rename', 'roadmap', 'untraced')]
     clash = [r for r in renames if present(r['old_id'], texts) and present(r['new_id'], texts)
              and not any(o['old_id'] == r['new_id'] and not present(o['new_id'], texts) for o in renames)]
     pending = [r for r in renames if present(r['old_id'], texts) and not present(r['new_id'], texts)]
@@ -443,6 +495,14 @@ def main():
         print('nothing pending in id_map.csv')
         return 0
     batch = pending[0]['batch']
+    labels = [r for r in rows if r['kind'] == 'label' and r['batch'] == batch]
+    if labels:
+        done = apply_labels(labels)
+        print(f'labels: {len(labels)} informal label(s) renamed in {done}')
+        texts = '\n\x00\n'.join(read(p)[1] or '' for p in files)
+        clash = [r for r in renames if present(r['old_id'], texts) and present(r['new_id'], texts)
+                 and not any(o['old_id'] == r['new_id'] and not present(o['new_id'], texts) for o in renames)]
+        pending = [r for r in renames if present(r['old_id'], texts) and not present(r['new_id'], texts)]
     todo = [r for r in pending if r['batch'] == batch]
     clash = [r for r in clash if r['batch'] == batch]
     if clash:
@@ -460,7 +520,7 @@ def main():
         old, new = r['old_id'], r['new_id']
         originals, changed, slugs = apply_one(old, new, n, files)
         try:
-            verify(old, new, files, baseline_links, baseline_bundle)
+            verify(old, new, files, baseline_links, baseline_bundle, r['kind'])
             gradle_tests(changed)
         except Failure as e:
             restore(originals)

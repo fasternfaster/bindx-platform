@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ENG-05.2.3: pure App→Hub + Important! dial resolution (JVM; no GPU / no Robolectric).
+ * IMG-01.2.3: pure App→Hub + Important! dial resolution (JVM; no GPU / no Robolectric).
  * SharedPreferences wrappers are thin and covered by device E2E.
  */
 class ModelTuningPrefsResolutionTest {

@@ -55,8 +55,8 @@ fun ConversationInspectorTreeCard(
     var hideSystemPrompts by remember { mutableStateOf(false) }
     var hideVoiceModalities by remember { mutableStateOf(true) } // default: text-first, voice details off
     var hideNonTurnStt by remember { mutableStateOf(false) } // default show barge-confirm / silence rows
-    var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (SPOKE-03.2.6)
-    var showImages by remember { mutableStateOf(true) } // SPOKE-03.2.2: off = compact thumbnail bars
+    var showRawTokens by remember { mutableStateOf(false) } // default formatting ON (INSP-01.2.6)
+    var showImages by remember { mutableStateOf(true) } // INSP-01.2.2: off = compact thumbnail bars
     var appSort by remember { mutableStateOf(AppSessionsSort.Latest) }
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmingClearAll by remember { mutableStateOf(false) }
@@ -69,7 +69,7 @@ fun ConversationInspectorTreeCard(
     }
     val auditActions = rememberInspectorAuditActions()
 
-    // SPOKE-03.1.2 Task 4: system back walks Transcript -> Sessions -> App Sessions
+    // INSP-01.1.2 Task 4: system back walks Transcript -> Sessions -> App Sessions
     // instead of leaving the Manager dashboard. Disabled on Apps so outer back still works.
     BackHandler(enabled = navState !is InspectorNav.Apps) {
         inspectorNavBackStep(navState)?.let { navState = it }

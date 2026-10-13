@@ -55,7 +55,7 @@ fun interface TokenListener {
 }
 
 /**
- * Mid-loop diffusion progress (ENG-05.2.1).
+ * Mid-loop diffusion progress (IMG-01.2.1).
  * [previewRgba] is 512×512×4 ARGB_8888 when a preview was decoded this step; null for progress-only.
  * Return false to abort generation.
  */

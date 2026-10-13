@@ -88,7 +88,7 @@ class MarkdownTextTest {
 
     @Test
     fun formatSymbolsMultiCharacterSubscriptsAndPowers() {
-        // Multi-digit and multi-character subscripts (SPOKE-02.9, SPOKE-03.2.3, Sprint 8 Task 26)
+        // Multi-digit and multi-character subscripts (SPOKE-02.9, INSP-01.2.3, Sprint 8 Task 26)
         assertEquals("x₁₂", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_{12}", math = true))
         assertEquals("x₁₂", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_12", math = true))
         assertEquals("xᵢⱼ", org.bindx.runtime.common.ui.MathSymbolFormatter.formatSymbols("x_ij", math = true))

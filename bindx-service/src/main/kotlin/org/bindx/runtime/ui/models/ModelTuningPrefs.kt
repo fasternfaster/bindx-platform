@@ -6,7 +6,7 @@ import android.content.SharedPreferences
 /**
  * Per-model tuning SharedPreferences (`ai_hub_model_tuning`).
  * Keys mirror [ModelTuningSheet] — n_ctx / threads plus Edge Gallery–class sampling
- * and diffusion dials with per-dial **Important!** Hub-lock flags (ENG-05.2.3).
+ * and diffusion dials with per-dial **Important!** Hub-lock flags (IMG-01.2.3).
  *
  * Inference-param precedence (spec): **User → App → Hub**, with Important! as Hub final-say.
  * User-layer prefs are not wired in code yet — resolvers implement **App → Hub** plus Important
@@ -277,7 +277,7 @@ object ModelTuningPrefs {
         return lower.contains("sdxs") || lower.contains("turbo")
     }
 
-    /** LCM distilled models sample in 4 steps at guidance 1 (ENG-05.7). */
+    /** LCM distilled models sample in 4 steps at guidance 1 (IMG-01.7). */
     fun isLcmModel(modelId: String): Boolean = modelId.lowercase().contains("lcm")
 
     const val LCM_DIFFUSION_STEPS = 4
@@ -402,7 +402,7 @@ object ModelTuningPrefs {
     ): String = resolveNegativePromptDetailed(prefs, modelId, requestNeg).value
 
     /**
-     * ENG-05.2.1: opt-in every-step previews for Inspector/debug.
+     * IMG-01.2.1: opt-in every-step previews for Inspector/debug.
      * Enabled when Hub Model Tuning toggle is on **or** the request bag sets [requestInspect].
      * Default off (sparse ~20% milestones only). No Important! — either side may enable.
      */

@@ -55,7 +55,7 @@ object HardwareAssetMatrix {
             UriUtils.decodeUri(
                 modelUriOrPath.substringBefore('?').substringBefore('#'),
             )
-        // ENG-05.2.2.1: diffusion graphs are NPU-dedicated (CPU/GPU not applicable).
+        // IMG-01.2.2.1: diffusion graphs are NPU-dedicated (CPU/GPU not applicable).
         val isNpuDedicatedImage =
             modality != null && NPU_DEDICATED_IMAGE_MODALITIES.any { modality.equals(it, ignoreCase = true) }
         val isNonLlm =

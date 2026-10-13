@@ -11,7 +11,7 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.em
 
 /**
- * Shared mathematical symbol formatter and inline rich markdown renderer (SPOKE-02.9, SPOKE-03.2.3).
+ * Shared mathematical symbol formatter and inline rich markdown renderer (SPOKE-02.9, INSP-01.2.3).
  * Converts LaTeX math notation, symbols, fractions, square roots, matrices, exponents, and delimiters
  * ($$...$$, $...$, \(...\), \[...\]) into clean Unicode glyphs and styled typography for Spoke Chat and Inspector.
  */

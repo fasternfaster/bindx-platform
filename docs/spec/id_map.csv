@@ -1,5 +1,11 @@
 batch,kind,old_id,new_id,target_file,note
 pilot,rename,ENG-07.4,TTS-04,SPEC_TTS.md,"pilot; standalone top-level, no code refs"
+roadmap,label,INSP-01,INSP-V1,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
+roadmap,label,INSP-02,INSP-V2,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
+roadmap,label,INSP-03,INSP-V3,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
+roadmap,label,INSP-04,INSP-V4,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
+roadmap,label,INSP-05,INSP-V5,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
+roadmap,label,INSP-06,INSP-V6,SPEC_INSPECTOR.md,informal mermaid view-level label; renamed so it cannot clash with INSP-01..03
 roadmap,roadmap,IMG-01,IRM-01,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
 roadmap,roadmap,IMG-02,IRM-02,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
 roadmap,roadmap,IMG-03,IRM-03,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
@@ -114,6 +120,9 @@ img,rename,SPOKE-07.8,IMG-02.8,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers 
 img,rename,SPOKE-07.9,IMG-02.9,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
 img,rename,SPOKE-07.10,IMG-02.10,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
 img,rename,SPOKE-07.11,IMG-02.11,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,untraced,SPOKE-07.3.1,IMG-02.3.1,SPEC_IMAGE.md,spec-only child (no TRACE row); follows IMG-02.3
+img,untraced,SPOKE-07.3.2,IMG-02.3.2,SPEC_IMAGE.md,spec-only child (no TRACE row); follows IMG-02.3
+img,untraced,SPOKE-07.3.3,IMG-02.3.3,SPEC_IMAGE.md,spec-only child (no TRACE row); follows IMG-02.3
 move,move,ENG-07.1,ENG-07.1,SPEC_ENG.md,anchor moves; ID unchanged
 move,move,ENG-07.2,ENG-07.2,SPEC_ENG.md,anchor moves; ID unchanged
 move,move,ENG-07.2.1,ENG-07.2.1,SPEC_ENG.md,anchor moves; ID unchanged
@@ -132,3 +141,4 @@ move,add_anchor,ENG-10,ENG-10,SPEC_ENG.md,add missing anchor
 move,dedupe_anchor,AST-01.5,AST-01.5,SPEC_AST.md,drop duplicate anchor in SPEC_STT section 3
 keep,keep,INFRA-04,INFRA-04,,TRACE-only; unchanged
 keep,keep,INFRA-10,INFRA-10,,TRACE-only; unchanged
+insp,rename,SPOKE-03.10,INSP-01.10,SPEC_INSPECTOR.md,"code-comment only ID; spec entry and TRACE row added with the rename"

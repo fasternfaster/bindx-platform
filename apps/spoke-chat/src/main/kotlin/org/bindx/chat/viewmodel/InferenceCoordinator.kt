@@ -86,7 +86,7 @@ class InferenceCoordinator(private val context: Context) {
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
-        // SPOKE-03.3.2: the in-bubble line starts counting as soon as the turn is waiting.
+        // INSP-01.3.2: the in-bubble line starts counting as soon as the turn is waiting.
         conversationTree.nodes[aiNodeId]?.beginBubbleLoad(startTime)
 
         fun setGenerating(active: Boolean) {
@@ -284,7 +284,7 @@ class InferenceCoordinator(private val context: Context) {
                     var thinkingNotified = false
                     var gotComplete = false
                     var gotError = false
-                    // ENG-05.2.1 progressive image state (TEXT_TO_IMAGE only),
+                    // IMG-01.2.1 progressive image state (TEXT_TO_IMAGE only),
                     // driven by typed Lane 1 events (DiffusionStep / PreviewFrame / ImageReady);
                     // Lane 2 is empty for image turns, so there is no stream parsing or Base64 here.
                     var imageGenProgressLabel: String? = null
@@ -348,7 +348,7 @@ class InferenceCoordinator(private val context: Context) {
                                     }
 
                                     is InferenceEvent.ParamsAcknowledged -> {
-                                        // ENG-05.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
+                                        // IMG-01.2.3: Hub told us asked≠provided — log for now; UI toast is follow-up
                                         android.util.Log.i(
                                             "InferenceCoordinator",
                                             "PARAMS_ACK reasons=${event.ack.reasons} msg=${event.ack.message} model=${event.ack.providedModelId}",
@@ -377,7 +377,7 @@ class InferenceCoordinator(private val context: Context) {
                                     }
 
                                     is InferenceEvent.DiffusionStep -> {
-                                        // ENG-05.2.1: typed step progress replaces the label in place.
+                                        // IMG-01.2.1: typed step progress replaces the label in place.
                                         markHubGenerating()
                                         if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                             imageGenProgressLabel = GeneratedImageFiles.progressLabel(event.progress)
@@ -386,7 +386,7 @@ class InferenceCoordinator(private val context: Context) {
                                     }
 
                                     is InferenceEvent.PreviewFrame -> {
-                                        // ENG-05.2.1: raw JPEG bytes -> per-step cache file -> file:// markdown.
+                                        // IMG-01.2.1: raw JPEG bytes -> per-step cache file -> file:// markdown.
                                         markHubGenerating()
                                         if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                             val turnId = request.requestId
@@ -401,7 +401,7 @@ class InferenceCoordinator(private val context: Context) {
                                     }
 
                                     is InferenceEvent.ImageReady -> {
-                                        // ENG-05.2: final image file (copied from the Hub fd) replaces progress/preview.
+                                        // IMG-01.2: final image file (copied from the Hub fd) replaces progress/preview.
                                         val image = event.image
                                         val turnId = request.requestId
                                         val saved = withContext(Dispatchers.IO) {
@@ -849,7 +849,7 @@ class InferenceCoordinator(private val context: Context) {
         }
         val text = StringBuilder()
         var failed: String? = null
-        // SPOKE-07.12.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
+        // VIS-07.12.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
         val idleTimeoutMs = SpokeTurnWatch.describeIdleTimeoutMs()
         client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
             when (event) {

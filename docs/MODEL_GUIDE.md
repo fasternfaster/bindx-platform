@@ -90,7 +90,7 @@ BindX automatically detects and indexes `.gguf`, `.litertlm`, and whisper.cpp GG
 
 ---
 
-## 4. Sherpa-ONNX Streaming STT Pack Layout (`AST-01.5`, `ENG-03.4`)
+## 4. Sherpa-ONNX Streaming STT Pack Layout (`AST-01.5`, `STT-02.4`)
 
 Sherpa Zipformer / transducer models are **multi-file packs**. BindX indexes **one Models-tab row per pack folder**, not one row per `.onnx` component.
 

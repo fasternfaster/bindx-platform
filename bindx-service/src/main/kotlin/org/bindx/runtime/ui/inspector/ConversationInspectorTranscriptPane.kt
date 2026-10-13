@@ -47,7 +47,7 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import java.util.Locale
 
 /**
- * Level 3 — Transcript drill (Sprint 9 Task 3 / SPOKE-03.1.2).
+ * Level 3 — Transcript drill (Sprint 9 Task 3 / INSP-01.1.2).
  * Fixed header + LazyColumn turns only + fixed turn-metrics dock.
  * Filters (incl. Fmt/Raw) live in a compact drawer — no horizontal chips.
  */

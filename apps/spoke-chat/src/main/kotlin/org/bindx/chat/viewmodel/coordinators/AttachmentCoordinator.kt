@@ -236,7 +236,7 @@ class AttachmentCoordinator(
     }
 
     
-    /** Persist a dictation clip and stage it as a pending audio attachment (SPOKE-07.14). */
+    /** Persist a dictation clip and stage it as a pending audio attachment (STT-03.14). */
     fun attachDictationWav(wavBytes: ByteArray, displayName: String? = null): AttachmentItem? {
         if (wavBytes.size <= 44) return null
         if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {

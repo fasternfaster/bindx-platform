@@ -164,7 +164,7 @@ class HardwareAssetMatrixTest {
 
     @Test
     fun testTextToImageIsNpuOnlyNeverCpu() {
-        // ENG-05.2.2.1: SD 1.5 after cache clear / before first run (no activeBackend, no QNN state).
+        // IMG-01.2.2.1: SD 1.5 after cache clear / before first run (no activeBackend, no QNN state).
         val socs = listOf("SM8750", "SM8650", "TENSOR_G4")
         val modalities = listOf("TEXT_TO_IMAGE", "text_to_image", "IMAGE_GENERATION", "IMAGE_DIFFUSION")
         for (soc in socs) {
