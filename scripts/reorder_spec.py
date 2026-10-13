@@ -2,6 +2,15 @@
 """Reorder one SPEC_*.md file top-down by requirement ID, losing nothing.
 
 Usage: python scripts/reorder_spec.py SPEC_ENG.md
+       python scripts/reorder_spec.py SPEC_MAIN.md   (Master Requirement Registry)
+
+SPEC_MAIN.md is not reordered as a spec. Its Master Requirement Registry is
+rebuilt: one row per top-level requirement anchored in docs/spec, each ID a
+link to its exact anchor, rows grouped by the file that holds the anchor and
+in numeric order inside a group. Existing row text is kept word for word.
+A missing top-level ID gets a row from its TRACE summary; an anchored ID with
+no TRACE row is listed as legacy, pending retirement. realign_spec_ids.py's
+check_links_and_junction() enforces the registry from then on.
 
 Target shape of the file:
   # title, then the preamble (prose before the first section)
@@ -54,8 +63,10 @@ import realign_spec_ids as R  # noqa: E402
 import sync_trace_badges as S  # noqa: E402
 
 MOVE, REFS = 'MOVE', 'REFS'
+REGISTRY = 'REGISTRY'
 
 CONFIG = {
+    'SPEC_MAIN.md': REGISTRY,
     'SPEC_ENG.md': {
         'domain': 'ENG',
         # prose heading title (cleaned) -> owner ID, or (MOVE, file, after ID), or REFS
@@ -698,6 +709,8 @@ def main():
         return 2
     name = sys.argv[1]
     cfg = CONFIG[name]
+    if cfg == REGISTRY:
+        return rebuild_registry()
     target = os.path.join(R.SPEC_DIR, name)
     req_data = S.parse_trace()
     trace = set(req_data)
@@ -821,7 +834,10 @@ def main():
     for p in sorted(link_changes):
         print('  links:', os.path.relpath(p, R.REPOS_ROOT))
 
-    # ---------------- post-write checks
+    return post_write(files, baseline_broken, baseline_bundle, originals, problems)
+
+
+def post_write(files, baseline_broken, baseline_bundle, originals, problems):
     broken = R.broken_links(files)
     new_broken = broken - baseline_broken
     if new_broken:
@@ -855,6 +871,214 @@ def heading_titles_raw(lines):
         if m:
             out.append(m.group(2))
     return out
+
+
+# ------------------------------------------------------------------ registry
+
+REG_ROW_RE = re.compile(r'^\*\s+(?:\[`(' + ID + r')`\]\([^)]*\)|`(' + ID + r')`)(.*)$')
+GROUP_RE = re.compile(r'^### Domain: .*\(`([A-Z]+)`\)\s*$')
+# a group heading per spec file; SPEC_MAIN keeps one group per domain it anchors
+NEW_GROUPS = {
+    'SPEC_IMAGE.md': ('IMG', '### Domain: On-Device Image Generation (`IMG`)', 'TTS'),
+    'SPEC_VISION.md': ('VIS', '### Domain: Vision Understanding (`VIS`)', 'IMG'),
+    'SPEC_VOICE.md': ('VOICE', '### Domain: Full-Duplex Voice Session (`VOICE`)', 'VIS'),
+}
+LEGACY_NOTE = '**Legacy ID (no TRACE row), pending retirement.**'
+
+
+def registry_span(lines):
+    start = next(i for i, l in enumerate(lines) if l.startswith('## ') and 'Master Requirement Registry' in l)
+    end = next(i for i in range(start + 1, len(lines)) if lines[i].startswith('## '))
+    while end > start and (not lines[end - 1].strip() or lines[end - 1].strip() == '---'):
+        end -= 1
+    return start, end
+
+
+def top_level_homes():
+    """Top-level requirement ID -> spec file holding its anchor (SPEC_GAP excluded)."""
+    homes = {}
+    for path in spec_files():
+        if os.path.basename(path) == 'SPEC_GAP.md':
+            continue
+        for l in load(path)[0]:
+            m = ANCHOR_LINE_RE.match(l)
+            if m:
+                rid = id_of(m.group(1))
+                if '.' not in rid.rsplit('-', 1)[1]:
+                    homes[rid] = path
+    return homes
+
+
+def registry_problems():
+    """Every registry row links its ID to the exact anchor in the right file;
+    every top-level anchored ID has exactly one row."""
+    main = os.path.join(R.SPEC_DIR, 'SPEC_MAIN.md')
+    lines = load(main)[0]
+    start, end = registry_span(lines)
+    homes = top_level_homes()
+    problems, seen = [], collections.Counter()
+    for l in lines[start:end]:
+        if not l.startswith('*'):
+            continue
+        m = REG_ROW_RE.match(l)
+        if not m:
+            problems.append(f'registry row without a requirement ID: {l[:60]}')
+            continue
+        rid = m.group(1) or m.group(2)
+        seen[rid] += 1
+        if m.group(2):
+            problems.append(f'registry row {rid} is not a link')
+            continue
+        url = re.match(r'^\*\s+\[`[^`]+`\]\(([^)]*)\)', l).group(1)
+        home = homes.get(rid)
+        want = None if home is None else (
+            '#' + anchor_of(rid) if os.path.normcase(home) == os.path.normcase(main)
+            else os.path.basename(home) + '#' + anchor_of(rid))
+        if url != want:
+            problems.append(f'registry row {rid} links {url}, expected {want}')
+    for rid in homes:
+        if seen[rid] != 1:
+            problems.append(f'registry has {seen[rid]} rows for {rid}')
+    return problems
+
+
+def rebuild_registry():
+    files = R.scope_files()
+    req_data = S.parse_trace()
+    main = os.path.join(R.SPEC_DIR, 'SPEC_MAIN.md')
+    lines, nl, bom = load(main)
+    start, end = registry_span(lines)
+    homes = top_level_homes()
+    baseline_broken = R.broken_links(files)
+    baseline_bundle = R.bundle_unresolved()
+    before_problems = registry_problems()
+    print(f'baseline: {len(baseline_broken)} unresolved links, bundle {baseline_bundle}, '
+          f'{len(before_problems)} registry problems')
+
+    head, groups, order, rows = [], {}, [], {}
+    cur, pending = None, []
+    for l in lines[start + 1:end]:
+        g = GROUP_RE.match(l)
+        if g:
+            cur = g.group(1)
+            groups[cur] = l
+            order.append(cur)
+            continue
+        if cur is None:
+            head.append(l)
+            continue
+        if ANCHOR_LINE_RE.match(l):
+            pending.append(l)
+            continue
+        m = REG_ROW_RE.match(l)
+        if m:
+            rid = m.group(1) or m.group(2)
+            if rid in rows:
+                raise Fail(f'duplicate registry row {rid}')
+            rows[rid] = (pending, m.group(3))
+            pending = []
+        elif l.strip():
+            raise Fail(f'unexpected registry line: {l[:80]}')
+    if pending:
+        raise Fail('anchor line not followed by a registry row')
+    for rid in rows:
+        if rid not in homes:
+            raise Fail(f'registry row {rid} has no anchor in docs/spec')
+
+    file_domain = {}
+    for path in spec_files():
+        base = os.path.basename(path)
+        if base in NEW_GROUPS:
+            file_domain[base] = NEW_GROUPS[base][0]
+        elif base not in ('SPEC_MAIN.md', 'SPEC_GAP.md'):
+            file_domain[base] = R.PREFIX_FOR_FILE.get(base)
+    for base, (dom, heading, after) in NEW_GROUPS.items():
+        if dom not in groups:
+            groups[dom] = heading
+            order.insert(order.index(after) + 1, dom)
+
+    def group_of(rid):
+        base = os.path.basename(homes[rid])
+        return rid.split('-')[0] if base == 'SPEC_MAIN.md' else file_domain[base]
+
+    added, legacy = [], []
+    for rid in homes:
+        if rid in rows:
+            continue
+        info = req_data.get(rid)
+        if info:
+            text = clean_title(CITE_RE.sub('', info['summary']).strip())
+            rows[rid] = ([], ' ' + S.make_badge(rid, info, '../TRACE.md') + ': ' + text + '.')
+            added.append(rid)
+        else:
+            title = legacy_title(homes[rid], rid)
+            rows[rid] = ([], f': {LEGACY_NOTE} {title}.')
+            legacy.append(rid)
+
+    by_group = collections.defaultdict(list)
+    for rid in rows:
+        g = group_of(rid)
+        if g not in groups:
+            raise Fail(f'no registry group for {rid} ({os.path.basename(homes[rid])})')
+        by_group[g].append(rid)
+
+    out = [lines[start]] + head
+    while out and not out[-1].strip():
+        out.pop()
+    for g in order:
+        ids = sorted(by_group.get(g, []), key=lambda r: (r.split('-')[0] != g, key(r)))
+        if not ids:
+            raise Fail(f'registry group {g} would be empty')
+        out += ['', groups[g]]
+        for rid in ids:
+            anchors, rest = rows[rid]
+            home = homes[rid]
+            url = ('#' + anchor_of(rid) if os.path.normcase(home) == os.path.normcase(main)
+                   else os.path.basename(home) + '#' + anchor_of(rid))
+            out += anchors + [f'*   [`{rid}`]({url}){rest}']
+    new_lines = lines[:start] + out + lines[end:]
+
+    # verification before writing
+    problems = []
+    def bodies(ls):
+        c = collections.Counter()
+        for l in ls:
+            m = REG_ROW_RE.match(l)
+            if m:
+                c[(m.group(1) or m.group(2)) + m.group(3)] += 1
+            elif l.strip() and not GROUP_RE.match(l):
+                c[l] += 1
+        return c
+    old_b, new_b = bodies(lines), bodies(new_lines)
+    gained = new_b - old_b
+    expected = collections.Counter(rid + rows[rid][1] for rid in added + legacy)
+    if old_b - new_b or gained != expected:
+        problems.append(f'registry content changed: lost {dict(old_b - new_b)} extra {dict(gained - expected)}')
+    if lines[:start] != new_lines[:start] or lines[end:] != new_lines[len(new_lines) - (len(lines) - end):]:
+        problems.append('lines outside the registry changed')
+    if problems:
+        for p in problems:
+            print('FAIL', p)
+        return 1
+    originals = {main: R.read(main)[0]}
+    R.write_in_place(main, dump(new_lines, nl, bom))
+    after = registry_problems()
+    if after:
+        problems += [f'registry: {p}' for p in after]
+    rows_total = len(rows)
+    print(f'registry rebuilt: {rows_total} rows, all linked; added {len(added)} from TRACE {added}, '
+          f'{len(legacy)} legacy {legacy}')
+    return post_write(files, baseline_broken, baseline_bundle, originals, problems)
+
+
+def legacy_title(path, rid):
+    lines = load(path)[0]
+    k = next(i for i, l in enumerate(lines) if l.strip() == f'###### {anchor_of(rid)}')
+    for l in reversed(lines[:k]):
+        m = HEAD_RE.match(l)
+        if m and not ANCHOR_LINE_RE.match(l):
+            return clean_title(m.group(2))
+    raise Fail(f'{rid}: no heading above its anchor')
 
 
 if __name__ == '__main__':

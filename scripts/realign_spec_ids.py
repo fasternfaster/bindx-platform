@@ -250,6 +250,9 @@ def check_links_and_junction():
             a, b = os.path.join(PLAN, rel), os.path.join(PLATFORM, rel)
             if os.path.exists(a) and os.path.exists(b) and file_id(a) != file_id(b):
                 problems.append(f'hard link broken: {rel}')
+    # SPEC_MAIN Master Requirement Registry: every row a link to its exact anchor
+    from reorder_spec import registry_problems
+    problems += registry_problems()
     junction = os.path.join(PLATFORM, 'docs', 'sprints')
     if os.path.isdir(junction) and os.path.realpath(junction) != os.path.realpath(os.path.join(PLAN, 'docs', 'sprints')):
         problems.append('docs/sprints junction does not point into bindx-plan')
