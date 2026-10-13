@@ -230,11 +230,12 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite (`A
 ###### req-eng-05-7-3
 *   **Phase 3 Checkpoints ([`ENG-05.7.3`](#req-eng-05-7-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-3)):** `torch.export` SD 1.5 / SD-Turbo (IMG-21) and mobile DiT architectures (IMG-22).
 ###### req-eng-05-3
-*   **Conditioning & Image-to-Image ([`ENG-05.3`](#req-eng-05-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3), `ENG-05.7.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4)):**
+*   **Conditioning & Image-to-Image ([`ENG-05.3`](#req-eng-05-3) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3), [`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3-1)):**
 ###### req-eng-05-7-4
 *   **LoRA Loading ([`ENG-05.7.4`](#req-eng-05-7-4) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4) / IMG-05):** Dynamic LoRA adapter merging on loaded SD graphs.
 *   **Image-to-Image (`ENG-05.3` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3) / IMG-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
-*   **Inpainting (`ENG-05.7.4` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-7-4) / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
+###### req-eng-05-3-1
+*   **Inpainting ([`ENG-05.3.1`](#req-eng-05-3-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-3-1) / IMG-08):** Inpaint execution requiring mask contract over Lane 3.
 
 ---
 
