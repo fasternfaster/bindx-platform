@@ -1,0 +1,134 @@
+batch,kind,old_id,new_id,target_file,note
+pilot,rename,ENG-07.4,TTS-04,SPEC_TTS.md,"pilot; standalone top-level, no code refs"
+roadmap,roadmap,IMG-01,IRM-01,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-02,IRM-02,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-03,IRM-03,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-04,IRM-04,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-05,IRM-05,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-06,IRM-06,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-07,IRM-07,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-08,IRM-08,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-09,IRM-09,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-10,IRM-10,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-11,IRM-11,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-12,IRM-12,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-13,IRM-13,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-14,IRM-14,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-15,IRM-15,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-16,IRM-16,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-17,IRM-17,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-18,IRM-18,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-19,IRM-19,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-20,IRM-20,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-21,IRM-21,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+roadmap,roadmap,IMG-22,IRM-22,IMAGE_ROADMAP.md,roadmap code; frees IMG- for SPEC_IMAGE
+tts,rename,ENG-06,TTS-03,SPEC_TTS.md,
+tts,rename,ENG-06.1,TTS-03.1,SPEC_TTS.md,
+tts,rename,ENG-06.2,TTS-03.2,SPEC_TTS.md,
+tts,rename,ENG-06.3,INSP-03,SPEC_INSPECTOR.md,split parent: inspector child
+tts,rename,ENG-06.4,TTS-03.4,SPEC_TTS.md,
+tts,rename,ENG-06.5,TTS-03.5,SPEC_TTS.md,
+tts,rename,ENG-06.6,TTS-03.6,SPEC_TTS.md,
+tts,rename,ENG-06.7,TTS-03.7,SPEC_TTS.md,
+stt,rename,ENG-03,STT-02,SPEC_STT.md,
+stt,rename,ENG-03.1,STT-02.1,SPEC_STT.md,
+stt,rename,ENG-03.2,STT-02.2,SPEC_STT.md,
+stt,rename,ENG-03.3,STT-02.3,SPEC_STT.md,
+stt,rename,ENG-03.4,STT-02.4,SPEC_STT.md,
+stt,new_parent,,STT-03,SPEC_STT.md,new parent for moved SPOKE-07 STT children
+stt,rename,SPOKE-07.14,STT-03.14,SPEC_STT.md,split parent SPOKE-07
+stt,rename,SPOKE-07.14.1,STT-03.14.1,SPEC_STT.md,split parent SPOKE-07
+stt,rename,SPOKE-07.15,STT-03.15,SPEC_STT.md,split parent SPOKE-07
+vis,rename,ENG-12,VIS-06,SPEC_VISION.md,
+vis,rename,ENG-12.1,VIS-06.1,SPEC_VISION.md,
+vis,rename,ENG-12.2,VIS-06.2,SPEC_VISION.md,
+vis,rename,ENG-12.3,VIS-06.3,SPEC_VISION.md,
+vis,rename,ENG-12.4,VIS-06.4,SPEC_VISION.md,
+vis,new_parent,,VIS-07,SPEC_VISION.md,new parent for moved SPOKE-07 vision children
+vis,rename,SPOKE-07.1,VIS-07.1,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.1.1,VIS-07.1.1,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.1.2,VIS-07.1.2,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.2,VIS-07.2,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.12,VIS-07.12,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.12.1,VIS-07.12.1,SPEC_VISION.md,split parent SPOKE-07
+vis,rename,SPOKE-07.13,VIS-07.13,SPEC_VISION.md,split parent SPOKE-07
+insp,rename,SPOKE-03,INSP-01,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.1,INSP-01.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.1.1,INSP-01.1.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.1.2,INSP-01.1.2,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2,INSP-01.2,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.1,INSP-01.2.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.2,INSP-01.2.2,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.3,INSP-01.2.3,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.4,INSP-01.2.4,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.5,INSP-01.2.5,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.2.6,INSP-01.2.6,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.3,INSP-01.3,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.3.1,INSP-01.3.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.3.2,INSP-01.3.2,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.4,INSP-01.4,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.4.1,INSP-01.4.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.5,INSP-01.5,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.6,INSP-01.6,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.7,SPOKE-10,SPEC_SPOKE.md,split parent: stays a spoke requirement
+insp,rename,SPOKE-03.8,INSP-01.8,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-03.9,INSP-01.9,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-08,INSP-02,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-08.1,INSP-02.1,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-08.2,INSP-02.2,SPEC_INSPECTOR.md,
+insp,rename,SPOKE-08.2.1,INSP-02.2.1,SPEC_INSPECTOR.md,
+img,rename,ENG-05,IMG-01,SPEC_IMAGE.md,
+img,rename,ENG-05.1,IMG-01.1,SPEC_IMAGE.md,
+img,rename,ENG-05.1.1,IMG-01.1.1,SPEC_IMAGE.md,
+img,rename,ENG-05.2,IMG-01.2,SPEC_IMAGE.md,
+img,rename,ENG-05.2.1,IMG-01.2.1,SPEC_IMAGE.md,
+img,rename,ENG-05.2.2,IMG-01.2.2,SPEC_IMAGE.md,
+img,rename,ENG-05.2.2.1,IMG-01.2.2.1,SPEC_IMAGE.md,
+img,rename,ENG-05.2.3,IMG-01.2.3,SPEC_IMAGE.md,
+img,rename,ENG-05.2.4,IMG-01.2.4,SPEC_IMAGE.md,
+img,rename,ENG-05.3,IMG-01.3,SPEC_IMAGE.md,
+img,rename,ENG-05.3.1,IMG-01.3.1,SPEC_IMAGE.md,
+img,rename,ENG-05.4,IMG-01.4,SPEC_IMAGE.md,
+img,rename,ENG-05.4.1,IMG-01.4.1,SPEC_IMAGE.md,
+img,rename,ENG-05.4.2,IMG-01.4.2,SPEC_IMAGE.md,
+img,rename,ENG-05.4.3,IMG-01.4.3,SPEC_IMAGE.md,
+img,rename,ENG-05.5,IMG-01.5,SPEC_IMAGE.md,
+img,rename,ENG-05.6,IMG-01.6,SPEC_IMAGE.md,
+img,rename,ENG-05.7,IMG-01.7,SPEC_IMAGE.md,
+img,rename,ENG-05.7.1,IMG-01.7.1,SPEC_IMAGE.md,
+img,rename,ENG-05.7.2,IMG-01.7.2,SPEC_IMAGE.md,
+img,rename,ENG-05.7.3,IMG-01.7.3,SPEC_IMAGE.md,
+img,rename,ENG-05.7.4,IMG-01.7.4,SPEC_IMAGE.md,
+img,rename,ENG-05.7.5,IMG-01.7.5,SPEC_IMAGE.md,
+img,rename,ENG-05.7.6,IMG-01.7.6,SPEC_IMAGE.md,
+img,rename,ENG-05.7.7,IMG-01.7.7,SPEC_IMAGE.md,
+img,rename,ENG-05.7.8,IMG-01.7.8,SPEC_IMAGE.md,
+img,rename,ENG-05.7.9,IMG-01.7.9,SPEC_IMAGE.md,
+img,new_parent,,IMG-02,SPEC_IMAGE.md,new parent for moved SPOKE-07 image children
+img,rename,SPOKE-07.3,IMG-02.3,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.4,IMG-02.4,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.5,IMG-02.5,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.6,IMG-02.6,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.7,IMG-02.7,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.8,IMG-02.8,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.9,IMG-02.9,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.10,IMG-02.10,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+img,rename,SPOKE-07.11,IMG-02.11,SPEC_IMAGE.md,split parent SPOKE-07; sub-numbers kept
+move,move,ENG-07.1,ENG-07.1,SPEC_ENG.md,anchor moves; ID unchanged
+move,move,ENG-07.2,ENG-07.2,SPEC_ENG.md,anchor moves; ID unchanged
+move,move,ENG-07.2.1,ENG-07.2.1,SPEC_ENG.md,anchor moves; ID unchanged
+move,move,ENG-02.1,ENG-02.1,SPEC_ENG.md,anchor moves; ID unchanged
+move,move,ENG-02.1.4,ENG-02.1.4,SPEC_ENG.md,anchor moves; ID unchanged
+move,move,AST-02.2.1,AST-02.2.1,SPEC_AST.md,anchor moves; ID unchanged
+move,move,AST-02.2.3,AST-02.2.3,SPEC_AST.md,anchor moves; ID unchanged
+move,move,IPC-03,IPC-03,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-03.1,IPC-03.1,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-03.2,IPC-03.2,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-03.3,IPC-03.3,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-04,IPC-04,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-04.1,IPC-04.1,SPEC_IPC.md,anchor moves; ID unchanged
+move,move,IPC-04.2,IPC-04.2,SPEC_IPC.md,anchor moves; ID unchanged
+move,add_anchor,ENG-10,ENG-10,SPEC_ENG.md,add missing anchor
+move,dedupe_anchor,AST-01.5,AST-01.5,SPEC_AST.md,drop duplicate anchor in SPEC_STT section 3
+keep,keep,INFRA-04,INFRA-04,,TRACE-only; unchanged
+keep,keep,INFRA-10,INFRA-10,,TRACE-only; unchanged
