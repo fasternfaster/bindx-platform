@@ -12,6 +12,7 @@ import org.bindx.runtime.engine.EpContextInpaintPipeline
 import org.bindx.runtime.engine.EpContextModel
 import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.PiperTtsEngine
+import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.storage.SafModelLoader
@@ -40,6 +41,7 @@ internal class WorkerDiagnostics(
                 "EPCONTEXT_CHECK" -> epContextCheck(bundle)
                 "INPAINT_INPUTS_CHECK" -> inpaintInputsCheck(bundle)
                 "INPAINT_E2E_CHECK" -> inpaintE2eCheck(bundle)
+                "RAW_DECODE_CHECK" -> rawDecodeCheck(bundle)
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
@@ -343,12 +345,27 @@ internal class WorkerDiagnostics(
         return JSONObject().put("ok", true).put("timings", JSONObject(r.timingsMs as Map<*, *>)).toString()
     }
 
-    private fun readPixels512(path: String): IntArray {
-        val src = android.graphics.BitmapFactory.decodeFile(path) ?: throw IllegalArgumentException("cannot decode $path")
-        val bmp = android.graphics.Bitmap.createScaledBitmap(src, InpaintConditioning.SIZE, InpaintConditioning.SIZE, true)
-        val px = IntArray(InpaintConditioning.SIZE * InpaintConditioning.SIZE)
-        bmp.getPixels(px, 0, InpaintConditioning.SIZE, 0, 0, InpaintConditioning.SIZE, InpaintConditioning.SIZE)
-        return px
+    private fun readPixels512(path: String): IntArray =
+        RawImageDecoder.resize(RawImageDecoder.decodeFile(path), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
+
+    /**
+     * Decodes `image` with [RawImageDecoder] and with BitmapFactory defaults; writes both as RGB
+     * bytes (raw_decode.rgb, default_decode.rgb) to the app files dir for comparison with PIL.
+     */
+    private fun rawDecodeCheck(args: Bundle): String {
+        val path = args.getString("image") ?: return errorJson("missing image")
+        val raw = RawImageDecoder.decodeFile(path)
+        val def = android.graphics.BitmapFactory.decodeFile(path) ?: return errorJson("cannot decode $path")
+        val defPx = IntArray(def.width * def.height).also { def.getPixels(it, 0, def.width, 0, 0, def.width, def.height) }
+        fun rgb(px: IntArray) = ByteArray(px.size * 3).also { b ->
+            for (i in px.indices) { b[3 * i] = (px[i] shr 16).toByte(); b[3 * i + 1] = (px[i] shr 8).toByte(); b[3 * i + 2] = px[i].toByte() }
+        }
+        val dir = context.getExternalFilesDir(null)
+        File(dir, "raw_decode.rgb").writeBytes(rgb(raw.argb))
+        File(dir, "default_decode.rgb").writeBytes(rgb(defPx))
+        val diff = raw.argb.indices.count { (raw.argb[it] and 0xFFFFFF) != (defPx[it] and 0xFFFFFF) }
+        Log.i(tag, "TEST_RAW_DECODE ${raw.width}x${raw.height} colorSpace=${def.colorSpace} pixelsDifferFromDefault=$diff")
+        return JSONObject().put("ok", true).put("width", raw.width).put("height", raw.height).put("differFromDefault", diff).toString()
     }
 
     private fun writeF32(file: File, data: FloatArray) {

@@ -51,16 +51,22 @@ internal object TestControlInferenceProbe {
         val seedExtra = intent.getLongExtra("seed", -1L)
         val hasNegPrompt = intent.hasExtra("negativePrompt")
         val negPromptExtra = intent.getStringExtra("negativePrompt")
+        // Image source / mask PNG paths (Lane 3, FORMAT_PNG), `uncrop` border px (border mask), `strength`.
+        val imagePathExtra = intent.getStringExtra("image")
+        val maskPathExtra = intent.getStringExtra("mask")
+        val uncropExtra = intent.getStringExtra("uncrop")?.toIntOrNull() ?: 0
+        val strengthExtra = intent.getStringExtra("strength")?.toFloatOrNull() ?: 0f
         // ENG-05.2.3: put extras on ImageGenerationParams (do not mutate Hub prefs from test harness)
         val imageParamsExtra = if (
             modality == Modality.TEXT_TO_IMAGE &&
-            (stepsExtra > 0 || cfgExtra > 0f || hasSeed || hasNegPrompt || seedExtra == -1L)
+            (stepsExtra > 0 || cfgExtra > 0f || hasSeed || hasNegPrompt || seedExtra == -1L || strengthExtra > 0f)
         ) {
             ImageGenerationParams(
                 steps = stepsExtra,
                 cfgScale = cfgExtra,
                 seed = seedExtra,
                 negativePrompt = negPromptExtra,
+                strength = strengthExtra,
             )
         } else {
             null
@@ -130,6 +136,18 @@ internal object TestControlInferenceProbe {
                     val rgba = TestControlIpcHarness.rgba(8, 8)
                     request = FrameMemoryHelper.attach(request, rgba, 8, 8)
                     Log.i(TAG, "TEST_ENG_12_3_REQUEST 8x8")
+                }
+                if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
+                    val png = java.io.File(imagePathExtra).readBytes()
+                    val size = 512
+                    request = FrameMemoryHelper.attachCompressed(request, png, size, size, FrameMemoryHelper.FORMAT_PNG)
+                    if (maskPathExtra != null) {
+                        request = FrameMemoryHelper.attachMaskCompressed(request, java.io.File(maskPathExtra).readBytes(), size, size)
+                    } else if (uncropExtra > 0) {
+                        val b = uncropExtra
+                        request = FrameMemoryHelper.attachMask(request, FrameMemoryHelper.borderMask(size, size, b, b, b, b), size, size)
+                    }
+                    Log.i(TAG, "TEST_IMAGE_EDIT_REQUEST image=$imagePathExtra mask=$maskPathExtra uncrop=$uncropExtra strength=$strengthExtra")
                 }
                 val callback = object : org.bindx.core.IInferenceCallback.Stub() {
                     override fun onRoutingDecided(route: String?) {

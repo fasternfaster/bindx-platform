@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.GeneratedImage
 import org.bindx.core.ImageGenerationParams
 import org.bindx.core.InferenceRequest
@@ -21,6 +22,9 @@ import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.engine.DiffusionProgressListener
+import org.bindx.runtime.engine.EpContextInpaintPipeline
+import org.bindx.runtime.engine.InpaintConditioning
+import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
@@ -88,7 +92,43 @@ internal class WorkerImageTurn(
             var imageLoadDurationMs = 0L
             var imageTtftMs = -1L
             var sawOutput = false
-            val bitmap = if (isQnn) {
+            val inpaintDir = File(resolvedPath).takeIf { dir ->
+                dir.isDirectory && File(dir, "kind.txt").let { it.isFile && it.readText().trim() == "inpaint" }
+            }
+            val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
+            val bitmap = if (inpaintDir != null) {
+                val source = request.frameMemory?.let { readFrame512(it) }
+                if (source == null) {
+                    fail(writer, events, BindXError.ERROR_NOT_FOUND, "${spec.displayName} needs a source image on frameMemory.")
+                    writer = null
+                    return
+                }
+                val mask = request.maskMemory?.let { readFrame512(it) }
+                lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
+                val pipeline = EpContextInpaintPipeline(inpaintDir)
+                val onStep = { done: Int, total: Int ->
+                    if (!sawOutput) {
+                        sawOutput = true
+                        imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
+                        lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
+                    }
+                    events.onDiffusionProgress(
+                        DiffusionProgress(
+                            step = done,
+                            totalSteps = total,
+                            percent = ((done * 100) / total.coerceAtLeast(1)).coerceIn(0, 100),
+                            elapsedMillis = (System.currentTimeMillis() - started).coerceAtLeast(0L),
+                        ),
+                    )
+                }
+                val result = if (mask != null) {
+                    pipeline.generate(request.prompt, negativePrompt, source, mask, steps, cfgScale, seed, strength, onStep)
+                } else {
+                    pipeline.imageToImage(request.prompt, negativePrompt, source, strength, steps, cfgScale, seed, onStep)
+                }
+                Log.i(tag, "INPAINT_TURN mask=${mask != null} strength=$strength timings=${result.timingsMs}")
+                Bitmap.createBitmap(result.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
+            } else if (isQnn) {
                 val modelDir = if (File(resolvedPath).isDirectory) {
                     resolvedPath
                 } else {
@@ -286,6 +326,7 @@ internal class WorkerImageTurn(
                         negativePrompt = negativePrompt.ifBlank { null },
                         inspectAllSteps = inspectAllSteps,
                         seedRandom = wasRandomSeed,
+                        strength = if (inpaintDir != null && request.frameMemory != null) strength else 0f,
                     ),
                 ),
             )
@@ -348,6 +389,12 @@ internal class WorkerImageTurn(
         const val PREVIEW_EDGE = 512
         const val PREVIEW_JPEG_QUALITY = 55
     }
+
+    /** Maps a Lane 3 region, decodes it with the stored pixel values, and resizes to 512x512. */
+    private fun readFrame512(memory: android.os.SharedMemory): IntArray =
+        FrameMemoryHelper.map(memory).use { frame ->
+            RawImageDecoder.resize(RawImageDecoder.decode(frame), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
+        }
 
     private fun openModel(uriString: String): Pair<String?, ParcelFileDescriptor?> {
         val uri = Uri.parse(uriString)

@@ -30,10 +30,11 @@ class EpContextInpaintPipeline(private val dir: File) {
         steps: Int = 28,
         guidance: Float = 7.5f,
         seed: Long = 42L,
+        onStep: ((step: Int, total: Int) -> Unit)? = null,
     ): Result = generate(
         prompt, negativePrompt, imageArgb,
         IntArray(InpaintConditioning.SIZE * InpaintConditioning.SIZE) { -1 },
-        steps, guidance, seed, strength,
+        steps, guidance, seed, strength, onStep,
     )
 
     fun generate(
@@ -45,6 +46,7 @@ class EpContextInpaintPipeline(private val dir: File) {
         guidance: Float = 7.5f,
         seed: Long = 42L,
         strength: Float = 1f,
+        onStep: ((step: Int, total: Int) -> Unit)? = null,
     ): Result {
         val timings = linkedMapOf<String, Long>()
         fun <T> timed(name: String, block: () -> T): T {
@@ -76,7 +78,8 @@ class EpContextInpaintPipeline(private val dir: File) {
         timed("unet") {
             EpContextModel.open(File(dir, "unet"), EpContextModel.SD15_INPAINT_UNET_512).use { unet ->
                 val out = unet.outputs.keys.single()
-                for (t in scheduler.activeTimesteps) {
+                val active = scheduler.activeTimesteps
+                for ((k, t) in active.withIndex()) {
                     val sample = InpaintConditioning.unetSample(latents, enc.latentMask, enc.maskedImageLatent)
                     val ts = floatArrayOf(t.toFloat())
                     val epsC = unet.run(mapOf("sample" to sample, "timestep" to ts, "encoder_hidden_states" to cond)).getValue(out)
@@ -85,6 +88,7 @@ class EpContextInpaintPipeline(private val dir: File) {
                         FloatArray(epsC.size) { epsU[it] + guidance * (epsC[it] - epsU[it]) }
                     }
                     latents = scheduler.step(eps, latents)
+                    onStep?.invoke(k + 1, active.size)
                 }
             }
         }

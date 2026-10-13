@@ -55,6 +55,7 @@ internal class ImageInferencePath(
         selectionError: String? = null,
     ) {
         if (selectedModel == null) {
+            closeImageFrames(request)
             closeQuietly(tokenWriteEnd)
             activeJobs.remove(request.requestId)
             val message = selectionError ?: "No text-to-image model found on device."
@@ -63,6 +64,7 @@ internal class ImageInferencePath(
             return
         }
         if (tokenWriteEnd == null) {
+            closeImageFrames(request)
             activeJobs.remove(request.requestId)
             callback.onError(BindXError.ERROR_INTERNAL, "Token pipe was not created for this turn.")
             return
@@ -121,6 +123,7 @@ internal class ImageInferencePath(
             seed = seed,
             negativePrompt = negativePrompt,
             inspectAllSteps = inspectAllSteps,
+            strength = askedImage?.strength ?: 0f,
         )
         InferenceAckSupport.emitInferenceAckIfNeeded(
             callback = callback,
@@ -317,7 +320,14 @@ internal class ImageInferencePath(
             supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
             supervisor?.close()
             closeWrite()
+            // The oneway call already handed the worker its own descriptors.
+            closeImageFrames(request)
         }
+    }
+
+    private fun closeImageFrames(request: InferenceRequest) {
+        closeQuietly(request.frameMemory)
+        closeQuietly(request.maskMemory)
     }
 
     /**
