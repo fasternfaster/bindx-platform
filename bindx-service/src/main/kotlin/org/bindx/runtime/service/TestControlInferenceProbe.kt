@@ -135,7 +135,7 @@ internal object TestControlInferenceProbe {
                 if (attachFrame && modality == Modality.TEXT_LLM) {
                     val rgba = TestControlIpcHarness.rgba(8, 8)
                     request = FrameMemoryHelper.attach(request, rgba, 8, 8)
-                    Log.i(TAG, "TEST_VIS_06_3_REQUEST 8x8")
+                    Log.i(TAG, "TEST_VIS_01_4_REQUEST 8x8")
                 }
                 if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
                     val png = java.io.File(imagePathExtra).readBytes()

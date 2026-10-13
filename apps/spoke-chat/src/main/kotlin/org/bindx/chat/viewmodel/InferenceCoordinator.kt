@@ -849,7 +849,7 @@ class InferenceCoordinator(private val context: Context) {
         }
         val text = StringBuilder()
         var failed: String? = null
-        // VIS-07.12.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
+        // VIS-03.1 / SPOKE-01.8: 35s silence window. The 120s ceiling is not an abort while the worker is alive.
         val idleTimeoutMs = SpokeTurnWatch.describeIdleTimeoutMs()
         client.streamEvents(request).timeoutAfterIdle(idleTimeoutMs).collect { event ->
             when (event) {

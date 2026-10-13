@@ -350,12 +350,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_isMmprojResidentNative(
 static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width, jint height) {
     mtmd::bitmap_ptr empty(nullptr);
     if (width <= 0 || height <= 0 || width > 3840 || height > 2160) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL size %dx%d", (int)width, (int)height);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL size %dx%d", (int)width, (int)height);
         return empty;
     }
     void* address = env->GetDirectBufferAddress(jframe);
     if (address == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL frame is not a direct buffer");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL frame is not a direct buffer");
         return empty;
     }
     jclass bufferClass = env->FindClass("java/nio/Buffer");
@@ -378,7 +378,7 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
         return empty;
     }
     if (position < 0 || limit < position) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL truncated frame");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL truncated frame");
         return empty;
     }
     const size_t len = (size_t)(limit - position);
@@ -394,17 +394,17 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
             mtmd_helper_init_opt_default()
         );
         if (wrapper.bitmap == nullptr) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL jpeg decode");
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL jpeg decode");
             return empty;
         }
-        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_06_3_INGEST_JPEG %zu bytes", len);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_01_4_INGEST_JPEG %zu bytes", len);
         return mtmd::bitmap_ptr(wrapper.bitmap);
     }
 
     const size_t pixels = (size_t)width * (size_t)height;
     const size_t need = pixels * 4;
     if (len < need) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL truncated frame");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL truncated frame");
         return empty;
     }
     const unsigned char* rgba = data;
@@ -416,17 +416,17 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
     }
     mtmd_bitmap* raw = mtmd_bitmap_init((uint32_t)width, (uint32_t)height, rgb.data());
     if (raw == nullptr) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL bitmap init");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL bitmap init");
         return empty;
     }
-    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_06_3_INGEST %dx%d", (int)width, (int)height);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_01_4_INGEST %dx%d", (int)width, (int)height);
     return mtmd::bitmap_ptr(raw);
 }
 
 static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap, int* n_tokens_out) {
     const char* marker_c = mtmd_get_marker(g_active.mtmd);
     if (marker_c == nullptr || marker_c[0] == '\0') {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL empty media marker");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
         return false;
     }
     const std::string marker(marker_c);
@@ -435,13 +435,13 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
         count++;
     }
     if (count != 1) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL marker count %zu", count);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL marker count %zu", count);
         return false;
     }
 
     mtmd::input_chunks_ptr chunks(mtmd_input_chunks_init());
     if (!chunks) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL chunks init");
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL chunks init");
         return false;
     }
     mtmd_input_text text;
@@ -452,7 +452,7 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
     const mtmd_bitmap* views[1] = { bitmap };
     int32_t tres = mtmd_tokenize(g_active.mtmd, chunks.get(), &text, views, 1);
     if (tres != 0) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL tokenize %d", (int)tres);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL tokenize %d", (int)tres);
         return false;
     }
 
@@ -476,10 +476,10 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
     );
     int n_tokens = (int)mtmd_helper_get_n_tokens(chunks.get());
     if (eres != 0 || n_tokens <= 0) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL eval %d tokens %d", (int)eres, n_tokens);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL eval %d tokens %d", (int)eres, n_tokens);
         return false;
     }
-    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_06_3_EVAL tokens=%d n_past=%d", n_tokens, (int)new_n_past);
+    __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_01_4_EVAL tokens=%d n_past=%d", n_tokens, (int)new_n_past);
     *n_tokens_out = n_tokens;
     return true;
 }
@@ -564,14 +564,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     mtmd::bitmap_ptr frame_bitmap(nullptr);
     if (jframe != nullptr) {
         if (g_active.mtmd == nullptr || !mtmd_support_vision(g_active.mtmd)) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_NO_PROJECTOR");
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_NO_PROJECTOR");
             return JNI_FALSE;
         }
         frame_bitmap = bitmap_from_rgba(env, jframe, frame_width, frame_height);
         if (!frame_bitmap) return JNI_FALSE;
         const char* marker = mtmd_get_marker(g_active.mtmd);
         if (marker == nullptr || marker[0] == '\0') {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_06_3_FAIL empty media marker");
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
             return JNI_FALSE;
         }
         if (source.find(marker) == std::string::npos) {

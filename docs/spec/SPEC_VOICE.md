@@ -7,7 +7,7 @@
 > *   [`SPEC_SPOKE.md#13-ui-components--theme-styling-spoke-021spoke-0210`](SPEC_SPOKE.md#req-spoke-02-1) (Sinusoidal dynamic RMS waveform canvas: legacy [`SPOKE-02.8`](SPEC_SPOKE.md#req-spoke-02-8)).
 > *   [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#req-insp-01-4) (Hardware mic exclusivity rule: legacy [`INSP-01.6`](SPEC_INSPECTOR.md#req-insp-01-6)).
 > *   [`SPEC_SPOKE.md#42-client-preprocessing--diarization-spoke-061-spoke-062`](SPEC_SPOKE.md#req-spoke-06) (Edge silence suppression, speaker diarization: legacy [`SPOKE-06.1`](SPEC_SPOKE.md#req-spoke-06-1), [`SPOKE-06.2`](SPEC_SPOKE.md#req-spoke-06-2)).
-> *   [`SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711`](SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711) (Multimodal voice HUD overlay hooks: legacy [`VIS-07.1`](SPEC_VISION.md#req-vis-07-1)).
+> *   [`SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711`](SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711) (Multimodal voice HUD overlay hooks: legacy [`VIS-05`](SPEC_VISION.md#req-vis-05)).
 
 ## Architectural Mission & Duplex Voice Topology
 

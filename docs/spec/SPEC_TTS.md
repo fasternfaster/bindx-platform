@@ -304,9 +304,6 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 
 ### Neural Speech Synthesis (TTS) ([`TTS-03`](#req-tts-03))
 
-> [!NOTE]
-> All neural speech synthesis specifications, runtime architecture ([`TTS-03`](#req-tts-03)), text normalization, OOV phonetic safeguards ([`TTS-01`](#req-tts-01)), and pronunciation profiles ([`TTS-02`](#req-tts-02)) have been consolidated into the dedicated modality specification: [`SPEC_TTS.md`](SPEC_TTS.md).
-
 ---
 
 ## TTS-04 Mid-Generation Streaming TTS Memory Budget Policy

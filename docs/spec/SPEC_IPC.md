@@ -292,11 +292,50 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 ## IPC-03 Lane 3: Vision Frame Lane
 ###### req-ipc-03
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
-**Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Zero-copy SharedMemory bitmaps mapped read-only in worker.[cite: [10](../TRACE.md#cite-10)]
+**Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc), [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Zero-copy SharedMemory bitmaps mapped read-only in worker.[cite: [10](../TRACE.md#cite-10)] / Status from evidence: Lane 3 SharedMemory frames shipped (`IPC-03`, `VIS-01.4`).
 **Cites:** [cite: [2](../TRACE.md#cite-2), [10](../TRACE.md#cite-10)]
 **Summary:** Lane 3: SharedMemory Vision Frame Streaming
 Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
+
+### SharedMemory Zero-Copy Abstraction
+
+*Specified in [`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-1) §4.1 ([`IPC-03.1`](#req-ipc-03-1)).*
+
+### Omnimodal Frame Ingestion in InferenceRequest
+
+*Specified in [`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-2) §4.2 ([`IPC-03.2`](#req-ipc-03-2)).*
+
+### Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`)
+
+*Requirements: [`IPC-03.1`](#req-ipc-03-1) and [`IPC-03.3`](#req-ipc-03-3) ([`SPEC_IPC.md`](SPEC_IPC.md#req-ipc-03-3) §4.3). The wire layout detail stays here.*
+
+Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
+
+#### Single Frame Header Layout (`BXF1`)
+
+```
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Magic: "BXF1" (0x42584631)               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Width in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Height in Pixels (4B BE)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Row Stride Bytes (4B BE)                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Pixel Format (4B BE: 1=RGBA)              |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                      Raw RGBA Pixel Data ...                  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+```
+
+#### Ordered Multi-Frame Batch Layout (`BXF2`)
+
+*   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
+*   **Dynamic Buffer Sizing & Model Visual Budget ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. The `SharedMemory` region is allocated dynamically for the exact aggregate frame size (batch cap $\le 42\text{ MB}$ for 10 frames), replacing static 331.7 MB fixed allocations.
 
 ### IPC-03.1 SharedMemory Zero-Copy Abstraction
 ###### req-ipc-03-1
@@ -307,12 +346,12 @@ Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descr
 *   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
 *   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
 *   **Protection Boundary:** The client calls `setProtect(PROT_READ)` before passing the descriptor over AIDL.
-*   **Direct Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-06.3`](SPEC_VISION.md#req-vis-06-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+*   **Direct Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
 *Earlier SPEC_IPC wording (kept for review):*
 `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+):
 *   **Allocation:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper cap is $3840 \times 2160$ pixels.
-*   **Direct Tensor Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-06.3`](SPEC_VISION.md#req-vis-06-3)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
+*   **Direct Tensor Ingestion ([`ENG-15.2`](SPEC_ENG.md#req-eng-15-2), [`VIS-01.4`](SPEC_VISION.md#req-vis-01-4)):** `:inference_worker` maps the descriptor via `mapReadOnly()`, returning a direct `ByteBuffer`. The pixels are read directly into native vision tensors (`libmtmd`) without being copied to the Java heap and without being mapped in the daemon.
 
 ### IPC-03.2 Omnimodal Frame Ingestion in InferenceRequest
 ###### req-ipc-03-2
@@ -325,10 +364,10 @@ Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descr
 ###### req-ipc-03-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-07.1.1`; legacy patch ceilings for other towers), <= 42 MB dynamic ashmem, compressed JPEG frame transport. Verified in FrameMemoryHelperTest and RgbaFrameTest. Override 2026-10-06 removed universal 1024px for Gemma.
+**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MB dynamic ashmem, compressed JPEG frame transport. Verified in FrameMemoryHelperTest and RgbaFrameTest. Override 2026-10-06 removed universal 1024px for Gemma.
 **Summary:** Ordered Frame List Batching (`BXF2`)
 > [!NOTE]
-> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues ([`ENG-15.6`](SPEC_ENG.md#req-eng-15-6)) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](SPEC_VISION.md#req-vis-02).
+> All detailed specifications for the 20-byte single frame header (`BXF1`), ordered multi-frame batching (`BXF2`), client visual patch downsampling ceilings (max 1024px, $\le 42\text{ MB}$ ashmem), compressed JPEG/WebP streams (`BXF3`), and multi-turn overflow queues ([`ENG-15.6`](SPEC_ENG.md#req-eng-15-6)) have been consolidated into the dedicated specification: [`SPEC_VISION.md#3-lane-3-sharedmemory-frame-transport--wire-layouts-ipc-03-vis-02`](#req-ipc-03).
 
 ---
 

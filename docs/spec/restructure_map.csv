@@ -1,0 +1,15 @@
+step,kind,old_id,new_id,note
+vision-pilot,merge,VIS-06,VIS-01,duplicate title Multimodal Vision Projector Runtimes; VIS-01 survives
+vision-pilot,rename,VIS-06.1,VIS-01.2,
+vision-pilot,rename,VIS-06.2,VIS-01.3,
+vision-pilot,rename,VIS-06.3,VIS-01.4,
+vision-pilot,rename,VIS-06.4,VIS-01.5,
+vision-pilot,merge,VIS-07.1,VIS-05,duplicate title Client Media Ingestion Previews & Storage Invariants
+vision-pilot,rename,VIS-07.1.1,VIS-05.1,
+vision-pilot,rename,VIS-07.1.2,VIS-05.2,
+vision-pilot,rename,VIS-07.2,VIS-05.3,
+vision-pilot,merge,VIS-07.12,VIS-03,duplicate title Modality Pipeline Routing
+vision-pilot,rename,VIS-07.12.1,VIS-03.1,
+vision-pilot,merge,VIS-07.13,VIS-04,duplicate title Session Image Memory & KV-Cache Prefill
+vision-pilot,merge,VIS-07,VIS-05,parent Spoke Vision UX emptied by the folds above
+vision-pilot,merge,VIS-02,IPC-03,Lane 3 frame transport duplicates IPC-03

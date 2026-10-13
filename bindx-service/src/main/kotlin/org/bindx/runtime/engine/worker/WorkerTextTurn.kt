@@ -134,7 +134,7 @@ internal class WorkerTextTurn(
             if (frame != null) {
                 val canSee = activeLiteRt != null || (activeLlama != null && activeLlama.isMmprojResident())
                 if (!canSee) {
-                    Log.e(tag, "TEST_VIS_06_3_NO_PROJECTOR")
+                    Log.e(tag, "TEST_VIS_01_4_NO_PROJECTOR")
                     fail(
                         writer,
                         events,
@@ -143,7 +143,7 @@ internal class WorkerTextTurn(
                     )
                     return
                 }
-                Log.i(tag, "TEST_VIS_06_3_FRAME ${frame.width}x${frame.height}")
+                Log.i(tag, "TEST_VIS_01_4_FRAME ${frame.width}x${frame.height}")
             }
             if (spec.applyChatTemplate && activeLlama != null && activeLlama.getChatTemplate() == null) {
                 fail(

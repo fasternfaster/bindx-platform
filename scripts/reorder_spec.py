@@ -923,6 +923,12 @@ def main():
 
 
 def post_write(files, baseline_broken, baseline_bundle, originals, problems):
+    # TRACE is generated from SPEC: regenerate it for the new SPEC order
+    if G.TRACE not in originals:
+        originals[G.TRACE] = R.read(G.TRACE)[0]
+    if G.main_generate() != 0:
+        problems.append('TRACE could not be generated from SPEC')
+    R._CACHE.clear()
     broken = R.broken_links(files)
     new_broken = broken - baseline_broken
     if new_broken:

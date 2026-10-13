@@ -346,7 +346,7 @@ flowchart TD
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** AIDL session lifecycle primitives and mid-session model switch history cards.
 **Summary:** Session Lifecycle & Lineage
-*   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05), [`VIS-07.2`](SPEC_VISION.md#req-vis-07-2)):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
+*   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3)):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
 *   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
 
 ### Session Lifecycle, Diarization, Analytics & Crash Logging ([`SPOKE-05`](#req-spoke-05)..[`SPOKE-09`](#req-spoke-09))
@@ -368,10 +368,10 @@ flowchart TD
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 *   **Mid-Session Model Switch Context Card ([`SPOKE-05.2`](#req-spoke-05-2)):** Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
-#### Multimodal Voice HUD & Attachment Ingestion ([`VIS-07.1`](SPEC_VISION.md#req-vis-07-1), [`VIS-07.2`](SPEC_VISION.md#req-vis-07-2))
+#### Multimodal Voice HUD & Attachment Ingestion ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3))
 
-*   **Multimodal Voice Hooks ([`VIS-07.1`](SPEC_VISION.md#req-vis-07-1)):** Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are scaled client-side to the **active model's visual budget** (Gemma soft-token budgets per [`VIS-07.1.1`](SPEC_VISION.md#req-vis-07-1-1); other towers retain their native patch ceilings) before Lane 3 dispatch ($\le 42\text{ MB}$ for 10 frames). Detailed specifications are canonically defined in [`SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071`](SPEC_VISION.md#req-vis-07).
-*   **Attached Photo Thumbnails ([`VIS-07.2`](SPEC_VISION.md#req-vis-07-2)):** Displays inline thumbnail previews of attached photos in message bubbles while cached in app-private storage (`attachments/`). Manages pre-send draft composer preview chips, EXIF orientation correction, and display name extraction. Detailed specifications are canonically defined in [`SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072`](SPEC_VISION.md#req-vis-07).
+*   **Multimodal Voice Hooks ([`VIS-05`](SPEC_VISION.md#req-vis-05)):** Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are scaled client-side to the **active model's visual budget** (Gemma soft-token budgets per [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1); other towers retain their native patch ceilings) before Lane 3 dispatch ($\le 42\text{ MB}$ for 10 frames). Detailed specifications are canonically defined in [`SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071`](SPEC_VISION.md#req-vis-05).
+*   **Attached Photo Thumbnails ([`VIS-05.3`](SPEC_VISION.md#req-vis-05-3)):** Displays inline thumbnail previews of attached photos in message bubbles while cached in app-private storage (`attachments/`). Manages pre-send draft composer preview chips, EXIF orientation correction, and display name extraction. Detailed specifications are canonically defined in [`SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072`](SPEC_VISION.md#req-vis-05).
 
 ##### Spoke Image Generation Controls & Actions ([`IMG-02.3`](SPEC_IMAGE.md#req-img-02-3)..[`IMG-02.11`](SPEC_IMAGE.md#req-img-02-11))
 
@@ -422,7 +422,7 @@ flowchart TD
 
 *   **Top Bar & Parking Strip Chrome:** Top bar displays the center text engine name only. Active inference modalities park on the fixed-size parking strip pill ([`ENG-02.8`](SPEC_ENG.md#req-eng-02-8)).
 
-*Pipeline panel layout ([`VIS-07.12`](SPEC_VISION.md#req-vis-07-12)) is in [`SPEC_VISION.md`](SPEC_VISION.md#req-vis-07-13) §4.4, vision link/decouple routing in §4 and §2.3 ([`VIS-07.12.1`](SPEC_VISION.md#req-vis-07-12-1)), remembered pictures ([`VIS-07.13`](SPEC_VISION.md#req-vis-07-13)) in §5. Speech-in, long-audio chunking and platform speech cards ([`STT-03.14`](SPEC_STT.md#req-stt-03-14), [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1), [`STT-03.15`](SPEC_STT.md#req-stt-03-15)) are in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §5.*
+*Pipeline panel layout ([`VIS-03`](SPEC_VISION.md#req-vis-03)) is in [`SPEC_VISION.md`](SPEC_VISION.md#req-vis-04) §4.4, vision link/decouple routing in §4 and §2.3 ([`VIS-03.1`](SPEC_VISION.md#req-vis-03-1)), remembered pictures ([`VIS-04`](SPEC_VISION.md#req-vis-04)) in §5. Speech-in, long-audio chunking and platform speech cards ([`STT-03.14`](SPEC_STT.md#req-stt-03-14), [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1), [`STT-03.15`](SPEC_STT.md#req-stt-03-15)) are in [`SPEC_STT.md`](SPEC_STT.md#req-stt-03) §5.*
 
 ### SPOKE-07.16 Spoke Chat Document Cache & Tool-Calling Reader Skill
 ###### req-spoke-07-16

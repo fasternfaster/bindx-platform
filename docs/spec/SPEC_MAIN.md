@@ -146,12 +146,9 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 
 ### Domain: Vision Understanding (`VIS`)
 *   [`VIS-01`](SPEC_VISION.md#req-vis-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01): Multimodal Vision Projector Runtimes.
-*   [`VIS-02`](SPEC_VISION.md#req-vis-02) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-02): Lane 3: SharedMemory Frame Transport & Wire Layouts.
 *   [`VIS-03`](SPEC_VISION.md#req-vis-03) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-03): Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation.
 *   [`VIS-04`](SPEC_VISION.md#req-vis-04) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04): Session Image Memory & KV-Cache Prefill.
-*   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
-*   [`VIS-06`](SPEC_VISION.md#req-vis-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-06): Multimodal Vision Projectors (`mmproj` Gemma 4 E2B, SmolVLM, Moondream integration; canonically specified in [`SPEC_VISION.md`](SPEC_VISION.md))[cite: [10](#cite-10)].
-*   [`VIS-07`](SPEC_VISION.md#req-vis-07) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-07): Spoke Vision UX.
+*   [`VIS-05`](SPEC_VISION.md#req-vis-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-vis-05): Client Media Ingestion, Previews & Storage Invariants.
 
 ### Domain: Full-Duplex Voice Session (`VOICE`)
 *   [`VOICE-01`](SPEC_VOICE.md#req-voice-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-01): Physical Audio I/O & Session Pairing Protocol.
@@ -246,6 +243,21 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`REMOTE-01`](#req-remote-01) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-remote-01) ![](https://img.shields.io/badge/-Unverified-cf222e): BindX Distributed Remote Runtime (Standalone server hosting multiple models & modalities on high-VRAM desktop/server GPUs; dynamic VRAM-aware load/unload lifecycle; streams tokens and lifecycle events over LAN; multi-node pooling and dynamic load routing for BindX clients).
     **Tests:** Manual
     **Notes:** Standalone distributed server hosting heavy models on high-VRAM desktop GPUs with dynamic load pooling.
+
+---
+
+## Retired Requirement IDs
+
+IDs merged into a surviving ID by `scripts/restructure_ids.py` (map: `docs/spec/restructure_map.csv`). Every reference was renamed to the survivor; the content lives under it.
+
+| Retired ID | Merged into | Former title | Step |
+| :--- | :--- | :--- | :--- |
+| VIS-06 | VIS-01 | Multimodal Vision Projector Runtimes | vision-pilot |
+| VIS-07.1 | VIS-05 | Client Media Ingestion, Previews & Storage Invariants | vision-pilot |
+| VIS-07.12 | VIS-03 | Modality Pipeline Routing: Linked vs. Decoupled Tool Delegation | vision-pilot |
+| VIS-07.13 | VIS-04 | Session Image Memory & KV-Cache Prefill | vision-pilot |
+| VIS-07 | VIS-05 | Spoke Vision UX | vision-pilot |
+| VIS-02 | IPC-03 | Lane 3: SharedMemory Frame Transport & Wire Layouts | vision-pilot |
 
 ---
 

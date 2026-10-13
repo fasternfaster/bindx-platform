@@ -183,7 +183,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Device check:** Run diffusion end to end with `ImageGenerationParams`, Important! Hub locks, and `TEST_INFERENCE_PARAMS_ACK` / Spoke `PARAMS_ACK`.
 
 #### TC-ENG-012: Vision Projector & Multimodal Evaluation (`mmproj`)
-* **Target Requirements:** `VIS-06`, `VIS-06.3`
+* **Target Requirements:** `VIS-01`, `VIS-01.4`
 * **Verification Objective:** Validate visual token evaluation by coupling text GGUF models with multimodal projectors (`mmproj`) via `libmtmd`.
 * **Execution Procedure & Assertions:**
   * Load text GGUF and its paired `mmproj` through `libmtmd`.
@@ -192,8 +192,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     ```powershell
     adb shell am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId '<id>' --es prompt 'What is in this image?' --ez frame true -p org.bindx.runtime
     ```
-  * Assert logcat emits: `TEST_VIS_06_3_FRAME`, `TEST_VIS_06_3_INGEST`, and `TEST_VIS_06_3_EVAL`.
-  * Assert a model lacking a projector emits `TEST_VIS_06_3_NO_PROJECTOR`.
+  * Assert logcat emits: `TEST_VIS_01_4_FRAME`, `TEST_VIS_01_4_INGEST`, and `TEST_VIS_01_4_EVAL`.
+  * Assert a model lacking a projector emits `TEST_VIS_01_4_NO_PROJECTOR`.
   * *Status:* Emulator lacks paired `mmproj`; physical device test open.
 
 #### TC-ENG-015: Inference Worker Process Lifecycle & Crash Resilience
@@ -247,7 +247,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
 
 #### TC-SPK-001: Branching Tree & Streaming Recomposition
-* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-07.2`
+* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-05.3`
 * **Verification Objectives:** Non-destructive branching edits across conversation history; live in-place streaming recomposition; frame retention across branches.
 * **Core Verification Procedure:**
   * Edit turn index 3 of 10 in conversation tree.
@@ -318,8 +318,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     ```
 
 #### TC-SPK-007: Voice Action HUD, Multimodal Persistence & Image Follow-Up
-* **Target Requirements:** `VIS-07.2`, `IMG-02.11`, `VIS-07.12`, `VIS-07.12.1`, `VIS-07.13`, `STT-03.14`, `STT-03.15`
-* **Verification Objectives:** Multimodal attachment in voice overlay; image persistence and branching; plain text follow-up turns after image generation (`IMG-02.11`); decoupled vision execution timeout resilience (`VIS-07.12.1`).
+* **Target Requirements:** `VIS-05.3`, `IMG-02.11`, `VIS-03`, `VIS-03.1`, `VIS-04`, `STT-03.14`, `STT-03.15`
+* **Verification Objectives:** Multimodal attachment in voice overlay; image persistence and branching; plain text follow-up turns after image generation (`IMG-02.11`); decoupled vision execution timeout resilience (`VIS-03.1`).
 * **Automated Test Suites (JVM):**
   * **Frame Buffers:** `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.frame.RgbaFrameTest` (RGBA packing, 4K fit, dual attaches on single buffer).
   * **Routing & Retry:** `ImageGenTurnTest`, `ModalityIntentRouterTest`, `LlmRetryPolicyTest` (verifies text follow-up is not treated as slash command; error 508 remains retryable).
@@ -332,15 +332,15 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * Inspector Level 3 appends exactly one new Q/A record.
   * Logcat verifies `BindXPerf` metrics (load, TTFT, gen) and residency policy (`diffusion decision=KEEP|EVICT`). High RAM preserves both models warm; low RAM unloads QNN diffusion before loading text LLM.
   * Spoke performance metrics display load duration separately when cold; generation speed reports tok/s exclusively.
-* **Pipeline Architecture (`VIS-07.12`, `VIS-07.12.1`):**
+* **Pipeline Architecture (`VIS-03`, `VIS-03.1`):**
   * Top bar reflects text engine name.
   * Request carries one frame and worker clears cache.
   * Linked vision models describe within thinking process; unlinked vision models describe first, followed by text engine response without frame forwarding.
   * Vision bubble header displays `Name · Vision`.
-  * **Two-Pass Execution Timeout Resilience (`VIS-07.12.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
+  * **Two-Pass Execution Timeout Resilience (`VIS-03.1`):** In `InferenceCoordinator.runDescribe`, decoupled image describe execution timeout scales to 120s with a 35s token inactivity watchdog (`timeoutAfterIdle`), eliminating false 30s timeout cancellations during heavy multimodal turns. A live worker outruns that 120s ceiling (`SPOKE-01.8`).
 * **Device check:** Reopening chat after a restart keeps the attached image thumbnail. A branch keeps the attached image. The composer shows a draft thumbnail, persisted bitmaps honor EXIF orientation, and photo names drop GUID prefixes. `AttachmentCoordinatorTest` covers the naming rules.
-* **Future Scope (`VIS-07.13`, `STT-03.14`, `STT-03.15`, Not Implemented):**
-  * Conversation answering from cached image sessions (`VIS-07.13`).
+* **Future Scope (`VIS-04`, `STT-03.14`, `STT-03.15`, Not Implemented):**
+  * Conversation answering from cached image sessions (`VIS-04`).
   * Dedicated pickers separating Streaming STT and Batch STT; platform STT/TTS labeled as external without privacy guarantees.
   * Hold-for-review mode filling composer until Send is confirmed.
   * Batch capture audio scrubber displaying elapsed time and remaining seconds (30s cap).
