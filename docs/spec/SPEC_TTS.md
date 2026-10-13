@@ -6,7 +6,7 @@ The BindX Text-to-Speech (TTS) pipeline transforms conversational markdown and L
 
 As multimodal runtimes scale across text, vision, audio, and diffusion, the speech synthesis domain is formally decoupled into this dedicated specification to govern:
 1. **Neural Speech Synthesis Runtime (`ENG-06` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-06)):** On-device Piper ONNX inference, warm session management, Lane 2 POSIX pipe streaming, and raw PCM audio production.
-2. **Streaming Memory Budget & Scheduling (`ENG-07.4` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)):** Dynamic proportional headroom calculations balancing concurrent LLM token generation with mid-generation sentence synthesis.
+2. **Streaming Memory Budget & Scheduling (`TTS-04` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-04)):** Dynamic proportional headroom calculations balancing concurrent LLM token generation with mid-generation sentence synthesis.
 3. **Deterministic Engine Invariants (`TTS-01` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-01)):** Hardcoded tokenization safeguards that protect phonological integrity and prevent catastrophic pronunciation bugs.
 4. **Contextual Pronunciation User Preferences (`TTS-02` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02)):** Configurable settings flags that tailor speech output to distinct listener contexts (e.g. casual audio-reader, gaming chat, code auditing, or screen-reader accessibility).
 5. **Spoke Playback & Fallback Orchestration (`SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04)):** Inter-sentence prosodic pacing, intra-sentence mixed script segmentation, and hardware AEC full-duplex VoIP barge-in playback.
@@ -86,9 +86,9 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 
 ---
 
-## 3. Mid-Generation Streaming TTS Memory Budget Policy ([`ENG-07.4`](#req-eng-07-4))
-###### req-eng-07-4
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
+## 3. Mid-Generation Streaming TTS Memory Budget Policy ([`TTS-04`](#req-tts-04))
+###### req-tts-04
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-04)
 
 ```
 LLM tokens (hub TEXT_LLM)

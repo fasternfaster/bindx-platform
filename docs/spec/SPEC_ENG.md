@@ -135,7 +135,7 @@ BindX enforces a strict 2.5 GB mobile RAM ceiling on baseline memory-constrained
 *   **Idle Eviction Policy ([`ENG-07.3`](#req-eng-07-3)):** [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3) If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded.
 *   **Graph Invalidation on OOM (`ENG-07.3` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-3)):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
-### Mid-Generation Streaming TTS Memory Budget Policy (`ENG-07.4`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-4)
+### Mid-Generation Streaming TTS Memory Budget Policy (`TTS-04`) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-04)
 ```
 LLM tokens (hub TEXT_LLM)
         │
