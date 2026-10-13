@@ -59,9 +59,14 @@ def planning_chapters(base_dir):
         chapters.append((f'docs/sprints/{name}', title))
     return chapters
 
-def generate_bundled_markdown(base_dir, output_path):
-    # Ensure sprint index and badges are synchronized across TRACE and SPEC files
+def generate_bundled_markdown(base_dir, output_path, sync=True):
+    # Ensure sprint index and badges are synchronized across TRACE and SPEC files.
+    # sync=False (--no-sync) bundles the docs exactly as they are on disk.
+    if not sync:
+        print("  [Notice] Pre-bundle sync skipped (--no-sync)")
     try:
+        if not sync:
+            raise StopIteration
         sys.path.insert(0, os.path.dirname(__file__))
         from generate_sprints_index import generate_sprints_index
         generate_sprints_index()
@@ -71,6 +76,8 @@ def generate_bundled_markdown(base_dir, output_path):
         update_trace_file(req_data)
         update_spec_files(req_data)
         update_sprints_file(req_data)
+    except StopIteration:
+        pass
     except Exception as e:
         print(f"  [Notice] Pre-bundle sync: {e}")
 
@@ -348,6 +355,7 @@ def verify_bundle_links(content, file_label):
 if __name__ == '__main__':
     base_dir = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
     out_file = os.path.join(base_dir, 'BINDX_ALL_DOCS.md')
-    if len(sys.argv) > 1:
-        out_file = os.path.abspath(sys.argv[1])
-    generate_bundled_markdown(base_dir, out_file)
+    args = [a for a in sys.argv[1:] if a != '--no-sync']
+    if args:
+        out_file = os.path.abspath(args[0])
+    generate_bundled_markdown(base_dir, out_file, sync='--no-sync' not in sys.argv[1:])
