@@ -191,10 +191,10 @@ flowchart TD
 *   **Model Compatibility:** Executes standard unpruned Stable Diffusion 1.5, 2.1, and SDXL checkpoints. Rejects pruned graphs such as SDXS.
 
 ### 4.2 Phase 2 Library: ORT-QNN EP on Hexagon HTP ([`ENG-05.4.1`](#req-eng-05-4-1), [`ENG-05.6`](#req-eng-05-6)) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-05-4-1)
-###### req-eng-05-4-1
-###### req-eng-05-6
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-6)
+###### req-eng-05-4-1
 *   **ONNX Runtime QNN Execution Provider:** Runs pruned W8A16 models on Qualcomm Hexagon NPU (IMG-11).
+###### req-eng-05-6
 *   **Fixed ONNX Graph Profiles (`ENG-05.6` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-05-6)):** Static profile calibrated for 512×512 resolution, batch size 1, sequence length 77. Compiled specifically for Hexagon v79 (`libQnnHtpV79Skel.so`). Compilations read local models without network permissions (`SEC-01`).
 
 ### 4.3 Phase 3 Library: ExecuTorch Qualcomm Backend ([`ENG-05.4.3`](#req-eng-05-4-3)) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-05-4-3)
