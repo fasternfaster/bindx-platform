@@ -83,6 +83,11 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 *   **Piper Verbalization Classes ([`TTS-03.7`](#req-tts-03-7)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-03-7) Extend `EnglishG2P` and `SpeechTextSanitizer` to the remaining NeMo / WeTextProcessing written-to-spoken classes: ordinal, date, time, fraction, range, roman, and the telephone, money, measure, and electronic forms not already spoken. Keep the classes already spoken: cardinals, decimals, scientific notation, percent, the current phone groups, and the IPv4 "point" line in `TTS-03.6`. Adapt every new class to Piper. A long run of digit words takes a comma. Operators are spaced words (`minus`, `plus`, `times`). Raw `=`, `[`, `]`, `{`, `}`, `<`, and `>` are removed after they are translated. Do not embed the Python WFST runtimes. `TTS-02.7` stays the future user preference for grouping format.
 *Piper sidecar requirement moved to [`SPEC_AST.md`](SPEC_AST.md) §2.2 ([`AST-02.2.1`](SPEC_AST.md#req-ast-02-2-1)).*
 
+### Neural Speech Synthesis (TTS) ([`TTS-03`](#req-tts-03))
+
+> [!NOTE]
+> All neural speech synthesis specifications, runtime architecture ([`TTS-03`](#req-tts-03)), text normalization, OOV phonetic safeguards ([`TTS-01`](#req-tts-01)), and pronunciation profiles ([`TTS-02`](#req-tts-02)) have been consolidated into the dedicated modality specification: [`SPEC_TTS.md`](SPEC_TTS.md).
+
 ---
 
 ## 3. Mid-Generation Streaming TTS Memory Budget Policy ([`TTS-04`](#req-tts-04))

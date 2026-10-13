@@ -157,6 +157,7 @@ Inspection of visual modalities requires transparency into applied diffusion par
 
 ## 9. Data Ownership, Audit Logging & Retention Lifecycle ([`INSP-02`](#req-insp-02), [`INSP-02.1`](#req-insp-02-1), `INSP-02.2`, `SEC-01`, [`INSP-03`](#req-insp-03))
 ###### req-insp-02
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02)
 ###### req-insp-02-1
 ###### req-insp-03
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-03)

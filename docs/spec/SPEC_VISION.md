@@ -84,8 +84,7 @@ The BindX platform natively supports omnimodal vision-language models executing 
     *   **Strict Image Enforcement:** An inference request with an image frame dispatched to a model without an initialized resident projector fails fast with an explicit error instead of silently dropping the visual input.
     *   **Verified Performance:** On-device physical proof verified on Samsung Galaxy S25 Ultra (Snapdragon 8 Elite) with Gemma 4 E2B + Q8_0 mmproj (105s CPU vision tower execution).
 
-### 2.2 Google LiteRT-LM Multimodal Vision Execution ([`ENG-02.1`](#req-eng-02-1), [`VIS-01.1`](#req-vis-01-1)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-02-1)
-###### req-eng-02-1
+### 2.2 Google LiteRT-LM Multimodal Vision Execution ([`ENG-02.1`](SPEC_ENG.md#req-eng-02-1), [`VIS-01.1`](#req-vis-01-1))
 ###### req-vis-01-1
 *   **LiteRT Engine Isolation:** Google LiteRT-LM runtime is isolated in `:engine-litert`, preventing experimental Kotlin metadata leakage into the host application.
 *   **Direct OpenCL GPU Acceleration:** Directly links against device OpenCL (`libOpenCL.so`), achieving **42.9 tok/s** on Qualcomm Adreno 830 GPU with `gemma-4-E2B-it.litertlm`.

@@ -57,6 +57,11 @@ The core interactive speech recognition pipeline in BindX operates as a real-tim
 ###### req-stt-02-4
 *   **Sherpa Bundle Directory Load Contract ([`STT-02.4`](#req-stt-02-4)):** [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-stt-02-4) Catalog entities produced by `AST-01.5` expose a **directory URI** (pack root) so `SherpaSttEngine.loadFromDir` / `loadExplicit` resolve encoder, decoder, joiner, and tokens together. Never pass a lone component `.onnx` URI as the model identity for streaming STT.
 
+### Audio Pipeline Runtime: On-Device Streaming STT ([`STT-02`](#req-stt-02))
+
+> [!NOTE]
+> All speech-to-text recognition specifications, on-device streaming Sherpa-ONNX runtime ([`STT-02.1`](#req-stt-02-1)), latency budgets & endpointing ([`STT-02.2`](#req-stt-02-2)), batch Whisper deprecation ([`STT-02.3`](#req-stt-02-3)), Sherpa bundle packaging contracts ([`STT-02.4`](#req-stt-02-4)), and acoustic tokenization standards have been consolidated into the dedicated modality specification: [`SPEC_STT.md`](SPEC_STT.md).
+
 ---
 
 ## 3. Asset Packaging & Directory Manifest Contracts ([`AST-01.5`](SPEC_AST.md#req-ast-01-5))

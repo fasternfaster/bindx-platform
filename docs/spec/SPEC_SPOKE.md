@@ -200,6 +200,7 @@ flowchart TD
 
 ### 4.2 Client Preprocessing & Diarization ([`SPOKE-06`](#req-spoke-06), [`SPOKE-06.1`](#req-spoke-06-1), [`SPOKE-06.2`](#req-spoke-06-2))
 ###### req-spoke-06
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06)
 ###### req-spoke-06-1
 ###### req-spoke-06-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)
@@ -221,6 +222,7 @@ flowchart TD
 
 ### 4.4 Spoke Top Bar Chrome & Document Reader Skill ([`SPOKE-07`](#req-spoke-07), [`SPOKE-07.16`](#req-spoke-07-16))
 ###### req-spoke-07
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07)
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16)
 
 ```mermaid
