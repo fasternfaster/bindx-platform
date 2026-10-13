@@ -317,9 +317,7 @@ def verify_bundle_links(content, file_label):
     for h in re.findall(r'^(#+)\s+(.+)$', content, re.MULTILINE):
         title = h[1].strip()
         slug_gh = slugify_gh(title)
-        slug_col = re.sub(r'-+', '-', slug_gh)
-        anchors.add(slug_gh)
-        anchors.add(slug_col)
+        anchors.add(slug_gh)  # exact GitHub slug only; collapsed-dash links are unresolved
 
     links = re.findall(r'(?<!\!)\[([^\]]+)\]\(([^)]+)\)', content)
     total_internal = 0

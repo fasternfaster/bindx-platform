@@ -81,15 +81,14 @@ graph TD
 
 ---
 
-## 2. 3-Level Conversation Inspector ([`INSP-01`](#req-insp-01))
-###### req-insp-01
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01)
+## 2. 3-Level Conversation Inspector
+*Specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-01) ([`INSP-01`](SPEC_INSPECTOR.md#req-insp-01)); this section is the Spoke-side summary.*
 
 The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`), giving complete transparency into on-device inference latency, tokens, memory, and privacy across all connected spoke applications.
 
 > [!NOTE]
 > Detailed specifications for the 3-Level Conversation Inspector and audit observability are canonically defined in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md):
-> *   **Level 1 App Rollup Table & Permission Visibility (`INSP-01.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-insp-011)
+> *   **Level 1 App Rollup Table & Permission Visibility (`INSP-01.1`):** [`SPEC_INSPECTOR.md#2-level-1-app-sessions-permission-visibility-spoke-031`](SPEC_INSPECTOR.md#2-level-1-app-sessions--permission-visibility-insp-011)
 > *   **Level 2 Session Browser & Hierarchical Navigation (`INSP-01.1.1`, `INSP-01.1.2`):** [`SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-spoke-0311-spoke-0312`](SPEC_INSPECTOR.md#3-level-2-session-browser--hierarchical-navigation-insp-0111-insp-0112)
 > *   **Level 3 Turn Audit Transcript Spine & Filter Chips (`INSP-01.2`, `INSP-01.2.1`, `INSP-01.2.2`):** [`SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-spoke-032-spoke-0321-spoke-0322`](SPEC_INSPECTOR.md#4-level-3-turn-audit-transcript-spine--filter-chips-insp-012-insp-0121-insp-0122)
 > *   **Transcript Typography, Markdown Engine & Disclosure UI (`INSP-01.2.3` - `INSP-01.2.6`):** [`SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-spoke-0323---spoke-0326`](SPEC_INSPECTOR.md#5-transcript-typography-markdown--disclosure-components-insp-0123---insp-0126)
@@ -199,7 +198,8 @@ flowchart TD
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 *   **Mid-Session Model Switch Context Card (`SPOKE-05.2`):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
-### 4.2 Client Preprocessing & Diarization ([`SPOKE-06.1`](#req-spoke-06-1), [`SPOKE-06.2`](#req-spoke-06-2))
+### 4.2 Client Preprocessing & Diarization ([`SPOKE-06`](#req-spoke-06), [`SPOKE-06.1`](#req-spoke-06-1), [`SPOKE-06.2`](#req-spoke-06-2))
+###### req-spoke-06
 ###### req-spoke-06-1
 ###### req-spoke-06-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-06-1) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06-2)
@@ -219,7 +219,8 @@ flowchart TD
 > [!NOTE]
 > All Spoke Chat image generation controls, composer slash commands (`/image`, `/draw` - `IMG-02.3`), parameter customization (`IMG-02.4`), timeout & retry policy (`IMG-02.5`), context token sanitization (`IMG-02.6`), interactive viewer & specs (`IMG-02.7`), window insets (`IMG-02.8`), clipboard sharing (`IMG-02.9`), image bubble action gating (`IMG-02.10`), and post-generation CHUNK accounting (`IMG-02.11`) have been consolidated into the dedicated specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
 
-### 4.4 Spoke Top Bar Chrome & Document Reader Skill ([`SPOKE-07.16`](#req-spoke-07-16))
+### 4.4 Spoke Top Bar Chrome & Document Reader Skill ([`SPOKE-07`](#req-spoke-07), [`SPOKE-07.16`](#req-spoke-07-16))
+###### req-spoke-07
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16)
 
 ```mermaid
@@ -236,12 +237,12 @@ flowchart TD
 *   **Spoke Chat Document Cache & Tool-Calling Reader Skill ([`SPOKE-07.16`](#req-spoke-07-16)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-16) Implements a client-side document cache and skill execution engine in Spoke Chat for attached files (PDF, TXT, MD, CSV, DOCX). Attached documents are parsed and cached in app-private storage (`attachments/docs/`). Rather than naively concatenating full document contents into the prompt (which overflows constrained mobile LLM context windows), Spoke Chat registers tool-calling skills (`read_document_chunk(doc_id, offset, limit)`, `search_document(doc_id, query)`). The model issues structured tool calls during reasoning turns, and Spoke Chat executes the tool locally, returning the extracted text chunks into the conversation stream.
     *   *Architectural Boundary (Spoke App vs. BindX Service):* Skill definition, tool schema registration, and skill execution are managed **client-side within Spoke Chat**, not inside `:bindx-service`. This preserves the daemon's Zero-Internet boundary (`SEC-01`), avoids bloat and complex IPC proxying for custom app skills, and allows spoke apps to implement custom domain-specific tools (calculators, local file readers, authenticated web APIs) without platform privileges.
 
-### 4.5 Retention, Attachments & Crash Diagnostics ([`INSP-02`](#req-insp-02), [`SPOKE-09`](#req-spoke-09))
-###### req-insp-02
+### 4.5 Retention, Attachments & Crash Diagnostics ([`SPOKE-09`](#req-spoke-09))
 ###### req-spoke-09
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09)
-*   **Advanced Analytics & Retention UX (`INSP-02.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-insp-013-insp-0131).
-*   **Request Attachment Cache & Thumbnails (`INSP-02.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03).
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09)
+*Inspector retention and analytics ([`INSP-02`](SPEC_INSPECTOR.md#req-insp-02)) are specified in [`SPEC_INSPECTOR.md`](SPEC_INSPECTOR.md#req-insp-02) §9.*
+*   **Advanced Analytics & Retention UX (`INSP-02.1` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-02-insp-021-insp-022-sec-01-insp-03) and [`SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-spoke-033-spoke-0331`](SPEC_INSPECTOR.md#6-latency-telemetry-ttft--performance-profiling-insp-013-insp-0131).
+*   **Request Attachment Cache & Thumbnails (`INSP-02.2` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221) and [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-02-insp-021-insp-022-sec-01-insp-03).
 *   **Inspector Cached Photo Thumbnail Preview (`INSP-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2-1)):** Detailed specifications are canonically defined in [`SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-spoke-038-spoke-039-spoke-082-spoke-0821`](SPEC_INSPECTOR.md#8-image-generation-parameter-disclosure--attachment-previews-insp-018-insp-019-insp-022-insp-0221).
 ###### req-spoke-09-1
 *   **Automatic Crash Logging ([`SPOKE-09.1`](#req-spoke-09-1)):** [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09-1) Captures uncaught Kotlin/Java exceptions and native crashes for Runtime and Spoke Chat into an on-device ring buffer under private storage, with optional Inspector export and zero automatic network uploads.
@@ -258,6 +259,6 @@ flowchart TD
     *   **Never stores user voice prompts:** Microphone PCM is discarded immediately after transcription; utterances exist solely as text nodes.
 *   **BindX Daemon Ownership & Pruning:**
     *   Owns system audit records (`inference_audit_logs`), TTS audio artifacts (`tts_audio/`), optional retained voice audio (`stt_audio/`), and request attachment caches (`attachment_cache/`).
-    *   Daemon audit logging, configurable retention windows (`audit_retention_days`), and Keep User Voice privacy settings are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-021-insp-022-sec-01-insp-03).
+    *   Daemon audit logging, configurable retention windows (`audit_retention_days`), and Keep User Voice privacy settings are canonically defined in [`SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-spoke-081-spoke-082-sec-01-eng-063`](SPEC_INSPECTOR.md#9-data-ownership-audit-logging--retention-lifecycle-insp-02-insp-021-insp-022-sec-01-insp-03).
 *   **Platform Speech Privacy Warnings:** When using platform speech engines, Spoke Chat surfaces dialogs and persistent badges warning that audio or transcripts may leave the device.
 

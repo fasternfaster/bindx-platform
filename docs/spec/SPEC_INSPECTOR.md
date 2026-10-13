@@ -1,6 +1,7 @@
 # Specification: Multi-Level Conversation Inspector & Observability (`INSP`)
 
-## 1. Architectural Mission & 3-Level Audit Topology
+## 1. Architectural Mission & 3-Level Audit Topology ([`INSP-01`](#req-insp-01)) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01)
+###### req-insp-01
 
 The BindX Conversation Inspector provides a chat-first 3-level audit inspection interface inside the BindX Manager UI (`org.bindx.manager` / `:bindx-ui`), giving complete transparency into on-device inference latency, tokens, memory, and privacy across all connected spoke applications[cite: [2](#cite-2), [3](#cite-3)].
 
@@ -154,7 +155,8 @@ Inspection of visual modalities requires transparency into applied diffusion par
 
 ---
 
-## 9. Data Ownership, Audit Logging & Retention Lifecycle ([`INSP-02.1`](#req-insp-02-1), `INSP-02.2`, `SEC-01`, [`INSP-03`](#req-insp-03))
+## 9. Data Ownership, Audit Logging & Retention Lifecycle ([`INSP-02`](#req-insp-02), [`INSP-02.1`](#req-insp-02-1), `INSP-02.2`, `SEC-01`, [`INSP-03`](#req-insp-03))
+###### req-insp-02
 ###### req-insp-02-1
 ###### req-insp-03
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02-1) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-02-2) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-sec-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-03)
@@ -341,6 +343,6 @@ Filters drawer (☰) — not a horizontal chip strip:
 | <a id="cite-5" name="cite-5"></a>**`[5]`** | [`../SPRINTS.md`](../SPRINTS.md) | Master Sprint Index & Epic Backlogs |
 | <a id="cite-6" name="cite-6"></a>**`[6]`** | [`../DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
 | <a id="cite-7" name="cite-7"></a>**`[7]`** | [`../MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
-| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07`](SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07) | Additive Memory Residency & Streaming TTS Budget |
-| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows) | GitHub Releases Workflows & Release Distribution |
+| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#req-eng-07`](SPEC_ENG.md#req-eng-07) | Additive Memory Residency & Streaming TTS Budget |
+| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases--distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases--distribution-workflows) | GitHub Releases Workflows & Release Distribution |
 | <a id="cite-10" name="cite-10"></a>**`[10]`** | [`../ROADMAP.md`](../ROADMAP.md) | Engineering Backlog & Phased Milestone History |

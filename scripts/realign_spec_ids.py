@@ -121,11 +121,9 @@ def collapse_dashes(slug):
 
 
 def anchors_in(text):
-    """Anchors the checker accepts: heading slugs, their collapsed-dash form,
-    and id=/name= attributes. The rewriter covers all three: heading slugs and
-    their collapsed form in apply_one, req- attributes through anchor_re,."""
+    """Anchors the checker accepts: exact GitHub heading slugs and id=/name=
+    attributes. The collapsed single-dash form of a slug is rejected."""
     found = set(heading_slugs(text))
-    found |= {collapse_dashes(s) for s in found}
     found |= set(re.findall(r'(?:id|name)=["\']([^"\']+)["\']', text))
     return found
 
@@ -394,11 +392,6 @@ def apply_one(old, new, n, files):
             for a, b in zip(before, after):
                 if a != b:
                     moved[(os.path.normcase(path), a)] = b
-                    # links may use the collapsed single-dash form, which the
-                    # checker accepts too; rewrite those in the same style
-                    ca, cb = collapse_dashes(a), collapse_dashes(b)
-                    if ca != a:
-                        moved.setdefault((os.path.normcase(path), ca), cb)
     if moved:
         for path in md_files(files):
             raw, text = read(path)

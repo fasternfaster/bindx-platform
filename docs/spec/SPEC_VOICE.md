@@ -6,7 +6,7 @@
 > *   [`SPEC_SPOKE.md#3-full-duplex-voip-audio-architecture--barge-in-spoke-04`](SPEC_SPOKE.md#3-full-duplex-voip-audio-architecture--barge-in-spoke-04) (Hardware HAL pairing, software AEC fallback, Silero VAD barge-in gating, speech chunk queue pacing, sanitization: legacy `SPOKE-04.1`..`SPOKE-04.9`).
 > *   [`SPEC_SPOKE.md#13-ui-components--theme-styling-spoke-021spoke-0210`](SPEC_SPOKE.md#13-ui-components--theme-styling-spoke-021spoke-0210) (Sinusoidal dynamic RMS waveform canvas: legacy `SPOKE-02.8`).
 > *   [`SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-spoke-034-spoke-0341-spoke-035-spoke-036`](SPEC_INSPECTOR.md#7-transcript-selection-speaker-attribution--audio-replay-insp-014-insp-0141-insp-015-insp-016) (Hardware mic exclusivity rule: legacy `INSP-01.6`).
-> *   [`SPEC_SPOKE.md#42-client-preprocessing--diarization-spoke-061-spoke-062`](SPEC_SPOKE.md#42-client-preprocessing--diarization-spoke-061-spoke-062) (Edge silence suppression, speaker diarization: legacy `SPOKE-06.1`, `SPOKE-06.2`).
+> *   [`SPEC_SPOKE.md#42-client-preprocessing--diarization-spoke-061-spoke-062`](SPEC_SPOKE.md#42-client-preprocessing--diarization-spoke-06-spoke-061-spoke-062) (Edge silence suppression, speaker diarization: legacy `SPOKE-06.1`, `SPOKE-06.2`).
 > *   [`SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711`](SPEC_SPOKE.md#43-multimodal-voice-hud--image-actions-spoke-071spoke-0711) (Multimodal voice HUD overlay hooks: legacy `VIS-07.1`).
 
 ## 1. Architectural Mission & Duplex Voice Topology

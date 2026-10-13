@@ -152,10 +152,8 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   `SPOKE-02` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-02): Live UI & Context Memory Compression (sinusoidal RMS waveform, context speedometer, 1-tap compression into `Context Memory Anchor` node reclaiming 80%+ headroom, pure Kotlin syntax highlighter 18+ languages)[cite: [10](#cite-10)].
 *   `SPOKE-04` [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-04): Full-Duplex VoIP Voice Pipeline & Barge-In (paired `AudioRecord`/`AudioTrack` under `MODE_IN_COMMUNICATION`, shared `audioSessionId`, hardware AEC + NoiseSuppressor, post-AEC Silero VAD, 150-250ms ignore window, 200-300ms continuous energy trigger, instantaneous playback flush and transition to LISTENING; tap-to-stop interim)[cite: [10](#cite-10)].
 *   `SPOKE-05` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05): Session Lifecycle & Audit Lineage (session mint, continue, omit-id AIDL operations; parent/branch tracking on audit records; mid-session model switching with collapsible ancestral context card)[cite: [5](#cite-5), [10](#cite-10)].
-###### req-spoke-06
-*   [`SPOKE-06`](#req-spoke-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
-###### req-spoke-07
-*   [`SPOKE-07`](#req-spoke-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
+*   [`SPOKE-06`](SPEC_SPOKE.md#req-spoke-06) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-06): Client-Side Audio Preprocessing (Client SDK Silero VAD silence suppression, speaker diarization clustering into named profiles)[cite: [10](#cite-10)].
+*   [`SPOKE-07`](SPEC_SPOKE.md#req-spoke-07) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07): Multimodal Voice HUD Action Hooks (camera capture and SAF document attachment directly from live voice overlay)[cite: [10](#cite-10)].
 *   `SPOKE-09` [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-09): Automatic Crash Logging (uncaught Java/Kotlin + native crashes for Runtime and Spoke Chat; local retain + optional export)[cite: [10](#cite-10)].
 
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
@@ -195,6 +193,6 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 | <a id="cite-5" name="cite-5"></a>**`[5]`** | [`../SPRINTS.md`](../SPRINTS.md) | Master Sprint Index & Epic Backlogs |
 | <a id="cite-6" name="cite-6"></a>**`[6]`** | [`../DEVICE_DEPLOY.md`](../DEVICE_DEPLOY.md) | Physical Hardware Deployment, 16KB ELF Alignment & Keystore Signing |
 | <a id="cite-7" name="cite-7"></a>**`[7]`** | [`../MODEL_GUIDE.md`](../MODEL_GUIDE.md) | Mobile Model Starter Suite Acquisition & Sidecar Metadata |
-| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07`](SPEC_ENG.md#4-additive-memory-residency-streaming-tts-budget-eng-04-eng-07) | Additive Memory Residency & Streaming TTS Budget |
-| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases-distribution-workflows) | GitHub Releases Workflows & Release Distribution |
+| <a id="cite-8" name="cite-8"></a>**`[8]`** | [`SPEC_ENG.md#req-eng-07`](SPEC_ENG.md#req-eng-07) | Additive Memory Residency & Streaming TTS Budget |
+| <a id="cite-9" name="cite-9"></a>**`[9]`** | [`../DEVICE_DEPLOY.md#5-github-releases--distribution-workflows`](../DEVICE_DEPLOY.md#5-github-releases--distribution-workflows) | GitHub Releases Workflows & Release Distribution |
 | <a id="cite-10" name="cite-10"></a>**`[10]`** | [`../ROADMAP.md`](../ROADMAP.md) | Engineering Backlog & Phased Milestone History |
