@@ -29,6 +29,7 @@ import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
 import org.bindx.runtime.engine.StableDiffusionEngine
+import org.bindx.runtime.storage.EpContextFolderGrouper
 import org.json.JSONObject
 
 /**
@@ -93,7 +94,9 @@ internal class WorkerImageTurn(
             var imageTtftMs = -1L
             var sawOutput = false
             val inpaintDir = File(resolvedPath).takeIf { dir ->
-                dir.isDirectory && File(dir, "kind.txt").let { it.isFile && it.readText().trim() == "inpaint" }
+                dir.isDirectory && File(dir, EpContextFolderGrouper.KIND_FILE).let {
+                    it.isFile && it.readText().trim().lowercase() == EpContextFolderGrouper.KIND_INPAINT
+                }
             }
             val strength = request.imageParams?.strength?.takeIf { it > 0f }?.coerceAtMost(1f) ?: 1f
             val bitmap = if (inpaintDir != null) {

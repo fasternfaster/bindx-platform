@@ -43,6 +43,10 @@ internal object ScannedModelAssembler {
         val sherpaPacksByDir = SherpaPackGrouper.group(scannedFiles)
         val sherpaComponentUris = sherpaPacksByDir.values.flatMap { it.componentUris }.toSet()
 
+        // Pass 1.6: EPContext image folders (kind.txt + one subfolder per NPU graph) - one model per folder
+        val epContextFolders = EpContextFolderGrouper.group(scannedFiles)
+        val epContextComponentUris = epContextFolders.values.flatMap { it.componentUris }.toSet()
+
         // Pass 2: Partition .gguf files into three distinct pools.
         // mmproj files: auxiliary vision/audio projectors for libmtmd.
         // mtp files: speculative-decoding draft models (--model-draft); not base models, no projector.
@@ -80,6 +84,11 @@ internal object ScannedModelAssembler {
                 // All .bin files inside a Genie bundle folder are shards of the unified GENIE_BUNDLE model
                 secondaryShardUris.add(file.uriString)
                 android.util.Log.i("SafModelLoader", "Suppressing Genie child shard: ${file.name} in dirKey=${file.dirKey}")
+                continue
+            }
+            if (file.uriString in epContextComponentUris) {
+                secondaryShardUris.add(file.uriString)
+                android.util.Log.i("SafModelLoader", "Suppressing EPContext graph file: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
             val isInsideSherpaPack =
@@ -405,6 +414,31 @@ internal object ScannedModelAssembler {
                 "SafModelLoader",
                 "EMITTING UNIFIED SHERPA_STT PACK: id=${entity.modelId}, name=${entity.displayName}, " +
                     "complete=${pack.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
+            )
+        }
+
+        // Pass 4d: Emit EPContext image folders
+        for (folder in epContextFolders.values) {
+            val sidecar = index["${folder.dirKey}:metadata"]
+            val baseDisplay = sidecar?.displayName?.takeIf { it.isNotBlank() }
+                ?: folder.folderName.replace("-", " ").replace("_", " ")
+            val entity =
+                LocalModelEntity(
+                    modelId = sidecar?.id?.takeIf { it.isNotBlank() } ?: folder.folderName,
+                    displayName = if (folder.complete) baseDisplay else "$baseDisplay (missing ${folder.missing.joinToString(", ")})",
+                    modality = if (folder.complete) Modality.TEXT_TO_IMAGE else Modality.UNCLASSIFIED,
+                    tier = sidecar?.tier?.takeIf { it.isNotBlank() } ?: ModelTier.MEDIUM,
+                    contextWindow = 0,
+                    fileUriString = folder.directoryUri,
+                    sizeBytes = folder.totalSize,
+                    isAvailable = folder.complete,
+                    hasSidecar = sidecar != null,
+                    modalitiesCsv = if (folder.complete) Modality.TEXT_TO_IMAGE else "",
+                )
+            models.add(entity)
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING EPCONTEXT FOLDER: id=${entity.modelId}, kind=${folder.kind}, complete=${folder.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
             )
         }
 
