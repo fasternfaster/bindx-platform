@@ -8,6 +8,7 @@ import android.util.Log
 import java.io.File
 import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.engine.ClipTokenizer
+import org.bindx.runtime.engine.EpContextInpaintPipeline
 import org.bindx.runtime.engine.EpContextModel
 import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.PiperTtsEngine
@@ -38,6 +39,7 @@ internal class WorkerDiagnostics(
                 "WORKER_SELF_TERMINATE" -> selfTerminate()
                 "EPCONTEXT_CHECK" -> epContextCheck(bundle)
                 "INPAINT_INPUTS_CHECK" -> inpaintInputsCheck(bundle)
+                "INPAINT_E2E_CHECK" -> inpaintE2eCheck(bundle)
                 else -> errorJson("unknown probe ${probeType.orEmpty()}")
             }
         } catch (e: Exception) {
@@ -315,6 +317,21 @@ internal class WorkerDiagnostics(
             )
             return JSONObject().put("ok", true).put("encodeMs", encMs).toString()
         }
+    }
+
+    /** End-to-end NPU inpaint of `image` with `mask` and `prompt`; writes inpaint_out.png to the app files dir. */
+    private fun inpaintE2eCheck(args: Bundle): String {
+        val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
+        val image = readPixels512(args.getString("image") ?: return errorJson("missing image"))
+        val mask = readPixels512(args.getString("mask") ?: return errorJson("missing mask"))
+        val prompt = args.getString("prompt") ?: "a red sports car on a beach"
+        val steps = args.getString("steps")?.toIntOrNull() ?: 28
+        val r = EpContextInpaintPipeline(dir).generate(prompt, "", image, mask, steps = steps)
+        val bmp = android.graphics.Bitmap.createBitmap(r.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, android.graphics.Bitmap.Config.ARGB_8888)
+        val out = File(context.getExternalFilesDir(null), "inpaint_out.png")
+        out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        Log.i(tag, "TEST_INPAINT_E2E_SUCCESS prompt='$prompt' steps=$steps timings=${r.timingsMs} out=${out.absolutePath}")
+        return JSONObject().put("ok", true).put("timings", JSONObject(r.timingsMs as Map<*, *>)).toString()
     }
 
     private fun readPixels512(path: String): IntArray {
