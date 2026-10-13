@@ -59,8 +59,8 @@ class InferencePipeline(
         request: InferenceRequest,
         callback: IInferenceCallback,
         scope: CoroutineScope,
-        onInferenceStarted: () -> Unit,
-        onInferenceFinished: () -> Unit,
+        onInferenceStarted: () -> Unit = {},
+        onInferenceFinished: () -> Unit = {},
         frame: FrameMemoryHelper.MappedFrame? = null,
         tokenPipe: ParcelFileDescriptor? = null,
     ) {
@@ -85,6 +85,7 @@ class InferencePipeline(
             return
         }
 
+        TurnHeartbeat.turnStarted(appInfo.appName)
         onInferenceStarted()
 
         if (request.prompt.startsWith("__TEST_PIPE_ECHO__:")) {
@@ -98,6 +99,7 @@ class InferencePipeline(
                 }
                 piped.onComplete("STOP", (request.prompt.length / 4).coerceAtLeast(1), words.size)
                 onInferenceFinished()
+                TurnHeartbeat.turnFinished()
             }
             return
         }
@@ -117,6 +119,7 @@ class InferencePipeline(
         if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
             frame?.close()
             onInferenceFinished()
+            TurnHeartbeat.turnFinished()
             consentManager.postNoModelsNotification(request.modality)
             piped.onError(
                 BindXError.ERROR_NOT_FOUND,
@@ -149,6 +152,7 @@ class InferencePipeline(
                 android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
                 frame?.close()
                 onInferenceFinished()
+                TurnHeartbeat.turnFinished()
                 piped.onError(
                     BindXError.ERROR_INTERNAL,
                     "Failed to read large prompt from pipe: ${e.message}",
@@ -272,6 +276,7 @@ class InferencePipeline(
                 }
                 activeJobs.remove(request.requestId)
                 onInferenceFinished()
+                TurnHeartbeat.turnFinished()
                 app.lifecycleManager.onInferenceFinished()
             }
         }

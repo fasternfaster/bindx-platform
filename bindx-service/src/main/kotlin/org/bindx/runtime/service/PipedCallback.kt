@@ -46,12 +46,14 @@ class PipedCallback(
     private var chunksWritten = 0
 
     fun onRoutingDecided(route: String) {
+        TurnHeartbeat.beat()
         try {
             callback.onRoutingDecided(route)
         } catch (_: Exception) {}
     }
 
     fun onToken(token: String) {
+        TurnHeartbeat.beat()
         if (pipeFailed.get()) return
         val w = activeWriter() ?: return
         try {
@@ -68,6 +70,7 @@ class PipedCallback(
     }
 
     fun onStatusUpdate(statusCode: Int, detailMessage: String, elapsedMillis: Long) {
+        TurnHeartbeat.beat()
         val modality = InferenceStatusDetail.decode(detailMessage)?.modality.orEmpty()
         Log.i("InferencePipeline", "TEST_IPC_01_2_STATUS code=$statusCode modality=$modality")
         try {
@@ -116,6 +119,7 @@ class PipedCallback(
     }
 
     fun onParamsAcknowledged(ack: InferenceAck) {
+        TurnHeartbeat.beat()
         try {
             callback.onParamsAcknowledged(ack)
         } catch (_: Exception) {}
@@ -123,6 +127,7 @@ class PipedCallback(
 
     /** Typed TEXT_TO_IMAGE step progress (Lane 1, never Lane 2). */
     fun onDiffusionProgress(progress: DiffusionProgress) {
+        TurnHeartbeat.beat()
         try {
             callback.onDiffusionProgress(progress)
         } catch (_: Exception) {}
@@ -130,6 +135,7 @@ class PipedCallback(
 
     /** Typed TEXT_TO_IMAGE preview JPEG bytes (Lane 1, no Base64). */
     fun onDiffusionPreview(preview: DiffusionPreview) {
+        TurnHeartbeat.beat()
         try {
             callback.onDiffusionPreview(preview)
         } catch (_: Exception) {}

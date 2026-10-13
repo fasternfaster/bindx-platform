@@ -294,6 +294,7 @@ class LifecycleManager(
         if (parking != null) {
             HubModelChromeBus.removeModality(parking)
         }
-        onIdleTimeout()
+        // An eviction for the next turn's memory is not idle: keep the wake lock and foreground.
+        if (activeInferences.get() == 0) onIdleTimeout()
     }
 }

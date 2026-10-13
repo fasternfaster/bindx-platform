@@ -37,7 +37,6 @@ class BindXService : Service() {
     private val TAG = "BindXService"
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val app by lazy { application as BindXApplication }
-    private var activeInferenceCount = 0
 
     private val consentManager by lazy { ConsentNotificationManager(this) }
     private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
@@ -45,7 +44,14 @@ class BindXService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        TurnHeartbeat.listener = TurnHeartbeat.Listener { appName -> mainHandler.post { onTurnChanged(appName) } }
         Log.i(TAG, "BindXService initialized")
+    }
+
+    override fun onDestroy() {
+        TurnHeartbeat.listener = null
+        mainHandler.removeCallbacks(leaseCheck)
+        super.onDestroy()
     }
 
     private val binder = object : IBindXService.Stub() {
@@ -194,7 +200,6 @@ class BindXService : Service() {
         override fun cancelInference(requestId: String) {
             inferencePipeline.cancelInference(requestId)
             audioStreamHandler.cancelAudioStream(requestId)
-            decrementActiveInference()
         }
 
         override fun recordSpokeAudit(
@@ -245,11 +250,17 @@ class BindXService : Service() {
         when (intent?.action) {
             ACTION_ELEVATE_FOREGROUND -> {
                 val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: lastInferenceAppName
-                incrementActiveInference(appName)
+                TurnHeartbeat.lease.hold()
+                holdForeground(appName, "Preparing your answer…")
+                scheduleLeaseCheck()
             }
 
             ACTION_DROP_FOREGROUND -> {
-                dropForeground()
+                if (TurnHeartbeat.lease.dropAllowed()) {
+                    dropForeground("idle unload")
+                } else {
+                    Log.i(TAG, "Drop request ignored: ${TurnHeartbeat.lease.activeTurns()} turn(s) active")
+                }
             }
         }
         return START_NOT_STICKY
@@ -360,8 +371,6 @@ class BindXService : Service() {
                             request = effectiveRequest,
                             callback = callback,
                             scope = serviceScope,
-                            onInferenceStarted = { incrementActiveInference(approvedApp.appName) },
-                            onInferenceFinished = { decrementActiveInference() },
                             frame = frame,
                             tokenPipe = tokenPipe,
                         )
@@ -399,8 +408,6 @@ class BindXService : Service() {
                         request = effectiveRequest,
                         callback = callback,
                         scope = serviceScope,
-                        onInferenceStarted = { incrementActiveInference(authResult.app.appName) },
-                        onInferenceFinished = { decrementActiveInference() },
                         frame = frame,
                         tokenPipe = tokenPipe,
                     )
@@ -473,40 +480,60 @@ class BindXService : Service() {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private var lastInferenceAppName: String = "Spoke"
-    private fun dropForeground() {
+    private fun dropForeground(reason: String) {
         synchronized(this) {
-            activeInferenceCount = 0
-            mainHandler.removeCallbacks(stopForegroundRunnable)
+            mainHandler.removeCallbacks(leaseCheck)
+            TurnHeartbeat.lease.released()
             try {
                 if (wakeLock?.isHeld == true) {
                     wakeLock?.release()
                 }
             } catch (e: Exception) {
-                Log.w("BindXService", "Could not release WakeLock: ${e.message}")
+                Log.w(TAG, "Could not release WakeLock: ${e.message}")
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                }
-                Log.i("BindXService", "Dropped foreground service state cleanly on idle timeout.")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                Log.i(TAG, "Dropped foreground service state: $reason")
             } catch (e: Exception) {
-                Log.w("BindXService", "Could not stop foreground: ${e.message}")
+                Log.w(TAG, "Could not stop foreground: ${e.message}")
             }
         }
     }
 
-    private val stopForegroundRunnable = Runnable {
-        dropForeground()
+    /** Lease deadline check ([ForegroundLease]); re-armed from the last heartbeat. */
+    private val leaseCheck = Runnable {
+        val lease = TurnHeartbeat.lease
+        val resident = app.lifecycleManager.isModelLoaded.get()
+        if (lease.expired(TurnHeartbeat.now(), resident)) {
+            val reason = if (lease.activeTurns() > 0) {
+                "no heartbeat for ${lease.hungTimeoutMs} ms with ${lease.activeTurns()} turn(s) active"
+            } else {
+                "idle"
+            }
+            dropForeground(reason)
+        } else {
+            scheduleLeaseCheck()
+        }
     }
 
-    private fun incrementActiveInference(appName: String) {
+    private fun scheduleLeaseCheck() {
+        mainHandler.removeCallbacks(leaseCheck)
+        val deadline = TurnHeartbeat.lease.deadline(app.lifecycleManager.isModelLoaded.get()) ?: return
+        mainHandler.postDelayed(leaseCheck, maxOf(0L, deadline - TurnHeartbeat.now()))
+    }
+
+    /** Turn start (appName set) or finish (null), on the main thread. */
+    private fun onTurnChanged(appName: String?) {
+        if (appName != null) {
+            holdForeground(appName, "Preparing your answer…")
+        } else if (TurnHeartbeat.lease.activeTurns() == 0 && app.lifecycleManager.isModelLoaded.get()) {
+            postInferenceNotification(lastInferenceAppName, "Model resident (idle warm)")
+        }
+        scheduleLeaseCheck()
+    }
+
+    private fun holdForeground(appName: String, status: String) {
         synchronized(this) {
-            // Cancel pending remove so LLM → TTS stays one ongoing notification.
-            mainHandler.removeCallbacks(stopForegroundRunnable)
-            activeInferenceCount++
             lastInferenceAppName = appName
             try {
                 if (wakeLock == null) {
@@ -514,29 +541,13 @@ class BindXService : Service() {
                     wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "bindx:inference_wakelock")
                 }
                 if (wakeLock?.isHeld != true) {
-                    // Held until foreground drop. A live turn may run longer than 3 minutes.
+                    // Held until the lease drops. A live turn may run longer than 3 minutes.
                     wakeLock?.acquire()
                 }
             } catch (e: Exception) {
-                Log.w("BindXService", "Could not acquire WakeLock: ${e.message}")
+                Log.w(TAG, "Could not acquire WakeLock: ${e.message}")
             }
-            postInferenceNotification(appName, "Preparing your answer…")
-        }
-    }
-
-    private fun decrementActiveInference() {
-        synchronized(this) {
-            activeInferenceCount = maxOf(0, activeInferenceCount - 1)
-            if (activeInferenceCount == 0) {
-                if (app.lifecycleManager.isModelLoaded.get()) {
-                    postInferenceNotification(lastInferenceAppName, "Model resident (idle warm)")
-                } else {
-                    mainHandler.removeCallbacks(stopForegroundRunnable)
-                    mainHandler.postDelayed(stopForegroundRunnable, 450L)
-                }
-            } else {
-                postInferenceNotification(lastInferenceAppName, "Preparing your answer…")
-            }
+            postInferenceNotification(appName, status)
         }
     }
 
