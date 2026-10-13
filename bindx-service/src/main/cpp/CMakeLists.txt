@@ -2,6 +2,11 @@ cmake_minimum_required(VERSION 3.22.1)
 
 project("bindx_native")
 
+# libonnxruntime.so comes from the ONNX Runtime AARs via the Gradle extractOnnxRuntime task.
+if(NOT BINDX_ORT_JNI_DIR OR NOT EXISTS "${BINDX_ORT_JNI_DIR}/${ANDROID_ABI}/libonnxruntime.so")
+    message(FATAL_ERROR "libonnxruntime.so missing under BINDX_ORT_JNI_DIR=${BINDX_ORT_JNI_DIR}; build through Gradle (extractOnnxRuntime).")
+endif()
+
 set(LLAMA_STANDALONE OFF CACHE BOOL "llama standalone" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "llama tests" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "llama examples" FORCE)
@@ -144,7 +149,7 @@ target_link_libraries(
     bindx_stt
     PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libsherpa-onnx-c-api.so
-    ${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/libonnxruntime.so
+    ${BINDX_ORT_JNI_DIR}/${ANDROID_ABI}/libonnxruntime.so
     ${log-lib}
 )
 

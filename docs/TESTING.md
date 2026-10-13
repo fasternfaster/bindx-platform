@@ -372,7 +372,7 @@ The following procedures verify physical microphone, acoustic echo cancellation,
   adb shell am broadcast -a org.bindx.chat.TEST_AEC_ECHO_ISOLATION -n org.bindx.chat/.audio.AecEchoIsolationReceiver
   adb logcat -d -s AecEchoIsolation:I VoipAudioSession:I | Select-String "TEST_AEC"
   ```
-  *Assertion:* `TEST_AEC_ECHO_ISOLATION: ... deltaDb>=15 pass=true` when hardware AEC is active. This path needs `onnxruntime-android` 1.28.0 aligned with `jniLibs/libonnxruntime.so`.
+  *Assertion:* `TEST_AEC_ECHO_ISOLATION: ... deltaDb>=15 pass=true` when hardware AEC is active. This path uses the ONNX Runtime 1.28.0 `libonnxruntime.so` that the Gradle `extractOnnxRuntime` task takes from the AARs (QNN build on arm64-v8a, CPU build on x86_64).
 
 #### TEST_VAD_BARGE_IN (Step 2.5 Scripted Gate)
 Scripted client-side Silero VAD and barge-in exit verification (does not require live human vocalization):

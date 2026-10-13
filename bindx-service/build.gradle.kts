@@ -8,6 +8,28 @@ plugins {
 // Reversible: gradle.properties bindx.buildSd=true rebuilds Vulkan SD / KleidiAI native.
 val bindxBuildSd = (findProperty("bindx.buildSd") as String?)?.toBoolean() ?: false
 
+// libonnxruntime.so for CMake (bindx_stt links it) and packaging, extracted from the resolved AARs:
+// arm64-v8a from onnxruntime-android-qnn (QNN EP), x86_64 (emulator) from the CPU onnxruntime-android
+// of the same version, which the QNN AAR does not ship.
+val ortVersion = libs.versions.onnxruntime.get()
+val ortJniDir = layout.buildDirectory.dir("ort-jni")
+val ortAars = mapOf(
+    "arm64-v8a" to "com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion@aar",
+    "x86_64" to "com.microsoft.onnxruntime:onnxruntime-android:$ortVersion@aar",
+)
+val extractOnnxRuntime by tasks.registering(Sync::class) {
+    description = "Extracts libonnxruntime.so per ABI from the ONNX Runtime $ortVersion AARs."
+    ortAars.forEach { (abi, coordinates) ->
+        val aar = configurations.detachedConfiguration(dependencies.create(coordinates)).apply { isTransitive = false }
+        from({ zipTree(aar.singleFile) }) {
+            include("jni/$abi/libonnxruntime.so")
+            eachFile { path = "$abi/libonnxruntime.so" }
+            includeEmptyDirs = false
+        }
+    }
+    into(ortJniDir)
+}
+
 android {
     namespace = "org.bindx.runtime"
     compileSdk = 35
@@ -33,6 +55,7 @@ android {
                 cppFlags += "-std=c++20"
                 arguments += "-DGGML_OPENMP=OFF"
                 arguments += "-DBINDX_BUILD_SD=${if (bindxBuildSd) "ON" else "OFF"}"
+                arguments += "-DBINDX_ORT_JNI_DIR=${ortJniDir.get().asFile.invariantSeparatorsPath}"
             }
         }
     }
@@ -47,6 +70,12 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
+        }
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(ortJniDir)
         }
     }
 
@@ -93,6 +122,10 @@ android {
         }
     }
 }
+
+tasks.named("preBuild") { dependsOn(extractOnnxRuntime) }
+tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") || it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }
+    .configureEach { dependsOn(extractOnnxRuntime) }
 
 // The QNN build of ONNX Runtime replaces the CPU-only artifact that dependencies pull in transitively.
 configurations.configureEach {
