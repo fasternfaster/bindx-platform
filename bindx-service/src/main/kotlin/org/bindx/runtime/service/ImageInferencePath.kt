@@ -77,8 +77,10 @@ internal class ImageInferencePath(
             if (handedOff) app.workerProcessManager.detachTurnPipe(tokenWriteEnd)
             closeQuietly(tokenWriteEnd)
         }
+        val stages = org.bindx.runtime.engine.StageTimer("daemon image ${request.requestId}")
         val route = selectedModel.displayName
         callback.onRoutingDecided(route)
+        stages.mark("select_route")
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
         val candidateDiffusionBytes = selectedModel.sizeBytes.takeIf { it > 0 } ?: ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
@@ -86,6 +88,7 @@ internal class ImageInferencePath(
             "before TEXT_TO_IMAGE",
             bytesToLoad = candidateDiffusionBytes,
         )
+        stages.mark("memory_release")
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
         val askedImage = request.imageParams
         val resolvedSteps = ModelTuningPrefs.resolveDiffusionStepsDetailed(
@@ -221,10 +224,13 @@ internal class ImageInferencePath(
             } catch (_: Exception) {
             }
             try {
+                stages.mark("params_ack")
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
+                stages.mark("worker_await")
                 app.workerResidency.mark("IMAGE")
                 if (evictAction == ModalityEvictAction.EVICT) {
                     worker.unloadResident("TEXT")
+                    stages.mark("worker_unload_text")
                 }
                 callback.workerOwnsPipe = true
                 val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
@@ -234,6 +240,7 @@ internal class ImageInferencePath(
                 app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
                 worker.executeInference(workerRequest, pipeSupervisor.workerWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
+                stages.mark("dispatch")
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false
                 supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
@@ -257,6 +264,7 @@ internal class ImageInferencePath(
             } catch (e: CancellationException) {
                 throw e
             }
+            stages.mark("worker_turn")
             when (end) {
                 is WorkerTurnEnd.Failed -> {
                     app.workerResidency.clearKind("IMAGE")
@@ -300,6 +308,7 @@ internal class ImageInferencePath(
                     } catch (e: Exception) {
                         Log.e(tag, "token counter update failed: ${e.message}")
                     }
+                    stages.mark("audit_write")
                     activeJobs.remove(request.requestId)
                     callback.onComplete(
                         finishReason = "STOP",
@@ -310,6 +319,8 @@ internal class ImageInferencePath(
                         ttftMs = ttftMs,
                         isColdLoad = coldLoad,
                     )
+                    stages.mark("complete_callback")
+                    stages.log()
                 }
             }
         } finally {

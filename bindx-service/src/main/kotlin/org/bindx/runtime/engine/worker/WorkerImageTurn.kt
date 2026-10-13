@@ -29,6 +29,7 @@ import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
 import org.bindx.runtime.engine.StableDiffusionEngine
+import org.bindx.runtime.engine.StageTimer
 import org.bindx.runtime.storage.EpContextFolderGrouper
 import org.json.JSONObject
 
@@ -54,6 +55,7 @@ internal class WorkerImageTurn(
         events: WorkerTurnEvents,
     ) {
         val started = System.currentTimeMillis()
+        val stages = StageTimer("worker image ${request.requestId}")
         var writer: TokenPipeWriter? = null
         var heldFd: ParcelFileDescriptor? = null
         var lastCode = Int.MIN_VALUE
@@ -66,6 +68,7 @@ internal class WorkerImageTurn(
             val opened = openModel(spec.modelUri)
             heldFd = opened.second
             val resolvedPath = opened.first
+            stages.mark("model_open")
             if (resolvedPath == null ||
                 (!resolvedPath.startsWith("/proc/self/fd/") && !File(resolvedPath).canRead())
             ) {
@@ -112,6 +115,7 @@ internal class WorkerImageTurn(
                 val mask = request.maskMemory?.let { readFrame512(it) }
                 editSource = source
                 editMask = mask
+                stages.mark("frame_decode")
                 lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
                 val pipeline = EpContextInpaintPipeline(inpaintDir)
                 val onStep = { done: Int, total: Int ->
@@ -135,6 +139,7 @@ internal class WorkerImageTurn(
                     pipeline.imageToImage(request.prompt, negativePrompt, source, strength, steps, cfgScale, seed, onStep)
                 }
                 Log.i(tag, "INPAINT_TURN mask=${mask != null} strength=$strength timings=${result.timingsMs}")
+                stages.mark("pipeline")
                 Bitmap.createBitmap(result.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
             } else if (isQnn) {
                 val modelDir = if (File(resolvedPath).isDirectory) {
@@ -281,6 +286,7 @@ internal class WorkerImageTurn(
             val baos = ByteArrayOutputStream()
             image.compress(Bitmap.CompressFormat.PNG, 90, baos)
             val imageBytes = baos.toByteArray()
+            stages.mark("png_encode")
             val imagesDir = File(context.getExternalFilesDir(null), "generated_images")
             if (!imagesDir.exists()) imagesDir.mkdirs()
             val imageFile = File(imagesDir, "img_${System.currentTimeMillis()}.png")
@@ -296,10 +302,12 @@ internal class WorkerImageTurn(
                 writer = null
                 return
             }
+            stages.mark("png_write")
             // Inspector companions: same stem as the output, so audit retention prunes them together.
             val stem = imageFile.nameWithoutExtension
             val sourceFile = editSource?.let { writeArgbPng(it, File(imagesDir, "${stem}_source.png")) }
             val maskFile = editMask?.let { writeArgbPng(it, File(imagesDir, "${stem}_mask.png")) }
+            stages.mark("companion_pngs")
             if (!sawOutput) {
                 imageTtftMs = System.currentTimeMillis() - imageGenStartedAt
                 lastCode = emit(events, InferenceStatus.GENERATING, spec, "", "", started, lastCode)
@@ -366,6 +374,8 @@ internal class WorkerImageTurn(
                 .toString()
             // Lane 2 carried zero chunks; everything went out on typed events.
             events.onFinished(0, 0, duration, audit)
+            stages.mark("events")
+            stages.log()
             ModelPerfLog.logSample(
                 ModelPerfLog.Sample(
                     modelId = spec.modelId,
