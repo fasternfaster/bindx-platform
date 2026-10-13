@@ -57,6 +57,7 @@ Workloads are governed by three hard scheduling tiers:
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
 **Summary:** Background Inference Partial Wake Lock
 *   **Execution Wake Locks ([`RT-02`](#req-rt-02)):** Active inference acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` to prevent Android CEM freezer traps when the screen turns off.
+*   **Heartbeat Foreground Lease ([`RT-02`](#req-rt-02)):** `BindXService` holds its foreground state through a `ForegroundLease`. While a turn is active or queued, worker progress events (routing, status/load stage, token, params ack, diffusion step and preview) act as heartbeats that reset the timer. The timer only counts down once heartbeats stop: 5 s idle linger after the last turn ends (indefinite while a model stays resident), or 120 s without a heartbeat during an active turn (dead or hung worker). `ACTION_DROP_FOREGROUND` is ignored while any turn is active, and evicting a model mid-turn (e.g. the LLM release before an image turn) never drops the foreground.
 
 ---
 
