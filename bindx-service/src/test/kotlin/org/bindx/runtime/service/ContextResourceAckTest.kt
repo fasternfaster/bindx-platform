@@ -1,0 +1,49 @@
+package org.bindx.runtime.service
+
+import io.mockk.mockk
+import io.mockk.slot
+import io.mockk.verify
+import io.mockk.every
+import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceAckReason
+import org.bindx.core.InferenceRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContextResourceAckTest {
+    private fun emit(context: ContextResolution?): InferenceAck? {
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        val captured = slot<InferenceAck>()
+        every { client.onParamsAcknowledged(capture(captured)) } returns Unit
+        val request = InferenceRequest(requestId = "r1", prompt = "hi", modality = "TEXT_LLM")
+        InferenceAckSupport.emitInferenceAckIfNeeded(
+            callback = PipedCallback(client, null),
+            request = request,
+            selectedModelId = null,
+            selectedModelTier = null,
+            textResolutions = emptyList(),
+            imageResolutions = emptyList(),
+            providedText = null,
+            providedImage = null,
+            context = context,
+        )
+        return if (captured.isCaptured) captured.captured else null
+    }
+
+    @Test
+    fun shrunkContextEmitsResourceConstraintWithSizes() {
+        val ack = emit(ContextResolution(asked = 32768, provided = 16384, cause = "LiteRT KV cap"))!!
+        assertEquals(listOf(InferenceAckReason.RESOURCE_CONSTRAINT), ack.reasonList())
+        assertEquals(32768, ack.askedContextTokens)
+        assertEquals(16384, ack.providedContextTokens)
+        assertTrue(ack.message.contains("context 32768 -> 16384 tokens"))
+    }
+
+    @Test
+    fun unchangedContextEmitsNothing() {
+        assertEquals(null, emit(ContextResolution(asked = 4096, provided = 4096, cause = "x")))
+        assertEquals(null, emit(null))
+    }
+}

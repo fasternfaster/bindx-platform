@@ -116,6 +116,15 @@ internal class TextInferencePath(
         val topK = ModelTuningPrefs.resolveTopK(prefs, modelId)
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
         Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=$applyChatTemplate")
+        val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
+        val isLiteRt = format == ModelFormat.LITERT_BUNDLE
+        val engineCap = if (isLiteRt) liteRtContextCap(selectedModel.sizeBytes) else Int.MAX_VALUE
+        val nCtx = minOf(askedNCtx, engineCap)
+        val contextResolution = ContextResolution(
+            asked = askedNCtx,
+            provided = nCtx,
+            cause = "LiteRT KV cap for a ${selectedModel.sizeBytes / (1024 * 1024)} MB model",
+        )
         InferenceAckSupport.emitInferenceAckIfNeeded(
             callback = callback,
             request = request,
@@ -129,18 +138,9 @@ internal class TextInferencePath(
                 applyChatTemplate = applyChatTemplate,
             ),
             providedImage = null,
+            context = contextResolution,
         )
 
-        var nCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
-        val isLiteRt = format == ModelFormat.LITERT_BUNDLE
-        if (isLiteRt) {
-            val cap = when {
-                selectedModel.sizeBytes >= 2L * 1024 * 1024 * 1024 -> 4096
-                selectedModel.sizeBytes >= 1200L * 1024 * 1024 -> 8192
-                else -> 16384
-            }
-            if (nCtx > cap) nCtx = cap
-        }
         if (!isModelCurrent) {
             val peak = org.bindx.runtime.engine.PeakResourcePredictor.estimate(
                 org.bindx.runtime.engine.PeakResourceInput(
@@ -505,6 +505,13 @@ internal class TextInferencePath(
             modelId = model.modelId,
             modelName = model.displayName,
         )
+    }
+
+    /** LiteRT KV cap by model size: 32k KV on E4B-class models LMKD-kills mid-init (retired by ENG-01.3.2). */
+    private fun liteRtContextCap(sizeBytes: Long): Int = when {
+        sizeBytes >= 2L * 1024 * 1024 * 1024 -> 4096
+        sizeBytes >= 1200L * 1024 * 1024 -> 8192
+        else -> 16384
     }
 
     private fun loadAccelerator(

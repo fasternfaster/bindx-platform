@@ -14,6 +14,9 @@ import org.bindx.runtime.ui.models.ModelTuningPrefs
  * Audit response shaping and IMG-01.2.3 params ack emission.
  * Extracted from [InferencePipeline]. Behavior unchanged.
  */
+/** Context window asked vs provided for one turn, with why it shrank (ENG-07.5.1). */
+internal data class ContextResolution(val asked: Int, val provided: Int, val cause: String)
+
 internal object InferenceAckSupport {
     private const val TAG = "InferencePipeline"
 
@@ -47,6 +50,7 @@ internal object InferenceAckSupport {
         imageResolutions: List<Pair<ModelTuningPrefs.ResolvedScalar<*>, String>>,
         providedText: TextGenerationParams?,
         providedImage: ImageGenerationParams?,
+        context: ContextResolution? = null,
     ) {
         val reasons = linkedSetOf<String>()
         val details = mutableListOf<String>()
@@ -82,6 +86,11 @@ internal object InferenceAckSupport {
         textResolutions.forEach { (r, n) -> consider(r, n) }
         imageResolutions.forEach { (r, n) -> consider(r, n) }
 
+        if (context != null && context.provided < context.asked) {
+            reasons += InferenceAckReason.RESOURCE_CONSTRAINT
+            details += "context ${context.asked} -> ${context.provided} tokens (${context.cause})"
+        }
+
         if (reasons.isEmpty()) return
 
         val ack = InferenceAck(
@@ -96,6 +105,8 @@ internal object InferenceAckSupport {
             providedTextParams = providedText,
             askedImageParams = request.imageParams,
             providedImageParams = providedImage,
+            askedContextTokens = context?.asked,
+            providedContextTokens = context?.provided,
         )
         try {
             callback.onParamsAcknowledged(ack)
