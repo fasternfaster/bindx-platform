@@ -174,11 +174,14 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 
 ### ENG-07.5 Smart peak-resource prediction
 ###### req-eng-07-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Predict peak for the specific model + accelerator + context + cached binaries combo; stage/refuse loads to **avoid crashing at all costs**. Do not implement now.
+**Notes:** Predict peak for the specific model + accelerator + context + cached binaries combo; stage/refuse loads to **avoid crashing at all costs**. Shipped 2026-10-13 for cold text/vision loads (`PeakResourcePlanner.kt`); emulator-checked, phone check pending.
 **Summary:** Smart Peak-Resource Prediction (Model+Accel+Context+Caches)
-*   **Smart peak-resource prediction ([`ENG-07.5`](#req-eng-07-5)):** Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**. Do not implement now.
+*   **Smart peak-resource prediction ([`ENG-07.5`](#req-eng-07-5)):** Hub predicts peak RAM for the specific **model + accelerator + context** combo, including items and cached binaries that combo would load (e.g. LiteRT OpenCL/NPU caches), and stages or refuses loads so the service **avoids crashing at all costs**.
+    *   *Estimate (`PeakResourcePredictor`):* $\text{Peak} = \text{Weights} + n_{ctx} \times \text{KV/token} + \text{Workspace} + \text{Projector} + \text{CachedBinaries}$, with KV/token = 56 KB per GB of weights (floor 16 KB), workspace = 64 MB + 10% (CPU) / 25% (GPU) / 15% (NPU) of weights, 600 MB for a paired mmproj, and the LiteRT cache files on disk for that model.
+    *   *Plan (`LoadPlanner`):* compare Peak against $\text{PermissibleFootprint}$ ([`ENG-07.2`](#req-eng-07-2)). Fits: load. Otherwise evict residents cheapest-to-reload first (TTS, diffusion, previous LLM) only until it fits (stage). Under `lowMemory`, evict every resident first. If it still cannot fit, refuse before the worker loads anything with `ERROR_OOM` (507) and a message naming peak and budget. No ActivityManager reading means no refusal.
+    *   *Scope:* cold TEXT_LLM / VISION loads in `TextInferencePath`. Image and TTS loads still use the [`ENG-07.2`](#req-eng-07-2) residency decision.
 
 #### ENG-07.5.1 Resource-constraint acknowledgement
 ###### req-eng-07-5-1
