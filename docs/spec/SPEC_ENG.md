@@ -194,10 +194,11 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 
 #### ENG-07.5.2 Prefer serial model loading over cutting context
 ###### req-eng-07-5-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** When residency and requested context cannot both fit, prefer serial load/unload for service resilience before cutting context; context shrink only with `ENG-07.5.1` ack.
 *   **Prefer serial model loading over cutting context ([`ENG-07.5.2`](#req-eng-07-5-2)):** When residency and requested context cannot both fit, prefer service resilience via serial load/unload of modalities/models before cutting context. Context shrink only after serial staging still cannot fit, and only with an [`ENG-07.5.1`](#req-eng-07-5-1) ack.
+    *   *Shipped 2026-10-13 (`ContextFitPlanner`):* plan at the asked context first, staging residents as needed. Only when a fully staged load is still refused, cut the context to the largest size whose predicted peak fits (`(PermissibleFootprint + all residents - fixed peak) / KV per token`), never below 512 tokens. Below 512, refuse with `ERROR_OOM`. Any cut is acked as `RESOURCE_CONSTRAINT` with asked and provided sizes.
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
 
 ---
