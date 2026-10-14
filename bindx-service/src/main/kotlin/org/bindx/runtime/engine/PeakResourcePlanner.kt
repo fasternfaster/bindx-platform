@@ -147,4 +147,37 @@ object LoadPlanner {
     }
 }
 
+/** Plan result plus the context window the load will actually use (ENG-07.5.2). */
+data class ContextFitPlan(val plan: LoadPlan, val nCtx: Int)
+
+object ContextFitPlanner {
+    const val MIN_CONTEXT_TOKENS: Int = 512
+
+    /**
+     * Serial staging before context cuts: first plan at the asked context (evicting residents as needed).
+     * Only when even a fully staged load cannot fit, shrink the context by just enough KV to fit, never
+     * below [MIN_CONTEXT_TOKENS]. The caller must ack any shrink (ENG-07.5.1).
+     */
+    fun plan(input: PeakResourceInput, budget: MemoryBudget, residents: List<ResidentModel>): ContextFitPlan {
+        val first = LoadPlanner.plan(PeakResourcePredictor.estimate(input), budget, residents)
+        if (first !is LoadPlan.Refuse || !input.hasKvCache || input.nCtx <= MIN_CONTEXT_TOKENS) {
+            return ContextFitPlan(first, input.nCtx)
+        }
+        val peak = PeakResourcePredictor.estimate(input)
+        val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
+        val permissibleAllStaged = budget.availMemBytes - headroom + residents.filter { it.bytes > 0 }.sumOf { it.bytes }
+        val perToken = PeakResourcePredictor.kvBytesPerToken(peak.weightBytes)
+        val fixed = peak.totalBytes - peak.kvBytes
+        val fitTokens = ((permissibleAllStaged - fixed) / perToken).coerceAtMost(input.nCtx.toLong()).toInt()
+        if (fitTokens < MIN_CONTEXT_TOKENS) {
+            return ContextFitPlan(
+                LoadPlan.Refuse(first.evict, "${first.reason}; even $MIN_CONTEXT_TOKENS context tokens do not fit"),
+                input.nCtx,
+            )
+        }
+        val shrunk = input.copy(nCtx = fitTokens)
+        return ContextFitPlan(LoadPlanner.plan(PeakResourcePredictor.estimate(shrunk), budget, residents), fitTokens)
+    }
+}
+
 private fun mb(bytes: Long): Long = bytes / (1024L * 1024L)

@@ -119,12 +119,43 @@ internal class TextInferencePath(
         val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
         val engineCap = if (isLiteRt) liteRtContextCap(selectedModel.sizeBytes) else Int.MAX_VALUE
-        val nCtx = minOf(askedNCtx, engineCap)
-        val contextResolution = ContextResolution(
-            asked = askedNCtx,
-            provided = nCtx,
-            cause = "LiteRT KV cap for a ${selectedModel.sizeBytes / (1024 * 1024)} MB model",
-        )
+        var nCtx = minOf(askedNCtx, engineCap)
+        var contextCause = "LiteRT KV cap for a ${selectedModel.sizeBytes / (1024 * 1024)} MB model"
+        if (!isModelCurrent) {
+            val fit = memory.planTextLoad(
+                org.bindx.runtime.engine.PeakResourceInput(
+                    weightBytes = selectedModel.sizeBytes,
+                    accelerator = loadAccelerator(format, accelPref),
+                    nCtx = nCtx,
+                    hasProjector = format == ModelFormat.GGUF && selectedModel.pairedProjectorUriString != null,
+                    cachedBinaryBytes = if (isLiteRt) {
+                        runCatching { org.bindx.runtime.storage.LiteRtModelCache.sizeBytes(context, selectedModel) }.getOrDefault(0L)
+                    } else {
+                        0L
+                    },
+                ),
+                ttsWarm.modelId,
+            )
+            val plan = fit.plan
+            if (plan is org.bindx.runtime.engine.LoadPlan.Stage && plan.evict.any { it.kind == "TTS" }) {
+                ttsWarm.modelId = null
+            }
+            if (plan is org.bindx.runtime.engine.LoadPlan.Refuse) {
+                failBeforeHandoff(
+                    callback,
+                    tokenWriteEnd,
+                    BindXError.ERROR_OOM,
+                    "Not enough memory to load ${selectedModel.displayName}: ${plan.reason}",
+                )
+                closeQuietly(request.frameMemory)
+                return
+            }
+            if (fit.nCtx < nCtx) {
+                contextCause = "device memory after unloading other models (${plan.reason})"
+                nCtx = fit.nCtx
+            }
+        }
+        val contextResolution = ContextResolution(asked = askedNCtx, provided = nCtx, cause = contextCause)
         InferenceAckSupport.emitInferenceAckIfNeeded(
             callback = callback,
             request = request,
@@ -141,35 +172,6 @@ internal class TextInferencePath(
             context = contextResolution,
         )
 
-        if (!isModelCurrent) {
-            val peak = org.bindx.runtime.engine.PeakResourcePredictor.estimate(
-                org.bindx.runtime.engine.PeakResourceInput(
-                    weightBytes = selectedModel.sizeBytes,
-                    accelerator = loadAccelerator(format, accelPref),
-                    nCtx = nCtx,
-                    hasProjector = format == ModelFormat.GGUF && selectedModel.pairedProjectorUriString != null,
-                    cachedBinaryBytes = if (isLiteRt) {
-                        runCatching { org.bindx.runtime.storage.LiteRtModelCache.sizeBytes(context, selectedModel) }.getOrDefault(0L)
-                    } else {
-                        0L
-                    },
-                ),
-            )
-            val plan = memory.planTextLoad(peak, ttsWarm.modelId)
-            if (plan is org.bindx.runtime.engine.LoadPlan.Stage && plan.evict.any { it.kind == "TTS" }) {
-                ttsWarm.modelId = null
-            }
-            if (plan is org.bindx.runtime.engine.LoadPlan.Refuse) {
-                failBeforeHandoff(
-                    callback,
-                    tokenWriteEnd,
-                    BindXError.ERROR_OOM,
-                    "Not enough memory to load ${selectedModel.displayName}: ${plan.reason}",
-                )
-                closeQuietly(request.frameMemory)
-                return
-            }
-        }
         val expectShaders = try {
             InferenceStatusNotifier.shouldCompileShaders(
                 fileUri = selectedModel.fileUriString,

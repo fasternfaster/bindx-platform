@@ -7,9 +7,10 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityResidencySnapshot
 import org.bindx.runtime.engine.LoadPlan
-import org.bindx.runtime.engine.LoadPlanner
 import org.bindx.runtime.engine.MemoryBudget
-import org.bindx.runtime.engine.PeakEstimate
+import org.bindx.runtime.engine.ContextFitPlan
+import org.bindx.runtime.engine.ContextFitPlanner
+import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.ResidentModel
 
 /**
@@ -56,7 +57,7 @@ internal class InferenceMemoryStaging(
      * cheapest-to-reload first (TTS, diffusion, previous LLM) only as far as needed; a [LoadPlan.Refuse]
      * means the load would not fit even with everything evicted and must not reach the worker.
      */
-    fun planTextLoad(peak: PeakEstimate, ttsResidentModelId: String?): LoadPlan {
+    fun planTextLoad(input: PeakResourceInput, ttsResidentModelId: String?): ContextFitPlan {
         val residents = buildList {
             if (ttsResidentModelId != null) add(ResidentModel("TTS", TTS_RESIDENT_BYTES))
             if (app.workerResidency.image.get()) add(ResidentModel("IMAGE", ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES))
@@ -65,10 +66,11 @@ internal class InferenceMemoryStaging(
                 add(ResidentModel("TEXT", app.lifecycleManager.loadedModelSizeBytes.takeIf { it > 0 } ?: (1500L * 1024 * 1024)))
             }
         }
-        val plan = LoadPlanner.plan(peak, budget(), residents)
-        Log.i(TAG, "ENG-07.5 load plan=${plan::class.simpleName} ${plan.reason}")
+        val fit = ContextFitPlanner.plan(input, budget(), residents)
+        val plan = fit.plan
+        Log.i(TAG, "ENG-07.5 load plan=${plan::class.simpleName} nCtx=${input.nCtx}->${fit.nCtx} ${plan.reason}")
         if (plan is LoadPlan.Stage) plan.evict.forEach { evictResident(it.kind) }
-        return plan
+        return fit
     }
 
     private fun evictResident(kind: String) {
