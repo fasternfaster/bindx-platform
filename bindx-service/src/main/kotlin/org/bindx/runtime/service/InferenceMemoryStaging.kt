@@ -6,6 +6,11 @@ import android.util.Log
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModalityResidencySnapshot
+import org.bindx.runtime.engine.LoadPlan
+import org.bindx.runtime.engine.LoadPlanner
+import org.bindx.runtime.engine.MemoryBudget
+import org.bindx.runtime.engine.PeakEstimate
+import org.bindx.runtime.engine.ResidentModel
 
 /**
  * ENG-07.2 sequential staging: snapshot RAM and unload diffusion/LLM when needed.
@@ -16,6 +21,11 @@ internal class InferenceMemoryStaging(
     private val app: BindXApplication,
 ) {
     private val TAG = "InferencePipeline"
+
+    companion object {
+        /** Warm Piper/Kokoro ORT session, as in the ENG-07.2 footprint table. */
+        const val TTS_RESIDENT_BYTES: Long = 80L * 1024 * 1024
+    }
 
     /** Snapshot ActivityManager memory for ENG-07.2 residency decisions. */
     private fun memorySnapshot(
@@ -34,41 +44,44 @@ internal class InferenceMemoryStaging(
         )
     }
 
-    private fun diffusionResidentBytes(): Long {
-        return if (app.workerResidency.image.get()) {
-            ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-        } else {
-            0L
-        }
+    private fun budget(): MemoryBudget {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(memInfo)
+        return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory)
     }
 
     /**
-     * ENG-07.2: unload QNN diffusion / sd.cpp only when free RAM cannot fit the next load.
-     * Preserves co-residency when [ModalityResidencyPolicy] returns KEEP.
+     * ENG-07.5: plan a cold text/vision load against its predicted peak. Residents are evicted
+     * cheapest-to-reload first (TTS, diffusion, previous LLM) only as far as needed; a [LoadPlan.Refuse]
+     * means the load would not fit even with everything evicted and must not reach the worker.
      */
-    fun releaseDiffusionMemoryIfNeeded(reason: String, bytesToLoad: Long = 0L): org.bindx.runtime.engine.ModalityEvictAction {
-        val other = diffusionResidentBytes()
-        if (other <= 0L) {
-            Log.i(TAG, "Sequential staging: no diffusion resident ($reason)")
-            return org.bindx.runtime.engine.ModalityEvictAction.KEEP
-        }
-        val decision = ModalityResidencyPolicy.decide(
-            memorySnapshot(bytesToLoad = bytesToLoad, otherResidentBytes = other),
-        )
-        Log.i(
-            TAG,
-            "Sequential staging: diffusion decision=${decision.action} ($reason) ${decision.reason}",
-        )
-        if (decision.action == org.bindx.runtime.engine.ModalityEvictAction.EVICT) {
-            try {
-                Log.i(TAG, "Sequential staging: unloading diffusion ($reason)")
-                app.workerProcessManager.getWorker()?.unloadResident("IMAGE")
-            } catch (e: Exception) {
-                Log.w(TAG, "diffusion unload skipped ($reason): ${e.message}")
+    fun planTextLoad(peak: PeakEstimate, ttsResidentModelId: String?): LoadPlan {
+        val residents = buildList {
+            if (ttsResidentModelId != null) add(ResidentModel("TTS", TTS_RESIDENT_BYTES))
+            if (app.workerResidency.image.get()) add(ResidentModel("IMAGE", ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES))
+            val llmLoaded = runCatching { app.lifecycleManager.isModelLoaded.get() }.getOrDefault(false)
+            if (llmLoaded) {
+                add(ResidentModel("TEXT", app.lifecycleManager.loadedModelSizeBytes.takeIf { it > 0 } ?: (1500L * 1024 * 1024)))
             }
-            app.workerResidency.clearKind("IMAGE")
         }
-        return decision.action
+        val plan = LoadPlanner.plan(peak, budget(), residents)
+        Log.i(TAG, "ENG-07.5 load plan=${plan::class.simpleName} ${plan.reason}")
+        if (plan is LoadPlan.Stage) plan.evict.forEach { evictResident(it.kind) }
+        return plan
+    }
+
+    private fun evictResident(kind: String) {
+        try {
+            Log.i(TAG, "Sequential staging: unloading $kind (ENG-07.5 plan)")
+            app.workerProcessManager.getWorker()?.unloadResident(kind)
+            when (kind) {
+                "TEXT" -> app.lifecycleManager.evictModel()
+                else -> app.workerResidency.clearKind(kind)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "$kind unload skipped (ENG-07.5 plan): ${e.message}")
+        }
     }
 
     /** ENG-07.2: unload resident LLM only when needed before TEXT_TO_IMAGE. */

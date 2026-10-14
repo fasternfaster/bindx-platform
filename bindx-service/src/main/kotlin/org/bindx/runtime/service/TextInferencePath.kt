@@ -74,22 +74,6 @@ internal class TextInferencePath(
         val isModelCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
             app.lifecycleManager.loadedAccelerationPreference == accelPref &&
             app.lifecycleManager.isModelLoaded.get()
-        val bytesNeeded = if (isModelCurrent) 0L else selectedModel.sizeBytes.coerceAtLeast(0L)
-        memory.releaseDiffusionMemoryIfNeeded("before TEXT_LLM", bytesToLoad = bytesNeeded)
-        if (!isModelCurrent) {
-            try {
-                Log.i(tag, "Evicting TTS before new LLM load (pressure / headroom)")
-                val worker = openWorker?.invoke() ?: app.workerProcessManager.getWorker()
-                worker?.unloadResident("TTS")
-                ttsWarm.modelId = null
-                app.workerResidency.clearKind("TTS")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(tag, "TTS unload before LLM skipped: ${e.message}")
-            }
-        }
-
         val modelName = selectedModel.displayName
         val turnModality = if (request.modality.equals("VISION", ignoreCase = true)) {
             "VISION"
@@ -156,6 +140,35 @@ internal class TextInferencePath(
                 else -> 16384
             }
             if (nCtx > cap) nCtx = cap
+        }
+        if (!isModelCurrent) {
+            val peak = org.bindx.runtime.engine.PeakResourcePredictor.estimate(
+                org.bindx.runtime.engine.PeakResourceInput(
+                    weightBytes = selectedModel.sizeBytes,
+                    accelerator = loadAccelerator(format, accelPref),
+                    nCtx = nCtx,
+                    hasProjector = format == ModelFormat.GGUF && selectedModel.pairedProjectorUriString != null,
+                    cachedBinaryBytes = if (isLiteRt) {
+                        runCatching { org.bindx.runtime.storage.LiteRtModelCache.sizeBytes(context, selectedModel) }.getOrDefault(0L)
+                    } else {
+                        0L
+                    },
+                ),
+            )
+            val plan = memory.planTextLoad(peak, ttsWarm.modelId)
+            if (plan is org.bindx.runtime.engine.LoadPlan.Stage && plan.evict.any { it.kind == "TTS" }) {
+                ttsWarm.modelId = null
+            }
+            if (plan is org.bindx.runtime.engine.LoadPlan.Refuse) {
+                failBeforeHandoff(
+                    callback,
+                    tokenWriteEnd,
+                    BindXError.ERROR_OOM,
+                    "Not enough memory to load ${selectedModel.displayName}: ${plan.reason}",
+                )
+                closeQuietly(request.frameMemory)
+                return
+            }
         }
         val expectShaders = try {
             InferenceStatusNotifier.shouldCompileShaders(
@@ -492,6 +505,19 @@ internal class TextInferencePath(
             modelId = model.modelId,
             modelName = model.displayName,
         )
+    }
+
+    private fun loadAccelerator(
+        format: ModelFormat,
+        pref: org.bindx.runtime.engine.AccelerationPreference,
+    ): org.bindx.runtime.engine.LoadAccelerator = when (format) {
+        ModelFormat.QNN_SERIALIZED_BIN -> org.bindx.runtime.engine.LoadAccelerator.NPU
+        ModelFormat.LITERT_BUNDLE -> when (pref) {
+            org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY -> org.bindx.runtime.engine.LoadAccelerator.CPU
+            org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> org.bindx.runtime.engine.LoadAccelerator.NPU
+            else -> org.bindx.runtime.engine.LoadAccelerator.GPU
+        }
+        else -> org.bindx.runtime.engine.LoadAccelerator.CPU
     }
 
     private fun modelFormat(uri: String): ModelFormat = when {

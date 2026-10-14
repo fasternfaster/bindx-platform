@@ -45,26 +45,6 @@ class LifecycleManager(
         const val MAX_IDLE_TIMEOUT_MS = 120_000L
 
         fun clampIdleTimeoutMs(raw: Long): Long = raw.coerceIn(MIN_IDLE_TIMEOUT_MS, MAX_IDLE_TIMEOUT_MS)
-
-        /**
-         * Pre-flight footprint query (ENG-07.2):
-         * CandidateFootprint = ModelWeightBytes + KVBytes
-         */
-        fun preflightFootprint(model: LocalModelEntity?, nCtx: Int = 0): Long {
-            if (model == null) return 0L
-            val weightBytes = model.sizeBytes.takeIf { it > 0 } ?: when (model.modality) {
-                Modality.TEXT_TO_IMAGE -> ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-                Modality.TTS -> 80L * 1024 * 1024
-                else -> 1200L * 1024 * 1024
-            }
-            val ctx = if (nCtx > 0) nCtx else model.contextWindow.coerceAtLeast(0)
-            val kvBytes = if (model.modality == Modality.TEXT_LLM || model.modality == Modality.VISION) {
-                (ctx.toLong() * 200L * 1024L).coerceIn(0L, 500L * 1024 * 1024)
-            } else {
-                0L
-            }
-            return weightBytes + kvBytes
-        }
     }
 
     private val idleTimeoutMs = clampIdleTimeoutMs(idleTimeoutMs)
