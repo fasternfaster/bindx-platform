@@ -185,11 +185,12 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 
 #### ENG-07.5.1 Resource-constraint acknowledgement
 ###### req-eng-07-5-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-07-5-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** When Hub must shrink valid `n_ctx`/resource params, ack via `HUB_FINAL_SAY` or new `RESOURCE_CONSTRAINT` so Spoke can compact context gracefully (chunked if shrink is large).
 **Summary:** Resource-Constraint Ack (No Silent Clamp of Valid Values)
 *   **Resource-constraint acknowledgement ([`ENG-07.5.1`](#req-eng-07-5-1)):** Silent clamping of valid values is wrong. When Hub must shrink `n_ctx`/context or rewrite resource params the app asked for validly, emit `HUB_FINAL_SAY` or add `RESOURCE_CONSTRAINT` on `InferenceAck` so Spoke can manage context gracefully (compact in chunks if context must shrink a lot mid-chat).
+    *   *Shipped 2026-10-13:* `InferenceAckReason.RESOURCE_CONSTRAINT` plus `InferenceAck.askedContextTokens` / `providedContextTokens` (bindx-open). `TextInferencePath` resolves the context window as `ContextResolution(asked, provided, cause)` before the params ack; any shrink (today the LiteRT KV cap by model size, later the [`ENG-07.5.2`](#req-eng-07-5-2) fit cut) goes out on `onParamsAcknowledged` as `RESOURCE_CONSTRAINT` with both sizes and the cause. Invalid values (outside 512-131072) are still validated, not acked.
 
 #### ENG-07.5.2 Prefer serial model loading over cutting context
 ###### req-eng-07-5-2
