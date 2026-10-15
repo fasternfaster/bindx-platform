@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SharedMemory
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -13,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import android.os.SharedMemory
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
@@ -22,6 +22,7 @@ import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
+import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
@@ -87,29 +88,25 @@ class InferenceWorkerService : Service() {
     private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, onnx = { onnx() }).also { ttsTurn = it }
 
     @Synchronized
-    private fun batch(): WorkerBatchSttTurn =
-        batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }).also { batchStt = it }
+    private fun batch(): WorkerBatchSttTurn = batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }).also { batchStt = it }
 
     @Synchronized
-    private fun image(): WorkerImageTurn =
-        imageTurn ?: WorkerImageTurn(
-            applicationContext,
-            qnn = { sharedEngines().qnnEngine },
-            sd = { sd() },
-        ).also { imageTurn = it }
+    private fun image(): WorkerImageTurn = imageTurn ?: WorkerImageTurn(
+        applicationContext,
+        qnn = { sharedEngines().qnnEngine },
+        sd = { sd() },
+    ).also { imageTurn = it }
 
     @Synchronized
-    private fun audio(): WorkerAudioHub =
-        audioHub ?: WorkerAudioHub(applicationContext, scope, sherpa = { sherpa() }).also { audioHub = it }
+    private fun audio(): WorkerAudioHub = audioHub ?: WorkerAudioHub(applicationContext, scope, sherpa = { sherpa() }).also { audioHub = it }
 
     @Synchronized
-    private fun probes(): WorkerDiagnostics =
-        diagnostics ?: WorkerDiagnostics(
-            applicationContext,
-            piper = { piper() },
-            whisper = { whisper() },
-            sherpa = { sherpa() },
-        ).also { diagnostics = it }
+    private fun probes(): WorkerDiagnostics = diagnostics ?: WorkerDiagnostics(
+        applicationContext,
+        piper = { piper() },
+        whisper = { whisper() },
+        sherpa = { sherpa() },
+    ).also { diagnostics = it }
 
     private fun eventsFor(callback: IInferenceWorkerCallback) = object : WorkerTurnEvents {
         override fun onStatus(code: Int, detail: String, elapsedMs: Long) {
@@ -185,6 +182,11 @@ class InferenceWorkerService : Service() {
 
     private fun releaseImage() {
         try {
+            EpContextUNetResidency.evict("image release")
+        } catch (e: Exception) {
+            Log.w(tag, "unet warm release skipped: ${e.message}")
+        }
+        try {
             engines?.qnnEngine?.unloadDiffusionModel()
         } catch (e: Exception) {
             Log.w(tag, "diffusion unload skipped: ${e.message}")
@@ -252,10 +254,13 @@ class InferenceWorkerService : Service() {
                     when {
                         modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) ->
                             image().run(request, outboundTokenPipe, spec, events)
+
                         modality.equals(Modality.TTS, ignoreCase = true) ->
                             tts().run(request, outboundTokenPipe, spec, events)
+
                         modality.equals(Modality.STT, ignoreCase = true) ->
                             batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+
                         else -> turn().run(request, outboundTokenPipe, largePromptPipe, spec, events)
                     }
                 } finally {
@@ -301,6 +306,7 @@ class InferenceWorkerService : Service() {
                     Log.i(tag, "unloadResident kind=$k")
                     requestRelease(k)
                 }
+
                 else -> Log.w(tag, "unloadResident ignored kind=$kind")
             }
         }

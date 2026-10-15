@@ -23,11 +23,12 @@ import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.data.db.AppliedImageGenSettings
 import org.bindx.runtime.engine.DiffusionProgressListener
 import org.bindx.runtime.engine.EpContextInpaintPipeline
-import org.bindx.runtime.engine.InpaintConditioning
-import org.bindx.runtime.engine.RawImageDecoder
+import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.HardwareDelegateFault
+import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.QnnEngine
+import org.bindx.runtime.engine.RawImageDecoder
 import org.bindx.runtime.engine.StableDiffusionEngine
 import org.bindx.runtime.engine.StageTimer
 import org.bindx.runtime.storage.EpContextFolderGrouper
@@ -117,7 +118,8 @@ internal class WorkerImageTurn(
                 editMask = mask
                 stages.mark("frame_decode")
                 lastCode = emit(events, InferenceStatus.WARMING_UP, spec, "", "", started, lastCode)
-                val pipeline = EpContextInpaintPipeline(inpaintDir)
+                EpContextUNetResidency.install(context)
+                val pipeline = EpContextInpaintPipeline(inpaintDir, context)
                 val onStep = { done: Int, total: Int ->
                     if (!sawOutput) {
                         sawOutput = true
@@ -139,6 +141,7 @@ internal class WorkerImageTurn(
                     pipeline.imageToImage(request.prompt, negativePrompt, source, strength, steps, cfgScale, seed, onStep)
                 }
                 Log.i(tag, "INPAINT_TURN mask=${mask != null} strength=$strength timings=${result.timingsMs}")
+                result.timingsMs.forEach { (name, ms) -> stages.record(name, ms) }
                 stages.mark("pipeline")
                 Bitmap.createBitmap(result.argb, InpaintConditioning.SIZE, InpaintConditioning.SIZE, Bitmap.Config.ARGB_8888)
             } else if (isQnn) {
@@ -166,7 +169,7 @@ internal class WorkerImageTurn(
                     Log.e(tag, "Failed loading QNN diffusion model: ${e.message}", e)
                     false
                 }
-                if (loaded) imageLoadDurationMs = System.currentTimeMillis() - loadStartedAt
+                if (loaded && !alreadyWarm) imageLoadDurationMs = System.currentTimeMillis() - loadStartedAt
                 if (!loaded) {
                     fail(writer, events, BindXError.ERROR_INTERNAL, "Failed initializing QNN Stable Diffusion context for $modelDir")
                     writer = null
@@ -427,10 +430,9 @@ internal class WorkerImageTurn(
     }
 
     /** Maps a Lane 3 region, decodes it with the stored pixel values, and resizes to 512x512. */
-    private fun readFrame512(memory: android.os.SharedMemory): IntArray =
-        FrameMemoryHelper.map(memory).use { frame ->
-            RawImageDecoder.resize(RawImageDecoder.decode(frame), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
-        }
+    private fun readFrame512(memory: android.os.SharedMemory): IntArray = FrameMemoryHelper.map(memory).use { frame ->
+        RawImageDecoder.resize(RawImageDecoder.decode(frame), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
+    }
 
     private fun openModel(uriString: String): Pair<String?, ParcelFileDescriptor?> {
         val uri = Uri.parse(uriString)
@@ -444,7 +446,9 @@ internal class WorkerImageTurn(
                     null to null
                 }
             }
+
             "file" -> uri.path to null
+
             else -> uriString to null
         }
     }

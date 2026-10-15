@@ -144,6 +144,9 @@ class QnnEngine(
 
     private var mockLoaded = false
 
+    @Volatile
+    private var diffusionDir: String? = null
+
     init {
         stageQnnDspLibs(context)
         ensureNativeLoaded(context)
@@ -209,13 +212,20 @@ class QnnEngine(
     }
 
     fun loadDiffusionModel(dirPath: String): Boolean {
+        val key = runCatching { File(dirPath).canonicalPath }.getOrDefault(dirPath)
+        if (isDiffusionResident() && diffusionDir == key) {
+            Log.i(TAG, "diffusion already warm; skip reload dir=$key")
+            return true
+        }
         if (!isAvailable()) {
             mockLoaded = true
+            diffusionDir = key
             return true
         }
         return try {
             val ok = loadDiffusionModelNative(dirPath)
             if (!ok) npuFault("Hexagon NPU diffusion initialize failed")
+            diffusionDir = key
             true
         } catch (t: HardwareDelegateFault) {
             throw t
@@ -295,6 +305,7 @@ class QnnEngine(
     }
 
     fun unloadDiffusionModel() {
+        diffusionDir = null
         try {
             unloadDiffusionModelNative()
         } catch (_: UnsatisfiedLinkError) {

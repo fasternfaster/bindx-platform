@@ -21,6 +21,12 @@ class StageTimer(
         last = now
     }
 
+    /** Absolute duration, not a delta. Used for pipeline stage times such as `unet_load`. */
+    fun record(stage: String, millis: Long) {
+        if (!enabled) return
+        marks += stage to millis
+    }
+
     fun log() {
         if (!enabled) return
         val total = (last - start) / 1_000_000

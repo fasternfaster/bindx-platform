@@ -10,6 +10,7 @@ import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.engine.ClipTokenizer
 import org.bindx.runtime.engine.EpContextInpaintPipeline
 import org.bindx.runtime.engine.EpContextModel
+import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.InpaintConditioning
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.RawImageDecoder
@@ -332,7 +333,8 @@ internal class WorkerDiagnostics(
         val maskPath = args.getString("mask")
         val prompt = args.getString("prompt") ?: "a red sports car on a beach"
         val steps = args.getString("steps")?.toIntOrNull() ?: 28
-        val pipeline = EpContextInpaintPipeline(dir)
+        EpContextUNetResidency.install(context)
+        val pipeline = EpContextInpaintPipeline(dir, context)
         val r = when {
             maskPath != null -> pipeline.generate(prompt, "", image, readPixels512(maskPath), steps = steps, strength = strength ?: 1f)
             strength != null -> pipeline.imageToImage(prompt, "", image, strength, steps = steps)
@@ -345,8 +347,7 @@ internal class WorkerDiagnostics(
         return JSONObject().put("ok", true).put("timings", JSONObject(r.timingsMs as Map<*, *>)).toString()
     }
 
-    private fun readPixels512(path: String): IntArray =
-        RawImageDecoder.resize(RawImageDecoder.decodeFile(path), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
+    private fun readPixels512(path: String): IntArray = RawImageDecoder.resize(RawImageDecoder.decodeFile(path), InpaintConditioning.SIZE, InpaintConditioning.SIZE).argb
 
     /**
      * Decodes `image` with [RawImageDecoder] and with BitmapFactory defaults; writes both as RGB
@@ -358,7 +359,11 @@ internal class WorkerDiagnostics(
         val def = android.graphics.BitmapFactory.decodeFile(path) ?: return errorJson("cannot decode $path")
         val defPx = IntArray(def.width * def.height).also { def.getPixels(it, 0, def.width, 0, 0, def.width, def.height) }
         fun rgb(px: IntArray) = ByteArray(px.size * 3).also { b ->
-            for (i in px.indices) { b[3 * i] = (px[i] shr 16).toByte(); b[3 * i + 1] = (px[i] shr 8).toByte(); b[3 * i + 2] = px[i].toByte() }
+            for (i in px.indices) {
+                b[3 * i] = (px[i] shr 16).toByte()
+                b[3 * i + 1] = (px[i] shr 8).toByte()
+                b[3 * i + 2] = px[i].toByte()
+            }
         }
         val dir = context.getExternalFilesDir(null)
         File(dir, "raw_decode.rgb").writeBytes(rgb(raw.argb))
