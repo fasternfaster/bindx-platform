@@ -349,9 +349,9 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 #### ENG-16.3.2 Sampling Knobs & Discrete Stepping
 ###### req-eng-16-3-2
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15. Text and vision `n_ctx` is a linear slider from 512 to 32768 with step 512 and no power-of-two snap. JVM-tested. Phone check pending.
+**Notes:** Shipped 2026-10-15. Text and vision `n_ctx` is a linear slider from 512 to 32768 with step 512 and no power-of-two snap. Lev confirmed the sheet on the Galaxy S25 the same day for `gemma-4-E4B-it`: 12288 tokens shown, and the slider moved by 512. JVM-tested.
 **Summary:** Discrete Slider Stepping (temperature 0.05, n_ctx 512, top_p 0.01)
 *   **Sampling Knobs & Discrete Stepping ([`ENG-16.3.2`](#req-eng-16-3-2)):** Sliders move by fixed steps (`temperature` step `0.05`, `n_ctx` step `512`, `top_p` step `0.01`). The context slider is linear across its range. It does not snap to powers of two:
     *   Max tokens (`n_predict`): 256-32768 (default 2048, step 256).
@@ -361,9 +361,9 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 #### ENG-16.3.3 Manual Numeric Input Dialogs
 ###### req-eng-16-3-3
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15 for context length. Tapping the value accepts any integer from 512 to 131072 and does not round it to the step of 512. JVM-tested. Phone check pending. Other numeric knobs and the cycling status phrases are unchanged.
+**Notes:** Shipped 2026-10-15 for context length. Tapping the value accepts any integer from 512 to 131072 and does not round it to the step of 512. Lev confirmed on the Galaxy S25 the same day that a typed value stayed off the 512 step. JVM-tested. Other numeric knobs and the cycling status phrases are unchanged.
 **Summary:** Tap-to-Edit Numeric Input Alert Dialogs with Validation
 *   **Manual Numeric Input Dialogs ([`ENG-16.3.3`](#req-eng-16-3-3)):** Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
     *   *Context length:* a typed `n_ctx` is any integer from 512 through 131072. A value outside that range clamps to the nearer bound. The typed value is kept as entered and is not rounded to the slider step of 512.
@@ -371,9 +371,9 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 
 #### ENG-16.3.4 Context budget warning
 ###### req-eng-16-3-4
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-16-3-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15. The tuning sheet warns when the selected context's predicted peak exceeds permissible RAM, and it names the rejected context and the context that loaded when the LMKD flag is set. The warning does not change or block the value. JVM-tested. Phone check pending.
+**Notes:** Shipped 2026-10-15. The tuning sheet warns when the selected context's predicted peak exceeds permissible RAM, and it names the rejected context and the context that loaded when the LMKD flag is set. The warning does not change or block the value. Lev confirmed on the Galaxy S25 the same day: no warning at 12288, the warning appeared only above the computed peak and did not block the value, and the sheet named rejected 16384 and loaded 12288. JVM-tested.
 **Summary:** Context Budget Warning and LMKD Flag
 *   **Context budget warning ([`ENG-16.3.4`](#req-eng-16-3-4)):** The tuning dialog computes the largest context whose [`ENG-07.5`](#req-eng-07-5) predicted peak fits permissible RAM for the acceleration that model would use. While `lowMemory` is false, permissible RAM is total RAM minus headroom. When the selected context is above that limit, the dialog warns that the load may take several attempts and that each failed attempt restarts the inference worker. The warning does not change the selected value and does not block saving it. There is no fixed token threshold.
     *   *LMKD flag:* when [`ENG-07.5.3`](#req-eng-07-5-3) has set the flag, the same dialog names the rejected context and the context that loaded, and says the rejected value was too high and caused lmkd.
