@@ -117,7 +117,7 @@ BindX decouples native inference runtimes across common contracts defined in `:b
 ###### req-eng-07
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** 2.5GB RAM ceiling & budget policy[cite: [8](../TRACE.md#cite-8)]
+**Notes:** 2.5GB RAM ceiling & budget policy[cite: [8](../TRACE.md#cite-8)] The inpaint UNet stays mapped between image turns when its projected peak fits and the folder is under 4 GB. Galaxy S25 harness 2026-10-15 (bindx-platform `193ac45`): two Uncrop turns, 28 steps, CFG 7.5, seed 42, 64 px, `realvis51-inpaint-npu-8elite`. Decision HOLD, peak 2311 MB, permissible 8890 MB. First `unet_load` 3916 ms, second `unet_load` 0. VmHWM 1906012 KB. Both PNGs sha256 `a38377241f2a966ed75a1749627d29182b427ad94d9865b6c8efb69c48bf65f7`. Daemon pid 1899 and worker pid 1935 stayed up. The idle timeout released the UNet at 60 s.
 **Cites:** [cite: [6](../TRACE.md#cite-6), [8](../TRACE.md#cite-8)]
 Models co-reside under an additive RAM budget: a 2.5 GB mobile ceiling, a dynamic headroom governor with pre-flight queries, idle eviction and peak-resource prediction.
 **Summary:** Additive Residency & 60s Idle Eviction
@@ -162,6 +162,7 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
     $$\text{CandidateFootprint} = \text{Weights}_{\text{TE}} + \text{Weights}_{\text{UNet}} + \text{Weights}_{\text{VAE}} + \text{ScratchBuffers}$$
 *   **Deterministic Eviction:** If $\text{CandidateFootprint} > \text{PermissibleFootprint}$, the daemon invokes `unloadResident("TEXT")` to evict text LLM weights before Hexagon QNN graphs are loaded, guaranteeing that large language models and multi-graph diffusion pipelines never collide in RAM.
 *   **Additive Multi-Turn Residency:** If available memory safely accommodates both models, co-residency is preserved to enable fast multimodal switching without reloading penalties.
+*   **Warm inpaint UNet:** Between image turns the EPContext UNet stays mapped when the projected peak of the UNet plus the largest companion stage fits ([`ENG-07.5`](#req-eng-07-5)) and the model folder is under 4 GB. The next turn's `unet_load` is 0. Memory trim at `TRIM_MEMORY_RUNNING_LOW`, thermal status CRITICAL, low battery, and the idle timeout release it. A QNN serialized-bin diffusion directory that is already resident skips the native reload.
 
 ### ENG-07.3 Idle Eviction Policy
 ###### req-eng-07-3
@@ -169,7 +170,7 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Purges idle models after timeout
 **Summary:** 60s Idle Eviction & OOM Fail-Loud Invalidation
-*   **Idle Eviction Policy ([`ENG-07.3`](#req-eng-07-3)):** If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded. QNN diffusion stays mapped across that unload. A memory trim at `TRIM_MEMORY_RUNNING_LOW` still releases every resident.
+*   **Idle Eviction Policy ([`ENG-07.3`](#req-eng-07-3)):** If no inference is requested for 60 seconds (`model_idle_timeout_ms`, clamped 30-120s), both LLM and Piper runtimes are completely unloaded. QNN diffusion stays mapped across that unload. The warm inpaint UNet uses that same idle timeout and is released when it fires. A memory trim at `TRIM_MEMORY_RUNNING_LOW` still releases every resident.
 *   **Graph Invalidation on OOM ([`ENG-07.3`](#req-eng-07-3)):** If an out-of-memory fault or corrupted synthesis occurs, the engine fails loud and invalidates the active `OrtSession` immediately. Damaged computation graphs must never be reused. Never unload the LLM mid-generation to free memory for TTS.
 
 ### ENG-07.5 Smart peak-resource prediction
