@@ -58,21 +58,27 @@ internal class InferenceMemoryStaging(
 
     /**
      * ENG-07.5: plan a cold text/vision load against its predicted peak. Residents are evicted
-     * cheapest-to-reload first (TTS, diffusion, previous LLM) only as far as needed; a [LoadPlan.Refuse]
-     * means the load would not fit even with everything evicted and must not reach the worker.
+     * TTS, then the previous LLM, then QNN diffusion, so diffusion is last: this load replaces
+     * the text graph, and diffusion stays when the peak still fits beside it (TTS-03.2).
+     * A [LoadPlan.Refuse] means the load would not fit even with everything evicted and must
+     * not reach the worker.
      */
     fun planTextLoad(input: PeakResourceInput, ttsResidentModelId: String?): ContextFitPlan {
         val residents = buildList {
             if (ttsResidentModelId != null) add(ResidentModel("TTS", TTS_RESIDENT_BYTES))
-            if (app.workerResidency.image.get()) add(ResidentModel("IMAGE", ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES))
             val llmLoaded = runCatching { app.lifecycleManager.isModelLoaded.get() }.getOrDefault(false)
             if (llmLoaded) {
                 add(ResidentModel("TEXT", app.lifecycleManager.loadedModelSizeBytes.takeIf { it > 0 } ?: (1500L * 1024 * 1024)))
             }
+            if (app.workerResidency.image.get()) add(ResidentModel("IMAGE", ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES))
         }
         val fit = ContextFitPlanner.plan(input, budget(), residents)
         val plan = fit.plan
         Log.i(TAG, "ENG-07.5 load plan=${plan::class.simpleName} nCtx=${input.nCtx}->${fit.nCtx} ${plan.reason}")
+        if (residents.any { it.kind == "IMAGE" }) {
+            val evictImage = plan is LoadPlan.Stage && plan.evict.any { it.kind == "IMAGE" }
+            Log.i(TAG, "diffusion decision=${if (evictImage) "EVICT" else "KEEP"}")
+        }
         if (plan is LoadPlan.Stage) plan.evict.forEach { evictResident(it.kind) }
         return fit
     }

@@ -108,6 +108,71 @@ class PeakResourcePlannerTest {
     }
 
     @Test
+    fun keepsDiffusionWhenTheTextPeakFitsBesideIt() {
+        // Ceiling 6.4 GB. Diffusion 1.2 GB leaves 5.2 GB. A 1 GB model peaks near 1.2 GB.
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            PeakResourceInput(1 * gib, LoadAccelerator.CPU, nCtx = 0, hasKvCache = false),
+            MemoryBudget(4 * gib, 8 * gib, false),
+            diffusionBytes = 1200 * mib,
+        )
+        assertTrue(plan is LoadPlan.Load)
+    }
+
+    @Test
+    fun evictsDiffusionWhenTheTextPeakNeedsThatRoom() {
+        // 5 GB weights peak about 5.6 GB. Beside 1.2 GB diffusion the 5.2 GB remainder is short.
+        // After eviction the 6.4 GB ceiling still holds the peak.
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            PeakResourceInput(5 * gib, LoadAccelerator.CPU, nCtx = 0, hasKvCache = false),
+            MemoryBudget(4 * gib, 8 * gib, false),
+            diffusionBytes = 1200 * mib,
+        )
+        assertTrue(plan is LoadPlan.Stage)
+        assertEquals(listOf("IMAGE"), (plan as LoadPlan.Stage).evict.map { it.kind })
+    }
+
+    @Test
+    fun refusesWhenTheTextPeakDoesNotFitEvenAfterDiffusion() {
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            PeakResourceInput(7 * gib, LoadAccelerator.CPU, nCtx = 0, hasKvCache = false),
+            MemoryBudget(4 * gib, 8 * gib, false),
+            diffusionBytes = 1200 * mib,
+        )
+        assertTrue(plan is LoadPlan.Refuse)
+    }
+
+    @Test
+    fun noDiffusionResidentDoesNotAskForAnEviction() {
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            PeakResourceInput(6 * gib, LoadAccelerator.CPU, nCtx = 0, hasKvCache = false),
+            MemoryBudget(1 * gib, 8 * gib, false),
+            diffusionBytes = 0,
+        )
+        assertTrue(plan is LoadPlan.Load)
+    }
+
+    @Test
+    fun lowMemoryEvictsResidentDiffusion() {
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            PeakResourceInput(100 * mib, LoadAccelerator.CPU, nCtx = 0, hasKvCache = false),
+            MemoryBudget(4 * gib, 8 * gib, true),
+            diffusionBytes = 1200 * mib,
+        )
+        assertTrue(plan is LoadPlan.Stage)
+        assertEquals(listOf("IMAGE"), (plan as LoadPlan.Stage).evict.map { it.kind })
+    }
+
+    @Test
+    fun textLoadAcceleratorMatchesTheEngineThatWillRun() {
+        assertEquals(LoadAccelerator.NPU, textLoadAccelerator(ModelFormat.QNN_SERIALIZED_BIN, AccelerationPreference.AUTO))
+        assertEquals(LoadAccelerator.CPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.CPU_ONLY))
+        assertEquals(LoadAccelerator.NPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.PREFER_NPU))
+        assertEquals(LoadAccelerator.GPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.GPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.AUTO))
+        assertEquals(LoadAccelerator.CPU, textLoadAccelerator(ModelFormat.GGUF, AccelerationPreference.PREFER_GPU))
+    }
+
+    @Test
     fun parseSwapBytesReadsKilobytes() {
         val (free, total) = parseSwapBytes("MemTotal: 100 kB\nSwapTotal: 1000 kB\nSwapFree: 400 kB\n")
         assertEquals(400L * 1024L, free)

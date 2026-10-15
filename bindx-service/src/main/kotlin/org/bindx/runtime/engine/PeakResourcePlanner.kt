@@ -194,6 +194,34 @@ object LoadPlanner {
             "$base permissible=${mb(permissible)}MB after evicting all residents; need ${mb(need)}MB",
         )
     }
+
+    /**
+     * QNN diffusion beside a text or vision load (TTS-03.2).
+     * [diffusionBytes] <= 0 means diffusion is not resident and the plan is [LoadPlan.Load].
+     * [LoadPlan.Load] keeps it. [LoadPlan.Stage] or [LoadPlan.Refuse] means the text peak
+     * does not fit beside it, so the caller evicts it.
+     */
+    fun planDiffusionCoResidency(
+        text: PeakResourceInput,
+        budget: MemoryBudget,
+        diffusionBytes: Long,
+    ): LoadPlan {
+        if (diffusionBytes <= 0L) {
+            return LoadPlan.Load("no diffusion resident; ${PeakResourcePredictor.estimate(text).describe()}")
+        }
+        return plan(PeakResourcePredictor.estimate(text), budget, listOf(ResidentModel("IMAGE", diffusionBytes)))
+    }
+}
+
+/** Accelerator a text or vision load will actually run, for the peak estimate. */
+fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference): LoadAccelerator = when (format) {
+    ModelFormat.QNN_SERIALIZED_BIN -> LoadAccelerator.NPU
+    ModelFormat.LITERT_BUNDLE -> when (preference) {
+        AccelerationPreference.CPU_ONLY -> LoadAccelerator.CPU
+        AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
+        else -> LoadAccelerator.GPU
+    }
+    else -> LoadAccelerator.CPU
 }
 
 /** Plan result plus the context window the load will actually use (ENG-07.5.2). */

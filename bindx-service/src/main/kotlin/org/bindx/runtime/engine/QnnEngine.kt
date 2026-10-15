@@ -302,6 +302,15 @@ class QnnEngine(
         }
     }
 
+    /** Drops the QNN text graph and leaves diffusion mapped. */
+    fun unloadLlm() {
+        try {
+            unloadLlmNative()
+        } catch (_: UnsatisfiedLinkError) {
+            mockLoaded = false
+        }
+    }
+
     override fun unload() {
         unloadDiffusionModel()
         try {
@@ -362,6 +371,8 @@ class QnnEngine(
         prompt: String,
         listener: TokenListener,
     ): Boolean
+
+    private external fun unloadLlmNative()
 
     private external fun unloadNative()
 

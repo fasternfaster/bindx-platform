@@ -1291,6 +1291,12 @@ public:
         return true;
     }
 
+    /** Drops the QNN text graph only. Diffusion contexts stay mapped. */
+    void unloadLlm() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        unloadLlmLocked();
+    }
+
     void unload() {
         std::lock_guard<std::mutex> lock(mutex_);
         unloadLocked();
@@ -1310,7 +1316,7 @@ public:
     }
 
 private:
-    void unloadLocked() {
+    void unloadLlmLocked() {
         if (contextHandle_ != nullptr && qnnContextFreeFn_ != nullptr) {
             qnnContextFreeFn_(contextHandle_, nullptr);
             contextHandle_ = nullptr;
@@ -1322,6 +1328,10 @@ private:
             __android_log_print(ANDROID_LOG_INFO, TAG, "Cleanly unmapped QNN model buffer");
         }
         isResident_ = false;
+    }
+
+    void unloadLocked() {
+        unloadLlmLocked();
         unloadDiffusionModelLocked();
     }
 
@@ -1901,6 +1911,14 @@ Java_org_bindx_runtime_engine_QnnEngine_streamInferenceNative(
     if (prompt_cstr) env->ReleaseStringUTFChars(jprompt, prompt_cstr);
 
     return g_qnnBackend.streamInference(env, prompt, jlistener, onTokenMethod) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_QnnEngine_unloadLlmNative(
+    JNIEnv* /* env */,
+    jobject /* this */
+) {
+    g_qnnBackend.unloadLlm();
 }
 
 extern "C" JNIEXPORT void JNICALL

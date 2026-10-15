@@ -297,7 +297,10 @@ class InferenceWorkerService : Service() {
 
         override fun unloadResident(kind: String?) {
             when (val k = kind?.uppercase()) {
-                "TEXT", "TTS", "STT", "IMAGE", "ALL" -> requestRelease(k)
+                "TEXT", "TTS", "STT", "IMAGE", "ALL" -> {
+                    Log.i(tag, "unloadResident kind=$k")
+                    requestRelease(k)
+                }
                 else -> Log.w(tag, "unloadResident ignored kind=$kind")
             }
         }

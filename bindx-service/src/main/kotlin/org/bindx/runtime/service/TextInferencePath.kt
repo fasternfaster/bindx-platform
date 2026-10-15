@@ -608,15 +608,7 @@ internal class TextInferencePath(
     private fun loadAccelerator(
         format: ModelFormat,
         pref: org.bindx.runtime.engine.AccelerationPreference,
-    ): org.bindx.runtime.engine.LoadAccelerator = when (format) {
-        ModelFormat.QNN_SERIALIZED_BIN -> org.bindx.runtime.engine.LoadAccelerator.NPU
-        ModelFormat.LITERT_BUNDLE -> when (pref) {
-            org.bindx.runtime.engine.AccelerationPreference.CPU_ONLY -> org.bindx.runtime.engine.LoadAccelerator.CPU
-            org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> org.bindx.runtime.engine.LoadAccelerator.NPU
-            else -> org.bindx.runtime.engine.LoadAccelerator.GPU
-        }
-        else -> org.bindx.runtime.engine.LoadAccelerator.CPU
-    }
+    ): org.bindx.runtime.engine.LoadAccelerator = org.bindx.runtime.engine.textLoadAccelerator(format, pref)
 
     private fun modelFormat(uri: String): ModelFormat = when {
         uri.endsWith(".litertlm", ignoreCase = true) || uri.endsWith(".tflite", ignoreCase = true) ->

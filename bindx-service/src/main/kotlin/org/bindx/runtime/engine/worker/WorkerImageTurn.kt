@@ -153,6 +153,7 @@ internal class WorkerImageTurn(
                 } catch (_: Exception) {
                     false
                 }
+                Log.i(tag, "diffusion alreadyWarm=$alreadyWarm")
                 if (!alreadyWarm) {
                     lastCode = emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started, lastCode)
                 }

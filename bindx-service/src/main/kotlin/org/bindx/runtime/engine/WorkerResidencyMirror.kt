@@ -29,6 +29,17 @@ class WorkerResidencyMirror {
         }
     }
 
+    /**
+     * ENG-07.3 idle and text eviction: LLM, Piper, and STT.
+     * IMAGE stays. A memory trim is what releases diffusion.
+     */
+    fun releaseForTextLifecycle(unloadResident: (String) -> Unit) {
+        listOf("TEXT", "TTS", "STT").forEach { kind ->
+            unloadResident(kind)
+            clearKind(kind)
+        }
+    }
+
     fun clear() {
         stt.set(false)
         tts.set(false)

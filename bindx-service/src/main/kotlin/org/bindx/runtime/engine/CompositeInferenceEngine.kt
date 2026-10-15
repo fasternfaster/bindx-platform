@@ -1,7 +1,9 @@
 package org.bindx.runtime.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
+import java.io.File
 
 class CompositeInferenceEngine(
     private val context: Context,
@@ -30,15 +32,11 @@ class CompositeInferenceEngine(
         fileSize: Long,
         params: EngineConfig,
     ): Boolean {
-        // Safe unload-before-load for ALL text backends:
-        // - Swap LiteRT + llama so we never stream on a stale activeEngine.
-        // - Always unload QNN too (LLM graph AND diffusion). Co-residency KEEP based on
-        //   availMem was optimistic and left ~1.2GB diffusion resident while LiteRT/GGUF
-        //   loaded, which LMKD'd Hub+Spoke under swap pressure. Pipeline still accounts
-        //   CHUNK frames / real 508 separately.
+        // Drop the previous text graph before the new weights are mapped. QNN diffusion
+        // stays when LoadPlanner says this peak fits beside it (TTS-03.2).
         liteRtLlmEngine.unload()
         llamaEngine.unload()
-        qnnEngine.unload()
+        releaseQnnBesideTextLoad(fileSize, params)
 
         val isSnapdragonFlagship = HardwareAssetMatrix.isSnapdragonFlagship()
 
@@ -58,14 +56,8 @@ class CompositeInferenceEngine(
             return false
         }
 
-        val isSerializedBin =
-            params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
-                (params.modelUri?.endsWith(".bin", ignoreCase = true) == true) ||
-                (params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true)
-
-        if (isSerializedBin) {
-            // QNN LLM and QNN diffusion cannot share the backend — full unload required.
-            qnnEngine.unload()
+        if (isSerializedBin(params)) {
+            // releaseQnnBesideTextLoad already dropped diffusion: the HTP backend is exclusive.
             if (isSnapdragonFlagship && qnnEngine.isAvailable()) {
                 Log.i(TAG, "Routing model to QnnEngine (Snapdragon flagship + serialized bin)")
                 val loaded = qnnEngine.loadModel(fd, fileSize, params)
@@ -96,8 +88,65 @@ class CompositeInferenceEngine(
 
     override fun unload() {
         liteRtLlmEngine.unload()
-        qnnEngine.unload()
+        qnnEngine.unloadLlm()
         llamaEngine.unload()
+    }
+
+    /**
+     * QNN text and QNN diffusion cannot share the HTP backend, so a serialized-bin
+     * text load always drops diffusion. Any other text load keeps diffusion when the
+     * predicted peak fits beside it, and evicts it otherwise.
+     */
+    private fun releaseQnnBesideTextLoad(fileSize: Long, params: EngineConfig) {
+        if (isSerializedBin(params)) {
+            Log.i(TAG, "diffusion decision=EVICT QNN text graph cannot share the HTP backend")
+            qnnEngine.unload()
+            return
+        }
+        val diffusionUp = try {
+            qnnEngine.isDiffusionResident()
+        } catch (t: Throwable) {
+            Log.w(TAG, "diffusion residency unknown (${t.message}); evicting")
+            qnnEngine.unload()
+            return
+        }
+        if (!diffusionUp) {
+            qnnEngine.unloadLlm()
+            return
+        }
+        val input = PeakResourceInput(
+            weightBytes = fileSize,
+            accelerator = textLoadAccelerator(params.modelFormat, params.accelerationPreference),
+            nCtx = params.contextLength,
+            hasProjector = !params.projectorUri.isNullOrBlank(),
+        )
+        val plan = LoadPlanner.planDiffusionCoResidency(
+            input,
+            readMemoryBudget(),
+            ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES,
+        )
+        if (plan is LoadPlan.Load) {
+            Log.i(TAG, "diffusion decision=KEEP ${plan.reason}")
+            qnnEngine.unloadLlm()
+        } else {
+            Log.i(TAG, "diffusion decision=EVICT ${plan.reason}")
+            qnnEngine.unload()
+        }
+    }
+
+    private fun isSerializedBin(params: EngineConfig): Boolean =
+        params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
+            params.modelUri?.endsWith(".bin", ignoreCase = true) == true ||
+            params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true
+
+    private fun readMemoryBudget(): MemoryBudget {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo()
+        activityManager?.getMemoryInfo(memInfo)
+        val (swapFree, swapTotal) = runCatching {
+            parseSwapBytes(File("/proc/meminfo").readText())
+        }.getOrDefault(-1L to -1L)
+        return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory, swapFree, swapTotal)
     }
 
     override fun isReady(): Boolean = activeEngine.isReady()

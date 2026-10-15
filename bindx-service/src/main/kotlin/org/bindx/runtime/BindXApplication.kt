@@ -48,14 +48,15 @@ class BindXApplication : Application() {
             this,
             unloadNative = {
                 val worker = workerProcessManager.getWorker()
-                if (worker != null) {
+                // ALL would also drop QNN diffusion. A text eviction must leave it mapped (TTS-03.2).
+                workerResidency.releaseForTextLifecycle { kind ->
+                    if (worker == null) return@releaseForTextLifecycle
                     try {
-                        worker.unloadResident("ALL")
+                        worker.unloadResident(kind)
                     } catch (e: Exception) {
-                        android.util.Log.w("BindXApp", "worker unload failed: ${e.message}")
+                        android.util.Log.w("BindXApp", "worker unload $kind failed: ${e.message}")
                     }
                 }
-                workerResidency.clear()
             },
             idleTimeoutMs = timeout,
         )
