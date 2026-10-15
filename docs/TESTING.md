@@ -138,7 +138,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * **Execution & Assertions:**
   * **Backend Library Loading:** Execute test broadcasts for `PREFER_GPU` and `PREFER_NPU`; verify `libOpenCL.so` is loaded on Adreno and `libQnnHtp.so` on Hexagon.
   * **Lifecycle Notifications (`IPC-01.9`):** The Spoke client UI follows `onStatusUpdate` lifecycle callbacks (see `TC-IPC-001` for the emulator status log).
-  * **GPU Memory Affordance Margin (`ENG-01.3.4`):** Verified via `RouteLabelTest.gemma4E2bVisionAllocatesOnGpuWhenAvailableRamIs32Gb`: `LiteRtAccelAffordance.MARGIN_BYTES` (500 MiB) allows Gemma 4 E2B (`2.58 GB`) to allocate on GPU on 12 GB devices when available RAM is ~3.2 GB, enabling Android LMK process reclamation without premature CPU fallback.
+  * **GPU Memory Affordance (`ENG-01.3.2`, `ENG-01.3.4`):** Verified via `RouteLabelTest`: GPU is attempted when `lowMemory` is false, including when free RAM is under the weight file (Gemma 4 E2B and the 3.41 GiB E4B file). `lowMemory` still refuses. The headroom margin does not skip GPU.
 
 #### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
 * **Target Requirements:** `IMG-01`, `IMG-01.1.1`, `IMG-01.2.1`, `IMG-01.2.3`, `IMG-01.2.4`, `IPC-01.1.1`

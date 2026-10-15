@@ -233,7 +233,7 @@ Each status code (`0` through `4`) is dispatched at most once per turn. Downward
 ###### req-rt-04-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-015`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Unexpected death emits 510; RECYCLING state suppresses duplicate error; daemon connection stays up.
+**Notes:** Unexpected death emits 510; RECYCLING state suppresses duplicate error; daemon connection stays up. A text model swap kills `:inference_worker` before the next load so the kernel reclaims GPU and native allocations. Closing the engine in-process does not.
 **Summary:** Crash Containment, Error 510 & Hardware Recycle Engine
 ```mermaid
 stateDiagram-v2
@@ -272,6 +272,10 @@ stateDiagram-v2
 6. The dead worker is released, transitioning to `DISCONNECTED`; the next inference request spawns a clean worker process.
 7. **Affordance Invariant:** A failed hardware delegate attempt terminates the turn immediately and does **not** silently fall back to CPU within that same turn. A RAM affordance skip still selects CPU. Same-backend LiteRT greedy sampler retry is not a CPU load.
 8. **Verification Evidence:** Emulator verification used `ACTION_TEST_WORKER_SELF_TERMINATE` because `run-as` cannot signal the worker on that image. Real Adreno and Hexagon delegate fault traces remain [`ENG-01.3.1`](SPEC_ENG.md#req-eng-01-3-1) on physical SM-S938U.
+
+#### Model Swap Recycle
+
+Loading a different text model kills `:inference_worker` with `recycleWorker(forceKill = true)` before the new load, then binds a fresh process. The kill is the memory release. `Engine.close()` inside the old process does not return Adreno or Hexagon allocations to the kernel. The same model keeps the living worker. The recycle is not a turn failure: state is `RECYCLING`, so the death does not emit 510.
 
 #### Load-Death Context Retry
 
