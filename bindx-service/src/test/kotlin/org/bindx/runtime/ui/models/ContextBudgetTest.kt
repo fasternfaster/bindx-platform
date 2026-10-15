@@ -1,0 +1,130 @@
+package org.bindx.runtime.ui.models
+
+import org.bindx.runtime.engine.AccelerationPreference
+import org.bindx.runtime.engine.LoadAccelerator
+import org.bindx.runtime.engine.MemoryBudget
+import org.bindx.runtime.engine.PeakResourceInput
+import org.bindx.runtime.engine.PeakResourcePredictor
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContextBudgetTest {
+    private val mib = 1024L * 1024L
+    private val gib = 1024L * mib
+
+    @Test
+    fun typedContextKeepsAnyIntegerInsideTheBounds() {
+        assertEquals(10000, parseTypedContext("10000"))
+        assertEquals(513, parseTypedContext("513"))
+        assertEquals(1000, parseTypedContext("01000"))
+        assertEquals(131072, parseTypedContext("131072"))
+        assertEquals(512, parseTypedContext("100"))
+        assertEquals(131072, parseTypedContext("200000"))
+        assertNull(parseTypedContext(""))
+        assertNull(parseTypedContext("12.5"))
+        assertEquals(10000, initialContextSelection(linear = true, savedOrRecommended = 10000, steps = textVisionContextSteps()))
+    }
+
+    @Test
+    fun sliderStepIs512AndDoesNotApplyToTypedEntry() {
+        assertEquals(10240, snapContextSlider(10000))
+        assertEquals(9728, contextSliderDown(10000))
+        assertEquals(10240, contextSliderUp(10000))
+        assertEquals(32768, contextSliderDown(100000))
+        assertEquals(32768, contextSliderUp(100000))
+        assertEquals(512, contextSliderDown(512))
+        assertEquals(1024, contextSliderUp(600))
+        val steps = textVisionContextSteps()
+        assertTrue(steps.contains(1536))
+        assertFalse(steps.all { Integer.bitCount(it) == 1 })
+    }
+
+    @Test
+    fun warningFollowsPeakAgainstPermissibleRamNotATokenThreshold() {
+        val roomy = MemoryBudget(availMemBytes = 200L * mib, totalMemBytes = 12L * gib, lowMemory = false)
+        val highContext = ContextBudget.assess(
+            nCtx = 32768,
+            weightBytes = 100L * mib,
+            accelerator = LoadAccelerator.CPU,
+            budget = roomy,
+        )
+        assertFalse(highContext.overBudget)
+        assertNull(highContext.warning)
+        assertEquals(32768, highContext.contextTokens)
+
+        val tight = MemoryBudget(availMemBytes = 6L * gib, totalMemBytes = 8L * gib, lowMemory = false)
+        val lowContext = ContextBudget.assess(
+            nCtx = 512,
+            weightBytes = 8L * gib,
+            accelerator = LoadAccelerator.GPU,
+            budget = tight,
+        )
+        assertTrue(lowContext.overBudget)
+        assertEquals(512, lowContext.contextTokens)
+        assertTrue(lowContext.warning!!.contains("several attempts"))
+        assertTrue(lowContext.warning!!.contains("restarts the inference worker"))
+        assertFalse(lowContext.warning!!.contains("10000"))
+    }
+
+    @Test
+    fun lowMemoryUsesFreeRamAndANormalBudgetIgnoresIt() {
+        val poorAvail = MemoryBudget(availMemBytes = 200L * mib, totalMemBytes = 12L * gib, lowMemory = false)
+        val fitsTotal = ContextBudget.assess(4096, 500L * mib, LoadAccelerator.CPU, poorAvail)
+        assertFalse(fitsTotal.overBudget)
+        assertTrue(fitsTotal.peakBytes > poorAvail.availMemBytes)
+
+        val low = poorAvail.copy(lowMemory = true)
+        val underPressure = ContextBudget.assess(4096, 500L * mib, LoadAccelerator.CPU, low)
+        assertTrue(underPressure.overBudget)
+        assertEquals(4096, underPressure.contextTokens)
+    }
+
+    @Test
+    fun noMemoryReadingDoesNotWarn() {
+        val unread = MemoryBudget(availMemBytes = 0, totalMemBytes = 0, lowMemory = false)
+        val result = ContextBudget.assess(131072, 8L * gib, LoadAccelerator.GPU, unread)
+        assertFalse(result.overBudget)
+        assertNull(result.warning)
+        assertNull(ContextBudget.permissibleBytes(unread))
+    }
+
+    @Test
+    fun overBudgetMatchesPeakAbovePermissible() {
+        val budget = MemoryBudget(availMemBytes = 2L * gib, totalMemBytes = 8L * gib, lowMemory = false)
+        val nCtx = 16384
+        val result = ContextBudget.assess(nCtx, 3L * gib, LoadAccelerator.GPU, budget, hasProjector = true, cachedBinaryBytes = 80L * mib)
+        val permissible = ContextBudget.permissibleBytes(budget)
+        val peak = PeakResourcePredictor.estimate(
+            PeakResourceInput(3L * gib, LoadAccelerator.GPU, nCtx = nCtx, hasProjector = true, cachedBinaryBytes = 80L * mib),
+        )
+        assertEquals(peak.totalBytes, result.peakBytes)
+        assertEquals(peak.totalBytes > permissible!!, result.overBudget)
+        assertEquals(nCtx, result.contextTokens)
+    }
+
+    @Test
+    fun acceleratorFollowsTheLoadTheModelWouldUse() {
+        assertEquals(LoadAccelerator.CPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.AUTO))
+        assertEquals(LoadAccelerator.CPU, contextLoadAccelerator("file:///m/gemma.gguf", AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.GPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.AUTO))
+        assertEquals(LoadAccelerator.GPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.NPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.PREFER_NPU))
+        assertEquals(LoadAccelerator.CPU, contextLoadAccelerator("file:///m/gemma.litertlm", AccelerationPreference.CPU_ONLY))
+        assertEquals(LoadAccelerator.NPU, contextLoadAccelerator("file:///m/sd.serialized.bin", AccelerationPreference.AUTO))
+        assertTrue(contextHasProjector("file:///m/gemma.gguf", "file:///m/mmproj.gguf"))
+        assertFalse(contextHasProjector("file:///m/gemma.litertlm", "file:///m/mmproj.gguf"))
+        assertFalse(contextHasProjector("file:///m/gemma.gguf", null))
+    }
+
+    @Test
+    fun lmkdNoteNamesTheRejectedContextAndTheContextThatLoaded() {
+        val note = ContextBudget.lmkdMessage(rejected = 16384, loaded = 10240)
+        assertTrue(note.contains("16384"))
+        assertTrue(note.contains("10240"))
+        assertTrue(note.contains("too high"))
+        assertTrue(note.contains("lmkd"))
+    }
+}

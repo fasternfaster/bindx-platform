@@ -4,9 +4,6 @@ import android.net.Uri
 import java.net.URLDecoder
 import org.bindx.core.Modality
 
-/** Text / vision presets — Edge Gallery–class 512…32768; never hard-cap at weak sidecar 2048. */
-private val TEXT_VISION_CONTEXT_PRESETS = listOf(512, 1024, 2048, 4096, 8192, 16384, 32768)
-
 /** TTS / STT presets — chunked audio does not need huge context. */
 private val AUDIO_CONTEXT_PRESETS = listOf(512, 1024, 2048)
 
@@ -21,10 +18,11 @@ fun defaultCpuThreads(): Int {
  *
  * Sidecar `context_window` / `context_length` / `n_ctx` often defaults to 2048 when
  * missing — that must NOT become a hard max for TEXT_LLM / VISION. Those modalities
- * always expose 512…32768 (higher when metadata says so). TTS/STT stay on small presets.
- * Recommended remains sidecar value when present, else 4096 for LLM/VISION.
+ * use a linear slider from 512 to 32768 with step 512. A sidecar value is the
+ * recommendation and is not added as an off-step tick. TTS/STT stay on small presets.
+ * Recommended remains the sidecar value when it is inside 512..131072, else 4096.
  *
- * @return steps for the slider and a recommended value (nearest preset).
+ * @return steps for the slider and a recommended value.
  */
 internal fun contextPresetsForModality(
     modality: String,
@@ -34,19 +32,25 @@ internal fun contextPresetsForModality(
     val mod = modality.trim().uppercase()
     val isAudio = mod == Modality.TTS || mod == Modality.STT
     val isImage = mod == Modality.TEXT_TO_IMAGE
+    if (!isAudio && !isImage) {
+        val recommended =
+            if (hasSidecar && metadataCtx in TEXT_CONTEXT_TYPED_MIN..TEXT_CONTEXT_TYPED_MAX) {
+                metadataCtx
+            } else {
+                4096
+            }
+        return textVisionContextSteps() to recommended
+    }
     val base =
         when {
             isAudio -> AUDIO_CONTEXT_PRESETS
-            isImage -> listOf(77, 256, 512, 1024)
-            else -> TEXT_VISION_CONTEXT_PRESETS // TEXT_LLM, VISION, unclassified → text presets
+            else -> listOf(77, 256, 512, 1024)
         }
 
-    // Ceiling: always reach 32K for text/vision; honor higher metadata when present.
     val ceiling =
         when {
             isAudio -> maxOf(2048, metadataCtx.coerceAtLeast(0))
-            isImage -> maxOf(1024, metadataCtx.coerceAtLeast(0))
-            else -> maxOf(32768, metadataCtx.coerceAtLeast(0))
+            else -> maxOf(1024, metadataCtx.coerceAtLeast(0))
         }
 
     val steps = base.filter { it <= ceiling }.toMutableList()
@@ -71,21 +75,12 @@ internal fun contextPresetsForModality(
                 }
             }
 
-            isImage -> {
+            else -> {
                 if (hasSidecar && metadataCtx > 0) {
                     steps.minByOrNull { kotlin.math.abs(it - metadataCtx) } ?: steps.first()
                 } else {
                     steps.first()
                 }
-            }
-
-            // TEXT_LLM / VISION: sidecar value if present (>0), else recommend 4096
-            hasSidecar && metadataCtx > 0 -> {
-                steps.minByOrNull { kotlin.math.abs(it - metadataCtx) } ?: steps.first()
-            }
-
-            else -> {
-                steps.minByOrNull { kotlin.math.abs(it - 4096) } ?: 4096
             }
         }
     return steps to recommended

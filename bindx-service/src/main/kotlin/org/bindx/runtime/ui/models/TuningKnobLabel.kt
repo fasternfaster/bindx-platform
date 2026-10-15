@@ -31,6 +31,7 @@ internal fun TuningKnobLabel(
     valueText: String,
     help: String,
     technicalAlias: String? = null,
+    onValueClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -64,10 +65,7 @@ internal fun TuningKnobLabel(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = Color(0xFF263238),
-        ) {
+        val valueLabel = @Composable {
             Text(
                 text = valueText,
                 color = Color(0xFF80D8FF),
@@ -75,6 +73,22 @@ internal fun TuningKnobLabel(
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
+        }
+        if (onValueClick != null) {
+            Surface(
+                onClick = onValueClick,
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF263238),
+            ) {
+                valueLabel()
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF263238),
+            ) {
+                valueLabel()
+            }
         }
     }
 }

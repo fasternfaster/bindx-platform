@@ -22,6 +22,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
+import org.bindx.runtime.engine.MemoryBudget
+import org.bindx.runtime.engine.PeakEstimate
 
 internal data class ModelRamEstimate(
     val weightMb: Int,
@@ -35,6 +37,37 @@ internal data class ModelRamEstimate(
     val isHighPressure: Boolean,
     val isMildPressure: Boolean,
 )
+
+/** ENG-07.5 peak, shown in the existing footprint card. Pressure banners stay off. */
+internal fun peakRamEstimate(
+    peak: PeakEstimate,
+    budget: MemoryBudget,
+    contextTokens: Int,
+): ModelRamEstimate {
+    fun mb(bytes: Long) = (bytes / (1024 * 1024)).toInt()
+    val totalRamMb = mb(budget.totalMemBytes).coerceAtLeast(1)
+    val totalMb = mb(peak.totalBytes)
+    return ModelRamEstimate(
+        weightMb = mb(peak.weightBytes),
+        kvCacheMb = mb(peak.kvBytes),
+        contextTokens = contextTokens,
+        scratchMb = mb(peak.workspaceBytes + peak.projectorBytes + peak.cachedBinaryBytes),
+        totalEstimatedMb = totalMb,
+        totalRamMb = totalRamMb,
+        availRamMb = mb(budget.availMemBytes),
+        ofTotal = totalMb.toFloat() / totalRamMb,
+        isHighPressure = false,
+        isMildPressure = false,
+    )
+}
+
+/** ActivityManager snapshot for the context-budget warning. Zeros mean no warning. */
+internal fun readTuningMemoryBudget(context: Context): MemoryBudget {
+    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val memInfo = ActivityManager.MemoryInfo()
+    activityManager?.getMemoryInfo(memInfo)
+    return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory)
+}
 
 /** Weights + KV cache + scratch, compared with device RAM. */
 internal fun estimateModelRam(context: Context, weightBytes: Long, contextSize: Int): ModelRamEstimate {

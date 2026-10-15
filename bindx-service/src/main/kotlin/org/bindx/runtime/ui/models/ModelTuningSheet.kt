@@ -60,7 +60,10 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
+import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.OptimizationTier
+import org.bindx.runtime.storage.LiteRtModelCache
+import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.storage.SafModelLoader
 
 @Composable
@@ -86,12 +89,16 @@ fun ModelTuningSheet(
     val unclassified = !Modality.isUsable(model.modality)
 
     val presetModality = selectedModality.ifBlank { model.modality }
+    val linearContext = usesLinearContextSlider(presetModality)
     val (contextSteps, recommendedContext) = remember(presetModality, model.contextWindow, model.hasSidecar) {
         contextPresetsForModality(presetModality, model.contextWindow, model.hasSidecar)
     }
-    val defaultContext = recommendedContext
-    val savedContextRaw = prefs.getInt(ModelTuningPrefs.ctxKey(model.modelId), defaultContext)
-    val initialContext = contextSteps.minByOrNull { kotlin.math.abs(it - savedContextRaw) } ?: defaultContext
+    val savedContextRaw = if (prefs.contains(ModelTuningPrefs.ctxKey(model.modelId))) {
+        prefs.getInt(ModelTuningPrefs.ctxKey(model.modelId), recommendedContext)
+    } else {
+        recommendedContext
+    }
+    val initialContext = initialContextSelection(linearContext, savedContextRaw, contextSteps)
 
     val savedThreads = if (prefs.contains(ModelTuningPrefs.threadsKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.threadsKey(model.modelId), deviceDefaultThreads)
@@ -102,12 +109,9 @@ fun ModelTuningSheet(
 
     val scope = rememberCoroutineScope()
 
-    var contextIndex by remember(contextSteps, initialContext) {
-        mutableIntStateOf(contextSteps.indexOf(initialContext).coerceAtLeast(0))
+    var contextSize by remember(model.modelId, linearContext, contextSteps) {
+        mutableIntStateOf(initialContext)
     }
-    // Keep index valid if modality change rebuilds the preset list
-    val safeContextIndex = contextIndex.coerceIn(0, contextSteps.lastIndex)
-    val contextSize = contextSteps[safeContextIndex]
     var threadCount by remember { mutableFloatStateOf(savedThreads.toFloat()) }
 
     val isTextLikeSampling = remember(selectedModality, model.modality) {
@@ -229,7 +233,45 @@ fun ModelTuningSheet(
     }
     var advancedExpanded by remember { mutableStateOf(false) }
 
-    val ram = estimateModelRam(app, model.sizeBytes, contextSize)
+    val tuningBudget = remember { readTuningMemoryBudget(app) }
+    val accelerator = contextLoadAccelerator(model.fileUriString, selectedAccel)
+    val cachedBinaryBytes = remember(model.modelId, model.fileUriString, accelerator) {
+        val uri = model.fileUriString.lowercase()
+        if (!uri.endsWith(".litertlm") && !uri.endsWith(".tflite")) {
+            0L
+        } else {
+            val cache = when (accelerator) {
+                LoadAccelerator.CPU -> LiteRtPeakCache.CPU
+                LoadAccelerator.NPU -> LiteRtPeakCache.NPU
+                else -> LiteRtPeakCache.GPU
+            }
+            runCatching { LiteRtModelCache.sizeBytes(app, model, cache) }.getOrDefault(0L)
+        }
+    }
+    val contextBudget = if (linearContext) {
+        ContextBudget.assess(
+            nCtx = contextSize,
+            weightBytes = model.sizeBytes,
+            accelerator = accelerator,
+            budget = tuningBudget,
+            hasProjector = contextHasProjector(model.fileUriString, model.pairedProjectorUriString),
+            cachedBinaryBytes = cachedBinaryBytes,
+        )
+    } else {
+        null
+    }
+    val ram = if (contextBudget != null) {
+        peakRamEstimate(contextBudget.peak, tuningBudget, contextSize)
+    } else {
+        estimateModelRam(app, model.sizeBytes, contextSize)
+    }
+    val lmkdNote = if (linearContext) {
+        ModelTuningPrefs.lmkdContext(prefs, model.modelId)?.let {
+            ContextBudget.lmkdMessage(it.rejected, it.loaded)
+        }
+    } else {
+        null
+    }
 
     val sidecarNames = remember(model.fileUriString, model.hasSidecar) {
         if (model.hasSidecar) expectedSidecarFileNames(model.fileUriString) else emptyList()
@@ -334,11 +376,14 @@ fun ModelTuningSheet(
                         )
                         if (!isTextToImage) {
                             ModelContextKnob(
+                                contextSize = contextSize,
+                                onContextSizeChange = { contextSize = it },
                                 contextSteps = contextSteps,
-                                safeContextIndex = safeContextIndex,
-                                onContextIndexChange = { contextIndex = it },
+                                linear = linearContext,
                                 recommendedContext = recommendedContext,
                                 recommendedFromSidecar = model.hasSidecar && model.contextWindow > 0,
+                                budgetWarning = contextBudget?.warning,
+                                lmkdNote = lmkdNote,
                             )
                             ModelThreadKnob(
                                 threadCount = threadCount,
@@ -544,8 +589,7 @@ fun ModelTuningSheet(
                     }
                     OutlinedButton(
                         onClick = {
-                            val defCtx = contextSteps.minByOrNull { kotlin.math.abs(it - recommendedContext) } ?: recommendedContext
-                            contextIndex = contextSteps.indexOf(defCtx).coerceAtLeast(0)
+                            contextSize = initialContextSelection(linearContext, recommendedContext, contextSteps)
                             threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
                             selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat)
 

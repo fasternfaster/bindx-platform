@@ -48,15 +48,33 @@ class ContextPresetsTest {
     }
 
     @Test
-    fun `higher metadata extends TEXT_LLM ceiling`() {
-        val (steps, _) =
+    fun `TEXT_LLM slider is linear step 512 and keeps a sidecar above the slider`() {
+        val (steps, recommended) =
             contextPresetsForModality(
                 Modality.TEXT_LLM,
                 metadataCtx = 65536,
                 hasSidecar = true,
             )
-        assertTrue(steps.contains(32768))
-        assertTrue(steps.contains(65536))
+        assertEquals(512, steps.first())
+        assertEquals(32768, steps.last())
+        assertEquals(64, steps.size)
+        assertTrue(steps.zipWithNext().all { (a, b) -> b - a == 512 })
+        assertTrue(steps.contains(1536))
+        assertTrue(!steps.contains(65536))
+        assertEquals(65536, recommended)
+    }
+
+    @Test
+    fun `sidecar context that is not a step stays the recommendation`() {
+        val (steps, recommended) =
+            contextPresetsForModality(
+                Modality.VISION,
+                metadataCtx = 3000,
+                hasSidecar = true,
+            )
+        assertTrue(!steps.contains(3000))
+        assertEquals(3000, recommended)
+        assertEquals(3000, initialContextSelection(linear = true, savedOrRecommended = 3000, steps = steps))
     }
 
     @Test
