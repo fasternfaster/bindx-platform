@@ -43,6 +43,16 @@ class ThinkingDisclosureTest {
     }
 
     @Test
+    fun aStopMarkAloneDoesNotCountAsAnAnswer() {
+        assertFalse(answerHidesThinking(""))
+        assertFalse(answerHidesThinking("(Generation stopped)"))
+        assertTrue(answerHidesThinking("Hello there\n\n(Generation stopped)"))
+        val open = initialThinkingDisclosure(isGenerating = false, answer = "")
+        assertTrue(open.expanded)
+        assertTrue(open.onFrame(isGenerating = false, answer = "").expanded)
+    }
+
+    @Test
     fun aClosedBlockReopensWhileThinkingIsStillRunning() {
         val shut = initialThinkingDisclosure(isGenerating = true, answer = "").toggle()
         assertFalse(shut.expanded)

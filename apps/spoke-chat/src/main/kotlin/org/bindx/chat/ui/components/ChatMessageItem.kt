@@ -274,11 +274,12 @@ fun ChatMessageItem(
                 }
 
                 // Thinking stays open while it is running, then collapses to the faint row.
-                val stillThinking = node.isGenerating && node.text.isBlank()
+                val disclosureAnswer = if (answerHidesThinking(node.text)) node.text else ""
+                val stillThinking = node.isGenerating && disclosureAnswer.isBlank()
                 var disclosure by remember(node.id) {
-                    mutableStateOf(initialThinkingDisclosure(node.isGenerating, node.text))
+                    mutableStateOf(initialThinkingDisclosure(node.isGenerating, disclosureAnswer))
                 }
-                val framed = disclosure.onFrame(node.isGenerating, node.text)
+                val framed = disclosure.onFrame(node.isGenerating, disclosureAnswer)
                 if (framed != disclosure) disclosure = framed
                 val thinkingOpen = stillThinking || disclosure.expanded
                 if (!node.thinkingText.isNullOrBlank()) {

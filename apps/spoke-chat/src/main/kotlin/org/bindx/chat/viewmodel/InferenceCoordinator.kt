@@ -37,6 +37,7 @@ import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
 import org.bindx.client.BindXClient
 import org.bindx.client.BindXException
 import org.bindx.client.InferenceEvent
+import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
@@ -595,8 +596,14 @@ class InferenceCoordinator(private val context: Context) {
                                         gotError = true
                                         lastErrorCode = event.code
                                         lastErrorMessage = event.message
-                                        aiNode.isError = true
-                                        aiNode.text = "Inference Error (${event.code}): ${event.message}"
+                                        if (event.code == BindXError.ERROR_CANCELLED) {
+                                            // User stop. Keep the partial answer and the thinking text.
+                                            aiNode.isError = false
+                                            aiNode.text = stoppedAnswer(effectiveModality, aiNode, textBuffer.toString())
+                                        } else {
+                                            aiNode.isError = true
+                                            aiNode.text = "Inference Error (${event.code}): ${event.message}"
+                                        }
                                         onDisplayRefresh()
                                     }
 
@@ -656,12 +663,17 @@ class InferenceCoordinator(private val context: Context) {
 
                 if (!succeeded) {
                     aiNode.isGenerating = false
-                    aiNode.isError = true
-                    if (aiNode.text.isBlank() || aiNode.text.startsWith("Retrying") ||
-                        // Failed image turn: drop the cache-backed preview link (files deleted below).
-                        (effectiveModality == Modality.TEXT_TO_IMAGE && aiNode.generatedImageUri == null)
-                    ) {
-                        aiNode.text = "Inference Error ($lastErrorCode): $lastErrorMessage"
+                    if (lastErrorCode == BindXError.ERROR_CANCELLED) {
+                        aiNode.isError = false
+                        aiNode.text = stoppedAnswer(effectiveModality, aiNode, aiNode.text)
+                    } else {
+                        aiNode.isError = true
+                        if (aiNode.text.isBlank() || aiNode.text.startsWith("Retrying") ||
+                            // Failed image turn: drop the cache-backed preview link (files deleted below).
+                            (effectiveModality == Modality.TEXT_TO_IMAGE && aiNode.generatedImageUri == null)
+                        ) {
+                            aiNode.text = "Inference Error ($lastErrorCode): $lastErrorMessage"
+                        }
                     }
                     setGenerating(false)
                     onDisplayRefresh()
@@ -671,12 +683,9 @@ class InferenceCoordinator(private val context: Context) {
                 }
             } catch (e: CancellationException) {
                 aiNode.isGenerating = false
-                if (aiNode.text.isBlank() ||
-                    (effectiveModality == Modality.TEXT_TO_IMAGE && aiNode.generatedImageUri == null)
-                ) {
-                    // Image turns drop the cache-backed preview link; those files are deleted below.
-                    aiNode.text = "(Generation stopped)"
-                }
+                aiNode.isError = false
+                // Image turns drop the cache-backed preview link; those files are deleted below.
+                aiNode.text = stoppedAnswer(effectiveModality, aiNode, aiNode.text)
                 setGenerating(false)
                 onDisplayRefresh()
             } finally {
@@ -693,6 +702,14 @@ class InferenceCoordinator(private val context: Context) {
                 }
             }
         }
+    }
+
+    private fun stoppedAnswer(modality: String, node: MessageNode, answer: String): String {
+        // A stopped image turn has no file to keep. Drop the preview link before those files are deleted.
+        if (modality == Modality.TEXT_TO_IMAGE && node.generatedImageUri == null) {
+            return GENERATION_STOPPED_MARK
+        }
+        return textAfterUserStop(answer)
     }
 
     companion object {

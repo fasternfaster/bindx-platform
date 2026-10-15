@@ -26,12 +26,14 @@ object ContextCompressor {
      */
     fun extractDecisionsAndKeyAnswers(aiText: String): List<String> {
         val trimmed = aiText.trim()
+            .replace(Regex("(?i)\\n*\\(Generation stopped\\)\\s*$"), "")
+            .trim()
         if (trimmed.isEmpty()) return emptyList()
 
-        // Ignore cancelled generation or fatal inference errors
+        // A stop mark alone is ignored above. A partial answer before that mark is kept.
+        // Fatal inference errors and a cancelled coroutine still contribute nothing.
         if (trimmed.contains("StandaloneCoroutine was cancelled", ignoreCase = true) ||
-            trimmed.contains("Inference Error:", ignoreCase = true) ||
-            trimmed.contains("(Generation stopped)", ignoreCase = true)
+            trimmed.contains("Inference Error:", ignoreCase = true)
         ) {
             return emptyList()
         }

@@ -116,6 +116,14 @@ graph TD
 **Notes:** Enables clipboard paste action in composer long-press context menu.
 *   **Composer Long-Press Paste Support ([`SPOKE-01.9`](#req-spoke-01-9)):** Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
 
+### SPOKE-01.10 User stop keeps the partial reply
+###### req-spoke-01-10
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-10) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Lev 2026-10-15: Stop must not replace a partial answer with the stop line. JVM: `StoppedGenerationTest`. Phone check is still open.
+**Summary:** User Stop Keeps the Partial Reply
+*   **User stop keeps the partial reply ([`SPOKE-01.10`](#req-spoke-01-10)):** When the user stops a text or vision turn, Spoke keeps the answer tokens and the thinking text already on that bubble. It appends `(Generation stopped)` after the partial answer. A turn with no answer yet is that line alone, and its thinking block stays open. The bubble is not an error. A stopped image turn that has no saved file drops the preview link and shows the stop line, because those preview files are deleted. Calling stop again does not stack the line.
+
 #### Hardware Cascade Logic
 
 1.  **`AUTO` (Default):**

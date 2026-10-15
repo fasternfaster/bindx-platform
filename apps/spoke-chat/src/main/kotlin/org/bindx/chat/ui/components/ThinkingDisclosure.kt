@@ -20,6 +20,14 @@ internal data class ThinkingDisclosure(
     fun toggle(): ThinkingDisclosure = copy(expanded = !expanded)
 }
 
+private const val GENERATION_STOPPED_MARK = "(Generation stopped)"
+
+/** A real answer collapses thinking. The stop line alone does not. */
+internal fun answerHidesThinking(answer: String): Boolean {
+    val body = answer.trim()
+    return body.isNotEmpty() && !body.equals(GENERATION_STOPPED_MARK, ignoreCase = true)
+}
+
 internal fun initialThinkingDisclosure(isGenerating: Boolean, answer: String): ThinkingDisclosure {
     val answerStarted = answer.isNotBlank()
     return ThinkingDisclosure(

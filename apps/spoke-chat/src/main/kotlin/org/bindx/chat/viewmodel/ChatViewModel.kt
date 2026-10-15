@@ -665,9 +665,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         var needsSave = false
         tree.nodes.values.filter { it.isGenerating }.forEach { node ->
             node.isGenerating = false
-            if (node.text.isBlank() && node.thinkingText.isNullOrBlank()) {
-                node.text = "(Generation stopped)"
-            }
+            node.isError = false
+            node.text = textAfterUserStop(node.text)
             needsSave = true
         }
         if (needsSave) {
