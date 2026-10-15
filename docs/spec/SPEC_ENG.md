@@ -209,12 +209,12 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 
 #### ENG-07.5.1 Resource-constraint acknowledgement
 ###### req-eng-07-5-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** When Hub must shrink valid `n_ctx`/resource params, ack via `HUB_FINAL_SAY` or new `RESOURCE_CONSTRAINT` so Spoke can compact context gracefully (chunked if shrink is large).
+**Notes:** When Hub must shrink valid `n_ctx`/resource params, ack via `HUB_FINAL_SAY` or new `RESOURCE_CONSTRAINT` so Spoke can compact context gracefully (chunked if shrink is large). Phone 2026-10-15 17:42, Galaxy S25 harness: `gemma-4-E4B-it` acked `RESOURCE_CONSTRAINT` 16384 to 12288 after pre-token lmkd deaths. The tiered LiteRT cap is retired, so that ack is the phone check.
 **Summary:** Resource-Constraint Ack (No Silent Clamp of Valid Values)
 *   **Resource-constraint acknowledgement ([`ENG-07.5.1`](#req-eng-07-5-1)):** Silent clamping of valid values is wrong. When Hub must shrink `n_ctx`/context or rewrite resource params the app asked for validly, emit `HUB_FINAL_SAY` or add `RESOURCE_CONSTRAINT` on `InferenceAck` so Spoke can manage context gracefully (compact in chunks if context must shrink a lot mid-chat).
-    *   *Shipped 2026-10-13:* `InferenceAckReason.RESOURCE_CONSTRAINT` plus `InferenceAck.askedContextTokens` / `providedContextTokens` (bindx-open). `TextInferencePath` resolves the context window as `ContextResolution(asked, provided, cause)` before the params ack; any shrink goes out on `onParamsAcknowledged` as `RESOURCE_CONSTRAINT` with both sizes and the cause. The LiteRT size cap that used to shrink first is retired ([`ENG-01.3.2`](#req-eng-01-3-2)); the remaining shrinks are the [`ENG-07.5.2`](#req-eng-07-5-2) fit cut and the [`ENG-07.5.3`](#req-eng-07-5-3) death backoff. Invalid values (outside 512-131072) are still validated, not acked.
+    *   *Shipped 2026-10-13:* `InferenceAckReason.RESOURCE_CONSTRAINT` plus `InferenceAck.askedContextTokens` / `providedContextTokens` (bindx-open). `TextInferencePath` resolves the context window as `ContextResolution(asked, provided, cause)` before the params ack; any shrink goes out on `onParamsAcknowledged` as `RESOURCE_CONSTRAINT` with both sizes and the cause. The LiteRT size cap that used to shrink first is retired ([`ENG-01.3.2`](#req-eng-01-3-2)); the remaining shrinks are the [`ENG-07.5.2`](#req-eng-07-5-2) fit cut and the [`ENG-07.5.3`](#req-eng-07-5-3) death backoff. Invalid values (outside 512-131072) are still validated, not acked. Phone 2026-10-15 17:42, Galaxy S25 harness: `gemma-4-E4B-it` acked `RESOURCE_CONSTRAINT` 16384 to 12288.
 
 #### ENG-07.5.2 Prefer serial model loading over cutting context
 ###### req-eng-07-5-2
@@ -228,14 +228,14 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 
 #### ENG-07.5.3 LMKD context backoff
 ###### req-eng-07-5-3
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Shipped 2026-10-15. `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM-tested (16384 walk, 512 floor, a death after a token byte, tuning write-back). Phone check pending.
+**Notes:** Shipped 2026-10-15. `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM-tested (16384 walk, 512 floor, a death after a token byte, tuning write-back). Phone 2026-10-15 17:42, Galaxy S25 harness: `gemma-4-E4B-it` asked 16384. lmkd killed the worker before any token at 16384 and 14336. The ack was 16384 to 12288. Adreno then completed STOP. The daemon stayed up. No 507 and no 510. The sheet stored 12288 with rejected 16384.
 **Summary:** LMKD Context Backoff (2048 Tokens per Death)
 *   **LMKD context backoff ([`ENG-07.5.3`](#req-eng-07-5-3)):** When a text or vision worker dies before any token byte is spliced, the daemon keeps the client pipe open and does not emit 510. The next context is the context that died minus 2048 tokens. If that result is below 512, the next context is 512. The daemon acks [`ENG-07.5.1`](#req-eng-07-5-1) `RESOURCE_CONSTRAINT` with the original asked size and this provided size, then loads again in a fresh worker. Each further pre-token death repeats that step from the context that just died. A death when the context is already 512, a step that cannot make a smaller window, or a death after any token byte has moved, closes the pipe and surfaces 510. The same context is not tried again. From 16384 the walk is 14336, 12288, 10240, 8192, and so on. Only `:inference_worker` dies. The daemon stays up.
     *   *Tuning write-back:* the first successful load after one or more of these cuts stores the context that loaded in that model's `ModelTuningPrefs` and sets a flag that the previous saved value was too high and caused lmkd, keeping the rejected value. The flag clears when the user saves a different context. The ack still reports the original ask and the provided size. The write is the record of that failure.
     *   *Unchanged planner:* a peak that fits total RAM minus headroom is still attempted at the asked context. This backoff starts only after the worker dies. It replaces the withdrawn one-shot cut to two thirds of the failed peak.
-    *   *Shipped 2026-10-15:* `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM tests cover the 16384 walk, the 512 floor, a death after a token byte, and the tuning write-back. Phone check pending.
+    *   *Shipped 2026-10-15:* `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM tests cover the 16384 walk, the 512 floor, a death after a token byte, and the tuning write-back. Phone 2026-10-15 17:42, Galaxy S25 harness: `gemma-4-E4B-it` asked 16384. lmkd killed the worker before any token at 16384 and 14336. The ack was 16384 to 12288. Adreno then completed STOP. The daemon stayed up. No 507 and no 510. The sheet stored 12288 with rejected 16384.
 
 ---
 
