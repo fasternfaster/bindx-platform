@@ -196,10 +196,22 @@ $$\text{PermissibleFootprint} = \text{AvailMem} - \text{TargetHeadroom}$$
 ###### req-eng-07-5-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** When residency and requested context cannot both fit, prefer serial load/unload for service resilience before cutting context; context shrink only with `ENG-07.5.1` ack.
+**Notes:** When residency and requested context cannot both fit, prefer serial load/unload for service resilience before cutting context; context shrink only with an [`ENG-07.5.1`](#req-eng-07-5-1) ack. A pre-token worker death is [`ENG-07.5.3`](#req-eng-07-5-3). The one-shot cut to two thirds of the failed peak is withdrawn.
 *   **Prefer serial model loading over cutting context ([`ENG-07.5.2`](#req-eng-07-5-2)):** When residency and requested context cannot both fit, prefer service resilience via serial load/unload of modalities/models before cutting context. Context shrink only after serial staging still cannot fit, and only with an [`ENG-07.5.1`](#req-eng-07-5-1) ack.
     *   *Shipped 2026-10-13 (`ContextFitPlanner`):* plan at the asked context first, staging residents as needed. Only when a fully staged load is still refused, cut the context to the largest size whose predicted peak fits (`(PermissibleFootprint + all residents - fixed peak) / KV per token`), never below 512 tokens. Below 512, refuse with `ERROR_OOM`. Any cut is acked as `RESOURCE_CONSTRAINT` with asked and provided sizes.
+    *   *Load-death backoff:* a pre-token worker death is [`ENG-07.5.3`](#req-eng-07-5-3). The one-shot cut to two thirds of the failed peak is withdrawn.
 *   **Additive Multi-Turn Residency:** When RAM permits, the last-used LLM and Piper ONNX runtime remain warm across multi-turn interactions. Piper is not unloaded between sentence chunks.
+
+#### ENG-07.5.3 LMKD context backoff
+###### req-eng-07-5-3
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-07-5-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Shipped 2026-10-15. `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM-tested (16384 walk, 512 floor, a death after a token byte, tuning write-back). Phone check pending.
+**Summary:** LMKD Context Backoff (2048 Tokens per Death)
+*   **LMKD context backoff ([`ENG-07.5.3`](#req-eng-07-5-3)):** When a text or vision worker dies before any token byte is spliced, the daemon keeps the client pipe open and does not emit 510. The next context is the context that died minus 2048 tokens. If that result is below 512, the next context is 512. The daemon acks [`ENG-07.5.1`](#req-eng-07-5-1) `RESOURCE_CONSTRAINT` with the original asked size and this provided size, then loads again in a fresh worker. Each further pre-token death repeats that step from the context that just died. A death when the context is already 512, a step that cannot make a smaller window, or a death after any token byte has moved, closes the pipe and surfaces 510. The same context is not tried again. From 16384 the walk is 14336, 12288, 10240, 8192, and so on. Only `:inference_worker` dies. The daemon stays up.
+    *   *Tuning write-back:* the first successful load after one or more of these cuts stores the context that loaded in that model's `ModelTuningPrefs` and sets a flag that the previous saved value was too high and caused lmkd, keeping the rejected value. The flag clears when the user saves a different context. The ack still reports the original ask and the provided size. The write is the record of that failure.
+    *   *Unchanged planner:* a peak that fits total RAM minus headroom is still attempted at the asked context. This backoff starts only after the worker dies. It replaces the withdrawn one-shot cut to two thirds of the failed peak.
+    *   *Shipped 2026-10-15:* `ContextFitPlanner.contextAfterLmkdDeath` and the text/vision retry in `TextInferencePath`. JVM tests cover the 16384 walk, the 512 floor, a death after a token byte, and the tuning write-back. Phone check pending.
 
 ---
 

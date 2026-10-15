@@ -273,6 +273,10 @@ stateDiagram-v2
 7. **Affordance Invariant:** A failed hardware delegate attempt terminates the turn immediately and does **not** silently fall back to CPU within that same turn. A RAM affordance skip still selects CPU. Same-backend LiteRT greedy sampler retry is not a CPU load.
 8. **Verification Evidence:** Emulator verification used `ACTION_TEST_WORKER_SELF_TERMINATE` because `run-as` cannot signal the worker on that image. Real Adreno and Hexagon delegate fault traces remain [`ENG-01.3.1`](SPEC_ENG.md#req-eng-01-3-1) on physical SM-S938U.
 
+#### Load-Death Context Retry
+
+When the worker dies before any Lane 2 byte is spliced, the daemon follows [`ENG-07.5.3`](SPEC_ENG.md#req-eng-07-5-3). It does not emit 510 and does not close the client write end. It acks the next context, 2048 tokens below the context that died and never below 512, and binds a fresh worker. Each further pre-token death repeats that step. A death after tokens have moved, or a death at 512, closes the client pipe and emits 510. The one-shot cut to two thirds of the failed peak is withdrawn. STT, TTS, and image engines share this one worker process. A text load does not start a second worker for them. Only `:inference_worker` dies. The daemon stays up.
+
 ### RT-04.5 Database & Audit Isolation
 ###### req-rt-04-5
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04-5) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
