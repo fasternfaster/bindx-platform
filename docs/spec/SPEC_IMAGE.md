@@ -404,14 +404,14 @@ A visual bottom sheet accessible from the composer attachment menu allows users 
 
 ### IMG-02.6 Context Token Sanitization
 ###### req-img-02-6
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Caps historical image token weight (10 tokens); sanitizes Base64 descriptors.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| History still serializes a generated image as a short alt string. The gauge uses the runtime context count, not a flat 10.
 **Summary:** Image Generation Context Sanitization & Dynamic Gauge Tokens
 
 #### Context Token Sanitization ([`IMG-02.6`](#req-img-02-6))
 
-*   **Flat Gauge Weight:** Generated images contribute a flat **10 tokens** to `calculateActiveTokens()`.
+*   **Gauge weight:** A generated image does not add a client-side constant. The context gauge shows the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4), [`SPOKE-11.2`](SPEC_SPOKE.md#req-spoke-11-2)).
 *   **Prompt History Serialization:** In historical conversation context, generated images serialize as `[Generated Image: "$alt"]` rather than Base64 payload blobs, preventing catastrophic context overflow.
 
 ### IMG-02.7 Interactive Image Viewer & Generation Metrics

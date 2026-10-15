@@ -238,9 +238,9 @@ flowchart TD
 
 ## INSP-04 Latency Telemetry, TTFT & Performance Profiling
 ###### req-insp-04
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-insp-04) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Delivered out-of-band via typed InferenceStats parcelable on IInferenceCallback.onComplete.|Surfaces cold model load time separately from generation; TPS uses generation duration only.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Cold load stays separate from generation. Tokens per second use the runtime vocabulary count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)).
 The Inspector reports per-turn latency (cold model load, TTFT, generation time, tokens per second) delivered out of band in a typed `InferenceStats`, with load time kept separate from generation.
 **Summary:** Model Loading & Swap Latency Metrics (`isColdLoad = true`)
 
@@ -252,17 +252,17 @@ The Inspector reports per-turn latency (cold model load, TTFT, generation time, 
 **Summary:** Responsive Performance Stats Multi-Row Layout
 Accurate performance metrics require isolating model loading from active generation:
 
-*   **Model Loading vs. Generation Latency ([`INSP-04`](#req-insp-04)):** Displays cold model load duration separately from generation (e.g., `Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). Generation tok/s excludes load duration. Time-to-First-Token (TTFT) is generation-relative.
+*   **Model Loading vs. Generation Latency ([`INSP-04`](#req-insp-04)):** Displays cold model load duration separately from generation (e.g., `Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). Generation tok/s excludes load duration and uses the runtime vocabulary decode count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)), not the number of Lane 2 writes. Time-to-First-Token (TTFT) is generation-relative.
     *   **Typed Envelope Delivery:** Latency and timing breakdowns (`loadMs`, `generationMs`, `ttftMs`, `isColdLoad`) are delivered exclusively out-of-band via typed fields in `InferenceStats` over `IInferenceCallback.onComplete(stats)`, maintaining a clean token pipe.
     *   **Bubble Latency Presentation:** Inspector and Spoke bubbles render separate cold-load duration (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`) whenever `loadDurationMs > 0`.
 *   **Responsive Performance Stats Layout ([`INSP-04.1`](#req-insp-04-1)):** Refactors inspector performance statistics (load duration, generation latency, tokens per second, prompt and completion token counts) into a responsive, wrapped or stacked 2-row layout that fits cleanly on mobile screens without truncation or horizontal clipping.
 
 ### INSP-04.2 Live load-then-generate timer
 ###### req-insp-04-2
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-insp-04-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-003`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** 2026-10-09: the live line uses the same subtle Load / Gen metrics style. Load shows only after a load phase on that turn. Gen counts beside a frozen load time, then this turn's tokens per second. Numbers move at most ten times a second. While the turn is generating, including regenerate, the finished metrics line stays hidden. JVM: `BubbleTurnTimerTest`. Phone check is still open.
-*   **Live load-then-generate timer ([`INSP-04.2`](#req-insp-04-2)):** The in-bubble live line uses the same subtle `Load:` / `Gen:` style as the finished metrics (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). `Load:` counts only after this turn reports a load phase (weights, shaders, or warmup), and it is omitted when the model was already resident. On `STATUS_GENERATING` or the first token, a shown load time freezes and `Gen:` counts beside it until the turn finishes. Once tokens stream, the line adds this turn's tokens per second (tokens sent so far divided by generating time so far). The numbers refresh at most ten times a second. While the turn is still generating, including a regenerate, the finished metrics line stays hidden, so only the live line is on screen. The parking strip ([`SPOKE-07.1`](SPEC_SPOKE.md#req-spoke-07-1)) stays the modality icon and is not this timer.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| 2026-10-09: the live line uses the Load / Gen style. JVM: `BubbleTurnTimerTest`. Phone check is still open. Tokens per second use the runtime decode count.
+*   **Live load-then-generate timer ([`INSP-04.2`](#req-insp-04-2)):** The in-bubble live line uses the same subtle `Load:` / `Gen:` style as the finished metrics (`Load: 1.24s • Gen: 2.10s • ⚡ 15.2 t/s`). `Load:` counts only after this turn reports a load phase (weights, shaders, or warmup), and it is omitted when the model was already resident. On `STATUS_GENERATING` or the first token, a shown load time freezes and `Gen:` counts beside it until the turn finishes. Once the runtime reports decoded tokens, the line adds this turn's tokens per second (the runtime vocabulary decode count divided by generating time so far, [`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). The numbers refresh at most ten times a second. While the turn is still generating, including a regenerate, the finished metrics line stays hidden, so only the live line is on screen. The parking strip ([`SPOKE-07.1`](SPEC_SPOKE.md#req-spoke-07-1)) stays the modality icon and is not this timer.
 *   **Room Time-Series Performance Graphs ([`INSP-02.1`](#req-insp-02-1), [`ENG-13`](SPEC_ENG.md#req-eng-13)):** Persists historical `ModelPerfSample` records in Room storage for interactive latency and tok/s trend analytics in BindX Manager and Inspector.
 
 ---

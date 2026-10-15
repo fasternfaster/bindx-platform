@@ -314,11 +314,12 @@ flowchart TD
 
 ### SPOKE-11.2 Context Speedometer Gauge
 ###### req-spoke-11-2
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Phone 2026-10-08: compress lowered the gauge from 15% to 8%. The earlier "did not drop" note is withdrawn. Streaming throttle still publishes during a turn.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Phone 2026-10-08: compress lowered the gauge from 15% to 8% using the client estimate. The gauge draws the runtime context count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). That source is not in the app yet.
 **Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
-*   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The gauge **must** update incrementally as tokens stream into the active Spoke Chat turn (not only on turn completion), so long responses show rising utilization in real time. A context compress snaps `liveContextTokens` to `calculateActiveTokens()` in that same action. That count starts at the last `Context Memory Anchor`, so the turns still visible above the anchor do not raise the gauge. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%. The earlier report that the gauge did not move is withdrawn.
+*   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The number on the gauge is the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Spoke does not divide text by 4, does not count Lane 2 writes, and does not add a per-image constant. The gauge updates as the runtime pushes that count during the turn, including while thinking tokens occupy the cache, not only when the turn completes. The count starts at the last `Context Memory Anchor`, so turns still visible above the anchor do not raise the gauge. A compress asks the runtime to count that suffix and snaps `liveContextTokens` to the returned count in the same action. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%.
+    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)
 
 ---
 

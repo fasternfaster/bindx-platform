@@ -164,11 +164,11 @@ Active model memory mappings contribute heavily to daemon Proportional Set Size 
 ###### req-ipc-01-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-4) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Captures background termination; surfaces battery optimization or memory warnings (ID 1001). Verified in TC-S5-06.
+**Notes:** Captures background termination. Notification 1001 is for a default turn under the RT-02 lease. A FINISH_IN_BACKGROUND turn uses the RT-01.4 status. Verified in TC-S5-06.
 **Summary:** Background Termination Audit & Notification 1001
 When an active inference session is interrupted by background process termination, the daemon sentinel and client SDK persist a termination record in the local audit log:
 *   **OEM Battery Freeze Guidance:** If an active stream is terminated due to OS aggressive battery restrictions, the client surfaces an actionable intent linking to `android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` directing the user to exempt BindX from OS-level power saving restrictions.
-*   **Critical RAM Notification (ID 1001):** When a batch job under a Foreground Service (`bindx:inference_wakelock` / `ELEVATE_FOREGROUND`) is terminated by `lmkd` under critical system RAM starvation, the service remains terminated and Notification 1001 updates to: *"Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."*
+*   **Critical RAM Notification (ID 1001):** When `lmkd` kills a default [`RT-01.4`](SPEC_RUNTIME.md#req-rt-01-4) turn (`STOP_WHEN_BACKGROUNDED`) that holds the [`RT-02`](SPEC_RUNTIME.md#req-rt-02) foreground lease, the service remains terminated and Notification 1001 updates to: *"Batch inference paused due to low memory. Keep app open or close other apps to reduce RAM usage."* A `FINISH_IN_BACKGROUND` turn is not under that lease. Its end is the [`RT-01.4`](SPEC_RUNTIME.md#req-rt-01-4) status, not this notification.
 
 #### Dynamic Context Discovery & Multicast
 
@@ -271,14 +271,14 @@ To maximize throughput without causing UI stutter, generated `TEXT_LLM` tokens p
 ###### req-ipc-02-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-IPC-002`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Pure payload streaming terminated by POSIX EOF with out-of-band AIDL completion (InferenceStats), backpressure assertions, SIGPIPE immunity, and 5s write timeout. Verified in TC-S5-01..03.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Pure payload streaming terminated by POSIX EOF. InferenceStats token fields are the runtime vocabulary counts ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Verified pipe behavior in TC-S5-01..03.
 Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the POSIX pipe as **pure, unframed payload bytes**:
 
 *   **Pure Data Payload:** The pipe carries solely generated UTF-8 text bytes. No in-band tag headers (`0x01`–`0x04`), trailers, `<!--bindx:…-->` wire tags, or Base64 images are multiplexed into the byte stream. TEXT_TO_IMAGE turns carry zero bytes; their output is typed Lane 1 events (§ 2.3.1).
 *   **Standard POSIX EOF:** Stream completion is indicated by standard POSIX EOF (`read()` returns `0`) when the write end of the descriptor closes.
-*   **Out-of-Band RPC Termination:** Terminal execution metrics (`promptTokens`, `completionTokens`, `durationMs`, `finishReason`) and error states are dispatched exclusively via Lane 1 AIDL:
-    *   `IInferenceCallback.onComplete(InferenceStats stats)` delivers final token counts and timing.
-    *   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
+*   **Out-of-Band RPC Termination:** Terminal execution metrics (`promptTokens`, `completionTokens`, `contextTokens`, `durationMs`, `finishReason`) and error states are dispatched exclusively via Lane 1 AIDL:
+*   `IInferenceCallback.onComplete(InferenceStats stats)` delivers the runtime vocabulary counts and timing ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Those counts are not the number of Lane 2 writes. The legacy framed drain check still compares CHUNK frames with the chunk count on that frame.
+*   `IInferenceCallback.onError(int code, String message)` delivers failure conditions.
 *   **Unambiguous Crash Detection:** If the pipe reaches EOF without a corresponding `onComplete()` callback, the client unambiguously classifies it as a crash or transport fault (`ERROR_WORKER_CRASHED`, 510).
 *   **Kernel Backpressure & 5-Second Write Timeout:** Enforced directly by the ~64 KB Linux pipe buffer. To prevent infinite worker hangs on stalled client UIs, descriptor writes enforce non-blocking polling (`poll()` with `POLLOUT`) with a strict 5-second timeout. If a client stalls beyond 5s, the turn cleanly aborts with `ERROR_TIMEOUT` (408) and engine context is reclaimed.
 *   **Native SIGPIPE Immunity:** Native worker execution runtimes explicitly invoke `signal(SIGPIPE, SIG_IGN)`. Severed pipes (e.g. client crashed or swiped away) return `-1` with `EPIPE`, enabling clean error delivery and orphaned turn reclamation without triggering process termination (exit code 141).
