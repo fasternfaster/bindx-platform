@@ -276,7 +276,7 @@ fun SettingsTabContent(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "Safety margin required beyond model file size before allocating onto GPU. Lower values let Android reclaim cached background apps for larger models (e.g. Gemma 4 E2B/E4B).",
+                        "GPU and NPU are attempted unless Android reports low memory. Weight-file size does not skip the GPU. These presets are recorded and are not a skip threshold.",
                         fontSize = 12.sp,
                         color = Color(0xFFB0BEC5),
                         lineHeight = 16.sp,

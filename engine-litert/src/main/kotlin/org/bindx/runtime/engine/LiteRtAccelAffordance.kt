@@ -3,9 +3,9 @@ package org.bindx.runtime.engine
 import android.content.Context
 
 /**
- * GPU/NPU load is allowed when the process is not in low-memory state and
- * available RAM covers the model file plus configured headroom margin.
- * File size alone does not force CPU.
+ * GPU/NPU load is attempted when Android does not report low memory.
+ * Weight-file size does not force CPU. The headroom margin is recorded for
+ * diagnostics and is not a skip threshold.
  */
 object LiteRtAccelAffordance {
     const val PREFS = "bindx_prefs"
@@ -17,7 +17,7 @@ object LiteRtAccelAffordance {
     /** Default headroom margin: 100 MiB (ENG-01.3.4) */
     const val DEFAULT_MARGIN_MB: Int = 100
 
-    /** Peak GPU/NPU load needs weights plus workspace beyond the file size. Default fallback 500 MiB. */
+    /** Recorded headroom preset. It does not skip a GPU or NPU attempt. */
     const val MARGIN_BYTES: Long = 500L * 1024 * 1024
 
     fun getMarginBytes(context: Context): Long {
@@ -36,13 +36,15 @@ object LiteRtAccelAffordance {
         prefs.edit().putInt(PREF_GPU_MARGIN_MB, marginMb.coerceAtLeast(0)).apply()
     }
 
+    /**
+     * GPU and NPU are attempted unless Android already reports [lowMemory].
+     * [availMem], [modelSizeBytes], and [marginBytes] are logged by the caller.
+     * They do not decide the attempt.
+     */
     fun allowed(
         lowMemory: Boolean,
-        availMem: Long,
-        modelSizeBytes: Long,
-        marginBytes: Long = MARGIN_BYTES,
-    ): Boolean {
-        if (lowMemory) return false
-        return availMem >= modelSizeBytes + marginBytes
-    }
+        @Suppress("UNUSED_PARAMETER") availMem: Long,
+        @Suppress("UNUSED_PARAMETER") modelSizeBytes: Long,
+        @Suppress("UNUSED_PARAMETER") marginBytes: Long = MARGIN_BYTES,
+    ): Boolean = !lowMemory
 }

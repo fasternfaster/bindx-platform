@@ -11,6 +11,7 @@ import org.bindx.runtime.engine.MemoryBudget
 import org.bindx.runtime.engine.ContextFitPlan
 import org.bindx.runtime.engine.ContextFitPlanner
 import org.bindx.runtime.engine.PeakResourceInput
+import org.bindx.runtime.engine.parseSwapBytes
 import org.bindx.runtime.engine.ResidentModel
 
 /**
@@ -49,7 +50,10 @@ internal class InferenceMemoryStaging(
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memInfo = ActivityManager.MemoryInfo()
         activityManager?.getMemoryInfo(memInfo)
-        return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory)
+        val (swapFree, swapTotal) = runCatching {
+            parseSwapBytes(java.io.File("/proc/meminfo").readText())
+        }.getOrDefault(-1L to -1L)
+        return MemoryBudget(memInfo.availMem, memInfo.totalMem, memInfo.lowMemory, swapFree, swapTotal)
     }
 
     /**

@@ -36,6 +36,15 @@ class LiteRtProgramCacheTest {
     }
 
     @Test
+    fun gpuPeakSkipsTheCpuCache() {
+        assertFalse(LiteRtModelCache.countsTowardPeak("gemma-4-e4b.xnnpack_cache", LiteRtPeakCache.GPU))
+        assertTrue(LiteRtModelCache.countsTowardPeak("gemma-4-e4b_mldrift_program_cache.bin", LiteRtPeakCache.GPU))
+        assertTrue(LiteRtModelCache.countsTowardPeak("gemma-4-e4b_mldrift_weight_cache.bin", LiteRtPeakCache.GPU))
+        assertTrue(LiteRtModelCache.countsTowardPeak("gemma-4-e4b.xnnpack_cache", LiteRtPeakCache.CPU))
+        assertFalse(LiteRtModelCache.countsTowardPeak("gemma-4-e4b_mldrift_program_cache.bin", LiteRtPeakCache.CPU))
+    }
+
+    @Test
     fun programCacheBesideNamedWeightCache_matchesModel() {
         assertTrue(
             LiteRtModelCache.programCachePresent(

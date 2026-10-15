@@ -24,8 +24,10 @@ import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.service.InferenceMemoryStaging
 import org.bindx.runtime.service.PipedCallback
+import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.service.TextInferencePath
 import org.bindx.runtime.service.TtsWarmState
+import org.bindx.runtime.service.killsWorkerOnModelSwap
 import org.bindx.runtime.service.loadDeathRetryContext
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
@@ -83,6 +85,31 @@ class TextInferencePathHandoffTest {
         assertEquals(99L, statsSlot.captured.durationMs)
         assertEquals(17, statsSlot.captured.promptTokens)
         assertEquals(2, statsSlot.captured.completionTokens)
+    }
+
+    @Test
+    fun modelSwapKillsTheWorkerBeforeTheNextLoad() = runBlocking {
+        val order = mutableListOf<String>()
+        val manager = mockk<WorkerProcessManager>(relaxed = true)
+        coEvery { manager.recycleWorker(true) } answers { order += "kill" }
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits, residentModelId = "gemma-4-E2B-it", manager = manager) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                order += "load"
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 1, 1L, """{"responseText":"ok","completionTokens":1}""")
+            }
+        }
+        path.execute(
+            request = InferenceRequest(requestId = "swap", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(id = "gemma-4-E4B-it"),
+            appInfo = appInfo(),
+            callback = PipedCallback(mockk<IInferenceCallback>(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(listOf("kill", "load"), order)
+        assertEquals(1, audits.size)
     }
 
     @Test
@@ -242,6 +269,13 @@ class TextInferencePathHandoffTest {
     }
 
     @Test
+    fun sameModelKeepsTheWorker() {
+        assertTrue(!killsWorkerOnModelSwap(null, "gemma-4-E4B-it"))
+        assertTrue(!killsWorkerOnModelSwap("gemma-4-E4B-it", "gemma-4-E4B-it"))
+        assertTrue(killsWorkerOnModelSwap("gemma-4-E2B-it", "gemma-4-E4B-it"))
+    }
+
+    @Test
     fun largePromptUsesSecondPipeAndKeepsAuditText() = runBlocking {
         val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
         val prompt = "a".repeat(TextPipeHelper.PIPE_THRESHOLD_BYTES)
@@ -362,6 +396,7 @@ class TextInferencePathHandoffTest {
         audits: MutableList<InferenceAuditLog>,
         open: (suspend () -> IInferenceWorker)? = null,
         context: android.content.Context = mockk(relaxed = true),
+        residentModelId: String? = null,
         manager: WorkerProcessManager = mockk(relaxed = true),
         prefs: SharedPreferences = mockk(relaxed = true),
         stubWorker: (IInferenceWorker) -> Unit = {},
@@ -369,8 +404,8 @@ class TextInferencePathHandoffTest {
         val worker = mockk<IInferenceWorker>(relaxed = true)
         stubWorker(worker)
         val lifecycle = mockk<org.bindx.runtime.engine.LifecycleManager>(relaxed = true)
-        every { lifecycle.isModelLoaded } returns AtomicBoolean(false)
-        every { lifecycle.loadedModelId } returns null
+        every { lifecycle.isModelLoaded } returns AtomicBoolean(residentModelId != null)
+        every { lifecycle.loadedModelId } returns residentModelId
         every { lifecycle.loadedModelModality } returns null
         every { lifecycle.loadedAccelerationPreference } returns null
         val app = mockk<BindXApplication>(relaxed = true)
@@ -389,8 +424,8 @@ class TextInferencePathHandoffTest {
         )
     }
 
-    private fun model() = LocalModelEntity(
-        modelId = "m1",
+    private fun model(id: String = "m1") = LocalModelEntity(
+        modelId = id,
         displayName = "Test",
         modality = "TEXT_LLM",
         tier = "NANO",

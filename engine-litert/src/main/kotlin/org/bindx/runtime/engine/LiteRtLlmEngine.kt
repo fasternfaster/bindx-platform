@@ -30,13 +30,6 @@ class LiteRtLlmEngine(
     companion object {
         private const val TAG = "LiteRtLlmEngine"
 
-        /** Hard caps for LiteRT maxNumTokens — 32k KV on E4B-class models LMKD-kills mid-init. */
-        private const val MAX_TOKENS_TINY_MODEL: Int = 16384
-        private const val MAX_TOKENS_MID_MODEL: Int = 8192
-        private const val MAX_TOKENS_LARGE_MODEL: Int = 4096
-        private const val LARGE_MODEL_BYTES: Long = 2L * 1024 * 1024 * 1024
-        private const val MID_MODEL_BYTES: Long = 1200L * 1024 * 1024
-
         init {
             try {
                 System.loadLibrary("litertlm_jni")
@@ -82,25 +75,12 @@ class LiteRtLlmEngine(
         val pref = params.accelerationPreference
         Log.i(TAG, "Attempting to load .litertlm model from '$modelPath' (pref=$pref, isFlagshipSnapdragon=$isFlagshipSnapdragon)")
 
-        val requestedMax = if (params.contextLength > 0) params.contextLength else null
-        val maxTokens = capMaxNumTokens(requestedMax, fileSize)
-        if (requestedMax != null && maxTokens != requestedMax) {
-            Log.w(
-                TAG,
-                "Capping LiteRT maxNumTokens $requestedMax -> $maxTokens for modelSize=$fileSize " +
-                    "(prevents LMKD during GPU/CPU init with huge KV)",
-            )
-        }
+        val maxTokens = params.contextLength.takeIf { it > 0 }
         val litertCacheDir = java.io.File(context.cacheDir, "litert_cache").apply { mkdirs() }
         val cacheDir = litertCacheDir.absolutePath
         val canAccel = canAffordAcceleratorLoad(fileSize)
         if (!canAccel) {
-            val margin = LiteRtAccelAffordance.getMarginBytes(context)
-            Log.w(
-                TAG,
-                "Skipping GPU/NPU for this load: availMem too tight for modelSize=$fileSize " +
-                    "(+$margin margin). CPU-only to avoid LMKD mid-initialize.",
-            )
+            Log.w(TAG, "Skipping GPU/NPU for this load: MemoryInfo.lowMemory=true.")
         }
 
         /**
@@ -138,7 +118,7 @@ class LiteRtLlmEngine(
 
         fun tryGpu(): AcceleratorStep {
             if (!canAccel) {
-                Log.w(TAG, "Backend.GPU skipped: insufficient availMem for safe accelerator load.")
+                Log.w(TAG, "Backend.GPU skipped: MemoryInfo.lowMemory=true.")
                 return AcceleratorStep.SKIPPED
             }
             val ok = tryBackend(
@@ -161,7 +141,7 @@ class LiteRtLlmEngine(
 
         fun tryNpu(): AcceleratorStep {
             if (!canAccel) {
-                Log.w(TAG, "Backend.NPU skipped: insufficient availMem for safe accelerator load.")
+                Log.w(TAG, "Backend.NPU skipped: MemoryInfo.lowMemory=true.")
                 return AcceleratorStep.SKIPPED
             }
             if (!isFlagshipSnapdragon) {
@@ -490,25 +470,11 @@ class LiteRtLlmEngine(
 
     override fun isReady(): Boolean = activeEngine != null && activeConversation != null
 
-    private fun capMaxNumTokens(
-        requested: Int?,
-        modelSizeBytes: Long,
-    ): Int? {
-        if (requested == null || requested <= 0) return requested
-        val hardCap =
-            when {
-                modelSizeBytes >= LARGE_MODEL_BYTES -> MAX_TOKENS_LARGE_MODEL
-                modelSizeBytes >= MID_MODEL_BYTES -> MAX_TOKENS_MID_MODEL
-                else -> MAX_TOKENS_TINY_MODEL
-            }
-        return requested.coerceAtMost(hardCap)
-    }
-
     /**
-     * GPU/NPU initialize copies weights into accelerator memory.
-     * Allowed when free RAM covers the file plus [LiteRtAccelAffordance.MARGIN_BYTES].
-     * A thrown GPU or NPU attempt closes that Engine and fails the turn. CPU is not
-     * loaded in that same process. A RAM skip still continues to the next tier.
+     * GPU/NPU is attempted unless Android reports low memory.
+     * Weight-file size does not skip the accelerator. A thrown GPU or NPU
+     * attempt closes that Engine and fails the turn. CPU is not loaded in
+     * that same process. A low-memory skip still continues to the next tier.
      */
     private fun canAffordAcceleratorLoad(modelSizeBytes: Long): Boolean {
         return try {
@@ -518,12 +484,12 @@ class LiteRtLlmEngine(
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
             val margin = LiteRtAccelAffordance.getMarginBytes(context)
-            val need = modelSizeBytes + margin
             val ok = LiteRtAccelAffordance.allowed(info.lowMemory, info.availMem, modelSizeBytes, margin)
             Log.i(
                 TAG,
                 "Accelerator affordance: availMem=${info.availMem} lowMemory=${info.lowMemory} " +
-                    "marginMb=${margin / (1024 * 1024)} need=$need modelSize=$modelSizeBytes -> $ok",
+                    "marginMb=${margin / (1024 * 1024)} modelSize=$modelSizeBytes -> " +
+                    if (ok) "attempt" else "skip",
             )
             ok
         } catch (t: Throwable) {

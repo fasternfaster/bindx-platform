@@ -23,6 +23,7 @@ import org.bindx.runtime.engine.WorkerTurnListener
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.storage.LiteRtModelCache
+import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
 import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
@@ -118,24 +119,27 @@ internal class TextInferencePath(
         Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=$applyChatTemplate")
         val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
-        val engineCap = if (isLiteRt) liteRtContextCap(selectedModel.sizeBytes) else Int.MAX_VALUE
-        var nCtx = minOf(askedNCtx, engineCap)
-        var contextCause = "LiteRT KV cap for a ${selectedModel.sizeBytes / (1024 * 1024)} MB model"
-        if (!isModelCurrent) {
-            val fit = memory.planTextLoad(
-                org.bindx.runtime.engine.PeakResourceInput(
-                    weightBytes = selectedModel.sizeBytes,
-                    accelerator = loadAccelerator(format, accelPref),
-                    nCtx = nCtx,
-                    hasProjector = format == ModelFormat.GGUF && selectedModel.pairedProjectorUriString != null,
-                    cachedBinaryBytes = if (isLiteRt) {
-                        runCatching { org.bindx.runtime.storage.LiteRtModelCache.sizeBytes(context, selectedModel) }.getOrDefault(0L)
-                    } else {
-                        0L
-                    },
-                ),
-                ttsWarm.modelId,
-            )
+        var nCtx = askedNCtx
+        var contextCause = ""
+        // LiteRT reloads the engine on every turn, so the peak plan runs even when the same model is resident.
+        val peakInput = org.bindx.runtime.engine.PeakResourceInput(
+            weightBytes = selectedModel.sizeBytes,
+            accelerator = loadAccelerator(format, accelPref),
+            nCtx = nCtx,
+            hasProjector = format == ModelFormat.GGUF && selectedModel.pairedProjectorUriString != null,
+            cachedBinaryBytes = if (isLiteRt) {
+                val cache = when (loadAccelerator(format, accelPref)) {
+                    org.bindx.runtime.engine.LoadAccelerator.CPU -> LiteRtPeakCache.CPU
+                    org.bindx.runtime.engine.LoadAccelerator.NPU -> LiteRtPeakCache.NPU
+                    org.bindx.runtime.engine.LoadAccelerator.GPU -> LiteRtPeakCache.GPU
+                }
+                runCatching { LiteRtModelCache.sizeBytes(context, selectedModel, cache) }.getOrDefault(0L)
+            } else {
+                0L
+            },
+        )
+        if (!isModelCurrent || isLiteRt) {
+            val fit = memory.planTextLoad(peakInput, ttsWarm.modelId)
             val plan = fit.plan
             if (plan is org.bindx.runtime.engine.LoadPlan.Stage && plan.evict.any { it.kind == "TTS" }) {
                 ttsWarm.modelId = null
@@ -187,6 +191,23 @@ internal class TextInferencePath(
             nextModality = turnModality,
             nextModelId = selectedModel.modelId,
         )
+        if (killsWorkerOnModelSwap(swapFromModelId, modelId)) {
+            Log.i(tag, "Model swap $swapFromModelId -> $modelId: killing :inference_worker so the kernel releases its memory")
+            try {
+                app.workerProcessManager.recycleWorker(forceKill = true)
+            } catch (e: Exception) {
+                Log.w(tag, "worker kill on model swap failed: ${e.message}")
+            }
+            try {
+                app.lifecycleManager.evictModel()
+            } catch (_: Exception) {
+            }
+            ttsWarm.modelId = null
+            try {
+                app.workerResidency.clearKind("ALL")
+            } catch (_: Exception) {
+            }
+        }
         val spec = WorkerLoadSpec(
             modelUri = selectedModel.fileUriString,
             sizeBytes = selectedModel.sizeBytes,
@@ -584,13 +605,6 @@ internal class TextInferencePath(
         )
     }
 
-    /** LiteRT KV cap by model size: 32k KV on E4B-class models LMKD-kills mid-init (retired by ENG-01.3.2). */
-    private fun liteRtContextCap(sizeBytes: Long): Int = when {
-        sizeBytes >= 2L * 1024 * 1024 * 1024 -> 4096
-        sizeBytes >= 1200L * 1024 * 1024 -> 8192
-        else -> 16384
-    }
-
     private fun loadAccelerator(
         format: ModelFormat,
         pref: org.bindx.runtime.engine.AccelerationPreference,
@@ -615,6 +629,14 @@ internal class TextInferencePath(
 
 /** Route heading is the model that ran. Modality stays on the parking icon. */
 internal fun routeLabel(modelName: String, badge: String): String = "$modelName ($badge)"
+
+/**
+ * A different resident model means the worker still holds that model's GPU and native
+ * allocations. Closing the engine in-process does not give those pages back. Killing the
+ * process does. The same model keeps the worker.
+ */
+internal fun killsWorkerOnModelSwap(residentModelId: String?, nextModelId: String): Boolean =
+    !residentModelId.isNullOrBlank() && residentModelId != nextModelId
 
 internal class TurnEndSlot {
     var done: CompletableDeferred<WorkerTurnEnd> = CompletableDeferred()

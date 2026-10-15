@@ -24,11 +24,10 @@ class RouteLabelTest {
     }
 
     @Test
-    fun largeFileIsAllowedWhenFreeRamCoversFilePlusMargin() {
+    fun largeFileIsAttemptedWhenNotLowMemoryEvenIfFreeRamIsUnderTheFile() {
         val file = 3_659_530_240L
-        val need = file + LiteRtAccelAffordance.MARGIN_BYTES
-        assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = need, modelSizeBytes = file))
-        assertFalse(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = need - 1, modelSizeBytes = file))
+        val availUnderFile = file - 1
+        assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = availUnderFile, modelSizeBytes = file))
     }
 
     @Test
@@ -53,8 +52,8 @@ class RouteLabelTest {
         val availMemDecimal = 3_200_000_000L // 3.2 GB
         assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = availMemDecimal, modelSizeBytes = gemma4E2bDecimal))
 
-        val insufficientMem = gemma4E2bBinary + LiteRtAccelAffordance.MARGIN_BYTES - 1
-        assertFalse(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = insufficientMem, modelSizeBytes = gemma4E2bBinary))
+        val underFile = gemma4E2bBinary - 1
+        assertTrue(LiteRtAccelAffordance.allowed(lowMemory = false, availMem = underFile, modelSizeBytes = gemma4E2bBinary))
     }
 
     @Test

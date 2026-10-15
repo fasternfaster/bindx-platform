@@ -19,7 +19,7 @@ class ContextFitPlannerTest {
 
     @Test
     fun stagesResidentsBeforeCuttingContext() {
-        val residents = listOf(ResidentModel("TTS", 80 * mib), ResidentModel("TEXT", 600 * mib))
+        val residents = listOf(ResidentModel("TTS", 80 * mib), ResidentModel("TEXT", 2000 * mib))
         val fit = ContextFitPlanner.plan(PeakResourceInput(469 * mib, LoadAccelerator.CPU, nCtx = 4096), small, residents)
         assertTrue(fit.plan is LoadPlan.Stage)
         assertEquals(4096, fit.nCtx)
@@ -27,17 +27,38 @@ class ContextFitPlannerTest {
 
     @Test
     fun shrinksContextOnlyAsFarAsNeeded() {
-        // 3 GB emulator: permissible 532 MB; fixed (weights+workspace) ~580 MB for 469 MB weights -> no fit at all.
-        // Use a smaller model so some context fits: 300 MB weights, fixed ~394 MB, room ~138 MB.
+        // lowMemory: cached apps are not assumed free. avail 1132 MB, headroom ~614 MB.
+        val pressured = small.copy(lowMemory = true)
         val input = PeakResourceInput(300 * mib, LoadAccelerator.CPU, nCtx = 32768)
-        val fit = ContextFitPlanner.plan(input, small, emptyList())
+        val fit = ContextFitPlanner.plan(input, pressured, emptyList())
         assertTrue(fit.plan is LoadPlan.Load)
         assertTrue(fit.nCtx in 512 until 32768)
         val peak = PeakResourcePredictor.estimate(input.copy(nCtx = fit.nCtx)).totalBytes
-        val permissible = small.availMemBytes - ModalityResidencyPolicy.targetHeadroom(small.totalMemBytes)
+        val permissible = pressured.availMemBytes - ModalityResidencyPolicy.targetHeadroom(pressured.totalMemBytes)
         assertTrue(peak <= permissible)
         val onePlus = PeakResourcePredictor.estimate(input.copy(nCtx = fit.nCtx + 1)).totalBytes
         assertTrue(onePlus > permissible)
+    }
+
+    @Test
+    fun swapPressureDoesNotShrinkALoadThatFitsTotalHeadroom() {
+        val tight = MemoryBudget(2 * gib, 8 * gib, false, swapFreeBytes = 1 * gib, swapTotalBytes = 4 * gib)
+        val input = PeakResourceInput(1500 * mib, LoadAccelerator.CPU, nCtx = 32768)
+        val fit = ContextFitPlanner.plan(input, tight, emptyList())
+        assertTrue(fit.plan is LoadPlan.Load)
+        assertEquals(32768, fit.nCtx)
+    }
+
+    @Test
+    fun shrinksContextToTotalHeadroom() {
+        val budget = MemoryBudget(2 * gib, 8 * gib, false, swapFreeBytes = 1 * gib, swapTotalBytes = 4 * gib)
+        val input = PeakResourceInput(3 * gib, LoadAccelerator.CPU, nCtx = 32768)
+        val fit = ContextFitPlanner.plan(input, budget, emptyList())
+        assertTrue(fit.plan is LoadPlan.Load)
+        assertTrue(fit.nCtx in 512 until 32768)
+        val peak = PeakResourcePredictor.estimate(input.copy(nCtx = fit.nCtx)).totalBytes
+        val ceiling = budget.commitCeiling(ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes))
+        assertTrue(peak <= ceiling)
     }
 
     @Test
@@ -67,7 +88,8 @@ class ContextFitPlannerTest {
 
     @Test
     fun refusesBelowMinimumContext() {
-        val fit = ContextFitPlanner.plan(PeakResourceInput(469 * mib, LoadAccelerator.CPU, nCtx = 4096), small, emptyList())
+        val pressured = small.copy(lowMemory = true)
+        val fit = ContextFitPlanner.plan(PeakResourceInput(469 * mib, LoadAccelerator.CPU, nCtx = 4096), pressured, emptyList())
         assertTrue(fit.plan is LoadPlan.Refuse)
         assertTrue(fit.plan.reason.contains("512"))
     }

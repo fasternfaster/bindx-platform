@@ -3,13 +3,14 @@ package org.bindx.runtime.storage
 import android.content.Context
 import org.bindx.runtime.data.db.LocalModelEntity
 
-/**
- * LiteRT cache byte total extracted from [SafModelLoader]. Behavior unchanged.
- */
+/** Which on-disk LiteRT caches count toward a load's RAM peak. [ALL] is the storage total. */
+enum class LiteRtPeakCache { ALL, CPU, GPU, NPU }
+
 internal object LiteRtModelCache {
     fun sizeBytes(
         context: Context,
         model: LocalModelEntity,
+        cache: LiteRtPeakCache = LiteRtPeakCache.ALL,
     ): Long {
         val clean = model.fileUriString.lowercase()
         val isLiteRt = clean.endsWith(".litertlm") || clean.endsWith(".tflite")
@@ -34,7 +35,7 @@ internal object LiteRtModelCache {
                 if (file.isDirectory) continue
                 val fname = file.name.lowercase()
                 if (fname.endsWith(".litertlm") || fname.endsWith(".tflite")) continue
-                if (searchTokens.any { fname.contains(it) }) {
+                if (searchTokens.any { fname.contains(it) } && countsTowardPeak(file.name, cache)) {
                     if (countedFiles.add(file.absolutePath)) {
                         totalBytes += file.length()
                     }
@@ -63,6 +64,24 @@ internal object LiteRtModelCache {
             dir.listFiles()?.filter { it.isFile }?.map { it.name }.orEmpty()
         }
         return programCachePresent(names, modelSearchTokens(model))
+    }
+
+    /**
+     * A GPU load maps MLDrift caches. A CPU XNNPACK cache stays on disk and is not part of that peak.
+     * Files with no backend marker count for every accelerator.
+     */
+    internal fun countsTowardPeak(fileName: String, cache: LiteRtPeakCache): Boolean {
+        if (cache == LiteRtPeakCache.ALL) return true
+        val name = fileName.lowercase()
+        val cpu = "xnnpack" in name
+        val gpu = "mldrift" in name || "opencl" in name
+        val npu = "qnn" in name || "_htp" in name || "npu" in name
+        return when (cache) {
+            LiteRtPeakCache.ALL -> true
+            LiteRtPeakCache.CPU -> !gpu && !npu
+            LiteRtPeakCache.GPU -> !cpu && !npu
+            LiteRtPeakCache.NPU -> !cpu && !gpu
+        }
     }
 
     internal fun programCachePresent(fileNames: List<String>, modelTokens: List<String>): Boolean {

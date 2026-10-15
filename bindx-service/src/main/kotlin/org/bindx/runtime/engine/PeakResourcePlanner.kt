@@ -86,9 +86,29 @@ data class MemoryBudget(
     val availMemBytes: Long,
     val totalMemBytes: Long,
     val lowMemory: Boolean,
+    /** Free swap in bytes. Negative means not measured, and the swap line is not applied. */
+    val swapFreeBytes: Long = -1L,
+    val swapTotalBytes: Long = -1L,
 ) {
     /** False when ActivityManager gave no reading (totalMem 0); the planner cannot judge fit. */
     val measured: Boolean get() = totalMemBytes > 0L
+
+    /** True when both swap lines were read. */
+    val swapMeasured: Boolean get() = swapTotalBytes > 0L && swapFreeBytes >= 0L
+
+    /**
+     * Bytes a new load may commit while `lowMemory` is false, before subtracting residents
+     * that stay. This is total RAM minus headroom. A short `availMem` reading, and free swap
+     * already under the lmkd line, do not lower it. The allocation is what makes Android
+     * reclaim cached apps. Swap figures stay in the plan log.
+     */
+    fun commitCeiling(headroom: Long): Long = totalMemBytes - headroom
+
+    fun swapNote(): String {
+        if (!swapMeasured) return ""
+        val lowLine = swapTotalBytes * LMK_SWAP_FREE_LOW_PERCENT / 100L
+        return " swapFree=${mb(swapFreeBytes)}MB lowSwap=${mb(lowLine)}MB"
+    }
 }
 
 sealed class LoadPlan {
@@ -103,20 +123,49 @@ sealed class LoadPlan {
     data class Refuse(val evict: List<ResidentModel>, override val reason: String) : LoadPlan()
 }
 
+/**
+ * Free swap lmkd keeps before it will kill a perceptible process (oom_score_adj 200,
+ * including a foreground-service inference worker) once the min watermark is also breached.
+ * On the Galaxy S25 this line is 55% of swap: 3,460,296 kB of 6,291,452 kB, computed in pages.
+ * `ro.slmk.swap_free_low_percentage` is 10 on that phone and does not match the kill.
+ */
+internal const val LMK_SWAP_FREE_LOW_PERCENT: Int = 55
+
+/** SwapFree and SwapTotal from `/proc/meminfo`, in bytes. `-1` to `-1` when either line is missing. */
+internal fun parseSwapBytes(meminfo: String): Pair<Long, Long> {
+    var freeKb = -1L
+    var totalKb = -1L
+    for (line in meminfo.lineSequence()) {
+        val kb = line.substringAfter(':', "").trim().substringBefore(' ').toLongOrNull() ?: continue
+        when {
+            line.startsWith("SwapFree:") -> freeKb = kb
+            line.startsWith("SwapTotal:") -> totalKb = kb
+        }
+    }
+    if (freeKb < 0L || totalKb < 0L) return -1L to -1L
+    return freeKb * 1024L to totalKb * 1024L
+}
+
 object LoadPlanner {
     /**
-     * Residents are evicted in the given order (callers pass cheapest-to-reload first). Freed bytes
-     * from evicted residents count toward the budget, since `availMem` excludes them while resident.
+     * Residents are evicted in the given order (callers pass cheapest-to-reload first).
+     * While `lowMemory` is false, permissible RAM is total RAM minus headroom. Free RAM and
+     * free swap are logged and do not refuse the load; the worker is started so the OS can
+     * reclaim cached apps. Under `lowMemory`, only `availMem` is counted.
      */
     fun plan(peak: PeakEstimate, budget: MemoryBudget, residents: List<ResidentModel>): LoadPlan {
         if (!budget.measured) {
             return LoadPlan.Load("no memory reading; ${peak.describe()}")
         }
         val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
-        var permissible = budget.availMemBytes - headroom
-        val need = peak.totalBytes
-        val base = "${peak.describe()} avail=${mb(budget.availMemBytes)}MB headroom=${mb(headroom)}MB"
         val live = residents.filter { it.bytes > 0L }
+        var permissible = if (budget.lowMemory) {
+            budget.availMemBytes - headroom
+        } else {
+            budget.commitCeiling(headroom) - live.sumOf { it.bytes }
+        }
+        val need = peak.totalBytes
+        val base = "${peak.describe()} avail=${mb(budget.availMemBytes)}MB total=${mb(budget.totalMemBytes)}MB headroom=${mb(headroom)}MB${budget.swapNote()}"
         if (budget.lowMemory) {
             // System already under pressure: free every resident before loading anything.
             permissible += live.sumOf { it.bytes }
@@ -165,7 +214,12 @@ object ContextFitPlanner {
         }
         val peak = PeakResourcePredictor.estimate(input)
         val headroom = ModalityResidencyPolicy.targetHeadroom(budget.totalMemBytes)
-        val permissibleAllStaged = budget.availMemBytes - headroom + residents.filter { it.bytes > 0 }.sumOf { it.bytes }
+        val kept = residents.filter { it.bytes > 0 }.sumOf { it.bytes }
+        val permissibleAllStaged = if (budget.lowMemory) {
+            budget.availMemBytes - headroom + kept
+        } else {
+            budget.commitCeiling(headroom)
+        }
         val perToken = PeakResourcePredictor.kvBytesPerToken(peak.weightBytes)
         val fixed = peak.totalBytes - peak.kvBytes
         val fitTokens = ((permissibleAllStaged - fixed) / perToken).coerceAtMost(input.nCtx.toLong()).toInt()

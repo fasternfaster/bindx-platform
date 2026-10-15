@@ -48,23 +48,24 @@ class PeakResourcePlannerTest {
 
     @Test
     fun loadsWhenPeakFitsHeadroom() {
-        // 8 GB device: headroom 1.6 GB; avail 4 GB -> permissible 2.4 GB.
-        val plan = LoadPlanner.plan(peakOf(2 * gib), MemoryBudget(4 * gib, 8 * gib, false), listOf(ResidentModel("TTS", 80 * mib)))
+        // 8 GB device: headroom 1.6 GB, so the ceiling is 6.4 GB. A short availMem snapshot does not refuse.
+        val plan = LoadPlanner.plan(peakOf(2 * gib), MemoryBudget(1 * gib, 8 * gib, false), listOf(ResidentModel("TTS", 80 * mib)))
         assertTrue(plan is LoadPlan.Load)
     }
 
     @Test
     fun stagesOnlyAsManyResidentsAsNeeded() {
-        val residents = listOf(ResidentModel("TTS", 80 * mib), ResidentModel("IMAGE", 1200 * mib), ResidentModel("TEXT", 1500 * mib))
-        // permissible 2.4 GB; need 3 GB -> TTS (2.48) not enough, + IMAGE (3.65) fits; TEXT stays.
-        val plan = LoadPlanner.plan(peakOf(3 * gib), MemoryBudget(4 * gib, 8 * gib, false), residents)
+        val residents = listOf(ResidentModel("TTS", 500 * mib), ResidentModel("IMAGE", 2 * gib), ResidentModel("TEXT", 1 * gib))
+        // Ceiling 6.4 GB. Keeping everyone leaves 2.9 GB, short of 4 GB. TTS then IMAGE free enough; TEXT stays.
+        val plan = LoadPlanner.plan(peakOf(4 * gib), MemoryBudget(1 * gib, 8 * gib, false), residents)
         assertTrue(plan is LoadPlan.Stage)
         assertEquals(listOf("TTS", "IMAGE"), (plan as LoadPlan.Stage).evict.map { it.kind })
     }
 
     @Test
     fun refusesWhenNothingCanMakeRoom() {
-        val plan = LoadPlanner.plan(peakOf(5 * gib), MemoryBudget(4 * gib, 8 * gib, false), listOf(ResidentModel("TTS", 80 * mib)))
+        // Ceiling is 6.4 GB. 7 GB cannot fit even after the cached-app reclaim.
+        val plan = LoadPlanner.plan(peakOf(7 * gib), MemoryBudget(4 * gib, 8 * gib, false), listOf(ResidentModel("TTS", 80 * mib)))
         assertTrue(plan is LoadPlan.Refuse)
     }
 
@@ -79,13 +80,38 @@ class PeakResourcePlannerTest {
 
     @Test
     fun headroomFloorAppliesOnSmallDevices() {
-        // 2 GB device: 20% = 410 MB < 600 MB floor; avail 1 GB -> permissible ~424 MB.
-        assertTrue(LoadPlanner.plan(peakOf(400 * mib), MemoryBudget(1 * gib, 2 * gib, false), emptyList()) is LoadPlan.Load)
-        assertTrue(LoadPlanner.plan(peakOf(500 * mib), MemoryBudget(1 * gib, 2 * gib, false), emptyList()) is LoadPlan.Refuse)
+        // 2 GB device: 20% is under the 600 MB floor, so the ceiling is 2 GB - 600 MB.
+        assertTrue(LoadPlanner.plan(peakOf(1400 * mib), MemoryBudget(200 * mib, 2 * gib, false), emptyList()) is LoadPlan.Load)
+        assertTrue(LoadPlanner.plan(peakOf(1600 * mib), MemoryBudget(200 * mib, 2 * gib, false), emptyList()) is LoadPlan.Refuse)
     }
 
     @Test
     fun noReadingNeverRefuses() {
         assertTrue(LoadPlanner.plan(peakOf(50 * gib), MemoryBudget(0, 0, false), emptyList()) is LoadPlan.Load)
+    }
+
+    @Test
+    fun swapUnderTheKillLineStillAttemptsTheLoad() {
+        // 55% of 4 GB is 2.2 GB. 1 GB free is under that line, and avail is only 2 GB.
+        // The ceiling stays total minus headroom (6.4 GB), so a 3 GB peak starts and the OS can reclaim.
+        // 7 GB is over that ceiling and is still refused.
+        val tight = MemoryBudget(2 * gib, 8 * gib, false, swapFreeBytes = 1 * gib, swapTotalBytes = 4 * gib)
+        assertTrue(LoadPlanner.plan(peakOf(3 * gib), tight, emptyList()) is LoadPlan.Load)
+        assertTrue(LoadPlanner.plan(peakOf(7 * gib), tight, emptyList()) is LoadPlan.Refuse)
+    }
+
+    @Test
+    fun shortAvailSnapshotDoesNotRefuse() {
+        val slack = MemoryBudget(2 * gib, 8 * gib, false, swapFreeBytes = (3.5 * gib).toLong(), swapTotalBytes = 4 * gib)
+        assertTrue(LoadPlanner.plan(peakOf(4 * gib), slack, emptyList()) is LoadPlan.Load)
+        assertTrue(LoadPlanner.plan(peakOf(7 * gib), slack, emptyList()) is LoadPlan.Refuse)
+    }
+
+    @Test
+    fun parseSwapBytesReadsKilobytes() {
+        val (free, total) = parseSwapBytes("MemTotal: 100 kB\nSwapTotal: 1000 kB\nSwapFree: 400 kB\n")
+        assertEquals(400L * 1024L, free)
+        assertEquals(1000L * 1024L, total)
+        assertEquals(-1L, parseSwapBytes("MemTotal: 100 kB\n").first)
     }
 }
