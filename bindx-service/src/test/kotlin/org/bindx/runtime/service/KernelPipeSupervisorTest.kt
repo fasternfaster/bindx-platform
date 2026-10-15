@@ -113,6 +113,49 @@ class KernelPipeSupervisorTest {
     }
 
     @Test
+    fun emptyWorkerDeathKeepsTheClientPipeOpen() = runBlocking {
+        val workerPipe = TokenPipeHelper.createPipe()
+        val clientPipe = TokenPipeHelper.createPipe()
+        val supervisor = KernelPipeSupervisor(
+            workerReadEnd = workerPipe[0],
+            clientWriteEnd = clientPipe[1],
+        )
+        supervisor.holdClientForLoadRetry()
+        supervisor.start(this)
+        TokenPipeHelper.closePipe(workerPipe[1])
+        withTimeout(2_000) { supervisor.awaitCompletion() }
+        assertEquals(0L, supervisor.bytesTransferred)
+        val out = TokenPipeHelper.openOutputStream(clientPipe[1])
+        out.write(0x5A)
+        out.flush()
+        val input = TokenPipeHelper.openInputStream(clientPipe[0])
+        assertEquals(0x5A, input.read())
+    }
+
+    @Test
+    fun releasingTheHoldClosesTheClientPipe() = runBlocking {
+        val workerPipe = TokenPipeHelper.createPipe()
+        val clientPipe = TokenPipeHelper.createPipe()
+        val supervisor = KernelPipeSupervisor(
+            workerReadEnd = workerPipe[0],
+            clientWriteEnd = clientPipe[1],
+        )
+        supervisor.holdClientForLoadRetry()
+        supervisor.start(this)
+        TokenPipeHelper.closePipe(workerPipe[1])
+        withTimeout(2_000) { supervisor.awaitCompletion() }
+        supervisor.close()
+        val stillOpen = TokenPipeHelper.openOutputStream(clientPipe[1])
+        stillOpen.write(0x11)
+        stillOpen.flush()
+        supervisor.releaseClientHold()
+        supervisor.close()
+        val input = TokenPipeHelper.openInputStream(clientPipe[0])
+        assertEquals(0x11, input.read())
+        assertEquals(-1, input.read())
+    }
+
+    @Test
     fun stalledClientAbortsTheBridge() = runBlocking {
         withTimeout(3_000) {
             val workerPipe = TokenPipeHelper.createPipe()

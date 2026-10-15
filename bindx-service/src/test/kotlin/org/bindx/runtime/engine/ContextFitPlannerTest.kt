@@ -1,6 +1,7 @@
 package org.bindx.runtime.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +38,31 @@ class ContextFitPlannerTest {
         assertTrue(peak <= permissible)
         val onePlus = PeakResourcePredictor.estimate(input.copy(nCtx = fit.nCtx + 1)).totalBytes
         assertTrue(onePlus > permissible)
+    }
+
+    @Test
+    fun lmkdDeathDrops2048Tokens() {
+        var ctx = 16384
+        val walk = mutableListOf<Int>()
+        while (ctx > 8192) {
+            ctx = ContextFitPlanner.contextAfterLmkdDeath(ctx)!!
+            walk += ctx
+        }
+        assertEquals(listOf(14336, 12288, 10240, 8192), walk)
+    }
+
+    @Test
+    fun lmkdDeathBelowTheStepUsesThe512Floor() {
+        assertEquals(512, ContextFitPlanner.contextAfterLmkdDeath(600))
+        assertEquals(512, ContextFitPlanner.contextAfterLmkdDeath(2048))
+        assertEquals(512, ContextFitPlanner.contextAfterLmkdDeath(513))
+        assertEquals(512, ContextFitPlanner.contextAfterLmkdDeath(2560))
+    }
+
+    @Test
+    fun lmkdDeathAtTheFloorDoesNotRetry() {
+        assertNull(ContextFitPlanner.contextAfterLmkdDeath(512))
+        assertNull(ContextFitPlanner.contextAfterLmkdDeath(511))
     }
 
     @Test

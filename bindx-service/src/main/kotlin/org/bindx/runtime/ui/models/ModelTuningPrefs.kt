@@ -230,6 +230,50 @@ object ModelTuningPrefs {
         return fallback.coerceIn(512, 131072)
     }
 
+    /** Set after a pre-token LMKD backoff loaded a smaller context (ENG-07.5.3). */
+    fun lmkdFlagKey(modelId: String) = "ctx_lmkd_$modelId"
+
+    /** The saved context that was too high and caused the LMKD deaths. */
+    fun lmkdRejectedKey(modelId: String) = "ctx_lmkd_rejected_$modelId"
+
+    data class LmkdContextRecord(val rejected: Int, val loaded: Int)
+
+    fun lmkdContext(prefs: SharedPreferences, modelId: String): LmkdContextRecord? {
+        if (!prefs.getBoolean(lmkdFlagKey(modelId), false)) return null
+        if (!prefs.contains(lmkdRejectedKey(modelId))) return null
+        return LmkdContextRecord(
+            rejected = prefs.getInt(lmkdRejectedKey(modelId), 0),
+            loaded = prefs.getInt(ctxKey(modelId), 0),
+        )
+    }
+
+    /** Stores the context that loaded and keeps the rejected value that caused lmkd. */
+    fun recordLmkdBackoff(prefs: SharedPreferences, modelId: String, loaded: Int, rejected: Int) {
+        prefs.edit()
+            .putInt(ctxKey(modelId), loaded.coerceIn(512, 131072))
+            .putInt(lmkdRejectedKey(modelId), rejected)
+            .putBoolean(lmkdFlagKey(modelId), true)
+            .apply()
+    }
+
+    /**
+     * User save of `n_ctx`. Saving a different context clears the LMKD flag.
+     * Saving the loaded context leaves the flag set.
+     */
+    fun applyContextSave(
+        editor: SharedPreferences.Editor,
+        modelId: String,
+        contextSize: Int,
+        previousLoaded: Int,
+        flagSet: Boolean,
+    ) {
+        editor.putInt(ctxKey(modelId), contextSize)
+        if (flagSet && contextSize != previousLoaded) {
+            editor.putBoolean(lmkdFlagKey(modelId), false)
+            editor.remove(lmkdRejectedKey(modelId))
+        }
+    }
+
     fun resolveThreads(
         prefs: SharedPreferences,
         modelId: String?,

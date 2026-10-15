@@ -216,13 +216,6 @@ internal class TextInferencePath(
             closeQuietly(request.frameMemory)
             return
         }
-        val largeRead = if (promptLarge || systemLarge) {
-            val promptBytes = if (promptLarge) auditPrompt.toByteArray(Charsets.UTF_8) else ByteArray(0)
-            val systemBytes = if (systemLarge) auditSystem?.toByteArray(Charsets.UTF_8) else null
-            LargePromptFrame.openReadEnd(promptBytes, systemBytes)
-        } else {
-            null
-        }
         val workerRequest = request.copy(
             prompt = if (promptLarge) "" else auditPrompt,
             systemPrompt = if (systemLarge) null else auditSystem,
@@ -230,7 +223,7 @@ internal class TextInferencePath(
         )
         var handedOff = false
         var supervisor: KernelPipeSupervisor? = null
-        val done = CompletableDeferred<WorkerTurnEnd>()
+        val slot = TurnEndSlot()
         val workerCallback = object : IInferenceWorkerCallback.Stub() {
             override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
                 val detail = detailMessage.orEmpty()
@@ -249,7 +242,7 @@ internal class TextInferencePath(
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
 
             override fun onError(errorCode: Int, errorMessage: String?) {
-                done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Inference worker failed"))
+                slot.done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Inference worker failed"))
             }
 
             override fun onExecutionFinished(
@@ -258,94 +251,169 @@ internal class TextInferencePath(
                 durationMs: Long,
                 auditJson: String?,
             ) {
-                done.complete(
+                slot.done.complete(
                     WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson),
                 )
             }
         }
-        val crash = crashListener(done) { callback.status?.onTerminal() }
+        val crash = crashListener(slot) { callback.status?.onTerminal() }
         try {
             app.workerProcessManager.addTurnListener(crash)
         } catch (_: Exception) {
         }
+        var largeRead: ParcelFileDescriptor? = null
         try {
-        try {
-            val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
-            callback.workerOwnsPipe = true
-            val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
-            supervisor = pipeSupervisor
-            val supervisorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
-            pipeSupervisor.start(supervisorScope)
-            app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
-            worker.executeInference(workerRequest, pipeSupervisor.workerWriteEnd, largeRead, workerCallback, spec.toJson())
-            handedOff = true
-        } catch (e: CancellationException) {
-            callback.workerOwnsPipe = false
-            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
-            supervisor?.close()
-            closeQuietly(tokenWriteEnd)
-            throw e
-        } catch (e: Exception) {
-            callback.workerOwnsPipe = false
-            supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
-            supervisor?.close()
-            closeQuietly(tokenWriteEnd)
-            val message = e.message ?: "Inference worker dispatch failed"
-            Log.e(tag, "worker dispatch failed: $message", e)
-            writeAudit(
-                request = request,
-                appInfo = appInfo,
-                prompt = auditPrompt,
-                system = auditSystem,
-                response = "[ERROR] $message",
-                promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
-                completionTokens = 0,
-                route = route,
-                durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
-                appliedParamsJson = null,
-                attachmentUri = cachedAttachmentUri,
-            )
-            failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, message)
-            return
-        } finally {
-            try {
-                largeRead?.close()
-            } catch (_: Exception) {
+            var end: WorkerTurnEnd? = null
+            var lmkdRejected: Int? = null
+            while (true) {
+                slot.done = CompletableDeferred()
+                try {
+                    app.workerProcessManager.addTurnListener(crash)
+                } catch (_: Exception) {
+                }
+                closeQuietly(largeRead)
+                largeRead = if (promptLarge || systemLarge) {
+                    val promptBytes = if (promptLarge) auditPrompt.toByteArray(Charsets.UTF_8) else ByteArray(0)
+                    val systemBytes = if (systemLarge) auditSystem?.toByteArray(Charsets.UTF_8) else null
+                    LargePromptFrame.openReadEnd(promptBytes, systemBytes)
+                } else {
+                    null
+                }
+                try {
+                    val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
+                    callback.workerOwnsPipe = true
+                    val pipeSupervisor = KernelPipeSupervisor.create(tokenWriteEnd)
+                    supervisor = pipeSupervisor
+                    if (org.bindx.runtime.engine.ContextFitPlanner.contextAfterLmkdDeath(nCtx) != null) {
+                        pipeSupervisor.holdClientForLoadRetry()
+                    }
+                    val supervisorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
+                    pipeSupervisor.start(supervisorScope)
+                    app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
+                    worker.executeInference(
+                        workerRequest,
+                        pipeSupervisor.workerWriteEnd,
+                        largeRead,
+                        workerCallback,
+                        spec.copy(nCtx = nCtx).toJson(),
+                    )
+                    handedOff = true
+                } catch (e: CancellationException) {
+                    callback.workerOwnsPipe = false
+                    supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                    supervisor?.close()
+                    closeQuietly(tokenWriteEnd)
+                    throw e
+                } catch (e: Exception) {
+                    callback.workerOwnsPipe = false
+                    supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                    supervisor?.close()
+                    closeQuietly(tokenWriteEnd)
+                    val message = e.message ?: "Inference worker dispatch failed"
+                    Log.e(tag, "worker dispatch failed: $message", e)
+                    writeAudit(
+                        request = request,
+                        appInfo = appInfo,
+                        prompt = auditPrompt,
+                        system = auditSystem,
+                        response = "[ERROR] $message",
+                        promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
+                        completionTokens = 0,
+                        route = route,
+                        durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
+                        appliedParamsJson = null,
+                        attachmentUri = cachedAttachmentUri,
+                    )
+                    failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, message)
+                    return
+                }
+                val turnEnd = try {
+                    slot.done.await()
+                } catch (e: CancellationException) {
+                    try {
+                        openWorker?.invoke()?.cancel(request.requestId)
+                            ?: app.workerProcessManager.getWorker()?.cancel(request.requestId)
+                    } catch (_: Exception) {
+                    }
+                    writeAudit(
+                        request = request,
+                        appInfo = appInfo,
+                        prompt = auditPrompt,
+                        system = auditSystem,
+                        response = "[ABORTED: user cancelled]\n\n[ABORTED: user cancelled before the worker finished]",
+                        promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
+                        completionTokens = 0,
+                        route = "$route [ABORTED: user stop]",
+                        durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
+                        appliedParamsJson = null,
+                        attachmentUri = cachedAttachmentUri,
+                    )
+                    callback.onError(BindXError.ERROR_CANCELLED, "Generation stopped by user")
+                    return
+                }
+                end = turnEnd
+                val retryCtx = if (
+                    turnEnd is WorkerTurnEnd.Failed &&
+                    turnEnd.code == BindXError.ERROR_WORKER_CRASHED
+                ) {
+                    loadDeathRetryContext(nCtx, supervisor?.bytesTransferred ?: 0L)
+                } else {
+                    null
+                }
+                if (retryCtx == null) break
+                if (lmkdRejected == null) {
+                    val key = ModelTuningPrefs.ctxKey(modelId)
+                    lmkdRejected = if (prefs.contains(key)) prefs.getInt(key, nCtx) else nCtx
+                }
+                val fromCtx = nCtx
+                nCtx = retryCtx
+                contextCause = "worker died during load at $fromCtx tokens"
+                Log.i(tag, "Load died at nCtx=$fromCtx with no tokens; retrying at $nCtx")
+                InferenceAckSupport.emitInferenceAckIfNeeded(
+                    callback = callback,
+                    request = request,
+                    selectedModelId = modelId,
+                    selectedModelTier = selectedModel.tier,
+                    textResolutions = emptyList(),
+                    imageResolutions = emptyList(),
+                    providedText = TextGenerationParams(
+                        temperature = temperature,
+                        maxTokens = maxTokens,
+                        applyChatTemplate = applyChatTemplate,
+                    ),
+                    providedImage = null,
+                    context = ContextResolution(asked = askedNCtx, provided = nCtx, cause = contextCause),
+                )
+                supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.close()
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(500) { supervisor?.awaitCompletion() }
+                } catch (_: Exception) {
+                }
+                supervisor = null
+                val alive = try {
+                    val state = app.workerProcessManager.state()
+                    state == org.bindx.runtime.engine.WorkerConnectionState.READY ||
+                        state == org.bindx.runtime.engine.WorkerConnectionState.CONNECTING
+                } catch (_: Exception) {
+                    false
+                }
+                if (alive) {
+                    try {
+                        app.workerProcessManager.recycleWorker(forceKill = true)
+                    } catch (e: Exception) {
+                        Log.w(tag, "worker recycle before context retry failed: ${e.message}")
+                    }
+                }
             }
-            closeQuietly(request.frameMemory)
-        }
-        val end = try {
-            done.await()
-        } catch (e: CancellationException) {
-            try {
-                openWorker?.invoke()?.cancel(request.requestId)
-                    ?: app.workerProcessManager.getWorker()?.cancel(request.requestId)
-            } catch (_: Exception) {
-            }
-            writeAudit(
-                request = request,
-                appInfo = appInfo,
-                prompt = auditPrompt,
-                system = auditSystem,
-                response = "[ABORTED: user cancelled]\n\n[ABORTED: user cancelled before the worker finished]",
-                promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
-                completionTokens = 0,
-                route = "$route [ABORTED: user stop]",
-                durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
-                appliedParamsJson = null,
-                attachmentUri = cachedAttachmentUri,
-            )
-            callback.onError(BindXError.ERROR_CANCELLED, "Generation stopped by user")
-            return
-        }
-        when (end) {
+            when (val outcome = end) {
             is WorkerTurnEnd.Failed -> {
                 writeAudit(
                     request = request,
                     appInfo = appInfo,
                     prompt = auditPrompt,
                     system = auditSystem,
-                    response = "[ERROR] ${end.message}",
+                    response = "[ERROR] ${outcome.message}",
                     promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
                     completionTokens = 0,
                     route = route,
@@ -353,18 +421,21 @@ internal class TextInferencePath(
                     appliedParamsJson = null,
                     attachmentUri = cachedAttachmentUri,
                 )
-                callback.onError(end.code, end.message)
-                app.recycleOnHardwareFault(end.code, end.message)
+                callback.onError(outcome.code, outcome.message)
+                app.recycleOnHardwareFault(outcome.code, outcome.message)
             }
             is WorkerTurnEnd.Finished -> {
+                lmkdRejected?.let { rejected ->
+                    ModelTuningPrefs.recordLmkdBackoff(prefs, modelId, loaded = nCtx, rejected = rejected)
+                }
                 val bridgeResult = supervisor?.finish() ?: KernelPipeSupervisor.BridgeResult(0L, isCleanEof = true)
-                val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                val audit = outcome.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                 val response = audit?.optString("responseText").orEmpty()
                 val responseBytes = response.toByteArray(Charsets.UTF_8).size.toLong()
                 if (bridgeResult.totalBytes > 0 && responseBytes > 0 && bridgeResult.totalBytes != responseBytes) {
                     Log.w(tag, "Pipe verification: spliced=${bridgeResult.totalBytes} reported=$responseBytes")
                 }
-                val completionTokens = audit?.optInt("completionTokens", end.chunksWritten) ?: end.chunksWritten
+                val completionTokens = audit?.optInt("completionTokens", outcome.chunksWritten) ?: outcome.chunksWritten
                 val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                 val ttftMs = audit?.optLong("ttftMs") ?: 0L
                 val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
@@ -374,21 +445,21 @@ internal class TextInferencePath(
                     prompt = auditPrompt,
                     system = auditSystem,
                     response = InferenceAckSupport.formatAuditResponseText(response),
-                    promptTokens = end.promptTokens,
+                    promptTokens = outcome.promptTokens,
                     completionTokens = completionTokens,
                     route = route,
-                    durationMs = end.durationMs,
+                    durationMs = outcome.durationMs,
                     appliedParamsJson = ModelPerfLog.appliedParamsJson(
                         loadDurationMs = loadDurationMs,
                         ttftMs = ttftMs,
-                        genDurationMs = end.durationMs,
+                        genDurationMs = outcome.durationMs,
                         coldLoad = coldLoad,
                         splicedBytes = bridgeResult.totalBytes,
                     ),
                     attachmentUri = cachedAttachmentUri,
                 )
                 try {
-                    val tokens = (end.promptTokens + completionTokens).toLong()
+                    val tokens = (outcome.promptTokens + completionTokens).toLong()
                     if (recordAppTokens != null) {
                         recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
                     } else {
@@ -407,22 +478,26 @@ internal class TextInferencePath(
                 activeJobs.remove(request.requestId)
                 callback.onComplete(
                     finishReason = "STOP",
-                    promptTokens = end.promptTokens,
+                    promptTokens = outcome.promptTokens,
                     completionTokens = completionTokens,
-                    durationMs = end.durationMs,
+                    durationMs = outcome.durationMs,
                     loadMs = loadDurationMs,
                     ttftMs = ttftMs,
                     isColdLoad = coldLoad,
                 )
             }
-        }
+            null -> Unit
+            }
         } finally {
+            closeQuietly(largeRead)
+            closeQuietly(request.frameMemory)
             try {
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
             }
             if (handedOff) {
                 supervisor?.let { app.workerProcessManager.detachTurnPipe(it.asDaemonWriteEnd()) }
+                supervisor?.releaseClientHold()
                 supervisor?.close()
                 closeQuietly(tokenWriteEnd)
             }
@@ -541,13 +616,32 @@ internal class TextInferencePath(
 /** Route heading is the model that ran. Modality stays on the parking icon. */
 internal fun routeLabel(modelName: String, badge: String): String = "$modelName ($badge)"
 
+internal class TurnEndSlot {
+    var done: CompletableDeferred<WorkerTurnEnd> = CompletableDeferred()
+}
+
+/** Null when any token byte already moved, or when the context is already at the 512 floor. */
+internal fun loadDeathRetryContext(nCtx: Int, splicedBytes: Long): Int? {
+    if (splicedBytes > 0L) return null
+    return org.bindx.runtime.engine.ContextFitPlanner.contextAfterLmkdDeath(nCtx)
+}
+
 internal fun crashListener(
     done: CompletableDeferred<WorkerTurnEnd>,
+    onIdle: () -> Unit = {},
+): WorkerTurnListener {
+    val slot = TurnEndSlot()
+    slot.done = done
+    return crashListener(slot, onIdle)
+}
+
+internal fun crashListener(
+    slot: TurnEndSlot,
     onIdle: () -> Unit = {},
 ): WorkerTurnListener =
     object : WorkerTurnListener {
         override fun onWorkerCrashed(errorCode: Int, message: String) {
-            done.complete(WorkerTurnEnd.Failed(errorCode, message))
+            slot.done.complete(WorkerTurnEnd.Failed(errorCode, message))
         }
 
         override fun onStatusIdle() {

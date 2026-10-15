@@ -178,6 +178,20 @@ object ContextFitPlanner {
         val shrunk = input.copy(nCtx = fitTokens)
         return ContextFitPlan(LoadPlanner.plan(PeakResourcePredictor.estimate(shrunk), budget, residents), fitTokens)
     }
+
+    /** Tokens dropped after each pre-token worker death (ENG-07.5.3). */
+    const val LMKD_CONTEXT_STEP: Int = 2048
+
+    /**
+     * Next context after a text or vision worker dies before any token.
+     * Drops [LMKD_CONTEXT_STEP], and uses [MIN_CONTEXT_TOKENS] when that result would be lower.
+     * Null when [diedAt] is already at the floor, so the same window is not tried again.
+     */
+    fun contextAfterLmkdDeath(diedAt: Int): Int? {
+        if (diedAt <= MIN_CONTEXT_TOKENS) return null
+        val next = diedAt - LMKD_CONTEXT_STEP
+        return if (next < MIN_CONTEXT_TOKENS) MIN_CONTEXT_TOKENS else next
+    }
 }
 
 private fun mb(bytes: Long): Long = bytes / (1024L * 1024L)

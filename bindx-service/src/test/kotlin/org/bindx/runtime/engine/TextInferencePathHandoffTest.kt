@@ -2,6 +2,7 @@ package org.bindx.runtime.engine
 
 import android.content.SharedPreferences
 import android.os.ParcelFileDescriptor
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -9,7 +10,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import org.bindx.core.BindXError
 import org.bindx.core.IInferenceCallback
+import org.bindx.core.InferenceAck
+import org.bindx.core.InferenceAckReason
 import org.bindx.core.InferenceRequest
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.BindXApplication
@@ -22,7 +26,11 @@ import org.bindx.runtime.service.InferenceMemoryStaging
 import org.bindx.runtime.service.PipedCallback
 import org.bindx.runtime.service.TextInferencePath
 import org.bindx.runtime.service.TtsWarmState
+import org.bindx.runtime.service.loadDeathRetryContext
+import org.bindx.runtime.ui.models.ModelTuningPrefs
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -75,6 +83,162 @@ class TextInferencePathHandoffTest {
         assertEquals(99L, statsSlot.captured.durationMs)
         assertEquals(17, statsSlot.captured.promptTokens)
         assertEquals(2, statsSlot.captured.completionTokens)
+    }
+
+    @Test
+    fun preTokenDeathWalksDownBy2048AndKeepsThePipe() = runBlocking {
+        val asked = 16384
+        val stored = mutableMapOf<String, Any>()
+        val prefs = recordingPrefs(stored, asked)
+        val nCtxs = mutableListOf<Int>()
+        var calls = 0
+        val audits = mutableListOf<InferenceAuditLog>()
+        val manager = mockk<WorkerProcessManager>(relaxed = true)
+        every { manager.state() } returns WorkerConnectionState.DISCONNECTED
+        val path = path(audits, manager = manager, prefs = prefs) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                calls++
+                val nCtx = JSONObject(invocation.args[4] as String).getInt("nCtx")
+                nCtxs += nCtx
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                if (nCtx > 10240) {
+                    callback.onError(BindXError.ERROR_WORKER_CRASHED, "Inference worker process died")
+                } else {
+                    callback.onExecutionFinished(1, 1, 1L, """{"responseText":"ok","completionTokens":1}""")
+                }
+            }
+        }
+        val errors = mutableListOf<Int>()
+        val acks = mutableListOf<InferenceAck>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onError(any(), any()) } answers { errors += invocation.args[0] as Int }
+        every { client.onParamsAcknowledged(any()) } answers { acks += invocation.args[0] as InferenceAck }
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        var closedBeforeSuccess = 0
+        every { writeEnd.close() } answers {
+            if (calls < 4) closedBeforeSuccess++
+        }
+        path.execute(
+            request = InferenceRequest(requestId = "die", prompt = "hi", modality = "VISION"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = writeEnd,
+        )
+        assertEquals(listOf(16384, 14336, 12288, 10240), nCtxs)
+        assertEquals(4, calls)
+        assertEquals(emptyList<Int>(), errors)
+        assertEquals(0, closedBeforeSuccess)
+        assertEquals("ok", audits.single().responseText)
+        io.mockk.coVerify(exactly = 0) { manager.recycleWorker(any()) }
+        val cuts = acks.filter { InferenceAckReason.RESOURCE_CONSTRAINT in it.reasonList() }
+        assertEquals(listOf(14336, 12288, 10240), cuts.map { it.providedContextTokens })
+        assertTrue(cuts.all { it.askedContextTokens == asked })
+        assertEquals(10240, stored[ModelTuningPrefs.ctxKey("m1")])
+        assertEquals(asked, stored[ModelTuningPrefs.lmkdRejectedKey("m1")])
+        assertEquals(true, stored[ModelTuningPrefs.lmkdFlagKey("m1")])
+    }
+
+    @Test
+    fun deathAt512Surfaces510AndClosesThePipe() = runBlocking {
+        val stored = mutableMapOf<String, Any>()
+        val prefs = recordingPrefs(stored, 512)
+        var calls = 0
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits, prefs = prefs) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                calls++
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onError(BindXError.ERROR_WORKER_CRASHED, "Inference worker process died")
+            }
+        }
+        val errors = mutableListOf<Int>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onError(any(), any()) } answers { errors += invocation.args[0] as Int }
+        val writeEnd = mockk<ParcelFileDescriptor>(relaxed = true)
+        var clientClosed = false
+        every { writeEnd.close() } answers { clientClosed = true }
+        path.execute(
+            request = InferenceRequest(requestId = "floor", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = writeEnd,
+        )
+        assertEquals(1, calls)
+        assertEquals(listOf(BindXError.ERROR_WORKER_CRASHED), errors)
+        assertTrue(clientClosed)
+        assertFalse(stored.containsKey(ModelTuningPrefs.lmkdFlagKey("m1")))
+    }
+
+    @Test
+    fun freshWorkerIsRecycledWhenTheDeadProcessIsStillConnected() = runBlocking {
+        val order = mutableListOf<String>()
+        val manager = mockk<WorkerProcessManager>(relaxed = true)
+        every { manager.state() } returns WorkerConnectionState.READY
+        io.mockk.coEvery { manager.recycleWorker(true) } answers { order += "recycle" }
+        var calls = 0
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits, manager = manager) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                calls++
+                order += "load"
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                if (calls == 1) {
+                    callback.onError(BindXError.ERROR_WORKER_CRASHED, "Inference worker process died")
+                } else {
+                    callback.onExecutionFinished(1, 1, 1L, """{"responseText":"ok","completionTokens":1}""")
+                }
+            }
+        }
+        val errors = mutableListOf<Int>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onError(any(), any()) } answers { errors += invocation.args[0] as Int }
+        path.execute(
+            request = InferenceRequest(requestId = "fresh", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(listOf("load", "recycle", "load"), order)
+        assertEquals(emptyList<Int>(), errors)
+    }
+
+    @Test
+    fun otherErrorsDoNotBackoff() = runBlocking {
+        var calls = 0
+        val audits = mutableListOf<InferenceAuditLog>()
+        val path = path(audits) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                calls++
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onError(BindXError.ERROR_INTERNAL, "load failed")
+            }
+        }
+        val errors = mutableListOf<Int>()
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onError(any(), any()) } answers { errors += invocation.args[0] as Int }
+        path.execute(
+            request = InferenceRequest(requestId = "other", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = PipedCallback(client, null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals(1, calls)
+        assertEquals(listOf(BindXError.ERROR_INTERNAL), errors)
+    }
+
+    @Test
+    fun splicedTokensDoNotRetryTheLoad() {
+        assertNull(loadDeathRetryContext(4096, splicedBytes = 1))
+        assertEquals(2048, loadDeathRetryContext(4096, splicedBytes = 0))
+        assertNull(loadDeathRetryContext(512, splicedBytes = 0))
     }
 
     @Test
@@ -175,10 +339,31 @@ class TextInferencePathHandoffTest {
         assertTrue(log.promptText!!.contains("what is this?"))
     }
 
+    private fun recordingPrefs(stored: MutableMap<String, Any>, savedCtx: Int): SharedPreferences {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
+        val key = ModelTuningPrefs.ctxKey("m1")
+        every { prefs.contains(key) } returns true
+        every { prefs.getInt(key, any()) } returns savedCtx
+        every { prefs.edit() } returns editor
+        every { editor.putInt(any(), any()) } answers {
+            stored[invocation.args[0] as String] = invocation.args[1] as Int
+            editor
+        }
+        every { editor.putBoolean(any(), any()) } answers {
+            stored[invocation.args[0] as String] = invocation.args[1] as Boolean
+            editor
+        }
+        every { editor.apply() } returns Unit
+        return prefs
+    }
+
     private fun path(
         audits: MutableList<InferenceAuditLog>,
         open: (suspend () -> IInferenceWorker)? = null,
         context: android.content.Context = mockk(relaxed = true),
+        manager: WorkerProcessManager = mockk(relaxed = true),
+        prefs: SharedPreferences = mockk(relaxed = true),
         stubWorker: (IInferenceWorker) -> Unit = {},
     ): TextInferencePath {
         val worker = mockk<IInferenceWorker>(relaxed = true)
@@ -190,7 +375,7 @@ class TextInferencePathHandoffTest {
         every { lifecycle.loadedAccelerationPreference } returns null
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
-        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { app.workerProcessManager } returns manager
         return TextInferencePath(
             context = context,
             app = app,

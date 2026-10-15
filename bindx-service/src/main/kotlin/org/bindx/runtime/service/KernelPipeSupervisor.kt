@@ -57,7 +57,38 @@ class KernelPipeSupervisor(
     private val isStarted = AtomicBoolean(false)
     private val isClosed = AtomicBoolean(false)
     private val keepWorkerReadOpen = AtomicBoolean(false)
+    private val holdClient = AtomicBoolean(false)
+    private val clientClosed = AtomicBoolean(false)
     private val completion = CompletableDeferred<BridgeResult>()
+
+    /**
+     * A load that dies before any spliced token may be retried on this same client pipe.
+     * [close] and worker EOF then leave [clientWriteEnd] open.
+     */
+    internal fun holdClientForLoadRetry() {
+        holdClient.set(true)
+    }
+
+    /** The turn is finished, so the next [close] may close the client pipe. */
+    internal fun releaseClientHold() {
+        holdClient.set(false)
+    }
+
+    private fun keepClientOpen(): Boolean = holdClient.get() && totalBytesTransferred.get() == 0L
+
+    /**
+     * Closes the client write end once the hold is clear.
+     * A later [close] after [releaseClientHold] still closes it.
+     * The output stream is closed, not [TokenPipeHelper.closePipe], so the read end sees EOF.
+     */
+    private fun closeClientPipe() {
+        if (keepClientOpen()) return
+        if (!clientClosed.compareAndSet(false, true)) return
+        try {
+            TokenPipeHelper.openOutputStream(clientWriteEnd).close()
+        } catch (_: Exception) {
+        }
+    }
 
     private val daemonEnd = object : DaemonWriteEnd {
         override fun writeWorkerCrashed() {
@@ -213,9 +244,8 @@ class KernelPipeSupervisor(
     }
 
     private fun closeClientAndReportEof(): Boolean {
-        try {
-            clientWriteEnd.close()
-        } catch (_: Exception) {}
+        if (keepClientOpen()) return false
+        closeClientPipe()
         return true
     }
 
@@ -249,9 +279,12 @@ class KernelPipeSupervisor(
             while (!isClosed.get()) {
                 val read = input.read(buffer)
                 if (read == -1) {
+                    if (keepClientOpen()) return false
                     try {
                         output.close()
-                    } catch (_: Exception) {}
+                    } catch (_: Exception) {
+                    }
+                    clientClosed.set(true)
                     return true
                 }
                 writeStreamFully(output, buffer, 0, read, writeTimeoutMs)
@@ -271,10 +304,8 @@ class KernelPipeSupervisor(
             try {
                 TokenPipeHelper.closePipe(workerWriteEnd)
             } catch (_: Exception) {}
-            try {
-                TokenPipeHelper.closePipe(clientWriteEnd)
-            } catch (_: Exception) {}
         }
+        closeClientPipe()
     }
 
     companion object {

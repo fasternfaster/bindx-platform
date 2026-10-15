@@ -588,7 +588,15 @@ fun ModelTuningSheet(
                     Button(
                         onClick = {
                             val editor = prefs.edit()
-                                .putInt(ModelTuningPrefs.ctxKey(model.modelId), contextSize)
+                            val lmkd = ModelTuningPrefs.lmkdContext(prefs, model.modelId)
+                            ModelTuningPrefs.applyContextSave(
+                                editor,
+                                model.modelId,
+                                contextSize,
+                                previousLoaded = lmkd?.loaded ?: contextSize,
+                                flagSet = lmkd != null,
+                            )
+                            editor
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
                                 .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat).name)
                             if (isTextLikeSampling) {
