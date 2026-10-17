@@ -43,16 +43,16 @@ class ForegroundLeaseTest {
     }
 
     @Test
-    fun idleCountsDownFromTheLastHeartbeatOnlyWhenNothingIsResident() {
+    fun idleCountsDownFromTheLastHeartbeatEvenWhenModelIsResident() {
         lease.turnStarted()
         now += 30_000L
         lease.turnFinished()
-        assertNull(lease.deadline(modelResident = true))
+        assertEquals(now + 5_000L, lease.deadline(modelResident = true))
         assertEquals(now + 5_000L, lease.deadline(modelResident = false))
         now += 4_999L
-        assertFalse(lease.expired(now, modelResident = false))
+        assertFalse(lease.expired(now, modelResident = true))
         now += 1L
-        assertTrue(lease.expired(now, modelResident = false))
+        assertTrue(lease.expired(now, modelResident = true))
     }
 
     @Test

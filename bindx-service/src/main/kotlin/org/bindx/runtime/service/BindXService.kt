@@ -526,8 +526,6 @@ class BindXService : Service() {
     private fun onTurnChanged(appName: String?) {
         if (appName != null) {
             holdForeground(appName, "Preparing your answer…")
-        } else if (TurnHeartbeat.lease.activeTurns() == 0 && app.lifecycleManager.isModelLoaded.get()) {
-            postInferenceNotification(lastInferenceAppName, "Model resident (idle warm)")
         }
         scheduleLeaseCheck()
     }
@@ -558,7 +556,7 @@ class BindXService : Service() {
                 startForeground(
                     1001,
                     notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
                 )
             } else {
                 startForeground(1001, notification)
@@ -568,16 +566,36 @@ class BindXService : Service() {
         }
     }
 
+    private fun loadAppIcon(appName: String): android.graphics.Bitmap? = try {
+        val pm = packageManager
+        val info = pm.getInstalledApplications(0).firstOrNull {
+            pm.getApplicationLabel(it).toString().equals(appName, ignoreCase = true) || it.packageName == appName
+        }
+        info?.let {
+            val icon = pm.getApplicationIcon(it)
+            if (icon is android.graphics.drawable.BitmapDrawable && icon.bitmap != null) {
+                icon.bitmap
+            } else {
+                org.bindx.runtime.ui.components.drawableToBitmap(icon)
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
      * Avoids duplicate shade entries when voice turns chain generating → speaking.
      */
-    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
-        .setContentTitle("BindX: $status")
-        .setContentText("On-device inference for $appName")
-        .setSmallIcon(android.R.drawable.ic_dialog_info)
-        .setOngoing(true)
-        .setOnlyAlertOnce(true)
-        .setPriority(NotificationCompat.PRIORITY_LOW)
-        .build()
+    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
+        val builder = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
+            .setContentTitle("BindX: $status")
+            .setContentText("Preparing your answer for $appName…")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+        loadAppIcon(appName)?.let { builder.setLargeIcon(it) }
+        return builder.build()
+    }
 }

@@ -57,7 +57,7 @@ Workloads are governed by three hard scheduling tiers:
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
 **Summary:** Foreground Lease for a Default Turn
 *   **Execution Wake Locks ([`RT-02`](#req-rt-02)):** A default [`RT-01.4`](#req-rt-01-4) turn (`STOP_WHEN_BACKGROUNDED`) acquires `PARTIAL_WAKE_LOCK` (`bindx:inference_wakelock`) in `LifecycleManager` so the screen turning off does not freeze that turn. A `FINISH_IN_BACKGROUND` turn does not take this lock.
-*   **Heartbeat Foreground Lease ([`RT-02`](#req-rt-02)):** `BindXService` holds its foreground state through a `ForegroundLease` for a default turn. That lease keeps the inference worker off the cached-app kill list while Spoke Chat or Smart Notes is waiting on the turn. While such a turn is active or queued, worker progress events (routing, status/load stage, token, params ack, diffusion step and preview) act as heartbeats that reset the timer. The timer only counts down once heartbeats stop: 5 s idle linger after the last turn ends (indefinite while a model stays resident), or 120 s without a heartbeat during an active turn (dead or hung worker). `ACTION_DROP_FOREGROUND` is ignored while a default turn is active, and evicting a model mid-turn (e.g. the LLM release before an image turn) never drops the foreground. A `FINISH_IN_BACKGROUND` turn does not take the lease ([`RT-01.4`](#req-rt-01-4)).
+*   **Heartbeat Foreground Lease ([`RT-02`](#req-rt-02)):** `BindXService` holds its foreground state through a `ForegroundLease` for a default turn. That lease keeps the inference worker off the cached-app kill list while Spoke Chat or Smart Notes is waiting on the turn. While such a turn is active or queued, worker progress events (routing, status/load stage, token, params ack, diffusion step and preview) act as heartbeats that reset the timer. The timer only counts down once heartbeats stop: 5 s idle linger after the last turn ends, or 120 s without a heartbeat during an active turn (dead or hung worker). `ACTION_DROP_FOREGROUND` is ignored while a default turn is active, and evicting a model mid-turn (e.g. the LLM release before an image turn) never drops the foreground. A `FINISH_IN_BACKGROUND` turn does not take the lease ([`RT-01.4`](#req-rt-01-4)).
 *   **Test harness:** `ACTION_TEST_INFERENCE` is not an SDK call and has no client app, so it carries no lifecycle mode. The harness may send `ACTION_ELEVATE_FOREGROUND` for that test only. Production SDK callers do not send that action.
 
 ---
@@ -146,7 +146,7 @@ flowchart TD
 ###### req-rt-04-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-015`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) [`GAP-ENG-03`](SPEC_GAP.md#gap-eng-03) \|API 27/28 cmdline detection; daemon dynamic foreground elevation during turns and cached idle process discipline.
+**Notes:** API 27/28 cmdline detection; daemon dynamic foreground elevation during turns and cached idle process discipline.
 **Summary:** Process Guard, Manifest Quarantine & Notification Linkage
 * **Manifest Declaration:**
 `InferenceWorkerService` is declared with `android:process=":inference_worker"` and `android:exported="false"`.
@@ -164,7 +164,6 @@ If execution is occurring within `:inference_worker`, initialization returns ear
 * **Execution-Scoped Dynamic Elevation (Android 14+ / API 34+):** The daemon elevates to `startForeground()` under `FOREGROUND_SERVICE_TYPE_DATA_SYNC` displaying Notification ID `1001` with the active calling app's icon *strictly during active generation*.
 * *Text during active generation:* `"Preparing your answer for <App>…"`.
 * **Idle Cached Process Discipline:** Upon turn completion (or cancellation), the daemon invokes `stopForeground(STOP_FOREGROUND_DETACH)`, removing the active notification. The idle daemon and `:inference_worker` sit as standard cached processes, allowing Android's memory management to discard clean pages from `mmap(MAP_PRIVATE)` without pinning foreground services.
-* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-03) Active implementation divergence (holding persistent notification 1001 while idle-warm vs. dynamic execution-scoped elevation) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-eng-03).
 
 ### RT-04.2 Data Transport & Lane Handoff
 ###### req-rt-04-2
