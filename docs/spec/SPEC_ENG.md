@@ -84,13 +84,20 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
     *   *Warm-Up Latency & Disk Overhead:* Initial cache generation requires noticeable CPU/GPU compute time and consumes significant non-volatile app storage.
     *   *Governance Dilemma:* The system must balance internal automated eviction (pruning dormant backend caches on mode switch or storage pressure at the cost of re-compilation latency if switched back) against user transparency (surfacing per-backend breakdowns, warnings on mode switch, and manual cache purging).
 
-#### ENG-01.3.6 LiteRT thinking toggle
+#### ENG-01.3.6 Model Thinking & Reasoning Token Budget
 ###### req-eng-01-3-6
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-3-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Conversation-level ThinkingConfig. The runtime sets `enable_thinking` on the Jinja chat template in the `.litertlm`. Default on, unlimited budget. A request can disable thinking or cap thought tokens without reloading the Engine. Prior thought text is omitted from the next prompt.
-**Summary:** LiteRT Thinking Toggle Without Reload
-*   **LiteRT thinking toggle ([`ENG-01.3.6`](#req-eng-01-3-6)):** LiteRT-LM 0.18.0 applies thinking on the conversation, not by loading another `.litertlm` or constructing another `Engine`. It does this by setting `enable_thinking` on the Jinja chat template inside the package. Enabled injects `<|think|>`. Disabled omits it. The choice travels on the text generation params. Unset keeps the [`ENG-01.3`](#req-eng-01-3) default: thinking is requested, and the thought-token budget is unlimited (`-1`). `0` disables thinking. A positive budget is a hard ceiling on thought tokens, after which the runtime closes the thought channel and continues with the answer. The thought channel is still written inside `<think>` tags, and an empty thought channel adds no tags. If the runtime rejects the thinking config, that call opens the conversation without it. Changing the setting for one turn does not close the loaded `Engine`. When a later turn sends prior assistant text, the thought block is omitted. The visible answer is what goes back into the prompt. The on-screen thought for that earlier turn stays in the transcript.
+**Notes:** Universal thinking toggle and max thought token budget across GGUF and LiteRT-LM. Tuned in Model Tuning Sheet; clamped to max response tokens with 512-token response overflow guarantee.
+**Summary:** Universal Thinking Controls & Max Thought Token Budget
+*   **Model Thinking & Reasoning Token Budget ([`ENG-01.3.6`](#req-eng-01-3-6)):** Controls thinking / chain-of-thought generation across reasoning models (Bonsai 2, Qwen 3.5, DeepSeek-R1, LiteRT-LM) without reloading native engines:
+    *   *Model Tuning Sheet Slider:* Exposed in Hub Manager dashboard's model tuning sheet (`ModelTuningSheet.kt` / `ModelTuningPrefs.kt`). Slider bounds are `0` (disabled) up to the model's configured `max_response_tokens` (step 64), plus an `Unlimited` (`-1`) preset.
+    *   *Response Overflow Guarantee:* If `thought_tokens` hits `max_thought_tokens` (even when `max_thought_tokens == max_response_tokens`), the runtime forcefully closes the thinking block (injecting `</think>\n` into the KV cache context) and guarantees an additional minimum overflow margin of **512 tokens** for the final response so reasoning never starves the actual answer.
+    *   *Zero-Budget Instant Response (`0`):* When set to `0`, the prompt prefill appends `<think>\n</think>\n` to the assistant turn, prompting immediate answer emission in under 500 ms without pondering.
+    *   *Engine Enforcement:*
+        *   *GGUF (`llama.cpp`):* The native token generation loop in `llama_engine.cpp` tracks tokens between `<think>` and `</think>`, forcefully encoding closure tokens into the decode loop when the budget is reached.
+        *   *LiteRT-LM:* Sets `enable_thinking` on the Jinja template and configures channel token ceilings.
+    *   *Spoke Chat UX Scope:* Chat-side effort selector is deferred to future work; Spoke Chat renders thinking accordions according to whatever thought tokens are emitted by the runtime.
 
 ### ENG-01.4 Runtime token accounting
 ###### req-eng-01-4
