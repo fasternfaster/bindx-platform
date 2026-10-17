@@ -27,7 +27,27 @@ struct ModelInstance {
 static ModelInstance g_active;
 static std::mutex g_active_mutex;
 
+static void llama_log_callback_android(ggml_log_level level, const char* text, void* /* user_data */) {
+    if (!text || text[0] == '\0') return;
+    std::string s(text);
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) {
+        s.pop_back();
+    }
+    if (s.empty()) return;
+
+    android_LogPriority prio = ANDROID_LOG_INFO;
+    switch (level) {
+        case GGML_LOG_LEVEL_ERROR: prio = ANDROID_LOG_ERROR; break;
+        case GGML_LOG_LEVEL_WARN:  prio = ANDROID_LOG_WARN;  break;
+        case GGML_LOG_LEVEL_INFO:  prio = ANDROID_LOG_INFO;  break;
+        case GGML_LOG_LEVEL_DEBUG: prio = ANDROID_LOG_DEBUG; break;
+        default:                   prio = ANDROID_LOG_INFO;  break;
+    }
+    __android_log_print(prio, TAG, "%s", s.c_str());
+}
+
 JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
+    llama_log_set(llama_log_callback_android, nullptr);
     llama_backend_init();
     bindx_ignore_sigpipe();
     __android_log_print(ANDROID_LOG_INFO, TAG, "llama_backend_init() completed successfully.");
@@ -494,6 +514,62 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
 }
 
+// Safely converts arbitrary UTF-8 / byte data into a valid Java UTF-16 jstring, replacing
+// invalid/stray bytes with U+FFFD to avoid Android CheckJNI Modified-UTF8 aborts.
+static jstring create_safe_jstring(JNIEnv* env, const std::string& utf8) {
+    std::vector<jchar> u16;
+    u16.reserve(utf8.size());
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(utf8.data());
+    const uint8_t* end = p + utf8.size();
+
+    while (p < end) {
+        uint8_t c = *p;
+        if (c < 0x80) {
+            u16.push_back(static_cast<jchar>(c));
+            p += 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            if (p + 1 < end && (p[1] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x1F) << 6) | (p[1] & 0x3F);
+                if (cp >= 0x80) {
+                    u16.push_back(static_cast<jchar>(cp));
+                    p += 2;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else if ((c & 0xF0) == 0xE0) {
+            if (p + 2 < end && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+                if (cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF)) {
+                    u16.push_back(static_cast<jchar>(cp));
+                    p += 3;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else if ((c & 0xF8) == 0xF0) {
+            if (p + 3 < end && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+                if (cp >= 0x10000 && cp <= 0x10FFFF) {
+                    cp -= 0x10000;
+                    u16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+                    u16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+                    p += 4;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else {
+            u16.push_back(0xFFFD);
+            p += 1;
+        }
+    }
+    return env->NewString(u16.data(), static_cast<jsize>(u16.size()));
+}
+
 // Determines the number of trailing bytes at the end of `s` that form an incomplete multi-byte UTF-8 sequence.
 // Returns 0 if `s` ends on a complete UTF-8 boundary (or contains trailing bytes that cannot form a valid sequence).
 static size_t get_trailing_incomplete_utf8_bytes(const std::string& s) {
@@ -761,7 +837,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                 std::string ready_str = utf8_stream_buf.substr(0, utf8_stream_buf.size() - incomplete);
                 utf8_stream_buf.erase(0, ready_str.size());
 
-                jstring jpiece = env->NewStringUTF(ready_str.c_str());
+                jstring jpiece = create_safe_jstring(env, ready_str);
                 if (env->ExceptionCheck()) {
                     keep_going = false;
                     __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener setup threw; stopping generation");
@@ -802,7 +878,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             utf8_stream_buf.append("\xEF\xBF\xBD");
         }
         if (!utf8_stream_buf.empty()) {
-            jstring jpiece = env->NewStringUTF(utf8_stream_buf.c_str());
+            jstring jpiece = create_safe_jstring(env, utf8_stream_buf);
             if (env->ExceptionCheck()) {
                 __android_log_print(ANDROID_LOG_WARN, TAG, "Token flush setup threw; stopping generation");
             } else if (jpiece != nullptr) {

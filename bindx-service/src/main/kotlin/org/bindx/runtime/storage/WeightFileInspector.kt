@@ -22,7 +22,8 @@ internal object WeightFileInspector {
     private const val GGUF_TYPE_STRING = 8
     private const val GGUF_TYPE_ARRAY = 9
     private const val MAX_KV = 256
-    private const val MAX_STRING = 4096
+    private const val MAX_STRING = 262_144
+    private const val MAX_ARRAY_COUNT = 1_000_000L
     private const val MAX_SAFETENSORS_HEADER = 1_000_000
     private val LITERTLM_MAGIC = "LITERTLM".toByteArray(StandardCharsets.US_ASCII)
 
@@ -363,11 +364,16 @@ internal object WeightFileInspector {
                     if (!reader.skipValue(type)) return null
                 }
             }
-            // Early exit once all four target fields are collected
-            if (architecture != null && projectorType != null &&
-                embeddingLength != null && projectionDim != null
-            ) {
-                break
+            // Early exit once target fields are collected
+            val isClip = architecture?.contains("clip", ignoreCase = true) == true
+            if (isClip) {
+                if (projectorType != null && embeddingLength != null && projectionDim != null) {
+                    break
+                }
+            } else {
+                if (architecture != null && embeddingLength != null) {
+                    break
+                }
             }
         }
 
@@ -565,32 +571,54 @@ internal object WeightFileInspector {
         fun skipValue(type: Int): Boolean {
             return when (type) {
                 0, 1, 7 -> {
-                    skip(1)
+                    skip(1L)
                 }
 
                 2, 3 -> {
-                    skip(2)
+                    skip(2L)
                 }
 
                 4, 5, 6 -> {
-                    skip(4)
+                    skip(4L)
                 }
 
                 10, 11, 12 -> {
-                    skip(8)
+                    skip(8L)
                 }
 
                 GGUF_TYPE_STRING -> {
                     val len = readU64()
-                    if (len < 0 || len > MAX_STRING) false else skip(len.toInt())
+                    if (len < 0 || len > MAX_STRING) false else skip(len)
                 }
 
                 GGUF_TYPE_ARRAY -> {
                     val elemType = readU32().toInt()
                     val count = readU64()
-                    if (count < 0 || count > 10_000) return false
-                    repeat(count.toInt()) { if (!skipValue(elemType)) return false }
-                    true
+                    if (count < 0 || count > MAX_ARRAY_COUNT) return false
+                    when (elemType) {
+                        0, 1, 7 -> skip(count)
+                        2, 3 -> skip(count * 2L)
+                        4, 5, 6 -> skip(count * 4L)
+                        10, 11, 12 -> skip(count * 8L)
+                        GGUF_TYPE_STRING -> {
+                            var i = 0L
+                            while (i < count) {
+                                val len = readU64()
+                                if (len < 0 || len > MAX_STRING) return false
+                                if (len > 0L && !skip(len)) return false
+                                i++
+                            }
+                            true
+                        }
+                        else -> {
+                            var i = 0L
+                            while (i < count) {
+                                if (!skipValue(elemType)) return false
+                                i++
+                            }
+                            true
+                        }
+                    }
                 }
 
                 else -> {
@@ -599,12 +627,17 @@ internal object WeightFileInspector {
             }
         }
 
-        private fun skip(n: Int): Boolean {
-            var remaining = n.toLong()
+        private fun skip(n: Long): Boolean {
+            var remaining = n
             while (remaining > 0) {
                 val skipped = input.skip(remaining)
-                if (skipped <= 0) return false
-                remaining -= skipped
+                if (skipped <= 0) {
+                    val b = input.read()
+                    if (b < 0) return false
+                    remaining -= 1
+                } else {
+                    remaining -= skipped
+                }
             }
             return true
         }
