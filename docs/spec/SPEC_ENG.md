@@ -86,7 +86,7 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 
 #### ENG-01.3.6 Model Thinking & Reasoning Token Budget
 ###### req-eng-01-3-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-3-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-01-3-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Universal thinking toggle and max thought token budget across GGUF and LiteRT-LM. Tuned in Model Tuning Sheet; clamped to max response tokens with 512-token response overflow guarantee.
 **Summary:** Universal Thinking Controls & Max Thought Token Budget
