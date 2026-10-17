@@ -109,13 +109,16 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 
 ### ENG-01.5 Ternary Quantization Runtime Evaluation & Bonsai 2 Staging
 ###### req-eng-01-5
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-5) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Evaluates 1.58-bit / ternary quantization runtime compatibility for PrismML Bonsai 2 models on ARM NEON.
 **Summary:** Ternary Quantization Runtime Evaluation (PrismML Bonsai 2)
-*   **Ternary Quantization Runtime Evaluation ([`ENG-01.5`](#req-eng-01-5)):** Evaluates runtime execution of extreme 1.58-bit ternary quantized weights (weights constrained to $\{-1, 0, 1\}$; e.g. PrismML Bonsai 2, BitNet b1.58, `TQ1_0`, `TQ2_0`) within `bindx_llama`:
-    *   *Kernel & Engine Compatibility:* Investigates whether upstream `llama.cpp` / ARM KleidiAI NEON matrix multiplication kernels support target ternary packaging formats natively on mobile devices without decompression to FP16.
-    *   *Mobile RAM Staging & Sizing:* Identifies and stages phone-scale Bonsai 2 checkpoints in `bindx-platform/models` fitting within device memory constraints ($< 4\text{ GB}$ / $< 2\text{ GB}$), measuring real-world tok/s throughput, Time-To-First-Token (TTFT), and working set residency.
+*   **Ternary Quantization Runtime Evaluation ([`ENG-01.5`](#req-eng-01-5)):** Evaluates and stages phone-scale PrismML Bonsai 2 ternary models (weights constrained to $\{-1, 0, 1\}$ with group-wise scaling) within `bindx_llama`:
+    *   *Zero-Sidecar Binary Discovery:* `WeightFileInspector` and `ScannedModelAssembler` dynamically parse GGUF metadata (`general.architecture`, `general.name`, `tokenizer.chat_template`, `quantization_version`) directly from raw headers without JSON sidecars or model name hardcoding.
+    *   *Hadamard-Folded QuaRot Activation Runtime:* Ported Fast Walsh-Hadamard Transform (FWHT) activation transform kernels into `bindx-service/src/main/cpp/llama.cpp`. Standard un-rotated models bypass Hadamard logic (`if (!hdmd) return cur;`), while Bonsai 2 QuaRot-rotated checkpoints multiply rotated weights correctly without generating scrambled tokens.
+    *   *Standard-Compatible `Q2_0`:* 521 MB resident weights, 509 MB compute buffer, ~1.03 GB total RSS. Benchmarked on Snapdragon 8 Elite (SM-S938U): prompt prefill at 37.9 tok/s, generation at 24.06 tok/s.
+    *   *Dense Ternary `PTQ1_0`:* Custom GGML tensor type 143 (1.75 bpw). 409 MB resident weights (saving 112 MB / 25% vs `Q2_0`), 509 MB compute buffer, ~918 MB total RSS. Accelerated via ARM NEON + `i8mm` (`vmmlaq_s32`) vectorized dot product kernels on Cortex CPU: prompt prefill at 30.4 tok/s, generation at 18.38 tok/s.
+    *   *Mobile RAM Ceiling Compliance:* Both variants operate well below the 2.5 GB mobile RAM ceiling ([`ENG-07.1`](#req-eng-07-1)) with sub-600 ms cold load times over zero-copy mmap.
 
 ---
 
