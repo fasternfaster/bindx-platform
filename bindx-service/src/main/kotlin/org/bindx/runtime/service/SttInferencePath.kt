@@ -262,9 +262,14 @@ internal class SttInferencePath(
         route: String,
         durationMs: Long,
     ) {
+        val canonicalSessionId = CanonicalSessionId.canonicalize(
+            callingUid = android.os.Binder.getCallingUid(),
+            packageName = appInfo.packageName,
+            clientSessionId = request.sessionId,
+        )
         val row = InferenceAuditLog(
             requestId = request.requestId,
-            sessionId = request.sessionId ?: "",
+            sessionId = canonicalSessionId,
             packageName = appInfo.packageName,
             appName = appInfo.appName,
             modality = request.modality,

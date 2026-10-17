@@ -201,15 +201,14 @@ To prevent native runtime context collisions and KV cache corruption across conc
 
 ### IPC-01.8 Authoritative UID & Package Session Namespacing
 ###### req-ipc-01-8
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-01-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-01-8) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-IPC-001`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) [`GAP-IPC-05`](SPEC_GAP.md#gap-ipc-05) \|Prefixes callingUid and callingPackage to all session IDs; eliminates empty audit sinkhole.
+**Notes:** Prefixes callingUid and callingPackage to all session IDs; eliminates empty audit sinkhole.
 To prevent cross-app session hijacking, uncoordinated namespace collisions, and shared one-shot audit sinkholes:
 *   **Authoritative Composite Session Key:** The daemon mints a canonical session key at the Binder boundary:
     $$\text{CanonicalSessionId} = \text{CallingUid} + \text{":"} + \text{CallingPackage} + \text{":"} + (\text{ClientSessionId.takeIf { isNotBlank } } \text{ or } \text{"ephemeral-" + UUID})$$
 *   **Unforgeable Identity Enforcement:** `callingUid` is resolved authoritatively from `Binder.getCallingUid()` and package identity is verified via `AppAuthenticator.authenticateCaller(callingUid)`. A client application cannot forge or spoof another application's prefix.
 *   **Elimination of the Empty Sinkhole:** Requests submitted without a `sessionId` (or null/blank) are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`) scoped strictly to that calling UID and package, preventing multiple apps or one-shot turns from pooling into a common empty string (`""`) audit record.
-*   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 
 ### IPC-01.9 SDK / IPC Lifecycle Event Dispatch
 ###### req-ipc-01-9

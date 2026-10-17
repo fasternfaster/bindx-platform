@@ -245,8 +245,9 @@ private fun SessionCard(
                     )
                 }
                 Spacer(modifier = Modifier.height(2.dp))
+                val displayId = org.bindx.runtime.service.CanonicalSessionId.extractDisplaySessionId(sess.sessionId)
                 Text(
-                    text = "ID: ${sess.sessionId.take(8)} · $sessionTime · ${sess.totalTokens} tok · ${sess.messageCount} msg${if (sess.messageCount == 1) "" else "s"}",
+                    text = "ID: ${displayId.take(8)} · $sessionTime · ${sess.totalTokens} tok · ${sess.messageCount} msg${if (sess.messageCount == 1) "" else "s"}",
                     fontSize = 10.sp,
                     color = Color(0xFF90A4AE),
                     maxLines = 1,

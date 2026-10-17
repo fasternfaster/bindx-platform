@@ -308,13 +308,12 @@ The daemon receives `auditJson` (carrying response text and completion count), u
 ###### req-rt-04-6
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-rt-04-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-015`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) [`GAP-IPC-05`](SPEC_GAP.md#gap-ipc-05) \|In-memory KV cache retention during active sessions; clean RAM discard on cold unload; turn reconstruction via Room audit transcript replay without flash disk wear.
+**Notes:** In-memory KV cache retention during active sessions; clean RAM discard on cold unload; turn reconstruction via Room audit transcript replay without flash disk wear.
 **Summary:** Cross-Process Session Recovery via Room Audit Replay
 To prevent cold-load re-tokenization delays across turns while completely eliminating NAND flash wear and disk I/O latency spikes (avoiding raw 400 MB–1 GB KV cache serialization to disk):
 
 * **Session Slot Key & In-Memory Isolation:**
 Conversations are isolated per slot using the canonical composite session key: `(callingUid, callingPackage, clientSessionId, loadedModelId)` ([`IPC-01.8`](SPEC_IPC.md#req-ipc-01-8)). Two conversations in the same app are two slots. Another app cannot continue this conversation, and distinct callers sharing a package name or Linux UID remain strictly partitioned.
-* *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 
 * **Warm In-Memory Cache Retention:**
 * *Active / Resident Sessions:* The raw KV cache tensors (`llama.cpp`) or live conversation states (`LiteRT`) remain warm in system RAM during active resident sessions. An ongoing conversation appends newly generated and user tokens directly without re-tokenization.

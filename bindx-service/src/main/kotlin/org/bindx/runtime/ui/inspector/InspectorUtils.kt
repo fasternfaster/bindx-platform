@@ -132,8 +132,9 @@ fun groupAuditLogs(logs: List<InferenceAuditLog>): List<AppAuditRollup> {
                             .let { if (it.startsWith("data:audio", ignoreCase = true)) "" else it }
                     val truncatedPreview = if (fullPrompt.length > 45) fullPrompt.take(42) + "..." else fullPrompt
 
-                    val title = fullPrompt.ifBlank { "Session ${sId.take(8)}" }
-                    val preview = truncatedPreview.ifBlank { "Session ${sId.take(8)}" }
+                    val displayId = org.bindx.runtime.service.CanonicalSessionId.extractDisplaySessionId(sId)
+                    val title = fullPrompt.ifBlank { "Session ${displayId.take(8)}" }
+                    val preview = truncatedPreview.ifBlank { "Session ${displayId.take(8)}" }
 
                     SessionAuditRollup(
                         sessionId = sId,

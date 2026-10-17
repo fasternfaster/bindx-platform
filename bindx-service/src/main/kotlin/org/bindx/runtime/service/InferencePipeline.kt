@@ -85,6 +85,13 @@ class InferencePipeline(
             return
         }
 
+        val canonicalSessionId = CanonicalSessionId.canonicalize(
+            callingUid = android.os.Binder.getCallingUid(),
+            packageName = appInfo.packageName,
+            clientSessionId = request.sessionId,
+        )
+        val canonicalRequest = if (request.sessionId == canonicalSessionId) request else request.copy(sessionId = canonicalSessionId)
+
         TurnHeartbeat.turnStarted(appInfo.appName)
         onInferenceStarted()
 
@@ -145,11 +152,11 @@ class InferencePipeline(
         }
         // Pipe should already be resolved in BindXService.handleInference
         // If still present (direct pipeline call), resolve with hard failure
-        val effectiveRequest = if (request.promptPipe != null) {
+        val effectiveRequest = if (canonicalRequest.promptPipe != null) {
             try {
-                TextPipeHelper.resolveRequest(request)
+                TextPipeHelper.resolveRequest(canonicalRequest)
             } catch (e: Exception) {
-                android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${request.requestId}: ${e.message}", e)
+                android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${canonicalRequest.requestId}: ${e.message}", e)
                 frame?.close()
                 onInferenceFinished()
                 TurnHeartbeat.turnFinished()
@@ -160,7 +167,7 @@ class InferencePipeline(
                 return
             }
         } else {
-            request
+            canonicalRequest
         }
 
         var completedNormally = false
@@ -298,17 +305,23 @@ class InferencePipeline(
         completionTokens: Int,
         timestampMs: Long,
     ) {
-        val modality = request.modality.ifBlank { "STT" }
+        val canonicalSessionId = CanonicalSessionId.canonicalize(
+            callingUid = android.os.Binder.getCallingUid(),
+            packageName = appInfo.packageName,
+            clientSessionId = request.sessionId,
+        )
+        val canonicalRequest = if (request.sessionId == canonicalSessionId) request else request.copy(sessionId = canonicalSessionId)
+        val modality = canonicalRequest.modality.ifBlank { "STT" }
         val isStt = modality.trim().equals(Modality.STT, ignoreCase = true)
-        val sttInput = if (isStt && request.prompt.isNotBlank()) {
-            AuditRetention.retainSttAudioForAudit(app, request.prompt, request.requestId)
+        val sttInput = if (isStt && canonicalRequest.prompt.isNotBlank()) {
+            AuditRetention.retainSttAudioForAudit(app, canonicalRequest.prompt, canonicalRequest.requestId)
         } else {
             null
         }
-        val auditPrompt = if (isStt) sttInput?.promptText.orEmpty() else request.prompt
+        val auditPrompt = if (isStt) sttInput?.promptText.orEmpty() else canonicalRequest.prompt
         val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
-        val cachedAttachment = request.frameMemory?.let {
-            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
+        val cachedAttachment = canonicalRequest.frameMemory?.let {
+            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, canonicalRequest.requestId, it)
         }
         val finalAuditPrompt = if (cachedAttachment != null && !auditPrompt.contains("![")) {
             if (auditPrompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n$auditPrompt"
@@ -317,14 +330,14 @@ class InferencePipeline(
         }
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(
-                requestId = request.requestId.ifBlank { "client_${System.currentTimeMillis()}" },
-                sessionId = request.sessionId ?: "",
+                requestId = canonicalRequest.requestId.ifBlank { "client_${System.currentTimeMillis()}" },
+                sessionId = canonicalSessionId,
                 packageName = appInfo.packageName,
                 appName = appInfo.appName,
                 modality = modality,
                 promptText = finalAuditPrompt,
                 responseText = responseText,
-                systemPrompt = request.systemPrompt,
+                systemPrompt = canonicalRequest.systemPrompt,
                 promptTokens = promptTokens,
                 completionTokens = completionTokens,
                 routeUsed = routeUsed?.takeIf { it.isNotBlank() } ?: "Client audit",
@@ -335,6 +348,6 @@ class InferencePipeline(
                 audioBytes = sttInput?.audio?.bytes,
             ),
         )
-        Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=${request.sessionId} dur=${durationMs}ms")
+        Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=$canonicalSessionId dur=${durationMs}ms")
     }
 }

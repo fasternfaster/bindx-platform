@@ -366,9 +366,15 @@ class BindXService : Service() {
 
                     if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
                         handed = true
+                        val canonicalSessionId = CanonicalSessionId.canonicalize(
+                            callingUid = callingUid,
+                            packageName = approvedApp.packageName,
+                            clientSessionId = effectiveRequest.sessionId,
+                        )
+                        val canonicalRequest = effectiveRequest.copy(sessionId = canonicalSessionId)
                         inferencePipeline.executeApprovedInference(
                             appInfo = approvedApp,
-                            request = effectiveRequest,
+                            request = canonicalRequest,
                             callback = callback,
                             scope = serviceScope,
                             frame = frame,
@@ -403,9 +409,15 @@ class BindXService : Service() {
 
                 is AppAuthenticator.AuthResult.Approved -> {
                     handed = true
+                    val canonicalSessionId = CanonicalSessionId.canonicalize(
+                        callingUid = callingUid,
+                        packageName = authResult.app.packageName,
+                        clientSessionId = effectiveRequest.sessionId,
+                    )
+                    val canonicalRequest = effectiveRequest.copy(sessionId = canonicalSessionId)
                     inferencePipeline.executeApprovedInference(
                         appInfo = authResult.app,
-                        request = effectiveRequest,
+                        request = canonicalRequest,
                         callback = callback,
                         scope = serviceScope,
                         frame = frame,
@@ -454,9 +466,15 @@ class BindXService : Service() {
         val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = null)
         when (authResult) {
             is AppAuthenticator.AuthResult.Approved -> {
+                val canonicalSessionId = CanonicalSessionId.canonicalize(
+                    callingUid = callingUid,
+                    packageName = authResult.app.packageName,
+                    clientSessionId = resolvedAuditRequest.sessionId,
+                )
+                val canonicalRequest = resolvedAuditRequest.copy(sessionId = canonicalSessionId)
                 inferencePipeline.recordClientAudit(
                     appInfo = authResult.app,
-                    request = resolvedAuditRequest,
+                    request = canonicalRequest,
                     responseText = responseText,
                     routeUsed = routeUsed,
                     durationMs = durationMs,

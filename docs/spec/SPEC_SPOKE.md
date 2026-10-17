@@ -200,7 +200,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 ###### req-spoke-05-1
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) [`GAP-IPC-05`](SPEC_GAP.md#gap-ipc-05) \|Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing.
+**Notes:** Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing.
 **Summary:** Session Mint, Continue & Authoritative Namespacing
 
 ### SPOKE-05.2 Lifecycle Primitives & Authoritative Namespacing
@@ -210,7 +210,6 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Notes:** Collapses ancestral turns into context card when switching models mid-chat.
 **Summary:** Mid-Session Model Switch Ancestral Context Card
 *   **Lifecycle Primitives & Authoritative Namespacing ([`SPOKE-05.1`](#req-spoke-05-1)):** Exposes session mint and continue operations over AIDL, propagating parent and branch IDs to audit tables. To prevent cross-app collision or takeover, the daemon enforces authoritative session key namespacing: `CanonicalSessionId = "${callingUid}:${callingPackage}:${clientSessionId}"`. Turns submitted without a session ID are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`), deprecating un-namespaced omit-ID pooling into empty-string audit sinkholes.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-ipc-05) Active implementation divergence (un-namespaced raw client session IDs and shared empty sinkhole) is tracked in [`SPEC_GAP.md`](SPEC_GAP.md#gap-ipc-05).
 *   **Mid-Session Model Switch Context Card ([`SPOKE-05.2`](#req-spoke-05-2)):** Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
 #### Multimodal Voice HUD & Attachment Ingestion ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3))

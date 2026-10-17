@@ -76,8 +76,9 @@ internal fun ConversationInspectorTranscriptPane(
         coalesceSessionLogsForChat(session.logs, hideVoiceChrome = false, hideNonTurnStt = hideNonTurnStt)
     }
     val showVoiceDetails = !hideVoiceModalities
+    val displayId = org.bindx.runtime.service.CanonicalSessionId.extractDisplaySessionId(session.sessionId)
     val sessionHeaderLabel =
-        "Session: ${session.sessionTitle} (ID: ${session.sessionId.take(8)}, ${formatDateTime(session.startTimestamp)})"
+        "Session: ${session.sessionTitle} (ID: ${displayId.take(8)}, ${formatDateTime(session.startTimestamp)})"
 
     // Focus keys cover TextTurn AND VoiceTurn. Previously only TextTurn ids were tracked, so
     // orphan TTS/STT VoiceTurns (e.g. "BindX neural speech synthesis is operational") could never

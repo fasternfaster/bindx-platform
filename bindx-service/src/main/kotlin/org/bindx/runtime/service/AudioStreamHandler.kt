@@ -52,7 +52,7 @@ class AudioStreamHandler(
 
     private class ActiveAudioSession(
         val requestId: String,
-        val sessionId: String,
+        var sessionId: String,
         val callingUid: Int,
         var appInfo: AuthorizedApp? = null,
         val callback: IAudioStreamCallback,
@@ -138,6 +138,8 @@ class AudioStreamHandler(
                     }
                 }
                 session.appInfo = appInfo
+                val pkg = appInfo.packageName
+                session.sessionId = CanonicalSessionId.canonicalize(callingUid, pkg, session.sessionId)
                 if (!app.lifecycleManager.checkModalityAllowed(Modality.STT)) {
                     callback.onError(
                         BindXError.ERROR_MODALITY_DISABLED,
@@ -395,10 +397,12 @@ class AudioStreamHandler(
         } else {
             (finalTranscript.length / 4).coerceAtLeast(1)
         }
+        val pkg = session.appInfo?.packageName ?: "org.bindx.chat"
+        val canonicalSessionId = CanonicalSessionId.canonicalize(session.callingUid, pkg, session.sessionId)
         val row = InferenceAuditLog(
             requestId = session.requestId,
-            sessionId = session.sessionId,
-            packageName = session.appInfo?.packageName ?: "org.bindx.chat",
+            sessionId = canonicalSessionId,
+            packageName = pkg,
             appName = session.appInfo?.appName ?: "Sample Spoke Chat",
             modality = Modality.STT,
             promptText = auditInput.promptText,
