@@ -231,4 +231,18 @@ Audio is preprocessed on the client before it reaches the daemon: edge silence s
 *   **Edge Silence Suppression ([`VOICE-06.1`](#req-voice-06-1)):** Client SDK Silero VAD in `:hub-client-sdk` filters mic silence before Binder dispatch, dropping inactive buffers.
 *   **Speaker Diarization ([`VOICE-06.2`](#req-voice-06-2)):** Clusters audio embeddings to label speakers ("Speaker 1", "Speaker 2"). Evaluates native lightweight C++ runtimes including [`parakeet.cpp`](https://github.com/mudler/parakeet.cpp) for offline speaker embedding extraction, diarization clustering, and persistent speaker name recall/registry in conversational and meeting apps (`:apps:smart-notes`).
 
+---
+
+## VOICE-07 End-to-End Neural Full-Duplex Audio Model Evaluation (Tyger)
+###### req-voice-07
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-voice-07) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** Manual
+**Notes:** Evaluates native runtime feasibility of direct speech-to-speech duplex models (nineninesix/tyger) on mobile devices.
+**Summary:** End-to-End Full-Duplex Speech-to-Speech Architecture Evaluation
+Evaluates the architectural feasibility and on-device runtime integration of direct end-to-end full-duplex neural audio models (specifically [Tyger](https://huggingface.co/nineninesix/tyger)):
+*   **Direct Speech-to-Speech Invariant:** Unlike the modular cascaded pipeline (AEC $\rightarrow$ Silero VAD $\rightarrow$ Sherpa STT $\rightarrow$ LLM $\rightarrow$ Piper TTS), Tyger ingests streaming audio tokens and produces streaming audio output directly within a single autoregressive neural model.
+*   **Mobile Runtime Feasibility & Quantization:** Evaluates model architecture requirements, weight format conversion (GGUF, ONNX, or custom native executor), and quantization options (e.g. 4-bit / 8-bit / ternary) to fit within mobile RAM budgets ($\le 2.5\text{ GB}$).
+*   **Latency & Real-Time Factor (RTF):** Measures end-to-end duplex latency and real-time generation factor on target chipsets (Snapdragon 8 Elite / Dimensity 9400) to determine if interactive full-duplex conversational cadence is achievable without cloud offloading.
+
 <a id="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711" name="43-multimodal-voice-hud--image-actions-spoke-071spoke-0711"></a>
+

@@ -107,6 +107,16 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
     *   **Pipe:** Lane 2 stays UTF-8 text ([`IPC-02.3`](SPEC_IPC.md#req-ipc-02-3)). The number of writes is not a token count. The legacy framed drain check still compares CHUNK frames with the chunk count on that frame. It does not compare them with vocabulary `completionTokens`.
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)
 
+### ENG-01.5 Ternary Quantization Runtime Evaluation & Bonsai 2 Staging
+###### req-eng-01-5
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-01-5) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-001`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Evaluates 1.58-bit / ternary quantization runtime compatibility for PrismML Bonsai 2 models on ARM NEON.
+**Summary:** Ternary Quantization Runtime Evaluation (PrismML Bonsai 2)
+*   **Ternary Quantization Runtime Evaluation ([`ENG-01.5`](#req-eng-01-5)):** Evaluates runtime execution of extreme 1.58-bit ternary quantized weights (weights constrained to $\{-1, 0, 1\}$; e.g. PrismML Bonsai 2, BitNet b1.58, `TQ1_0`, `TQ2_0`) within `bindx_llama`:
+    *   *Kernel & Engine Compatibility:* Investigates whether upstream `llama.cpp` / ARM KleidiAI NEON matrix multiplication kernels support target ternary packaging formats natively on mobile devices without decompression to FP16.
+    *   *Mobile RAM Staging & Sizing:* Identifies and stages phone-scale Bonsai 2 checkpoints in `bindx-platform/models` fitting within device memory constraints ($< 4\text{ GB}$ / $< 2\text{ GB}$), measuring real-world tok/s throughput, Time-To-First-Token (TTFT), and working set residency.
+
 ---
 
 ## ENG-02 Hardware Acceleration Backends
@@ -329,6 +339,16 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 **Summary:** Typed Decision Result (choice, score, noul)
 *   **Typed Result ([`ENG-14.2`](#req-eng-14-2)):** One forward pass returns `choice` (a label from the caller-supplied options), `score` (a value on the caller-supplied rubric), or `noul` (a calibrated yes/no). The daemon delivers that structure on completion. It does not synthesize prose tokens. Consent uses modality `SYSTEM_1`.
 
+### ENG-14.3 Candidate Decision Model Evaluation (Vega 0.8B vs. Laya)
+###### req-eng-14-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-14-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-014`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Evaluates Vega 0.8B decision model against Laya for on-device System 1 choice and score accuracy.
+**Summary:** Candidate Decision Model Evaluation (Vega 0.8B vs. Laya)
+*   **Candidate Decision Model Evaluation ([`ENG-14.3`](#req-eng-14-3)):** Evaluates the Vega 0.8B decision model alongside Laya for on-device System 1 single-pass classification and scoring:
+    *   *Comparative Benchmark:* Evaluates accuracy, confidence calibration, single-forward-pass latency (ms), and resident memory footprint on mobile SoCs.
+    *   *Selection Contract:* Determines whether Vega 0.8B provides superior task routing or intent classification over Laya for agentic gating and Spoke action dispatch.
+
 ---
 
 ## ENG-16 Model Tuning: Acceleration Cards & Sampling Controls
@@ -390,7 +410,7 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 **Summary:** Tap-to-Edit Numeric Input Alert Dialogs with Validation
 *   **Manual Numeric Input Dialogs ([`ENG-16.3.3`](#req-eng-16-3-3)):** Tapping any numeric parameter value label opens an alert dialog containing an `OutlinedTextField` for direct keyboard numeric entry, with strict clamp validation against allowed bounds ($[\min, \max]$).
     *   *Context length:* a typed `n_ctx` is any integer from 512 through 131072. A value outside that range clamps to the nearer bound. The typed value is kept as entered and is not rounded to the slider step of 512.
-*   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens: *"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*.
+*   **Cycling Status Phrases:** User-facing status indicators replace raw step tokens during active generation (*"Thinking..."*, *"Imagining..."*, *"Painting canvas..."*, *"Composing structure..."*, *"Refining details..."*). During engine initialization, weight loading, and shader compilation, concrete phase strings are displayed instead per [`SPOKE-02.11`](SPEC_SPOKE.md#req-spoke-02-11).
 
 #### ENG-16.3.4 Context budget warning
 ###### req-eng-16-3-4

@@ -142,6 +142,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`TTS-02`](SPEC_TTS.md#req-tts-02) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02): Contextual Pronunciation User Preferences & Presets (Configurable settings flags and preset profiles for Casual, Developer, and Accessibility listeners).
 *   [`TTS-03`](SPEC_TTS.md#req-tts-03) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-03): Offline Neural Speech Synthesis (Piper ONNX runtime, raw G2P prosody, warm OrtSession, sentence streaming)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].
 *   [`TTS-04`](SPEC_TTS.md#req-tts-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-04): Mid-Gen Streaming TTS Budget (`OVERLAP`/`SERIAL`/`DEGRADED`).
+*   [`TTS-05`](SPEC_TTS.md#req-tts-05) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-05): Standalone Text-to-Speech Normalization Library Architecture (Evaluation of modularizing offline speech sanitization, LaTeX math, and G2P preparation into an independent open-source Android library).
 
 ### Domain: On-Device Image Generation (`IMG`)
 *   [`IMG-01`](SPEC_IMAGE.md#req-img-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01): On-Device Image Diffusion. Multi-graph pipeline executing on Qualcomm Snapdragon 8 Elite Hexagon v79 NPU via QNN (`text_encoder.bin`, `unet.bin`, `vae.bin`). Verified on Galaxy S25 Ultra via `TC-ENG-005` (latency 4.4s, peak RSS 1220 MB < 2.5 GB ceiling). Delivers valid PNG markdown data URI over AIDL token callback (canonically specified in [`SPEC_IMAGE.md`](SPEC_IMAGE.md))[cite: [10](#cite-10)].
@@ -160,6 +161,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 *   [`VOICE-04`](SPEC_VOICE.md#req-voice-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-voice-04): Speech Chunk Queue Synchronization & Multi-Lingual Pacing.
 *   [`VOICE-05`](SPEC_VOICE.md#req-voice-05) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-05): Live Voice UI, Waveform & Exclusivity Rules.
 *   [`VOICE-06`](SPEC_VOICE.md#req-voice-06) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-voice-06): Edge Silence Suppression & Diarization.
+*   [`VOICE-07`](SPEC_VOICE.md#req-voice-07) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-voice-07): End-to-End Neural Full-Duplex Audio Model Evaluation (Tyger runtime feasibility, weight conversion, and speech-to-speech mobile execution).
 
 ### Domain: Model Catalog & Asset Management (`AST`)
 *   [`AST-01`](SPEC_AST.md#req-ast-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-01): Storage Access Framework (SAF) Indexing (Internal app storage `file://` + external folder trees via `ACTION_OPEN_DOCUMENT_TREE`; dynamic rescan UX)[cite: [6](#cite-6), [7](#cite-7), [10](#cite-10)].

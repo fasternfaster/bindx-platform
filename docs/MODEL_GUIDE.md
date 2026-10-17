@@ -112,3 +112,12 @@ my-sherpa-en/
 
 Place packs under app models storage or any SAF folder, then **Rescan**.
 
+---
+
+## 5. Candidate Evaluation Suite (Staged in `models/` for Device Profiling)
+
+| Architecture / Model | Target Role | Key Characteristic | Format / Engine | Requirement Link |
+| :--- | :--- | :--- | :--- | :--- |
+| **PrismML Bonsai 2** | Text LLM (Phone Scale) | 1.58-bit ternary quantization ({-1, 0, 1}) | GGUF / `llama.cpp` | [`ENG-01.5`](spec/SPEC_ENG.md#req-eng-01-5) |
+| **Vega 0.8B** | System 1 Decision | High-accuracy structured choice/score | Native / ONNX | [`ENG-14.3`](spec/SPEC_ENG.md#req-eng-14-3) |
+| **Tyger** | End-to-End Duplex Audio | Direct speech-to-speech autoregressive duplex | Native / ONNX | [`VOICE-07`](spec/SPEC_VOICE.md#req-voice-07) |

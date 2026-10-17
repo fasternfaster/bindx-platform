@@ -387,6 +387,19 @@ adb shell "echo overlap > /sdcard/Android/data/org.bindx.chat/files/tts_stream_m
 
 ---
 
+## TTS-05 Standalone Text-to-Speech Normalization Library Architecture
+###### req-tts-05
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** Unit / JVM
+**Notes:** Evaluates extracting BindX offline speech sanitization, math/number expansion, and G2P preparation into a standalone open-source Android library.
+**Summary:** Standalone Android Text Normalization Library Architecture
+Evaluates modularizing BindX's comprehensive offline speech sanitization and linguistic normalization engine into an independent open-source Android/Kotlin library or standalone repository (`bindx-textnorm`):
+*   **Android Ecosystem Gap:** Currently, zero lightweight, offline, pure-Kotlin/Java text normalization libraries exist for the Android ecosystem; existing solutions (e.g., NVIDIA NeMo text normalization, WeTextProcessing) require heavy Python runtimes, C++ FST compilers, or server dependencies.
+*   **Decoupled Architecture:** Isolates `SpeechTextSanitizer`, `EnglishG2P`, number/currency/decimal expansion, scientific notation with positive/negative exponents, ASCII/LaTeX math symbol conversion, alphanumeric acronym spelling, IPv4/IPv6 address normalization, Markdown table row-by-row linearization, and mixed-script language segmentation from BindX IPC and UI dependencies.
+*   **Clean API Surface:** Exposes zero-dependency Kotlin multiplatform / Android library interfaces (`TextNormalizer.normalize(text: String, config: NormalizationConfig): NormalizedSpeech`) suitable for standalone integration by third-party speech, accessibility, and voice assistant applications.
+
+---
+
 ## Cross-Domain References
 
 ### Spoke Playback Orchestration, Segmentation & Pacing ([`VOICE-01`](SPEC_VOICE.md#req-voice-01))

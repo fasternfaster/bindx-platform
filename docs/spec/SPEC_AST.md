@@ -137,6 +137,14 @@ Native inference engines map `.gguf` model files into process virtual memory usi
 *   **Graceful User Guidance & Diagnostic Reporting:** If the probe fails, the runtime suppresses native initialization, prevents engine worker segfaults, marks the catalog entry with `isAvailable = false`, and surfaces an actionable user-facing diagnostic warning:
     > *"Storage location does not support direct memory mapping; please move model file to internal device storage."*
 
+### AST-01.7 Scanned Storage Directory Total Footprint Reporting
+###### req-ast-01-7
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-01-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Calculates and surfaces total aggregate disk footprint of all indexed models, shards, and companion files in the scanned SAF folder tree.
+**Summary:** Scanned Storage Directory Total Footprint Reporting
+*   **Total Scanned Folder Footprint ([`AST-01.7`](#req-ast-01-7)):** The SAF directory scanner traverses all registered tree URIs and internal model directories to calculate the cumulative storage footprint of all discovered weight files, component shards (STT/TTS ONNX models), manifests, and JSON sidecars. The total combined disk consumption (e.g., *"Total Model Storage: 4.8 GB across 5 models"*) is reported in the Models tab header and Model Storage section, giving users immediate visibility into total disk space allocated to local AI models.
+
 ---
 
 ## AST-02 JSON Metadata Sidecars & Capability Manifest
@@ -418,6 +426,17 @@ When the BindX runtime or required model is absent, the SDK surfaces a standardi
 | **Recipe Deep Link / Referrer** | 2 taps | Minimal; user sees immediate context and explanation. | 100% compliant |
 | **Bundled Silent APK Installer** | 1 tap | Requires rooting or device admin permissions. | Immediate Play Store ban |
 
+### AST-04.4 Onboarding Simulation Harness & Mock Play Store Testing Flow
+###### req-ast-04-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-04-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-004`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Reset harness and simulated fresh install funnel with Mock Play Store view and unconfigured service launcher.
+**Summary:** Onboarding Simulation Harness & Mock Store Flow
+*   **Pre-Installed Reset Harness ([`AST-04.4`](#req-ast-04-4)):** A developer/testing harness action or standalone test app allows developers to reset Spoke Chat (`org.bindx.chat`) and BindX Service/Manager (`org.bindx.runtime` / `org.bindx.manager`) to a clean, pre-installed / uninitialized state without requiring physical device factory resets:
+    *   *First-Launch Missing Service Notification:* Spoke Chat launches in an unconfigured state, detects the absent runtime/model, and displays the canonical onboarding notification banner ([`AST-04.1`](#req-ast-04-1)) alerting the user that intelligent features require a one-time helper setup.
+    *   *Mock Play Store Interface:* Tapping "Install" routes the tester to an in-app simulated Mock Google Play Store page containing marketing copy, feature screenshots, and a functional "Install" button.
+    *   *Blank Service Launch & Folder Selection:* Pressing "Install" launches a fresh, blank instance of the Service/Manager app. The user is prompted to select a model storage folder via SAF ([`AST-01`](#req-ast-01)), whereupon the scanner indexes candidate models staged in that directory and returns readiness to the Spoke app.
+
 ---
 
 ## AST-05 Model Selection Governance & UI Filtering
@@ -517,6 +536,17 @@ Pre-download chipset detection recommends `.serialized.bin` / LiteRT NPU for Qua
 **Notes:** Custom friendly model display names stored in local preferences.
 **Summary:** User Model Friendly Display Aliasing
 Users can assign friendly custom names (e.g., `"Qwen 2.5 Mini"`) stored in local preferences without mutating underlying `modelId` or architecture tags in audit records and tuning sheets.
+
+### AST-05.8 Model Recency & Usage-Driven Storage Management
+###### req-ast-05-8
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-ast-05-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-AST-005`](../TESTING.md#4-model-assets--storage-test-cases-ast)
+**Notes:** Tracks last accessed timestamp and inference frequency; flags dormant models for deletion or benchmarking.
+**Summary:** Model Recency & Usage-Driven Storage Management
+*   **Usage Telemetry Tracking ([`AST-05.8`](#req-ast-05-8)):** The local model metadata registry maintains lightweight usage counters: `last_used_timestamp`, `total_inferences_count`, and `cumulative_tokens_generated`.
+*   **Dormant Model Clues & Cleanup Prompting:** When a model has not been invoked for an extended period (e.g. $>30$ days), the Model Manager UI surfaces a subtle status badge (*"Unused for 45 days"*) and provides contextual recommendations:
+    *   *Reclaim Storage:* 1-tap option to delete the inactive model weights and sidecars to free up internal or SD card storage.
+    *   *Comparative Benchmark:* Prompt to run the Multi-Model Benchmark Harness ([`ENG-13`](SPEC_ENG.md#req-eng-13)) comparing the dormant model against active models to verify whether newer models have surpassed it in tok/s or response quality.
 
 ---
 

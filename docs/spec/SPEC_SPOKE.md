@@ -183,6 +183,24 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 *   **HTML Block & Interactive Canvas Preview ([`SPOKE-02.10`](#req-spoke-02-10)):** When a reply contains HTML (including interactive canvas), Spoke offers **Code** vs **Preview**. Preview uses a hardware-accelerated **WebView** (or WebLayer) in the chat stream or an adjacent split panel (system Chromium: `rAF`, Canvas 2D, WebGL). Untrusted HTML/JS loads only in a **sandboxed iframe** with `sandbox="allow-scripts"` only (omit `allow-same-origin` → opaque/null origin); block cookie / `localStorage` / parent-DOM access. Canvas demos use a standard HTML5 document with `canvas#stage` plus the model script inside that iframe. Tracked in Sprint 20 (carried from Sprint 8); not a Compose HTML/CSS/JS engine.
 
+### SPOKE-02.11 Agent Turn Engine Status & Phase Progress Display
+###### req-spoke-02-11
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-11) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Surfaces concrete engine phase strings ("Loading weights...", "Compiling shaders...", "Warming up...") in agent turn instead of cycling fun words.
+**Summary:** Agent Turn Engine Status & Phase Progress Display
+*   **Concrete Engine Phase Status ([`SPOKE-02.11`](#req-spoke-02-11)):** During model initialization, weight memory mapping ([`ENG-01.1`](SPEC_ENG.md#req-eng-01-1)), Vulkan/OpenCL shader compilation ([`ENG-01.3.5`](SPEC_ENG.md#req-eng-01-3-5)), NPU context preparation ([`ENG-02.2`](SPEC_ENG.md#req-eng-02-2)), and prefill warm-up, the agent turn renders explicit, informative status strings (*"Loading model weights..."*, *"Compiling shaders..."*, *"Warming up engine..."*) directly within the message bubble / status slot. This replaces whimsical cycling placeholder words (*"Imagining..."*, *"Painting canvas..."*, *"Thinking..."*) with precise system state transparency during engine preparation phases, transitioning to active generation once first tokens or partials stream.
+
+### SPOKE-02.12 Real-Time Reasoning Step Extraction for Collapsed Thinking Process
+###### req-spoke-02-12
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-02-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Parses in-flight bold text steps from streaming thinking tokens to show meaningful active step titles in collapsed thinking header.
+**Summary:** Real-Time Reasoning Step Extraction for Collapsed Thinking Process
+*   **Streaming Bold Step Extraction ([`SPOKE-02.12`](#req-spoke-02-12)):** When the thinking process disclosure bubble is collapsed (`!isExpanded`), the UI extracts the active reasoning step from the streaming `<think>` buffer deltas rather than displaying generic cycling phrases:
+    *   *Markdown Heading / Bold Step Parsing:* Detects Markdown bold delimiters (`**...**`) or leading bold step phrases (e.g. `**Analyze the Request**`, `**Assess the Content**`, `**Formulate Strategy**`) emitted by reasoning models.
+    *   *Dynamic Status Header:* Displays the most recently extracted step title in real-time in the collapsed thinking header row alongside the spinner. Users maintain continuous, high-level visibility into the model's structured cognitive workflow without expanding the full, verbose chain-of-thought transcript.
+
 ---
 
 ## SPOKE-05 Session Lineage
