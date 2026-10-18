@@ -118,6 +118,9 @@ Place packs under app models storage or any SAF folder, then **Rescan**.
 
 | Architecture / Model | Target Role | Key Characteristic | Format / Engine | Requirement Link |
 | :--- | :--- | :--- | :--- | :--- |
-| **PrismML Bonsai 2** | Text LLM (Phone Scale) | 1.58-bit ternary quantization ({-1, 0, 1}) | GGUF / `llama.cpp` | [`ENG-01.5`](spec/SPEC_ENG.md#req-eng-01-5) |
+| **PrismML Bonsai 2 (2B / 9B)** | Text LLM (Phone Scale) | 1.58-bit ternary quantization ({-1, 0, 1}) | GGUF / `llama.cpp` | [`ENG-01.5`](spec/SPEC_ENG.md#req-eng-01-5) |
 | **Vega 0.8B** | System 1 Decision | High-accuracy structured choice/score | Native / ONNX | [`ENG-14.3`](spec/SPEC_ENG.md#req-eng-14-3) |
 | **Tyger** | End-to-End Duplex Audio | Direct speech-to-speech autoregressive duplex | Native / ONNX | [`VOICE-07`](spec/SPEC_VOICE.md#req-voice-07) |
+
+> [!NOTE]
+> **Ternary Model Scale Limitation**: While 2B ternary models achieve ~20–24 tok/s on CPU, 9B ternary models achieve only 2.5–3.5 tok/s on mobile CPU (Snapdragon 8 Elite) due to per-layer Hadamard activation rotation overhead, absence of KleidiAI ternary kernels, and CPU-only execution (no GPU compute shaders for `PTQ1_0`). Ternary checkpoints are supported for research and evaluation but are explicitly excluded from the curated starter set until accelerated kernels become available.
