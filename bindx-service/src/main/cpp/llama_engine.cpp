@@ -616,6 +616,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jint frame_width,
     jint frame_height,
     jboolean japply_chat_template,
+    jint max_thought_tokens,
     jobject jlistener
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
@@ -701,6 +702,11 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         __android_log_print(ANDROID_LOG_INFO, TAG, "Client requested applyChatTemplate=false; using raw prompt");
         // Client explicitly wants raw prompt (code completion, pre-formatted prompt, etc.)
         formatted_prompt = source;
+    }
+
+    if (max_thought_tokens == 0) {
+        formatted_prompt.append("<think>\n</think>\n");
+        __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: prefilled <think>\\n</think>\\n to bypass reasoning");
     }
 
     int n_tokens = 0;
@@ -803,6 +809,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     std::string utf8_stream_buf;
     bool keep_going = true;
+    bool in_thinking = (formatted_prompt.rfind("<think>") != std::string::npos &&
+                        formatted_prompt.rfind("</think>") == std::string::npos);
+    int thought_tokens = 0;
 
     for (int step = 0; step < max_steps; ++step) {
         llama_token new_token_id = llama_sampler_sample(smpl, g_active.ctx, -1);
@@ -828,6 +837,18 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
         if (step == 0) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "First generated token: id=%d piece='%s'", (int)new_token_id, piece_str.c_str());
+        }
+
+        if (piece_str.find("<think>") != std::string::npos || piece_str.find("<think\n") != std::string::npos) {
+            in_thinking = true;
+        }
+
+        if (in_thinking) {
+            thought_tokens++;
+        }
+
+        if (piece_str.find("</think>") != std::string::npos) {
+            in_thinking = false;
         }
 
         if (!piece_str.empty()) {
@@ -867,6 +888,64 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         if (llama_decode(g_active.ctx, single_batch) != 0) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
             break;
+        }
+
+        // Budget enforcement: if thought tokens reached max_thought_tokens, forcefully close reasoning block
+        if (in_thinking && max_thought_tokens > 0 && thought_tokens >= max_thought_tokens) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
+            in_thinking = false;
+            max_steps = std::max(max_steps, step + 512);
+
+            if (!utf8_stream_buf.empty()) {
+                jstring jpiece = create_safe_jstring(env, utf8_stream_buf);
+                if (jpiece != nullptr) {
+                    keep_going = env->CallBooleanMethod(jlistener, onTokenMethod, jpiece);
+                    env->DeleteLocalRef(jpiece);
+                }
+                utf8_stream_buf.clear();
+            }
+
+            jstring jclosure = create_safe_jstring(env, "\n</think>\n");
+            if (jclosure != nullptr) {
+                keep_going = env->CallBooleanMethod(jlistener, onTokenMethod, jclosure);
+                env->DeleteLocalRef(jclosure);
+            }
+
+            std::string closure_str = "</think>\n";
+            std::vector<llama_token> closure_tokens(16);
+            int n_closure = llama_tokenize(
+                g_active.vocab,
+                closure_str.c_str(),
+                closure_str.length(),
+                closure_tokens.data(),
+                closure_tokens.size(),
+                false,
+                true
+            );
+            if (n_closure < 0) {
+                closure_tokens.resize(-n_closure);
+                n_closure = llama_tokenize(
+                    g_active.vocab,
+                    closure_str.c_str(),
+                    closure_str.length(),
+                    closure_tokens.data(),
+                    closure_tokens.size(),
+                    false,
+                    true
+                );
+            }
+            if (n_closure > 0) {
+                closure_tokens.resize(n_closure);
+                for (int c = 0; c < n_closure; ++c) {
+                    llama_batch close_batch = llama_batch_get_one(&closure_tokens[c], 1);
+                    if (llama_decode(g_active.ctx, close_batch) == 0) {
+                        n_cur++;
+                        llama_sampler_accept(smpl, closure_tokens[c]);
+                    }
+                }
+            }
+            __android_log_print(ANDROID_LOG_INFO, TAG, "Forcefully injected </think>\\n closure into KV context; guaranteed 512 overflow response tokens (new max_steps=%d)", max_steps);
+            if (!keep_going) break;
         }
     }
 

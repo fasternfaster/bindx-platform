@@ -168,6 +168,7 @@ class LlamaEngine(
         frameWidth: Int = 0,
         frameHeight: Int = 0,
         applyChatTemplate: Boolean = true,
+        maxThoughtTokens: Int = -1,
         listener: TokenListener,
     ): Boolean = try {
         generateTokens(
@@ -180,6 +181,7 @@ class LlamaEngine(
             frameWidth,
             frameHeight,
             applyChatTemplate,
+            maxThoughtTokens,
             listener,
         )
     } catch (_: UnsatisfiedLinkError) {
@@ -245,6 +247,7 @@ class LlamaEngine(
         frameWidth: Int,
         frameHeight: Int,
         applyChatTemplate: Boolean,
+        maxThoughtTokens: Int,
         listener: TokenListener,
     ): Boolean
 

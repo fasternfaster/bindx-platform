@@ -37,6 +37,11 @@ internal object TestControlInferenceProbe {
         val prompt = intent.getStringExtra("prompt") ?: "hi"
         val systemPrompt = intent.getStringExtra("systemPrompt")
         val maxTokens = intent.getIntExtra("maxTokens", 128)
+        val maxThoughtTokensExtra = if (intent.hasExtra("maxThoughtTokens")) {
+            intent.getIntExtra("maxThoughtTokens", -1)
+        } else {
+            null
+        }
         val modality = intent.getStringExtra("modality") ?: Modality.TEXT_LLM
         val accelExtra = intent.getStringExtra("accel")
         if (!accelExtra.isNullOrBlank() && !modelId.isNullOrBlank()) {
@@ -128,7 +133,10 @@ internal object TestControlInferenceProbe {
                     modality = modality,
                     preferredModelId = modelId,
                     allowCloudFallback = false,
-                    textParams = TextGenerationParams(maxTokens = maxTokens),
+                    textParams = TextGenerationParams(
+                        maxTokens = maxTokens,
+                        maxThoughtTokens = maxThoughtTokensExtra,
+                    ),
                     imageParams = imageParamsExtra,
                 )
                 mappedFrame = null

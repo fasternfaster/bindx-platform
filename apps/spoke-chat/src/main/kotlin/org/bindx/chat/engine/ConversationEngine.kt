@@ -90,17 +90,14 @@ object ConversationEngine {
     }
 
     /**
-     * Assistant turn as later models see it. Thinking is part of the thread.
+     * Assistant turn as later models see it. Prior turn thinking is omitted from
+     * prompt re-prefill (ENG-01.3.6) to save context tokens and avoid contaminating
+     * subsequent reasoning, while keeping on-screen transcript intact.
      * [answer] is already sanitized.
      */
-    fun assistantTranscript(answer: String, thinkingText: String?): String {
-        val thinking = thinkingText?.trim().orEmpty()
-        val spoken = answer.trim()
-        return if (thinking.isEmpty()) {
-            "Assistant: $spoken\n\n"
-        } else {
-            "Assistant thinking: $thinking\nAssistant: $spoken\n\n"
-        }
+    fun assistantTranscript(answer: String, thinkingText: String? = null): String {
+        val spoken = plainDescription(answer).trim()
+        return "Assistant: $spoken\n\n"
     }
 
     private fun tags(model: ModelOption): Set<String> =

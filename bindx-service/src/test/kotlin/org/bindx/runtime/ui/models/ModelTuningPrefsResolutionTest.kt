@@ -160,5 +160,58 @@ class ModelTuningPrefsResolutionTest {
         assertEquals(15, ModelTuningPrefs.defaultStepsForModel(null))
         assertEquals(7.5f, ModelTuningPrefs.defaultCfgForModel(null), 0.001f)
     }
+
+    @Test
+    fun maxThoughtTokens_appWinsWhenNotImportantAndClampsToMaxResponse() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(ModelTuningPrefs.maxThoughtTokensKey("model-1")) } returns false
+        every { prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey("model-1"), false) } returns false
+
+        // Unset app request falls back to hub default (-1)
+        val def = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", null, 2048)
+        assertEquals(-1, def.value)
+        assertFalse(def.clamped)
+
+        // App asks 128 (within 2048)
+        val valid = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 128, 2048)
+        assertEquals(128, valid.value)
+        assertEquals(128, valid.asked)
+        assertFalse(valid.clamped)
+
+        // App asks 0 (off)
+        val off = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 0, 2048)
+        assertEquals(0, off.value)
+        assertFalse(off.clamped)
+
+        // App asks -1 (unlimited)
+        val unlimited = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -1, 2048)
+        assertEquals(-1, unlimited.value)
+        assertFalse(unlimited.clamped)
+
+        // App asks 4096 (exceeds maxResponseTokens 2048) -> clamped to 2048
+        val clamped = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 4096, 2048)
+        assertEquals(2048, clamped.value)
+        assertEquals(4096, clamped.asked)
+        assertTrue(clamped.clamped)
+
+        // App asks negative number other than -1 (e.g. -10) -> clamped to 0
+        val neg = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -10, 2048)
+        assertEquals(0, neg.value)
+        assertTrue(neg.clamped)
+    }
+
+    @Test
+    fun maxThoughtTokens_hubWinsWhenImportant() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(ModelTuningPrefs.maxThoughtTokensKey("model-1")) } returns true
+        every { prefs.getInt(ModelTuningPrefs.maxThoughtTokensKey("model-1"), any()) } returns 256
+        every { prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey("model-1"), false) } returns true
+
+        val r = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 1024, 2048)
+        assertEquals(256, r.value)
+        assertEquals(1024, r.asked)
+        assertTrue(r.important)
+        assertTrue(r.importantOverride)
+    }
 }
 

@@ -80,7 +80,7 @@ class ConversationEngineTest {
     }
 
     @Test
-    fun nextPromptIncludesAssistantThinking() {
+    fun nextPromptOmitsPriorTurnThinkingFromAssistantTranscript() {
         val tree = ConversationTree(sessionId = "s")
         val user = MessageNode(id = "u", sender = "USER", text = "what is this?")
         val ai = MessageNode(
@@ -98,7 +98,8 @@ class ConversationEngineTest {
         tree.nodes[reply.id] = reply
 
         val prompt = InferenceCoordinator.buildFullContextPrompt(tree, reply.id, "what color?", "")
-        assertTrue(prompt.contains("Assistant thinking: The picture shows a brass lamp."))
+        assertFalse(prompt.contains("The picture shows a brass lamp."))
+        assertFalse(prompt.contains("Assistant thinking:"))
         assertTrue(prompt.contains("Assistant: A lamp."))
     }
 

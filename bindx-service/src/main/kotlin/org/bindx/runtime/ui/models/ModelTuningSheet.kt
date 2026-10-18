@@ -211,16 +211,30 @@ fun ModelTuningSheet(
     } else {
         ModelTuningPrefs.DEFAULT_TEMPERATURE
     }
+    val savedMaxThoughtTokens = if (prefs.contains(ModelTuningPrefs.maxThoughtTokensKey(model.modelId))) {
+        val raw = prefs.getInt(ModelTuningPrefs.maxThoughtTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS)
+        if (raw == ModelTuningPrefs.MAX_THOUGHT_TOKENS_UNLIMITED) {
+            ModelTuningPrefs.MAX_THOUGHT_TOKENS_UNLIMITED
+        } else {
+            raw.coerceIn(0, savedMaxTokens)
+        }
+    } else {
+        ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS
+    }
 
     var maxTokens by remember { mutableFloatStateOf(savedMaxTokens.toFloat()) }
     var topK by remember { mutableFloatStateOf(savedTopK.toFloat()) }
     var topP by remember { mutableFloatStateOf(savedTopP) }
     var temperature by remember { mutableFloatStateOf(savedTemp) }
+    var maxThoughtTokens by remember { mutableFloatStateOf(savedMaxThoughtTokens.toFloat()) }
     var maxTokensImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), false))
     }
     var temperatureImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), false))
+    }
+    var maxThoughtTokensImportant by remember {
+        mutableStateOf(prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey(model.modelId), false))
     }
     val modelFormat = remember(model.fileUriString, model.modality) {
         detectModelFormat(model.fileUriString, model.modality)
@@ -457,9 +471,18 @@ fun ModelTuningSheet(
                         if (isTextLikeSampling) {
                             ModelSamplingKnobs(
                                 maxTokens = maxTokens,
-                                onMaxTokensChange = { maxTokens = it },
+                                onMaxTokensChange = {
+                                    maxTokens = it
+                                    if (maxThoughtTokens > 0f && maxThoughtTokens > it) {
+                                        maxThoughtTokens = it
+                                    }
+                                },
                                 maxTokensImportant = maxTokensImportant,
                                 onMaxTokensImportantChange = { maxTokensImportant = it },
+                                maxThoughtTokens = maxThoughtTokens,
+                                onMaxThoughtTokensChange = { maxThoughtTokens = it },
+                                maxThoughtTokensImportant = maxThoughtTokensImportant,
+                                onMaxThoughtTokensImportantChange = { maxThoughtTokensImportant = it },
                                 temperature = temperature,
                                 onTemperatureChange = { temperature = it },
                                 temperatureImportant = temperatureImportant,
@@ -600,6 +623,8 @@ fun ModelTuningSheet(
                                 temperature = ModelTuningPrefs.DEFAULT_TEMPERATURE
                                 maxTokensImportant = false
                                 temperatureImportant = false
+                                maxThoughtTokens = ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS.toFloat()
+                                maxThoughtTokensImportant = false
                             }
 
                             if (isTextToImage) {
@@ -651,6 +676,8 @@ fun ModelTuningSheet(
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
                                     .putBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), maxTokensImportant)
                                     .putBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), temperatureImportant)
+                                    .putInt(ModelTuningPrefs.maxThoughtTokensKey(model.modelId), maxThoughtTokens.toInt())
+                                    .putBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey(model.modelId), maxThoughtTokensImportant)
                             }
                             if (isTextToImage) {
                                 editor

@@ -27,6 +27,7 @@ internal data class WorkerLoadSpec(
     val seed: Long = 0L,
     val negativePrompt: String? = null,
     val inspectAllSteps: Boolean = false,
+    val maxThoughtTokens: Int = -1,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -52,6 +53,7 @@ internal data class WorkerLoadSpec(
         .put("seed", seed)
         .put("negativePrompt", negativePrompt ?: JSONObject.NULL)
         .put("inspectAllSteps", inspectAllSteps)
+        .put("maxThoughtTokens", maxThoughtTokens)
         .toString()
 
     companion object {
@@ -87,6 +89,7 @@ internal data class WorkerLoadSpec(
                 seed = o.optLong("seed", 0L),
                 negativePrompt = negative,
                 inspectAllSteps = o.optBoolean("inspectAllSteps", false),
+                maxThoughtTokens = o.optInt("maxThoughtTokens", -1),
             )
         }
     }

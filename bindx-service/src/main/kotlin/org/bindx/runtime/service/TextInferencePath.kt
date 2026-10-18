@@ -116,7 +116,18 @@ internal class TextInferencePath(
         val applyChatTemplate = askedText?.applyChatTemplate ?: true
         val topK = ModelTuningPrefs.resolveTopK(prefs, modelId)
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
-        Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP applyChatTemplate=$applyChatTemplate")
+        val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
+        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, maxTokens)
+        val maxThoughtTokens = resolvedThought.value
+        val resolvedSampling = org.bindx.core.ResolvedSamplingParams(
+            maxTokens = maxTokens,
+            temperature = temperature,
+            topK = topK,
+            topP = topP,
+            maxThoughtTokens = maxThoughtTokens,
+            applyChatTemplate = applyChatTemplate,
+        )
+        Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP maxThoughtTokens=$maxThoughtTokens applyChatTemplate=$applyChatTemplate")
         val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
         var nCtx = askedNCtx
@@ -165,12 +176,17 @@ internal class TextInferencePath(
             request = request,
             selectedModelId = modelId,
             selectedModelTier = selectedModel.tier,
-            textResolutions = listOf(resolvedMax to "maxTokens", resolvedTemp to "temperature"),
+            textResolutions = listOf(
+                resolvedMax to "maxTokens",
+                resolvedTemp to "temperature",
+                resolvedThought to "maxThoughtTokens",
+            ),
             imageResolutions = emptyList(),
             providedText = TextGenerationParams(
                 temperature = temperature,
                 maxTokens = maxTokens,
                 applyChatTemplate = applyChatTemplate,
+                maxThoughtTokens = maxThoughtTokens,
             ),
             providedImage = null,
             context = contextResolution,
@@ -227,6 +243,7 @@ internal class TextInferencePath(
             displayName = selectedModel.displayName,
             swapFrom = swapFrom,
             swapTo = swapTo,
+            maxThoughtTokens = maxThoughtTokens,
         )
         val auditPrompt = request.prompt
         val auditSystem = request.systemPrompt

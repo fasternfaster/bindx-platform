@@ -56,6 +56,10 @@ class LiteRtLlmEngine(
 
     fun getActiveBackendName(): String = activeBackendName
 
+    fun updateConfig(config: EngineConfig) {
+        activeConfig = config
+    }
+
     override fun loadModel(
         fd: Int,
         fileSize: Long,
@@ -424,12 +428,17 @@ class LiteRtLlmEngine(
                 0,
             )
         val instruction = system?.trim()?.takeIf { it.isNotEmpty() }?.let { Contents.of(it) }
+        val enableThinking = params.maxThoughtTokens != 0
+        val thinkingBudget = if (params.maxThoughtTokens > 0) params.maxThoughtTokens else -1
         return try {
             engine.createConversation(
                 com.google.ai.edge.litertlm.ConversationConfig(
                     systemInstruction = instruction,
                     samplerConfig = sampler,
-                    thinkingConfig = com.google.ai.edge.litertlm.ThinkingConfig(enableThinking = true),
+                    thinkingConfig = com.google.ai.edge.litertlm.ThinkingConfig(
+                        enableThinking = enableThinking,
+                        thinkingTokenBudget = thinkingBudget,
+                    ),
                 ),
             )
         } catch (t: Throwable) {

@@ -192,6 +192,21 @@ internal class WorkerTextTurn(
                 }
                 batcher.offer(token) && pipeStalled.get() == null && pipeClosed.get() == null
             }
+            activeLiteRt?.updateConfig(
+                EngineConfig(
+                    contextLength = spec.nCtx,
+                    threadCount = spec.nThreads,
+                    temperature = spec.temperature,
+                    topP = spec.topP,
+                    topK = spec.topK,
+                    modelFormat = runCatching { ModelFormat.valueOf(spec.format) }.getOrDefault(ModelFormat.GGUF),
+                    modelUri = spec.modelUri,
+                    accelerationPreference = runCatching { AccelerationPreference.valueOf(spec.acceleration) }
+                        .getOrDefault(AccelerationPreference.AUTO),
+                    projectorUri = spec.projectorUri,
+                    maxThoughtTokens = spec.maxThoughtTokens,
+                ),
+            )
             val success = generate(activeLiteRt, activeLlama, engine, prompt, system, spec, frame, listener)
             batcher.flush()
             val stalled = pipeStalled.get()
@@ -297,6 +312,7 @@ internal class WorkerTextTurn(
             modelUri = spec.modelUri,
             accelerationPreference = accel,
             projectorUri = if (format == ModelFormat.GGUF) spec.projectorUri else null,
+            maxThoughtTokens = spec.maxThoughtTokens,
         )
         return engine.loadModel(fd, spec.sizeBytes, config)
     }
@@ -325,6 +341,7 @@ internal class WorkerTextTurn(
             frameWidth = frame?.width ?: 0,
             frameHeight = frame?.height ?: 0,
             applyChatTemplate = spec.applyChatTemplate,
+            maxThoughtTokens = spec.maxThoughtTokens,
             listener = listener,
         )
     } else {

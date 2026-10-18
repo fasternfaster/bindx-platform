@@ -48,6 +48,7 @@ data class EngineConfig(
     val accelerationPreference: AccelerationPreference = AccelerationPreference.AUTO,
     /** Sibling mmproj GGUF. Null leaves the text load unchanged. */
     val projectorUri: String? = null,
+    val maxThoughtTokens: Int = -1,
 )
 
 fun interface TokenListener {

@@ -28,6 +28,10 @@ object ModelTuningPrefs {
     const val TEMP_MIN = 0f
     const val TEMP_MAX = 2f
 
+    const val DEFAULT_MAX_THOUGHT_TOKENS = -1
+    const val MAX_THOUGHT_TOKENS_OFF = 0
+    const val MAX_THOUGHT_TOKENS_UNLIMITED = -1
+
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun ctxKey(modelId: String) = "ctx_$modelId"
@@ -42,10 +46,14 @@ object ModelTuningPrefs {
 
     fun tempKey(modelId: String) = "temp_$modelId"
 
+    fun maxThoughtTokensKey(modelId: String) = "max_thought_tokens_$modelId"
+
     fun accelKey(modelId: String) = "accel_$modelId"
 
     // Important! Hub-lock flags (per dial)
     fun maxTokensImportantKey(modelId: String) = "max_tokens_important_$modelId"
+
+    fun maxThoughtTokensImportantKey(modelId: String) = "max_thought_tokens_important_$modelId"
 
     fun tempImportantKey(modelId: String) = "temp_important_$modelId"
 
@@ -174,6 +182,22 @@ object ModelTuningPrefs {
         return DEFAULT_TEMPERATURE
     }
 
+    private fun hubMaxThoughtTokens(
+        prefs: SharedPreferences,
+        modelId: String?,
+        maxResponseTokens: Int,
+    ): Int {
+        if (modelId != null && prefs.contains(maxThoughtTokensKey(modelId))) {
+            val raw = prefs.getInt(maxThoughtTokensKey(modelId), DEFAULT_MAX_THOUGHT_TOKENS)
+            return if (raw == MAX_THOUGHT_TOKENS_UNLIMITED) {
+                MAX_THOUGHT_TOKENS_UNLIMITED
+            } else {
+                raw.coerceIn(0, maxResponseTokens)
+            }
+        }
+        return DEFAULT_MAX_THOUGHT_TOKENS
+    }
+
     /**
      * App → Hub unless Important! (Hub final-say).
      * [requestMax] null or <=0 = unset.
@@ -197,6 +221,29 @@ object ModelTuningPrefs {
         val important = modelId != null && prefs.getBoolean(tempImportantKey(modelId), false)
         val hub = hubTemperature(prefs, modelId)
         return resolveFloatDial(hub, requestTemp, important, TEMP_MIN, TEMP_MAX)
+    }
+
+    /**
+     * Resolves max thought tokens (ENG-01.3.6).
+     * Bounded between 0 (off) and [maxResponseTokens], with -1 for unlimited.
+     * [requestThoughtTokens] null = unset.
+     */
+    fun resolveMaxThoughtTokens(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestThoughtTokens: Int?,
+        maxResponseTokens: Int,
+    ): ResolvedScalar<Int> {
+        val important = modelId != null && prefs.getBoolean(maxThoughtTokensImportantKey(modelId), false)
+        val hub = hubMaxThoughtTokens(prefs, modelId, maxResponseTokens)
+        val clamp: (Int) -> Int = { v ->
+            if (v == MAX_THOUGHT_TOKENS_UNLIMITED) {
+                MAX_THOUGHT_TOKENS_UNLIMITED
+            } else {
+                v.coerceIn(0, maxResponseTokens)
+            }
+        }
+        return resolveComparableDial(hub, requestThoughtTokens, important, clamp)
     }
 
     fun resolveTopK(
