@@ -195,8 +195,8 @@ Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed 
 * **Lane 3 SharedMemory Forwarding:**
 `InferenceRequest.frameMemory` is forwarded to the worker over AIDL. The worker invokes `SharedMemory.mapReadOnly()`, obtaining a direct `ByteBuffer` mapped directly to native tensors without heap copies.
 
-* **One-Shot & Interim Cache Handling:**
-Until session KV snapshots ([`RT-04.6`](#req-rt-04-6)) are implemented, the worker clears the KV cache and opens a fresh LiteRT conversation on every call. A Gemma 4 audio recording longer than 30 seconds is the exception in [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1): its segments share one turn and the cache is not cleared between those segments (not implemented). A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written.
+* **One-Shot & Session Cache:**
+The worker keeps a RAM slot for the canonical session ([`RT-04.6`](#req-rt-04-6)). A second turn on that slot prefills only the new user suffix. Unload, idle eviction, a model swap, and memory trim drop every slot from RAM and do not write `session_kv/`. A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written. A Gemma 4 audio recording longer than 30 seconds is the exception in [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1): its segments share one turn and the cache is not cleared between those segments (not implemented).
 
 ### RT-04.3 Lifecycle Status Passthrough
 ###### req-rt-04-3
@@ -306,7 +306,7 @@ The daemon receives `auditJson` (carrying response text and completion count), u
 
 ### RT-04.6 Cross-Process Session State & Zero-Wear Room Audit Recovery
 ###### req-rt-04-6
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-rt-04-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-rt-04-6) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-015`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** In-memory KV cache retention during active sessions; clean RAM discard on cold unload; turn reconstruction via Room audit transcript replay without flash disk wear.
 **Summary:** Cross-Process Session Recovery via Room Audit Replay

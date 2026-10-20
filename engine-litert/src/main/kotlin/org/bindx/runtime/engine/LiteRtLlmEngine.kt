@@ -48,6 +48,8 @@ class LiteRtLlmEngine(
 
     private var activeEngine: Engine? = null
     private var activeConversation: Conversation? = null
+    private var activeSessionKey: String? = null
+    private val parkedConversations = LinkedHashMap<String, Conversation>()
     private var loadedModelPath: String? = null
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
@@ -254,7 +256,21 @@ class LiteRtLlmEngine(
         prompt: String,
         system: String?,
         callback: TokenListener,
-    ): Boolean = stream(prompt, null, callback, system)
+        sessionKey: String? = null,
+        warmUserText: String? = null,
+        silent: Boolean = false,
+        allowPark: Boolean = false,
+    ): Boolean = stream(prompt, null, callback, system, sessionKey, warmUserText, silent, allowPark)
+
+    /** Drop parked text sessions. The loaded weights stay. */
+    fun dropSessions() {
+        parkedConversations.values.forEach { closeConversation(it) }
+        parkedConversations.clear()
+        activeSessionKey = null
+        val current = activeConversation
+        activeConversation = null
+        if (current != null) closeConversation(current)
+    }
 
     override fun streamInference(
         prompt: String,
@@ -268,84 +284,128 @@ class LiteRtLlmEngine(
         imageJpeg: ByteArray?,
         callback: TokenListener,
         system: String?,
+        sessionKey: String? = null,
+        warmUserText: String? = null,
+        silent: Boolean = false,
+        allowPark: Boolean = false,
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
+        if (imageJpeg == null && silent) {
+            val throwaway = createConversationWithConfig(engine, config, system)
+            return try {
+                collectFromConversation(throwaway, prompt, imageJpeg, callback)
+            } finally {
+                closeConversation(throwaway)
+            }
+        }
+        if (imageJpeg == null && warmUserText != null && sessionKey != null) {
+            val warm = conversationFor(sessionKey, allowPark)
+            if (warm != null) {
+                Log.i(TAG, "TEST_RT_04_6_WARM")
+                return collectFromConversation(warm, warmUserText, null, callback)
+            }
+        }
+        if (imageJpeg != null) {
+            dropSessions()
+        } else {
+            parkCurrent(allowPark)
+        }
         val conversation = openStatelessConversation(engine, config, system)
+        if (imageJpeg == null) {
+            activeSessionKey = sessionKey
+            Log.i(TAG, "TEST_RT_04_6_PREFILL")
+        }
+        return runTurn(engine, config, system, conversation, prompt, imageJpeg, callback)
+    }
 
-        fun collectFromConversation(conv: Conversation): Boolean {
-            var shouldContinue = true
-            var receivedTokens = 0
-            val text = prompt.ifBlank { "Describe this image." }
-            val messages =
-                if (imageJpeg == null) {
-                    conv.sendMessageAsync(text)
-                } else {
-                    conv.sendMessageAsync(
-                        Contents.of(
-                            Content.ImageBytes(imageJpeg),
-                            Content.Text(text),
-                        ),
-                    )
+    private fun runTurn(
+        engine: Engine,
+        config: EngineConfig,
+        system: String?,
+        conversation: Conversation,
+        prompt: String,
+        imageJpeg: ByteArray?,
+        callback: TokenListener,
+    ): Boolean = try {
+        collectFromConversation(conversation, prompt, imageJpeg, callback)
+    } catch (e: Exception) {
+        val isSamplerOrOpenClError =
+            e.message?.contains("OpenCL", ignoreCase = true) == true ||
+                e.message?.contains("sampler", ignoreCase = true) == true
+        if (isSamplerOrOpenClError) {
+            Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
+            try {
+                val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1)
+                try {
+                    activeConversation?.close()
+                } catch (closeEx: Exception) {
+                    Log.w(TAG, "Error closing previous conversation before fallback: ${closeEx.message}")
                 }
-            val thoughts = ThoughtChannelEncoder()
-            runBlocking(Dispatchers.IO) {
-                messages.collect { message ->
-                    if (shouldContinue) {
-                        val answer =
-                            message.contents.contents
-                                .filterIsInstance<Content.Text>()
-                                .joinToString("") { it.text }
-                        val piece = thoughts.onChunk(message.channels["thought"], answer)
-                        if (piece.isNotEmpty()) {
-                            receivedTokens++
-                            val keepGoing = callback.onToken(piece)
-                            if (!keepGoing) {
-                                shouldContinue = false
-                                conv.cancelProcess()
-                            }
+                activeConversation = greedyConv
+                activeSessionKey = null
+                collectFromConversation(greedyConv, prompt, imageJpeg, callback)
+            } catch (fallbackEx: Exception) {
+                Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
+                throw acceleratorFaultOrInference(
+                    "LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}",
+                    fallbackEx,
+                )
+            }
+        } else {
+            Log.e(TAG, "Exception during LiteRT-LM inference: ${e.message}", e)
+            throw acceleratorFaultOrInference("LiteRT-LM inference failed: ${e.message}", e)
+        }
+    }
+
+    private fun collectFromConversation(
+        conv: Conversation,
+        prompt: String,
+        imageJpeg: ByteArray?,
+        callback: TokenListener,
+    ): Boolean {
+        var shouldContinue = true
+        var receivedTokens = 0
+        val text = prompt.ifBlank { "Describe this image." }
+        val messages =
+            if (imageJpeg == null) {
+                conv.sendMessageAsync(text)
+            } else {
+                conv.sendMessageAsync(
+                    Contents.of(
+                        Content.ImageBytes(imageJpeg),
+                        Content.Text(text),
+                    ),
+                )
+            }
+        val thoughts = ThoughtChannelEncoder()
+        runBlocking(Dispatchers.IO) {
+            messages.collect { message ->
+                if (shouldContinue) {
+                    val answer =
+                        message.contents.contents
+                            .filterIsInstance<Content.Text>()
+                            .joinToString("") { it.text }
+                    val piece = thoughts.onChunk(message.channels["thought"], answer)
+                    if (piece.isNotEmpty()) {
+                        receivedTokens++
+                        val keepGoing = callback.onToken(piece)
+                        if (!keepGoing) {
+                            shouldContinue = false
+                            conv.cancelProcess()
                         }
                     }
                 }
             }
-            if (shouldContinue) {
-                val tail = thoughts.finish()
-                if (tail.isNotEmpty()) {
-                    receivedTokens++
-                    callback.onToken(tail)
-                }
-            }
-            return receivedTokens > 0
         }
-
-        return try {
-            collectFromConversation(conversation)
-        } catch (e: Exception) {
-            val isSamplerOrOpenClError =
-                e.message?.contains("OpenCL", ignoreCase = true) == true ||
-                    e.message?.contains("sampler", ignoreCase = true) == true
-            if (isSamplerOrOpenClError) {
-                Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
-                try {
-                    val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1)
-                    try {
-                        activeConversation?.close()
-                    } catch (closeEx: Exception) {
-                        Log.w(TAG, "Error closing previous conversation before fallback: ${closeEx.message}")
-                    }
-                    activeConversation = greedyConv
-                    return collectFromConversation(greedyConv)
-                } catch (fallbackEx: Exception) {
-                    Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
-                    throw acceleratorFaultOrInference(
-                        "LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}",
-                        fallbackEx,
-                    )
-                }
+        if (shouldContinue) {
+            val tail = thoughts.finish()
+            if (tail.isNotEmpty()) {
+                receivedTokens++
+                callback.onToken(tail)
             }
-            Log.e(TAG, "Exception during LiteRT-LM inference: ${e.message}", e)
-            throw acceleratorFaultOrInference("LiteRT-LM inference failed: ${e.message}", e)
         }
+        return receivedTokens > 0
     }
 
     private fun acceleratorFaultOrInference(message: String, cause: Exception): RuntimeException {
@@ -391,6 +451,41 @@ class LiteRtLlmEngine(
             out.toByteArray()
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    private fun conversationFor(sessionKey: String, allowPark: Boolean): Conversation? {
+        if (sessionKey == activeSessionKey && activeConversation != null) return activeConversation
+        val resumed = parkedConversations.remove(sessionKey) ?: return null
+        parkCurrent(allowPark)
+        activeConversation = resumed
+        activeSessionKey = sessionKey
+        return resumed
+    }
+
+    private fun parkCurrent(allowPark: Boolean) {
+        val previous = activeConversation ?: return
+        val key = activeSessionKey
+        activeConversation = null
+        activeSessionKey = null
+        if (allowPark && !key.isNullOrBlank()) {
+            val displaced = parkedConversations.put(key, previous)
+            if (displaced != null && displaced !== previous) closeConversation(displaced)
+            while (parkedConversations.size > 1) {
+                val eldest = parkedConversations.entries.first()
+                parkedConversations.remove(eldest.key)
+                closeConversation(eldest.value)
+            }
+        } else {
+            closeConversation(previous)
+        }
+    }
+
+    private fun closeConversation(conv: Conversation) {
+        try {
+            conv.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error closing LiteRT conversation: ${e.message}")
         }
     }
 
@@ -458,13 +553,7 @@ class LiteRtLlmEngine(
     }
 
     override fun unload() {
-        try {
-            activeConversation?.close()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error closing active LiteRT conversation", e)
-        } finally {
-            activeConversation = null
-        }
+        dropSessions()
 
         try {
             activeEngine?.close()

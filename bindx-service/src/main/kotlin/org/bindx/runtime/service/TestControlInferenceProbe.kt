@@ -77,8 +77,19 @@ internal object TestControlInferenceProbe {
             null
         }
         val readerMode = intent.getStringExtra("reader") ?: "drain"
+        val packageName = intent.getStringExtra("package")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: intent.getStringExtra(TestControlReceiver.EXTRA_PACKAGE_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "org.bindx.chat"
+        val sessionId = intent.getStringExtra("sessionId")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "automated-test-session"
         val readerDone = java.util.concurrent.CountDownLatch(1)
-        Log.i(TAG, "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra, reader=$readerMode")
+        Log.i(
+            TAG,
+            "ACTION_TEST_INFERENCE: modelId=$modelId, prompt='$prompt', modality=$modality, " +
+                "accel=$accelExtra, steps=$stepsExtra, cfg=$cfgExtra, reader=$readerMode, " +
+                "package=$packageName, session=$sessionId",
+        )
+        Log.i(TAG, "TEST_RT_04_6_CALLER package=$packageName session=$sessionId")
 
         scope.launch {
             try {
@@ -113,7 +124,7 @@ internal object TestControlInferenceProbe {
             }
             try {
                 val appInfo = AuthorizedApp(
-                    packageName = "org.bindx.chat",
+                    packageName = packageName,
                     certHash = "TEST_HARNESS",
                     appName = "Automated Test Harness",
                     allowedModalities = "TEXT_LLM,TTS,STT,TEXT_TO_IMAGE",
@@ -127,7 +138,7 @@ internal object TestControlInferenceProbe {
                 }
                 var request = org.bindx.core.InferenceRequest(
                     requestId = "test-infer-${System.currentTimeMillis()}",
-                    sessionId = "automated-test-session",
+                    sessionId = sessionId,
                     prompt = requestPrompt,
                     systemPrompt = systemPrompt,
                     modality = modality,

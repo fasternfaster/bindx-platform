@@ -13,6 +13,7 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.AuditReplayRow
 import org.bindx.runtime.engine.LifecycleManager
 import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.internal.IInferenceWorker
@@ -29,6 +30,7 @@ class SessionNamespacingAuditTest {
     private fun createTextPath(
         audits: MutableList<InferenceAuditLog>,
         worker: IInferenceWorker = mockk(relaxed = true),
+        replay: (suspend (String) -> List<AuditReplayRow>)? = null,
     ): TextInferencePath {
         val lifecycle = mockk<LifecycleManager>(relaxed = true)
         every { lifecycle.isModelLoaded } returns AtomicBoolean(true)
@@ -48,6 +50,7 @@ class SessionNamespacingAuditTest {
             tuningPrefs = { mockk(relaxed = true) },
             insertAudit = { audits += it },
             recordAppTokens = { _, _, _ -> },
+            replayRows = replay,
         )
     }
 
@@ -214,5 +217,61 @@ class SessionNamespacingAuditTest {
         assertEquals("node-9", branched.branchId)
         assertNotEquals(appA, branched.parentSessionId)
         assertTrue(branched.sessionId.contains("org.bindx.notes:"))
+    }
+
+    @Test
+    fun `silent text turn writes no audit row`() = runBlocking {
+        val audits = mutableListOf<InferenceAuditLog>()
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+            val cb = invocation.args[3] as IInferenceWorkerCallback
+            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"title","completionTokens":1}""")
+        }
+        val path = createTextPath(audits, worker)
+        path.execute(
+            request = InferenceRequest(
+                requestId = "silent",
+                prompt = "Name this chat",
+                modality = "TEXT_LLM",
+                sessionId = "chat-file",
+                silent = true,
+            ),
+            selectedModel = dummyModel(),
+            appInfo = AuthorizedApp("org.bindx.chat", "cert", "Spoke Chat", "TEXT_LLM"),
+            callback = PipedCallback(mockk(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertTrue(audits.isEmpty())
+    }
+
+    @Test
+    fun `delta prompt is expanded before the worker sees it`() = runBlocking {
+        val audits = mutableListOf<InferenceAuditLog>()
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        var seen = ""
+        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+            seen = (invocation.args[0] as InferenceRequest).prompt
+            val cb = invocation.args[3] as IInferenceWorkerCallback
+            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"ok","completionTokens":1}""")
+        }
+        val path = createTextPath(audits, worker) {
+            listOf(AuditReplayRow("Hello", "hi"))
+        }
+        path.execute(
+            request = InferenceRequest(
+                requestId = "delta",
+                prompt = "Next",
+                modality = "TEXT_LLM",
+                sessionId = "chat-file",
+            ),
+            selectedModel = dummyModel(),
+            appInfo = AuthorizedApp("org.bindx.chat", "cert", "Spoke Chat", "TEXT_LLM"),
+            callback = PipedCallback(mockk(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        assertEquals("User: Hello\nAssistant: hi\n\nUser: Next", seen)
+        assertEquals("Next", audits.single().promptText)
     }
 }

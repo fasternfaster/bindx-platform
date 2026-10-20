@@ -133,12 +133,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-ENG-015`** | Inference Worker Process | Daemon stays bound when worker dies; planned recycle suppression. | See [Detailed Specification](#tc-eng-015-inference-worker-process-lifecycle--crash-resilience) below. |
 
 #### TC-ENG-002: Hardware Acceleration Routing & Lifecycle
-* **Target Requirements:** `ENG-02`, `ENG-01.3`, `ENG-01.3.4`, `ENG-02.2`, `ENG-16`, `IPC-01.9`
+* **Target Requirements:** `ENG-02`, `ENG-01.3`, `ENG-01.3.4`, `ENG-01.3.6`, `ENG-02.2`, `ENG-16`, `IPC-01.9`
 * **Verification Objective:** Validate execution routing across Adreno OpenCL GPU and Hexagon NPU backends, ensuring client notification dispatch and affordance margin calibration.
 * **Execution & Assertions:**
   * **Backend Library Loading:** Execute test broadcasts for `PREFER_GPU` and `PREFER_NPU`; verify `libOpenCL.so` is loaded on Adreno and `libQnnHtp.so` on Hexagon.
   * **Lifecycle Notifications (`IPC-01.9`):** The Spoke client UI follows `onStatusUpdate` lifecycle callbacks (see `TC-IPC-001` for the emulator status log).
   * **GPU Memory Affordance (`ENG-01.3.2`, `ENG-01.3.4`):** Verified via `RouteLabelTest`: GPU is attempted when `lowMemory` is false, including when free RAM is under the weight file (Gemma 4 E2B and the 3.41 GiB E4B file). `lowMemory` still refuses. The headroom margin does not skip GPU.
+  * **Model Thinking & Reasoning Token Budget (`ENG-01.3.6`):** Verified on physical device: Hub Model Tuning Sheet exposes "Max Thought Tokens" slider clamped to `maxResponseTokens` (`0` = Off, `-1` = Unlimited, step 64). With `maxThoughtTokens = 0`, `<think>\n</think>\n` is prefilled on GGUF (and `enable_thinking=false` on LiteRT-LM) yielding immediate responses without `<think>` pondering. Positive limits force-close reasoning with `</think>\n` upon reaching the budget and guarantee a 512-token response overflow margin so answers are never starved. Prior turn `<think>...</think>` blocks are stripped from subsequent prompt re-prefills while remaining preserved in the chat transcript.
 
 #### TC-ENG-005: Stable Diffusion on NPU (QNN Hexagon v79)
 * **Target Requirements:** `IMG-01`, `IMG-01.1.1`, `IMG-01.2.1`, `IMG-01.2.3`, `IMG-01.2.4`, `IPC-01.1.1`
@@ -208,14 +209,14 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
   * **Runtime Purity:** `:bindx-service:testDebugUnitTest --tests org.bindx.runtime.*` passed (158 tests, 0 failures), covering image, TTS, batch STT, Lane 4, and daemon purity handoffs. NPU/GPU failure recycle verified (161 runtime tests, 0 failures).
 * **Device check (`RT-04.7`):** On a phone, confirm the daemon and worker stay up across Piper, Sherpa, QNN, and Whisper turns, and that daemon logs do not contain those engines' symbols.
 * **Emulator check:** `adb shell kill -9` and `run-as org.bindx.runtime kill -9` are denied on a production image. Broadcast `ACTION_TEST_WORKER_SELF_TERMINATE` on the first token. The worker exits, the daemon stays up, logcat shows `TEST_IPC_01_2_STATUS code=0` and `SPOKE_TURN_FAILED code=510 connection=CONNECTED`, and the Spoke error badge reads `Inference Error (510): Inference worker process died` without flipping the model pill to disconnected. Retry starts a new worker and finishes the answer. Native weights stay in `:inference_worker`.
-* **Future Scope (`RT-04.6`, Not Implemented):**
-  * `sessionId` scopes an active multi-turn conversation within the calling app; sequential turns append to KV state.
-  * Second conversation within the same app swaps snapshot.
-  * Model unload flushes `session_kv/` directory before releasing native weights; resumes restore state when weight length and content hash match.
-  * Explicit `empty` re-evaluates transcript and saved images.
-  * Unscoped requests without `sessionId` clear state without disk serialization; apps cannot access foreign session states.
-  * Silent requests neither append nor modify cache snapshots; if the engine requires appending, pre-request cache is restored.
-  * Automatic LRU eviction prunes caches unaccessed for > 7 days or exceeding 4 GiB storage cap.
+* **Session cache (`RT-04.6`):**
+  * The slot is the canonical session id plus the loaded model id. A second turn on the same chat keeps the KV cache and prefills only the new user suffix (`TEST_RT_04_6_WARM`). A different chat is a different slot. An `ephemeral-` session is one-shot and is not retained.
+  * A second slot stays in RAM only when it fits the headroom check (total RAM minus headroom, or free RAM minus headroom when `lowMemory` is set). Otherwise the least recently used slot is dropped.
+  * Unload, idle eviction, model swap, and `onTrimMemory` discard every slot from RAM. Nothing is written under `session_kv/` or any other KV file.
+  * After a cold start the daemon replays `TEXT_LLM` audit rows for that session when the client prompt does not already contain them (`TEST_RT_04_6_REPLAY`). A null prompt or response column starts history empty. A full client transcript is not doubled.
+  * A silent request evaluates and then restores the resident cache. It writes no audit row.
+  * JVM: `SessionCacheTest`, `SessionNamespacingAuditTest`. Native gate: `:bindx-service:buildCMakeDebug[arm64-v8a]`.
+  * Emulator, 2026-10-20, emulator-5554, Qwen2.5-0.5B, session `cache-b`: the second turn logged `TEST_RT_04_6_SLOT stay` and `TEST_RT_04_6_WARM chars=12`. `org.bindx.notes` with the same client session logged `TEST_RT_04_6_PREFILL` and parked the chat copy (`captured=443409`). Returning logged `TEST_RT_04_6_SLOT restore` and `TEST_RT_04_6_WARM chars=13`. The app files dir has no `session_kv` directory. Room stores the client turn, so the return replay stays one new user line (`TEST_RT_04_6_REPLAY chars=169`).
 
 ---
 

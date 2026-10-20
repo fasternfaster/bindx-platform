@@ -100,6 +100,9 @@ interface InferenceAuditDao {
     @Insert
     suspend fun insertLog(log: InferenceAuditLog)
 
+    @Query("SELECT * FROM inference_audit_logs WHERE sessionId = :sessionId AND modality = 'TEXT_LLM' ORDER BY id ASC")
+    suspend fun textTurnsForSession(sessionId: String): List<InferenceAuditLog>
+
     @Query("DELETE FROM inference_audit_logs WHERE timestamp < :cutoffTimestamp")
     suspend fun pruneLogsOlderThan(cutoffTimestamp: Long)
 

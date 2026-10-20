@@ -169,6 +169,7 @@ class LlamaEngine(
         frameHeight: Int = 0,
         applyChatTemplate: Boolean = true,
         maxThoughtTokens: Int = -1,
+        warmSuffix: Boolean = false,
         listener: TokenListener,
     ): Boolean = try {
         generateTokens(
@@ -182,6 +183,7 @@ class LlamaEngine(
             frameHeight,
             applyChatTemplate,
             maxThoughtTokens,
+            warmSuffix,
             listener,
         )
     } catch (_: UnsatisfiedLinkError) {
@@ -190,6 +192,38 @@ class LlamaEngine(
             if (!listener.onToken("$t ")) break
         }
         true
+    }
+
+    fun clearKv() {
+        try {
+            clearKvNative()
+        } catch (_: UnsatisfiedLinkError) {
+        }
+    }
+
+    /** False after a turn whose thought-token span was not recorded. The next warm hit must miss. */
+    fun thoughtSpanKnown(): Boolean = try {
+        thoughtSpanKnownNative()
+    } catch (_: UnsatisfiedLinkError) {
+        true
+    }
+
+    fun stateSizeBytes(): Long = try {
+        stateSizeNative()
+    } catch (_: UnsatisfiedLinkError) {
+        0L
+    }
+
+    fun captureState(): ByteArray? = try {
+        captureStateNative()
+    } catch (_: UnsatisfiedLinkError) {
+        null
+    }
+
+    fun restoreState(bytes: ByteArray): Boolean = try {
+        restoreStateNative(bytes)
+    } catch (_: UnsatisfiedLinkError) {
+        false
     }
 
     fun isResident(): Boolean = try {
@@ -248,8 +282,19 @@ class LlamaEngine(
         frameHeight: Int,
         applyChatTemplate: Boolean,
         maxThoughtTokens: Int,
+        warmSuffix: Boolean,
         listener: TokenListener,
     ): Boolean
+
+    private external fun clearKvNative()
+
+    private external fun thoughtSpanKnownNative(): Boolean
+
+    private external fun stateSizeNative(): Long
+
+    private external fun captureStateNative(): ByteArray?
+
+    private external fun restoreStateNative(bytes: ByteArray): Boolean
 
     private external fun unloadModel()
 

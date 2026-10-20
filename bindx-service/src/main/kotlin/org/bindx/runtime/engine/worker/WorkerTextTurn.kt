@@ -1,5 +1,6 @@
 package org.bindx.runtime.engine.worker
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -24,8 +25,12 @@ import org.bindx.runtime.engine.EnginePrompt
 import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.LiteRtLlmEngine
 import org.bindx.runtime.engine.LlamaEngine
+import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
+import org.bindx.runtime.engine.SessionCache
+import org.bindx.runtime.engine.SessionSlotMemory
+import org.bindx.runtime.engine.SlotDecision
 import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
 import org.bindx.runtime.service.LargePromptFrame
@@ -64,8 +69,10 @@ internal class WorkerTextTurn(
     private var residentUri: String? = null
     private var residentAccel: String? = null
     private var opened = false
+    private val slots = SessionSlotMemory()
 
     fun unload() {
+        slots.discardAll()
         residentUri = null
         residentAccel = null
         if (!opened) return
@@ -111,6 +118,7 @@ internal class WorkerTextTurn(
                 !engine.isReady()
             var loadDurationMs = 0L
             if (cold) {
+                slots.discardAll()
                 emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started)
                 if (spec.expectShaderCompile) {
                     emit(events, InferenceStatus.COMPILING_SHADERS, spec, "", "", started)
@@ -124,6 +132,7 @@ internal class WorkerTextTurn(
                 residentUri = spec.modelUri
                 residentAccel = spec.acceleration
             }
+            slots.bindModel(spec.modelId)
             if (!engine.isReady()) {
                 fail(writer, events, BindXError.ERROR_INTERNAL, "Inference engine is not ready or resident.")
                 return
@@ -207,7 +216,17 @@ internal class WorkerTextTurn(
                     maxThoughtTokens = spec.maxThoughtTokens,
                 ),
             )
-            val success = generate(activeLiteRt, activeLlama, engine, prompt, system, spec, frame, listener)
+            val success = generateSession(
+                request,
+                activeLiteRt,
+                activeLlama,
+                engine,
+                prompt,
+                system,
+                spec,
+                frame,
+                listener,
+            )
             batcher.flush()
             val stalled = pipeStalled.get()
             if (stalled != null) {
@@ -228,6 +247,9 @@ internal class WorkerTextTurn(
                 }
                 fail(pipe, events, BindXError.ERROR_INTERNAL, message)
                 return
+            }
+            if (!request.silent && frame == null && !SessionCache.isOneShot(request.sessionId.orEmpty())) {
+                slots.commit(prompt, response.toString())
             }
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
             val promptTokens = (prompt.length / 4).coerceAtLeast(1)
@@ -317,6 +339,224 @@ internal class WorkerTextTurn(
         return engine.loadModel(fd, spec.sizeBytes, config)
     }
 
+    /**
+     * Keep one text slot warm. A warm hit sends only the new user suffix.
+     * A silent turn restores the KV it evaluated against and is not committed.
+     */
+    private fun generateSession(
+        request: InferenceRequest,
+        liteRt: LiteRtLlmEngine?,
+        llama: LlamaEngine?,
+        engine: CompositeInferenceEngine,
+        prompt: String,
+        system: String?,
+        spec: WorkerLoadSpec,
+        frame: FrameMemoryHelper.MappedFrame?,
+        listener: TokenListener,
+    ): Boolean {
+        val sessionId = request.sessionId.orEmpty()
+        val oneShot = SessionCache.isOneShot(sessionId)
+        val permissible = permissibleBytes()
+        val allowParkLite = SessionCache.keepParkedCopy(SessionCache.litertSlotBytes(spec.nCtx), permissible)
+        if (frame != null) {
+            slots.dropActive()
+            llama?.clearKv()
+            liteRt?.dropSessions()
+            return generate(liteRt, llama, engine, prompt, system, spec, frame, listener, null, null, false, false)
+        }
+        if (request.silent && llama != null) {
+            return generateSilentLlama(llama, engine, sessionId, oneShot, prompt, system, spec, listener, permissible)
+        }
+        if (request.silent && liteRt != null) {
+            return liteRt.streamText(prompt, system, listener, silent = true)
+        }
+        if (oneShot) {
+            parkLeaving(sessionId, llama, liteRt, permissible, allowParkLite)
+            llama?.clearKv()
+            slots.clearActiveTurns()
+        } else if (llama != null || liteRt != null) {
+            activateSlot(sessionId, llama, liteRt, permissible, allowParkLite)
+        }
+        val warmUser = if (oneShot) null else warmUserText(prompt, llama, clearTurnsOnMiss = true)
+        return generateChecked(
+            liteRt, llama, engine, prompt, system, spec, listener, warmUser,
+            sessionKey = if (oneShot) null else sessionId,
+            allowPark = allowParkLite,
+            keepTurns = false,
+        )
+    }
+
+    private fun generateSilentLlama(
+        llama: LlamaEngine,
+        engine: CompositeInferenceEngine,
+        sessionId: String,
+        oneShot: Boolean,
+        prompt: String,
+        system: String?,
+        spec: WorkerLoadSpec,
+        listener: TokenListener,
+        permissible: Long,
+    ): Boolean {
+        if (oneShot) {
+            val snap = llama.captureState()
+            if (snap == null) {
+                Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
+                return false
+            }
+            return try {
+                generate(null, llama, engine, prompt, system, spec, null, listener, null, null, false, false)
+            } finally {
+                restoreSilent(llama, snap)
+            }
+        }
+        val savedId = slots.activeId
+        val savedTurns = slots.activeTurns.toList()
+        val leaving = savedId != null && savedId != sessionId
+        val resident = if (leaving) llama.captureState() else null
+        if (leaving && resident == null) {
+            Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
+            return false
+        }
+        val park = resident?.takeIf { SessionCache.keepParkedCopy(it.size.toLong(), permissible) }
+        val switched = slots.switchTo(sessionId, park, permissible)
+        if (switched is SessionSlotMemory.Switch.Restore &&
+            switched.state.isNotEmpty() &&
+            !llama.restoreState(switched.state)
+        ) {
+            if (resident != null) llama.restoreState(resident)
+            slots.adopt(savedId, savedTurns)
+            Log.w(tag, "TEST_RT_04_6_MISS")
+            return false
+        }
+        if (switched is SessionSlotMemory.Switch.Fresh) llama.clearKv()
+        val warmUser = warmUserText(prompt, llama, clearTurnsOnMiss = false)
+        val snap = llama.captureState()
+        if (snap == null) {
+            Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
+            if (resident != null) llama.restoreState(resident)
+            slots.adopt(savedId, savedTurns)
+            return false
+        }
+        return try {
+            generateChecked(null, llama, engine, prompt, system, spec, listener, warmUser, sessionId, false, keepTurns = true)
+        } finally {
+            val restored = restoreSilent(llama, snap)
+            if (leaving) {
+                if (restored) slots.reparkActive(snap, permissible) else slots.dropActive()
+                if (resident != null) llama.restoreState(resident)
+                slots.adopt(savedId, savedTurns)
+            } else if (!restored) {
+                slots.clearActiveTurns()
+            }
+        }
+    }
+
+    private fun restoreSilent(llama: LlamaEngine, snap: ByteArray): Boolean {
+        if (llama.restoreState(snap)) return true
+        Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
+        llama.clearKv()
+        return false
+    }
+
+    private fun parkLeaving(
+        sessionId: String,
+        llama: LlamaEngine?,
+        liteRt: LiteRtLlmEngine?,
+        permissible: Long,
+        allowParkLite: Boolean,
+    ) {
+        val leaving = slots.activeId != null && slots.activeId != sessionId
+        if (!leaving) {
+            if (slots.activeId == null && sessionId.isNotEmpty()) slots.switchTo(sessionId, null, permissible)
+            return
+        }
+        if (llama != null) {
+            val size = llama.stateSizeBytes()
+            val capture = if (SessionCache.keepParkedCopy(size, permissible)) llama.captureState() else null
+            slots.switchTo(sessionId, capture, permissible)
+        } else if (liteRt != null) {
+            slots.switchTo(sessionId, null, permissible, retainPrevious = allowParkLite)
+        }
+    }
+
+    private fun activateSlot(
+        sessionId: String,
+        llama: LlamaEngine?,
+        liteRt: LiteRtLlmEngine?,
+        permissible: Long,
+        allowParkLite: Boolean,
+    ) {
+        val leaving = slots.activeId != null && slots.activeId != sessionId
+        val stateBytes = if (leaving && llama != null) llama.stateSizeBytes() else 0L
+        val capture = if (SessionCache.keepParkedCopy(stateBytes, permissible)) llama?.captureState() else null
+        val switched = slots.switchTo(
+            sessionId,
+            capture,
+            permissible,
+            retainPrevious = llama == null && liteRt != null && allowParkLite,
+        )
+        val slotKind = when (switched) {
+            is SessionSlotMemory.Switch.Restore -> "restore"
+            SessionSlotMemory.Switch.Fresh -> "fresh"
+            SessionSlotMemory.Switch.Stay -> "stay"
+        }
+        Log.i(
+            tag,
+            "TEST_RT_04_6_SLOT $slotKind stateBytes=$stateBytes captured=${capture?.size ?: 0} permissible=$permissible",
+        )
+        when (switched) {
+            is SessionSlotMemory.Switch.Restore -> {
+                if (llama != null && switched.state.isNotEmpty() && !llama.restoreState(switched.state)) {
+                    Log.w(tag, "TEST_RT_04_6_MISS")
+                    llama.clearKv()
+                    slots.clearActiveTurns()
+                }
+            }
+            SessionSlotMemory.Switch.Fresh -> llama?.clearKv()
+            SessionSlotMemory.Switch.Stay -> Unit
+        }
+    }
+
+    private fun warmUserText(prompt: String, llama: LlamaEngine?, clearTurnsOnMiss: Boolean): String? {
+        val decision = slots.decide(prompt)
+        val user = (decision as? SlotDecision.WarmSuffix)?.userText ?: return null
+        if (llama != null && !llama.thoughtSpanKnown()) {
+            Log.i(tag, "TEST_RT_04_6_MISS")
+            if (clearTurnsOnMiss) {
+                llama.clearKv()
+                slots.clearActiveTurns()
+            }
+            return null
+        }
+        return user
+    }
+
+    private fun generateChecked(
+        liteRt: LiteRtLlmEngine?,
+        llama: LlamaEngine?,
+        engine: CompositeInferenceEngine,
+        prompt: String,
+        system: String?,
+        spec: WorkerLoadSpec,
+        listener: TokenListener,
+        warmUser: String?,
+        sessionKey: String?,
+        allowPark: Boolean,
+        keepTurns: Boolean,
+    ): Boolean {
+        var emitted = 0
+        val counting = TokenListener { token ->
+            emitted++
+            listener.onToken(token)
+        }
+        val ok = generate(liteRt, llama, engine, prompt, system, spec, null, counting, warmUser, sessionKey, false, allowPark)
+        if (ok || warmUser == null || llama == null || emitted > 0) return ok
+        Log.i(tag, "TEST_RT_04_6_MISS")
+        llama.clearKv()
+        if (!keepTurns) slots.clearActiveTurns()
+        return generate(liteRt, llama, engine, prompt, system, spec, null, listener, null, sessionKey, false, allowPark)
+    }
+
     private fun generate(
         liteRt: LiteRtLlmEngine?,
         llama: LlamaEngine?,
@@ -326,13 +566,26 @@ internal class WorkerTextTurn(
         spec: WorkerLoadSpec,
         frame: FrameMemoryHelper.MappedFrame?,
         listener: TokenListener,
+        warmUser: String?,
+        sessionKey: String?,
+        silent: Boolean,
+        allowPark: Boolean,
     ): Boolean = if (liteRt != null && frame != null) {
         liteRt.streamWithImage(prompt, frame.pixels, frame.width, frame.height, listener, system)
     } else if (liteRt != null) {
-        liteRt.streamText(prompt, system, listener)
+        liteRt.streamText(
+            prompt,
+            system,
+            listener,
+            sessionKey = sessionKey,
+            warmUserText = warmUser,
+            silent = silent,
+            allowPark = allowPark,
+        )
     } else if (llama != null) {
+        val warm = warmUser != null && frame == null
         llama.generate(
-            prompt = EnginePrompt.join(prompt, system),
+            prompt = if (warm) SessionCache.suffixText(warmUser!!) else EnginePrompt.join(prompt, system),
             maxTokens = spec.maxTokens,
             temperature = spec.temperature,
             topK = spec.topK,
@@ -340,8 +593,9 @@ internal class WorkerTextTurn(
             frame = frame?.pixels,
             frameWidth = frame?.width ?: 0,
             frameHeight = frame?.height ?: 0,
-            applyChatTemplate = spec.applyChatTemplate,
+            applyChatTemplate = if (warm) false else spec.applyChatTemplate,
             maxThoughtTokens = spec.maxThoughtTokens,
+            warmSuffix = warm,
             listener = listener,
         )
     } else {
@@ -352,6 +606,16 @@ internal class WorkerTextTurn(
             listener.onToken(token)
         }
         any
+    }
+
+    /** Total RAM minus headroom, or free RAM minus headroom when Android reports low memory. */
+    private fun permissibleBytes(): Long {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 0L
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        val headroom = ModalityResidencyPolicy.targetHeadroom(info.totalMem)
+        val base = if (info.lowMemory) info.availMem else info.totalMem
+        return (base - headroom).coerceAtLeast(0L)
     }
 
     private fun emit(

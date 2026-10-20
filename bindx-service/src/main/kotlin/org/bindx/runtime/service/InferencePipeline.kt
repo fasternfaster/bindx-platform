@@ -237,7 +237,7 @@ class InferencePipeline(
                 if (!completedNormally) {
                     // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
                     Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
-                    try {
+                    if (!request.silent) try {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                             val cachedAttachment = request.frameMemory?.let {
                                 org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
@@ -307,6 +307,7 @@ class InferencePipeline(
         completionTokens: Int,
         timestampMs: Long,
     ) {
+        if (request.silent) return
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
             packageName = appInfo.packageName,

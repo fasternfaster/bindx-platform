@@ -86,9 +86,9 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 
 #### ENG-01.3.6 Model Thinking & Reasoning Token Budget
 ###### req-eng-01-3-6
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-01-3-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-3-6) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-002`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Universal thinking toggle and max thought token budget across GGUF and LiteRT-LM. Tuned in Model Tuning Sheet; clamped to max response tokens with 512-token response overflow guarantee.
+**Notes:** Universal thinking toggle and max thought token budget across GGUF and LiteRT-LM. Tuned in Model Tuning Sheet; clamped to max response tokens with 512-token response overflow guarantee. Verified on device.
 **Summary:** Universal Thinking Controls & Max Thought Token Budget
 *   **Model Thinking & Reasoning Token Budget ([`ENG-01.3.6`](#req-eng-01-3-6)):** Controls thinking / chain-of-thought generation across reasoning models (Bonsai 2, Qwen 3.5, DeepSeek-R1, LiteRT-LM) without reloading native engines:
     *   *Model Tuning Sheet Slider:* Exposed in Hub Manager dashboard's model tuning sheet (`ModelTuningSheet.kt` / `ModelTuningPrefs.kt`). Slider bounds are `0` (disabled) up to the model's configured `max_response_tokens` (step 64), plus an `Unlimited` (`-1`) preset.

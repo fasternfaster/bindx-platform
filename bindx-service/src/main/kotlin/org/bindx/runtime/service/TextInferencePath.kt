@@ -15,8 +15,10 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.AuditReplayRow
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.ModelFormat
+import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.engine.WorkerTurnListener
@@ -44,6 +46,7 @@ internal class TextInferencePath(
     private val tuningPrefs: (() -> SharedPreferences)? = null,
     private val insertAudit: (suspend (InferenceAuditLog) -> Unit)? = null,
     private val recordAppTokens: (suspend (String, String, Long) -> Unit)? = null,
+    private val replayRows: (suspend (String) -> List<AuditReplayRow>)? = null,
 ) {
     private val tag = "InferencePipeline"
 
@@ -245,17 +248,18 @@ internal class TextInferencePath(
             swapTo = swapTo,
             maxThoughtTokens = maxThoughtTokens,
         )
-        val auditPrompt = request.prompt
+        // Room stores the client turn. The worker receives the replayed transcript.
+        val workerPrompt = promptForWorker(request)
         val auditSystem = request.systemPrompt
-        val promptLarge = TextPipeHelper.shouldUsePipe(auditPrompt)
+        val promptLarge = TextPipeHelper.shouldUsePipe(workerPrompt)
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)
-        if (promptLarge && auditPrompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
+        if (promptLarge && workerPrompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
             failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, "Prompt is too large for the worker pipe.")
             closeQuietly(request.frameMemory)
             return
         }
         val workerRequest = request.copy(
-            prompt = if (promptLarge) "" else auditPrompt,
+            prompt = if (promptLarge) "" else workerPrompt,
             systemPrompt = if (systemLarge) null else auditSystem,
             promptPipe = null,
         )
@@ -311,7 +315,7 @@ internal class TextInferencePath(
                 }
                 closeQuietly(largeRead)
                 largeRead = if (promptLarge || systemLarge) {
-                    val promptBytes = if (promptLarge) auditPrompt.toByteArray(Charsets.UTF_8) else ByteArray(0)
+                    val promptBytes = if (promptLarge) workerPrompt.toByteArray(Charsets.UTF_8) else ByteArray(0)
                     val systemBytes = if (systemLarge) auditSystem?.toByteArray(Charsets.UTF_8) else null
                     LargePromptFrame.openReadEnd(promptBytes, systemBytes)
                 } else {
@@ -352,10 +356,10 @@ internal class TextInferencePath(
                     writeAudit(
                         request = request,
                         appInfo = appInfo,
-                        prompt = auditPrompt,
+                        prompt = request.prompt,
                         system = auditSystem,
                         response = "[ERROR] $message",
-                        promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
+                        promptTokens = (workerPrompt.length / 4).coerceAtLeast(1),
                         completionTokens = 0,
                         route = route,
                         durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
@@ -376,10 +380,10 @@ internal class TextInferencePath(
                     writeAudit(
                         request = request,
                         appInfo = appInfo,
-                        prompt = auditPrompt,
+                        prompt = request.prompt,
                         system = auditSystem,
                         response = "[ABORTED: user cancelled]\n\n[ABORTED: user cancelled before the worker finished]",
-                        promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
+                        promptTokens = (workerPrompt.length / 4).coerceAtLeast(1),
                         completionTokens = 0,
                         route = "$route [ABORTED: user stop]",
                         durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
@@ -449,10 +453,10 @@ internal class TextInferencePath(
                 writeAudit(
                     request = request,
                     appInfo = appInfo,
-                    prompt = auditPrompt,
+                    prompt = request.prompt,
                     system = auditSystem,
                     response = "[ERROR] ${outcome.message}",
-                    promptTokens = (auditPrompt.length / 4).coerceAtLeast(1),
+                    promptTokens = (workerPrompt.length / 4).coerceAtLeast(1),
                     completionTokens = 0,
                     route = route,
                     durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
@@ -480,7 +484,7 @@ internal class TextInferencePath(
                 writeAudit(
                     request = request,
                     appInfo = appInfo,
-                    prompt = auditPrompt,
+                    prompt = request.prompt,
                     system = auditSystem,
                     response = InferenceAckSupport.formatAuditResponseText(response),
                     promptTokens = outcome.promptTokens,
@@ -542,6 +546,29 @@ internal class TextInferencePath(
         }
     }
 
+    private suspend fun promptForWorker(request: InferenceRequest): String {
+        val sessionId = request.sessionId.orEmpty()
+        val replay = request.modality.equals("TEXT_LLM", ignoreCase = true) &&
+            request.frameMemory == null &&
+            !SessionCache.isOneShot(sessionId)
+        if (!replay) return request.prompt
+        val rows = replayRows?.invoke(sessionId) ?: loadReplayRows(sessionId)
+        val built = SessionCache.promptForWorker(request.prompt, rows)
+        if (built != request.prompt) Log.i(tag, "TEST_RT_04_6_REPLAY chars=${built.length}")
+        return built
+    }
+
+    private suspend fun loadReplayRows(sessionId: String): List<AuditReplayRow> {
+        return try {
+            app.database.inferenceAuditDao().textTurnsForSession(sessionId).map { row ->
+                AuditReplayRow(promptText = row.promptText, responseText = row.responseText)
+            }
+        } catch (e: Exception) {
+            Log.w(tag, "session replay skipped: ${e.message}")
+            emptyList()
+        }
+    }
+
     private suspend fun writeAudit(
         request: InferenceRequest,
         appInfo: AuthorizedApp,
@@ -555,6 +582,7 @@ internal class TextInferencePath(
         appliedParamsJson: String?,
         attachmentUri: String? = null,
     ) {
+        if (request.silent) return
         val finalPrompt = if (attachmentUri != null && !prompt.contains("![")) {
             if (prompt.isBlank()) "![Attached Image]($attachmentUri)" else "![Attached Image]($attachmentUri)\n\n$prompt"
         } else {

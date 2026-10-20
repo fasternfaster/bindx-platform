@@ -6,6 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include "llama.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
@@ -26,6 +27,9 @@ struct ModelInstance {
 
 static ModelInstance g_active;
 static std::mutex g_active_mutex;
+static bool g_thought_span_known = true;
+static llama_pos g_thought_lo = -1;
+static llama_pos g_thought_hi = -1;
 
 static void llama_log_callback_android(ggml_log_level level, const char* text, void* /* user_data */) {
     if (!text || text[0] == '\0') return;
@@ -617,6 +621,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jint frame_height,
     jboolean japply_chat_template,
     jint max_thought_tokens,
+    jboolean jwarm_suffix,
     jobject jlistener
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
@@ -658,9 +663,39 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     if (source.empty()) return JNI_TRUE;
 
-    // Apply chat template if client requested it.
+    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmap == nullptr;
+    const bool incoming_known = g_thought_span_known;
+    const llama_pos incoming_lo = g_thought_lo;
+    const llama_pos incoming_hi = g_thought_hi;
+    g_thought_span_known = false;
+    g_thought_lo = -1;
+    g_thought_hi = -1;
+
+    // Apply chat template if client requested it. A warm suffix skips it:
+    // the template already ran on the first turn, and turn N+1 is not a token prefix.
     std::string formatted_prompt;
-    bool should_apply = (japply_chat_template == JNI_TRUE);
+    bool should_apply = !warm && (japply_chat_template == JNI_TRUE);
+    if (warm) {
+        if (!incoming_known) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_MISS thought span unknown");
+            return JNI_FALSE;
+        }
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (incoming_lo >= 0 && incoming_hi > incoming_lo && mem) {
+            if (!llama_memory_seq_rm(mem, 0, incoming_lo, incoming_hi)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS seq_rm failed");
+                return JNI_FALSE;
+            }
+            llama_pos span = incoming_hi - incoming_lo;
+            if (!llama_memory_can_shift(mem)) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_RT_04_6_MISS cannot shift");
+                return JNI_FALSE;
+            }
+            llama_memory_seq_add(mem, 0, incoming_hi, -1, -span);
+        }
+        formatted_prompt = source;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());
+    }
     if (should_apply) {
         const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
         if (chat_tmpl == nullptr) {
@@ -698,13 +733,13 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_chat_apply_template failed with code %d", applied);
             return JNI_FALSE;
         }
-    } else {
+    } else if (!warm) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "Client requested applyChatTemplate=false; using raw prompt");
         // Client explicitly wants raw prompt (code completion, pre-formatted prompt, etc.)
         formatted_prompt = source;
     }
 
-    if (max_thought_tokens == 0) {
+    if (!warm && max_thought_tokens == 0) {
         formatted_prompt.append("<think>\n</think>\n");
         __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: prefilled <think>\\n</think>\\n to bypass reasoning");
     }
@@ -727,13 +762,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     __android_log_print(ANDROID_LOG_INFO, TAG, "Tokenizing prompt (length: %zu)", formatted_prompt.length());
 
     std::vector<llama_token> prompt_tokens(formatted_prompt.length() + 64);
+    const bool add_special = !warm;
     n_tokens = llama_tokenize(
         g_active.vocab,
         formatted_prompt.c_str(),
         formatted_prompt.length(),
         prompt_tokens.data(),
         prompt_tokens.size(),
-        true,
+        add_special,
         true
     );
 
@@ -745,7 +781,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             formatted_prompt.length(),
             prompt_tokens.data(),
             prompt_tokens.size(),
-            true,
+            add_special,
             true
         );
     }
@@ -759,10 +795,13 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt tokenized into %d tokens. First tokens: [%s]", n_tokens, token_ids_str.c_str());
     __android_log_print(ANDROID_LOG_INFO, TAG, "Formatted prompt prefix (first 120 chars): '%s'", formatted_prompt.substr(0, 120).c_str());
 
-    // Clear KV memory before evaluating new prompt
-    llama_memory_t mem = llama_get_memory(g_active.ctx);
-    if (mem) {
-        llama_memory_clear(mem, true);
+    // Clear KV memory before evaluating a new prompt. A warm suffix keeps the cache.
+    if (!warm) {
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) {
+            llama_memory_clear(mem, true);
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
     }
 
     // Process prompt in batches
@@ -804,6 +843,23 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     int n_cur = n_tokens;
     int max_steps = max_tokens > 0 ? max_tokens : 128;
+    bool saw_think_open = false;
+    bool saw_think_close = false;
+    llama_pos think_lo = -1;
+    llama_pos think_hi = -1;
+    auto note_think = [&](const std::string& piece) {
+        llama_memory_t thought_mem = llama_get_memory(g_active.ctx);
+        if (!thought_mem) return;
+        llama_pos pos = llama_memory_seq_pos_max(thought_mem, 0);
+        if (piece.find("<think>") != std::string::npos || piece.find("<think\n") != std::string::npos) {
+            saw_think_open = true;
+            if (think_lo < 0) think_lo = pos;
+        }
+        if (piece.find("</think>") != std::string::npos) {
+            saw_think_close = true;
+            think_hi = pos + 1;
+        }
+    };
 
     auto t_gen_start = std::chrono::steady_clock::now();
 
@@ -889,6 +945,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
             break;
         }
+        note_think(piece_str);
 
         // Budget enforcement: if thought tokens reached max_thought_tokens, forcefully close reasoning block
         if (in_thinking && max_thought_tokens > 0 && thought_tokens >= max_thought_tokens) {
@@ -943,6 +1000,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                         llama_sampler_accept(smpl, closure_tokens[c]);
                     }
                 }
+                note_think(closure_str);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG, "Forcefully injected </think>\\n closure into KV context; guaranteed 512 overflow response tokens (new max_steps=%d)", max_steps);
             if (!keep_going) break;
@@ -983,5 +1041,70 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Llama inference completed: %d tokens in %.1f ms (%.2f tok/s)",
                         gen_tokens, gen_ms, gen_tps);
+    const bool prompt_think = formatted_prompt.find("<think>") != std::string::npos;
+    if (prompt_think || (saw_think_open && !saw_think_close)) {
+        g_thought_span_known = false;
+        g_thought_lo = -1;
+        g_thought_hi = -1;
+    } else if (saw_think_open && saw_think_close && think_hi > think_lo) {
+        g_thought_span_known = true;
+        g_thought_lo = think_lo;
+        g_thought_hi = think_hi;
+    } else {
+        g_thought_span_known = true;
+        g_thought_lo = -1;
+        g_thought_hi = -1;
+    }
     return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_clearKvNative(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.ctx) return;
+    llama_memory_t mem = llama_get_memory(g_active.ctx);
+    if (mem) llama_memory_clear(mem, true);
+    g_thought_span_known = true;
+    g_thought_lo = -1;
+    g_thought_hi = -1;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_thoughtSpanKnownNative(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    return g_thought_span_known ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_stateSizeNative(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.ctx) return 0;
+    return (jlong)llama_state_get_size(g_active.ctx);
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_captureStateNative(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.ctx) return nullptr;
+    size_t n = llama_state_get_size(g_active.ctx);
+    if (n == 0 || n > static_cast<size_t>(std::numeric_limits<jsize>::max())) return nullptr;
+    jbyteArray arr = env->NewByteArray(static_cast<jsize>(n));
+    if (arr == nullptr) return nullptr;
+    std::vector<uint8_t> buf(n);
+    size_t copied = llama_state_get_data(g_active.ctx, buf.data(), n);
+    if (copied == 0) return nullptr;
+    env->SetByteArrayRegion(arr, 0, static_cast<jsize>(copied), reinterpret_cast<const jbyte*>(buf.data()));
+    return arr;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_restoreStateNative(JNIEnv* env, jobject, jbyteArray bytes) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.ctx || bytes == nullptr) return JNI_FALSE;
+    jsize n = env->GetArrayLength(bytes);
+    if (n <= 0) return JNI_FALSE;
+    std::vector<uint8_t> buf(static_cast<size_t>(n));
+    env->GetByteArrayRegion(bytes, 0, n, reinterpret_cast<jbyte*>(buf.data()));
+    size_t read = llama_state_set_data(g_active.ctx, buf.data(), static_cast<size_t>(n));
+    return read > 0 ? JNI_TRUE : JNI_FALSE;
 }
