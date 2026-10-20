@@ -240,11 +240,20 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-002`** | Context Anchor & Typography | Context compression at 70% threshold; inline math and markdown typography. | See [Detailed Specification](#tc-spk-002-context-anchor--typography-verification) below. |
 | **`TC-SPK-003`** | Inspector Audit | Typed audio replay (`audioUri`); image settings disclosure; stats; raw view toggle. | See [Detailed Specification](#tc-spk-003-inspector-audit-collapsible-ui--image-disclosure) below. |
 | **`TC-SPK-004`** | AEC Barge-In & Speech Synthesis | Hardware AEC echo cancellation, TTS acronyms, multilingual fallback, active cancel. | See [Detailed Specification](#tc-spk-004-voice-hardware-aec-barge-in--piper-tts-synthesis) below. |
-| **`TC-SPK-005`** | Session Lineage | Multi-turn parent/branch tracking across AIDL. | Assert parent session ID and branch ID propagate to Room audit records. |
+| **`TC-SPK-005`** | Session Lineage | Multi-turn parent/branch tracking across AIDL. | See [Detailed Specification](#tc-spk-005-session-lineage) below. |
 | **`TC-SPK-006`** | Client-Side VAD | Silence suppression before Binder transmission. | Silero VAD drops silence frames; reduces IPC bandwidth > 60%. |
 | **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`IMG-02.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
 | **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set retention window to 7 days; advance clock; verify expired WAVs deleted. |
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
+
+#### TC-SPK-005: Session Lineage
+* **Target Requirements:** `SPOKE-05`, `SPOKE-05.1`
+* **Device check (2026-10-20):** emulator-5554, AVD medium_phone, Spoke `org.bindx.chat`, `qwen2.5-0.5b-instruct-q4_k_m` on CPU.
+  * Trunk audit row: namespaced `sessionId`, null `parentSessionId`, null `branchId`.
+  * Branched turn: new namespaced `sessionId`, `parentSessionId` equal to `10218:org.bindx.chat:` plus the chat-file id, and the same `branchId` on the next turn.
+  * `branchId` with a blank parent: `ERROR_FORBIDDEN` (403), message `branchId requires parentSessionId`, no audit row.
+* **JVM:** `CanonicalSessionIdTest`, `SessionNamespacingAuditTest`, `AudioStreamHandlerHandoffTest`, `ConversationTreeBranchTest`.
+* The stored audit `sessionId` also carries the runtime uid. `InferencePipeline` and `TextInferencePath.writeAudit` call `Binder.getCallingUid()` off the binder thread, so the row's session id is `10217:org.bindx.chat:` plus the binder canonical id. `parentSessionId` stays the binder canonical id.
 
 #### TC-SPK-001: Branching Tree & Streaming Recomposition
 * **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-05.3`

@@ -205,9 +205,9 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ## SPOKE-05 Session Lineage
 ###### req-spoke-05
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** AIDL session lifecycle primitives and mid-session model switch history cards.
+**Notes:** AIDL session lifecycle primitives and mid-session model switch history cards. Emulator 2026-10-20 (`TC-SPK-005`).
 **Summary:** Session Lifecycle & Lineage
 *   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3)):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
 *   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
@@ -216,9 +216,9 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-05.1 Session Lineage & Model Switching
 ###### req-spoke-05-1
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing.
+**Notes:** Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing. Emulator 2026-10-20 (`TC-SPK-005`).
 **Summary:** Session Mint, Continue & Authoritative Namespacing
 
 ### SPOKE-05.2 Lifecycle Primitives & Authoritative Namespacing
