@@ -1,5 +1,6 @@
 package org.bindx.runtime.service
 
+import org.bindx.core.InferenceRequest
 import java.util.UUID
 
 /**
@@ -13,6 +14,8 @@ import java.util.UUID
  * and guaranteeing cryptographic & OS boundary isolation against cross-app session hijacking.
  */
 object CanonicalSessionId {
+    const val BRANCH_REQUIRES_PARENT = "branchId requires parentSessionId"
+
     fun canonicalize(callingUid: Int, packageName: String, clientSessionId: String?): String {
         val trimmed = clientSessionId?.trim()
         val prefix = "$callingUid:$packageName:"
@@ -22,6 +25,38 @@ object CanonicalSessionId {
         val clientPart = trimmed?.takeIf { it.isNotEmpty() } ?: "ephemeral-${UUID.randomUUID()}"
         return "$prefix$clientPart"
     }
+
+    /**
+     * A branch id with no parent is rejected before execution. Blank means unset.
+     * Returns null when the request may run.
+     */
+    fun branchRejectReason(request: InferenceRequest): String? {
+        val branch = request.branchId?.trim().orEmpty()
+        val parent = request.parentSessionId?.trim().orEmpty()
+        return if (branch.isNotEmpty() && parent.isEmpty()) BRANCH_REQUIRES_PARENT else null
+    }
+
+    /**
+     * Binder-thread copy. [callingUid] is the uid captured before the coroutine.
+     * [parentSessionId] is namespaced like [InferenceRequest.sessionId]. [branchId] is trimmed only.
+     */
+    fun apply(callingUid: Int, packageName: String, request: InferenceRequest): InferenceRequest {
+        val parent = request.parentSessionId?.trim()?.takeIf { it.isNotEmpty() }
+        val branch = storedBranch(request.branchId)
+        return request.copy(
+            sessionId = canonicalize(callingUid, packageName, request.sessionId),
+            parentSessionId = parent?.let { canonicalize(callingUid, packageName, it) },
+            branchId = branch,
+        )
+    }
+
+    /** Trimmed parent copied onto an audit row. Does not call [android.os.Binder.getCallingUid]. */
+    fun storedParent(parentSessionId: String?): String? =
+        parentSessionId?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Trimmed branch copied onto an audit row. Not a session key. */
+    fun storedBranch(branchId: String?): String? =
+        branchId?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * Extracts the client-facing session identifier for display in UI cards,

@@ -274,6 +274,11 @@ class BindXService : Service() {
         callback: IInferenceCallback,
         tokenPipe: ParcelFileDescriptor,
     ) {
+        val branchReason = CanonicalSessionId.branchRejectReason(request)
+        if (branchReason != null) {
+            rejectForbidden(tokenPipe, callback, branchReason)
+            return
+        }
         // Resolve pipe after auth check preparation, with timeout and hard failure
         val effectiveRequest = if (request.promptPipe != null) {
             try {
@@ -366,12 +371,11 @@ class BindXService : Service() {
 
                     if (approvedApp != null && !approvedApp.isBlocked && !approvedApp.isExpired()) {
                         handed = true
-                        val canonicalSessionId = CanonicalSessionId.canonicalize(
+                        val canonicalRequest = CanonicalSessionId.apply(
                             callingUid = callingUid,
                             packageName = approvedApp.packageName,
-                            clientSessionId = effectiveRequest.sessionId,
+                            request = effectiveRequest,
                         )
-                        val canonicalRequest = effectiveRequest.copy(sessionId = canonicalSessionId)
                         inferencePipeline.executeApprovedInference(
                             appInfo = approvedApp,
                             request = canonicalRequest,
@@ -409,12 +413,11 @@ class BindXService : Service() {
 
                 is AppAuthenticator.AuthResult.Approved -> {
                     handed = true
-                    val canonicalSessionId = CanonicalSessionId.canonicalize(
+                    val canonicalRequest = CanonicalSessionId.apply(
                         callingUid = callingUid,
                         packageName = authResult.app.packageName,
-                        clientSessionId = effectiveRequest.sessionId,
+                        request = effectiveRequest,
                     )
-                    val canonicalRequest = effectiveRequest.copy(sessionId = canonicalSessionId)
                     inferencePipeline.executeApprovedInference(
                         appInfo = authResult.app,
                         request = canonicalRequest,
@@ -448,6 +451,10 @@ class BindXService : Service() {
         completionTokens: Int,
         timestampMs: Long,
     ) {
+        if (CanonicalSessionId.branchRejectReason(request) != null) {
+            Log.w(TAG, "recordSpokeAudit rejected: ${CanonicalSessionId.BRANCH_REQUIRES_PARENT}")
+            return
+        }
         val resolvedAuditRequest = if (request.promptPipe != null) {
             try {
                 withContext(Dispatchers.IO) {
@@ -466,12 +473,11 @@ class BindXService : Service() {
         val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = null)
         when (authResult) {
             is AppAuthenticator.AuthResult.Approved -> {
-                val canonicalSessionId = CanonicalSessionId.canonicalize(
+                val canonicalRequest = CanonicalSessionId.apply(
                     callingUid = callingUid,
                     packageName = authResult.app.packageName,
-                    clientSessionId = resolvedAuditRequest.sessionId,
+                    request = resolvedAuditRequest,
                 )
-                val canonicalRequest = resolvedAuditRequest.copy(sessionId = canonicalSessionId)
                 inferencePipeline.recordClientAudit(
                     appInfo = authResult.app,
                     request = canonicalRequest,
@@ -492,6 +498,20 @@ class BindXService : Service() {
                 Log.w(TAG, "recordSpokeAudit denied: ${authResult.reason}")
             }
         }
+    }
+
+    private fun rejectForbidden(
+        tokenPipe: ParcelFileDescriptor,
+        callback: IInferenceCallback,
+        message: String,
+    ) {
+        try {
+            val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+            writer.writeError(BindXError.ERROR_FORBIDDEN, message)
+            writer.close()
+        } catch (_: Exception) {}
+        TokenPipeHelper.closePipe(tokenPipe)
+        callback.onError(BindXError.ERROR_FORBIDDEN, message)
     }
 
     private var wakeLock: android.os.PowerManager.WakeLock? = null

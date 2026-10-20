@@ -71,6 +71,8 @@ class AudioStreamHandler(
         val retainVoice: Boolean = false,
         @Volatile var ready: Boolean = false,
         @Volatile var readySignaled: Boolean = false,
+        var parentSessionId: String? = null,
+        var branchId: String? = null,
     )
 
     fun handleStartAudioStream(
@@ -78,6 +80,14 @@ class AudioStreamHandler(
         request: InferenceRequest,
         callback: IAudioStreamCallback,
     ): SharedMemory {
+        val branchReason = CanonicalSessionId.branchRejectReason(request)
+        if (branchReason != null) {
+            try {
+                callback.onError(BindXError.ERROR_FORBIDDEN, branchReason)
+            } catch (_: Exception) {
+            }
+            return AudioRingMemoryHelper.createRegion()
+        }
         val deathRecipient = IBinder.DeathRecipient {
             Log.w(TAG, "Audio stream caller died for requestId: ${request.requestId}")
             cancelAudioStream(request.requestId)
@@ -139,7 +149,10 @@ class AudioStreamHandler(
                 }
                 session.appInfo = appInfo
                 val pkg = appInfo.packageName
-                session.sessionId = CanonicalSessionId.canonicalize(callingUid, pkg, session.sessionId)
+                val applied = CanonicalSessionId.apply(callingUid, pkg, request)
+                session.sessionId = applied.sessionId.orEmpty()
+                session.parentSessionId = applied.parentSessionId
+                session.branchId = applied.branchId
                 if (!app.lifecycleManager.checkModalityAllowed(Modality.STT)) {
                     callback.onError(
                         BindXError.ERROR_MODALITY_DISABLED,
@@ -413,6 +426,8 @@ class AudioStreamHandler(
             durationMs = durationMs,
             audioUri = auditInput.audio?.uri,
             audioBytes = auditInput.audio?.bytes,
+            parentSessionId = session.parentSessionId,
+            branchId = session.branchId,
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

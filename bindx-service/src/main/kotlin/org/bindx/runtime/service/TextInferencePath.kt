@@ -580,6 +580,8 @@ internal class TextInferencePath(
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
             attachmentUri = attachmentUri,
+            parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+            branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

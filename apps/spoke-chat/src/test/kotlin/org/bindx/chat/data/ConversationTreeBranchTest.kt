@@ -1,7 +1,9 @@
 package org.bindx.chat.data
 
+import org.bindx.core.InferenceRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -177,4 +179,54 @@ class ConversationTreeBranchTest {
         assertEquals(2, thread[1].branchIndex)
         assertEquals(2, thread[1].branchTotal)
     }
+
+    @Test
+    fun `trunk request omits lineage and a branch request repeats parent and branch`() {
+        val tree = ConversationTree(sessionId = "chat-file")
+        val trunk = lineageRequest(tree)
+        assertEquals("chat-file", trunk.sessionId)
+        assertNull(trunk.parentSessionId)
+        assertNull(trunk.branchId)
+
+        val user = tree.addRootMessage(sender = "USER", text = "hello")
+        tree.recordBranch(user.id)
+        assertEquals("chat-file", tree.sessionId)
+        assertEquals("chat-file", tree.parentSessionId)
+        assertEquals(user.id, tree.branchId)
+        assertNotEquals("chat-file", tree.auditSessionId)
+
+        val branched = lineageRequest(tree)
+        val laterTurn = lineageRequest(tree)
+        assertEquals(tree.auditSessionId, branched.sessionId)
+        assertEquals("chat-file", branched.parentSessionId)
+        assertEquals(user.id, branched.branchId)
+        assertEquals(branched.sessionId, laterTurn.sessionId)
+        assertEquals(branched.parentSessionId, laterTurn.parentSessionId)
+        assertEquals(branched.branchId, laterTurn.branchId)
+
+        val restored = ConversationTree.fromJson(tree.toJson())
+        assertEquals(tree.auditSessionId, restored!!.auditSessionId)
+        assertEquals(tree.parentSessionId, restored.parentSessionId)
+        assertEquals(tree.branchId, restored.branchId)
+
+        val other = ConversationTree.fromJson(ConversationTree(sessionId = "other-chat").toJson())
+        assertEquals("other-chat", other!!.sessionId)
+        assertEquals("other-chat", other.auditSessionId)
+        assertNull(other.parentSessionId)
+        assertNull(other.branchId)
+
+        val legacy = """{"sessionId":"legacy","title":"Conversation","createdAt":1,"activeRootIndex":0,"rootIds":[],"nodes":[]}"""
+        val loaded = ConversationTree.fromJson(legacy)
+        assertEquals("legacy", loaded!!.auditSessionId)
+        assertNull(loaded.parentSessionId)
+        assertNull(loaded.branchId)
+    }
+
+    private fun lineageRequest(tree: ConversationTree) = InferenceRequest(
+        requestId = "turn",
+        prompt = "hello",
+        sessionId = tree.auditSessionId,
+        parentSessionId = tree.parentSessionId,
+        branchId = tree.branchId,
+    )
 }

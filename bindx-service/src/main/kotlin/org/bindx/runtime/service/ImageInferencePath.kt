@@ -384,6 +384,8 @@ internal class ImageInferencePath(
             routeUsed = route,
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
+            parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+            branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

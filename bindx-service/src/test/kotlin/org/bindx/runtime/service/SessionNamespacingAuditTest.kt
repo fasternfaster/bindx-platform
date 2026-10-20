@@ -20,6 +20,7 @@ import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.ui.inspector.groupAuditLogs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -150,5 +151,68 @@ class SessionNamespacingAuditTest {
         assertEquals(1, chatRollup.sessions.size)
         assertEquals(1, notesRollup.sessions.size)
         assertNotEquals(chatRollup.sessions[0].sessionId, notesRollup.sessions[0].sessionId)
+    }
+
+    @Test
+    fun `text path stores an already canonical parent and branch and a trunk stores neither`() = runBlocking {
+        val audits = mutableListOf<InferenceAuditLog>()
+        val worker = mockk<IInferenceWorker>(relaxed = true)
+        every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+            val cb = invocation.args[3] as IInferenceWorkerCallback
+            cb.onExecutionFinished(1, 5, 20L, """{"responseText":"ok","completionTokens":1}""")
+        }
+        val path = createTextPath(audits, worker)
+        val appChat = AuthorizedApp(
+            packageName = "org.bindx.chat",
+            certHash = "cert1",
+            appName = "Spoke Chat",
+            allowedModalities = "TEXT_LLM",
+        )
+        val appNotes = AuthorizedApp(
+            packageName = "org.bindx.notes",
+            certHash = "cert2",
+            appName = "Smart Notes",
+            allowedModalities = "TEXT_LLM",
+        )
+        path.execute(
+            request = InferenceRequest(requestId = "trunk", prompt = "hello", modality = "TEXT_LLM", sessionId = "chat-file"),
+            selectedModel = dummyModel(),
+            appInfo = appChat,
+            callback = PipedCallback(mockk(relaxed = true), null),
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        val appA = CanonicalSessionId.canonicalize(10142, "org.bindx.chat", "chat-file")
+        val applied = CanonicalSessionId.apply(
+            callingUid = 10199,
+            packageName = "org.bindx.notes",
+            request = InferenceRequest(
+                requestId = "branched",
+                prompt = "fork",
+                modality = "TEXT_LLM",
+                sessionId = "branch-turn",
+                parentSessionId = appA,
+                branchId = " node-9 ",
+            ),
+        )
+        path.execute(
+            request = applied,
+            selectedModel = dummyModel(),
+            appInfo = appNotes,
+            callback = PipedCallback(mockk(relaxed = true), null),
+            startTime = 2L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+
+        val trunk = audits.first { it.requestId == "trunk" }
+        assertNull(trunk.parentSessionId)
+        assertNull(trunk.branchId)
+        assertTrue(trunk.sessionId.contains("org.bindx.chat:chat-file"))
+
+        val branched = audits.first { it.requestId == "branched" }
+        assertEquals(applied.parentSessionId, branched.parentSessionId)
+        assertEquals("node-9", branched.branchId)
+        assertNotEquals(appA, branched.parentSessionId)
+        assertTrue(branched.sessionId.contains("org.bindx.notes:"))
     }
 }

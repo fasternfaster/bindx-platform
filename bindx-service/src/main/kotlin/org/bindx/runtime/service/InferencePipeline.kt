@@ -262,6 +262,8 @@ class InferencePipeline(
                                     routeUsed = "ABORTED [user stop]",
                                     durationMs = System.currentTimeMillis() - startTime,
                                     attachmentUri = cachedAttachment,
+                                    parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+                                    branchId = CanonicalSessionId.storedBranch(request.branchId),
                                 ),
                             )
                         }
@@ -346,6 +348,8 @@ class InferencePipeline(
                 attachmentUri = cachedAttachment,
                 audioUri = sttInput?.audio?.uri,
                 audioBytes = sttInput?.audio?.bytes,
+                parentSessionId = CanonicalSessionId.storedParent(canonicalRequest.parentSessionId),
+                branchId = CanonicalSessionId.storedBranch(canonicalRequest.branchId),
             ),
         )
         Log.i(TAG, "recordClientAudit ${appInfo.packageName} $modality session=$canonicalSessionId dur=${durationMs}ms")

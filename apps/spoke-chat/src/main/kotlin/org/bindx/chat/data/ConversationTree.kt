@@ -14,6 +14,13 @@ class ConversationTree(
     var title: String = "New Chat",
     val createdAt: Long = System.currentTimeMillis(),
 ) {
+    /** Inference session id. Equals [sessionId] on a trunk and a new UUID after [recordBranch]. */
+    var auditSessionId: String = sessionId
+    /** Chat-file id this path forked from. Null on a trunk. */
+    var parentSessionId: String? = null
+    /** User node id created by [recordBranch]. Null on a trunk. */
+    var branchId: String? = null
+
     val nodes = mutableMapOf<String, MessageNode>()
     val rootIds = mutableListOf<String>()
     var activeRootIndex = 0
@@ -96,6 +103,16 @@ class ConversationTree(
         parent.childrenIds.add(newBranch.id)
         parent.activeChildIndex = parent.childrenIds.lastIndex
         return newBranch
+    }
+
+    /**
+     * Point later inference turns at a new audit session forked from this chat file.
+     * [sessionId] stays the chat-file id. Repeat calls mint a new audit session id.
+     */
+    fun recordBranch(branchNodeId: String) {
+        parentSessionId = sessionId
+        branchId = branchNodeId
+        auditSessionId = UUID.randomUUID().toString()
     }
 
     fun selectBranch(
@@ -311,6 +328,9 @@ class ConversationTree(
         val obj =
             org.json.JSONObject().apply {
                 put("sessionId", sessionId)
+                put("auditSessionId", auditSessionId)
+                put("parentSessionId", parentSessionId ?: "")
+                put("branchId", branchId ?: "")
                 put("title", title)
                 put("createdAt", createdAt)
                 put("activeRootIndex", activeRootIndex)
@@ -338,6 +358,10 @@ class ConversationTree(
                     createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                 )
             tree.activeRootIndex = obj.optInt("activeRootIndex", 0)
+            val storedAudit = obj.optString("auditSessionId", "")
+            tree.auditSessionId = storedAudit.takeIf { it.isNotEmpty() } ?: tree.sessionId
+            tree.parentSessionId = obj.optString("parentSessionId", "").takeIf { it.isNotEmpty() }
+            tree.branchId = obj.optString("branchId", "").takeIf { it.isNotEmpty() }
 
             val rootArr = obj.optJSONArray("rootIds")
             if (rootArr != null) {

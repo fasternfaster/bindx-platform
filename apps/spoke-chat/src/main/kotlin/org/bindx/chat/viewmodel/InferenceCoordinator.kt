@@ -166,7 +166,9 @@ class InferenceCoordinator(private val context: Context) {
                             client = client,
                             model = describer,
                             rgba = frame,
-                            sessionId = conversationTree.sessionId,
+                            sessionId = conversationTree.auditSessionId,
+                            parentSessionId = conversationTree.parentSessionId,
+                            branchId = conversationTree.branchId,
                             onActiveInferenceModality = onActiveInferenceModality,
                             onHubParkingStatus = onHubParkingStatus,
                         )
@@ -316,7 +318,9 @@ class InferenceCoordinator(private val context: Context) {
 
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString().also { imageTurnRequestId = it },
-                        sessionId = conversationTree.sessionId,
+                        sessionId = conversationTree.auditSessionId,
+                        parentSessionId = conversationTree.parentSessionId,
+                        branchId = conversationTree.branchId,
                         prompt = cleanedPrompt,
                         systemPrompt = if (isImageGen) null else turnSystemPrompt.takeIf { it.isNotBlank() },
                         modality = effectiveModality,
@@ -845,6 +849,8 @@ class InferenceCoordinator(private val context: Context) {
         model: ModelOption,
         rgba: RgbaImage,
         sessionId: String,
+        parentSessionId: String?,
+        branchId: String?,
         onActiveInferenceModality: ((String?) -> Unit)?,
         onHubParkingStatus: ((HubParkingStatus?) -> Unit)?,
     ): String {
@@ -852,6 +858,8 @@ class InferenceCoordinator(private val context: Context) {
         var request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = sessionId,
+            parentSessionId = parentSessionId,
+            branchId = branchId,
             prompt = "Describe this picture.",
             systemPrompt = ConversationEngine.DESCRIBE_ONE_PICTURE,
             modality = Modality.VISION,

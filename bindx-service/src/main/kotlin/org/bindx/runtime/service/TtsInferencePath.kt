@@ -318,6 +318,8 @@ internal class TtsInferencePath(
             durationMs = durationMs,
             audioUri = audio?.uri,
             audioBytes = audio?.bytes,
+            parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+            branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

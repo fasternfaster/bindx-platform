@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LocalModelEntity::class,
         InferenceAuditLog::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -38,12 +38,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE inference_audit_logs ADD COLUMN parentSessionId TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE inference_audit_logs ADD COLUMN branchId TEXT DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase = INSTANCE ?: synchronized(this) {
             val instance = Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "bindx.db",
-            ).addMigrations(MIGRATION_7_8, MIGRATION_8_9)
+            ).addMigrations(MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .fallbackToDestructiveMigration()
                 .build()
             INSTANCE = instance

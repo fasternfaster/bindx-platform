@@ -205,7 +205,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ## SPOKE-05 Session Lineage
 ###### req-spoke-05
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** AIDL session lifecycle primitives and mid-session model switch history cards.
 **Summary:** Session Lifecycle & Lineage
@@ -216,7 +216,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 
 ### SPOKE-05.1 Session Lineage & Model Switching
 ###### req-spoke-05-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing.
 **Summary:** Session Mint, Continue & Authoritative Namespacing
@@ -227,7 +227,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Collapses ancestral turns into context card when switching models mid-chat.
 **Summary:** Mid-Session Model Switch Ancestral Context Card
-*   **Lifecycle Primitives & Authoritative Namespacing ([`SPOKE-05.1`](#req-spoke-05-1)):** Exposes session mint and continue operations over AIDL, propagating parent and branch IDs to audit tables. To prevent cross-app collision or takeover, the daemon enforces authoritative session key namespacing: `CanonicalSessionId = "${callingUid}:${callingPackage}:${clientSessionId}"`. Turns submitted without a session ID are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`), deprecating un-namespaced omit-ID pooling into empty-string audit sinkholes.
+*   **Lifecycle Primitives & Authoritative Namespacing ([`SPOKE-05.1`](#req-spoke-05-1)):** Exposes session mint and continue operations over AIDL, propagating parent and branch IDs to audit tables. To prevent cross-app collision or takeover, the daemon enforces authoritative session key namespacing: `CanonicalSessionId = "${callingUid}:${callingPackage}:${clientSessionId}"`. Turns submitted without a session ID are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`), deprecating un-namespaced omit-ID pooling into empty-string audit sinkholes. `parentSessionId` and `branchId` ride on the inference request; the daemon canonicalizes `parentSessionId` the same way as `sessionId`, stores `branchId` as sent, and a `branchId` with no parent is `ERROR_FORBIDDEN` and writes no audit row.
 *   **Mid-Session Model Switch Context Card ([`SPOKE-05.2`](#req-spoke-05-2)):** Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
 #### Multimodal Voice HUD & Attachment Ingestion ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3))

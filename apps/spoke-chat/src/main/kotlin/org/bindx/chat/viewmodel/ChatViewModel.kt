@@ -740,6 +740,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             newText = newText,
             attachments = effectiveAttachments,
         )
+        sessionCoordinator.conversationTree.recordBranch(newBranchNode.id)
         val aiNode = sessionCoordinator.conversationTree.appendChild(newBranchNode.id, "AI", "")
         aiNode.isGenerating = true
         sessionCoordinator.refreshDisplayMessages()

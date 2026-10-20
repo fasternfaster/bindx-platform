@@ -1,7 +1,9 @@
 package org.bindx.runtime.service
 
+import org.bindx.core.InferenceRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -125,5 +127,72 @@ class CanonicalSessionIdTest {
             "legacy-session-id",
             CanonicalSessionId.extractDisplaySessionId("legacy-session-id"),
         )
+    }
+
+    @Test
+    fun `apply namespaces parent and stores branch trimmed`() {
+        val applied = CanonicalSessionId.apply(
+            callingUid = 10142,
+            packageName = "org.bindx.chat",
+            request = InferenceRequest(
+                requestId = "r",
+                prompt = "hi",
+                sessionId = "turn",
+                parentSessionId = " chat-file ",
+                branchId = " node-1 ",
+            ),
+        )
+        assertEquals("10142:org.bindx.chat:turn", applied.sessionId)
+        assertEquals("10142:org.bindx.chat:chat-file", applied.parentSessionId)
+        assertEquals("node-1", applied.branchId)
+    }
+
+    @Test
+    fun `apply keeps a parent that is already canonical for this caller`() {
+        val parent = "10142:org.bindx.chat:chat-file"
+        val applied = CanonicalSessionId.apply(
+            callingUid = 10142,
+            packageName = "org.bindx.chat",
+            request = InferenceRequest(
+                requestId = "r",
+                prompt = "hi",
+                sessionId = "turn",
+                parentSessionId = parent,
+                branchId = "node-1",
+            ),
+        )
+        assertEquals(parent, applied.parentSessionId)
+        assertEquals("node-1", applied.branchId)
+    }
+
+    @Test
+    fun `apply reprefixes a parent that belongs to another app`() {
+        val appA = CanonicalSessionId.canonicalize(10142, "org.bindx.chat", "chat-file")
+        val applied = CanonicalSessionId.apply(
+            callingUid = 10199,
+            packageName = "com.evil.app",
+            request = InferenceRequest(
+                requestId = "r",
+                prompt = "hi",
+                sessionId = "stolen",
+                parentSessionId = appA,
+                branchId = "node-1",
+            ),
+        )
+        assertNotEquals(appA, applied.parentSessionId)
+        assertEquals("10199:com.evil.app:$appA", applied.parentSessionId)
+    }
+
+    @Test
+    fun `branchId without a parent is rejected`() {
+        val missing = InferenceRequest(requestId = "r", prompt = "hi", branchId = "node-1")
+        assertEquals(
+            CanonicalSessionId.BRANCH_REQUIRES_PARENT,
+            CanonicalSessionId.branchRejectReason(missing),
+        )
+        val spaces = InferenceRequest(requestId = "r", prompt = "hi", branchId = "  ", parentSessionId = " ")
+        assertNull(CanonicalSessionId.branchRejectReason(spaces))
+        val trunk = InferenceRequest(requestId = "r", prompt = "hi")
+        assertNull(CanonicalSessionId.branchRejectReason(trunk))
     }
 }

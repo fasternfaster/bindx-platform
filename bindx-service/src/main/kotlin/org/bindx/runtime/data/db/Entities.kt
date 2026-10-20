@@ -93,4 +93,8 @@ data class InferenceAuditLog(
     val audioUri: String? = null,
     /** Size in bytes of the WAV behind [audioUri]. Null when [audioUri] is null. */
     val audioBytes: Long? = null,
+    /** Canonical id of the session this turn forked from. Null on a trunk. */
+    val parentSessionId: String? = null,
+    /** Client branch token, stored trimmed and not namespaced. Null on a trunk. */
+    val branchId: String? = null,
 )

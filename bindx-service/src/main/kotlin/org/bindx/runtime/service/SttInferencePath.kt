@@ -282,6 +282,8 @@ internal class SttInferencePath(
             durationMs = durationMs,
             audioUri = input.audio?.uri,
             audioBytes = input.audio?.bytes,
+            parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+            branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
         if (insertAudit != null) {
             insertAudit.invoke(row)

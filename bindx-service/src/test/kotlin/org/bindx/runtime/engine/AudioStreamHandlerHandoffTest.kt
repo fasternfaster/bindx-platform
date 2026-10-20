@@ -8,6 +8,7 @@ import io.mockk.slot
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.bindx.core.AudioRingMemoryHelper
+import org.bindx.core.BindXError
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
@@ -18,6 +19,7 @@ import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.service.AudioStreamHandler
+import org.bindx.runtime.service.CanonicalSessionId
 import org.bindx.runtime.service.ConsentNotificationManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -177,5 +179,31 @@ class AudioStreamHandlerHandoffTest {
         assertTrue(audioUri, audioUri.startsWith("file://") && wav.isFile)
         assertEquals(java.io.File(filesDir, "stt_audio").canonicalFile, wav.parentFile?.canonicalFile)
         assertEquals(320L + 44L, row.audioBytes)
+    }
+
+    @Test
+    fun branchWithoutParentWritesNoAuditRow() = runTest {
+        val audits = mutableListOf<InferenceAuditLog>()
+        val context = mockk<Context>(relaxed = true)
+        val handler = AudioStreamHandler(
+            context = context,
+            consentManager = mockk(relaxed = true),
+            insertAudit = { audits += it },
+            handlerScope = this,
+        )
+        val client = mockk<IAudioStreamCallback>(relaxed = true)
+        val request = InferenceRequest(
+            requestId = "bad-branch",
+            prompt = "",
+            modality = Modality.STT,
+            branchId = "node-1",
+        )
+        handler.handleStartAudioStream(callingUid = 7, request = request, callback = client)
+        io.mockk.verify {
+            client.onError(BindXError.ERROR_FORBIDDEN, CanonicalSessionId.BRANCH_REQUIRES_PARENT)
+        }
+        handler.handleEndAudioStream("bad-branch")
+        advanceUntilIdle()
+        assertEquals(0, audits.size)
     }
 }
