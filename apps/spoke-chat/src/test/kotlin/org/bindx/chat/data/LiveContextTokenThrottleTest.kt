@@ -49,18 +49,21 @@ class LiveContextTokenThrottleTest {
     }
 
     @Test
-    fun calculateActiveTokensIncludesStreamingPartialText() {
-        val tree = ConversationTree()
-        val user = tree.addRootMessage("USER", "Hello world!!") // 13 chars -> est 3
-        val ai = tree.appendChild(user.id, "AI", "")
-        ai.isGenerating = true
-        // No completionTokens yet: estimate from partial text length / 4
-        ai.text = "x".repeat(400) // -> 100 tokens
-        val live = tree.calculateActiveTokens()
-        assertTrue(live >= 100)
-        // After turn end, authoritative completionTokens snap can differ
-        ai.completionTokens = 120
-        ai.isGenerating = false
-        assertEquals(120 + (user.text.length / 4).coerceAtLeast(1), tree.calculateActiveTokens())
+    fun gaugeUsesRuntimeCountNotTextLengthOrPieceCount() {
+        val partial = "x".repeat(400)
+        assertEquals(17, VocabCounts.gauge(17))
+        assertEquals(0, VocabCounts.gauge(null))
+        assertEquals(
+            17,
+            VocabCounts.completionTokens(enginePublished = true, vocabulary = 17, pieces = partial.length),
+        )
+        assertEquals(
+            3,
+            VocabCounts.promptTokens(enginePublished = true, vocabulary = 3, textLength = partial.length),
+        )
+        assertEquals(partial.length, VocabCounts.completionTokens(enginePublished = false, vocabulary = 17, pieces = partial.length))
+        assertTrue(VocabCounts.enginePublished(sawContext = true, contextTokens = 0, prefillMs = 0L))
+        assertTrue(VocabCounts.enginePublished(sawContext = false, contextTokens = 0, prefillMs = 12L))
+        assertFalse(VocabCounts.enginePublished(sawContext = false, contextTokens = 0, prefillMs = 0L))
     }
 }

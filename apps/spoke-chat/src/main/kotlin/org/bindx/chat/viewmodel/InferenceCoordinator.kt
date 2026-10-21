@@ -20,6 +20,7 @@ import kotlinx.coroutines.withTimeout
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.data.VocabCounts
 import org.bindx.chat.frame.ImageFrameLoader
 import org.bindx.chat.frame.RgbaFrame
 import org.bindx.chat.frame.RgbaImage
@@ -30,6 +31,7 @@ import org.bindx.chat.ui.components.ImagePanelDetails
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.bubbleTimerMarks
+import org.bindx.chat.ui.components.freezeBubbleClock
 import org.bindx.chat.ui.components.shiftBubbleTimer
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.reduceHubParkingOnToken
@@ -84,6 +86,8 @@ class InferenceCoordinator(private val context: Context) {
         onActiveInferenceModality: ((String?) -> Unit)? = null,
         /** IPC-01.2 phase for the parking strip. Null falls back to the client derivation. */
         onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
+        /** Runtime session occupancy. The gauge draws this number. */
+        onContextTokens: ((Int) -> Unit)? = null,
     ) {
         val startTime = System.currentTimeMillis()
         val effectivePrompt = buildFullContextPrompt(conversationTree, aiNodeId, prompt, customSystemPrompt)
@@ -283,7 +287,10 @@ class InferenceCoordinator(private val context: Context) {
                     var inThinking = false
                     val thinkingBuffer = StringBuilder()
                     val textBuffer = StringBuilder()
+                    var pieces = 0
                     var tokenCount = 0
+                    var sawContext = false
+                    var contextBaseline = -1
                     var thinkingNotified = false
                     var gotComplete = false
                     var gotError = false
@@ -445,6 +452,18 @@ class InferenceCoordinator(private val context: Context) {
                                         onDisplayRefresh()
                                     }
 
+                                    is InferenceEvent.ContextTokens -> {
+                                        if (effectiveModality != Modality.TEXT_TO_IMAGE) {
+                                            sawContext = true
+                                            if (contextBaseline < 0) contextBaseline = event.contextTokens
+                                            val generated = (event.contextTokens - contextBaseline).coerceAtLeast(0)
+                                            tokenCount = generated
+                                            aiNode.bubbleTokensSent = generated
+                                            onContextTokens?.invoke(event.contextTokens)
+                                            onDisplayRefresh()
+                                        }
+                                    }
+
                                     is InferenceEvent.Token -> {
                                         val token = event.text
                                         markHubGenerating()
@@ -453,8 +472,11 @@ class InferenceCoordinator(private val context: Context) {
                                             System.currentTimeMillis(),
                                         )
                                         if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
-                                        tokenCount++
-                                        aiNode.bubbleTokensSent = tokenCount
+                                        pieces++
+                                        if (!sawContext) {
+                                            tokenCount = pieces
+                                            aiNode.bubbleTokensSent = pieces
+                                        }
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                                 // Image turns leave Lane 2 empty; ignore stray bytes.
                                                 Log.w("SpokeChat", "Unexpected Lane 2 bytes on TEXT_TO_IMAGE turn (${token.length} chars)")
@@ -555,24 +577,70 @@ class InferenceCoordinator(private val context: Context) {
                                             aiNode.text = textBuffer.toString()
                                             onVoiceTranscriptUpdated(aiNode.text)
                                         }
-                                        val wallMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1)
+                                        val nowMs = System.currentTimeMillis()
+                                        val wallMs = (nowMs - startTime).coerceAtLeast(1)
                                         val stats = event.stats
-                                        // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
-                                        val genMs = when {
-                                            stats != null && stats.durationMs > 0L -> stats.durationMs
-                                            event.durationMs > 0L -> event.durationMs
-                                            stats != null && stats.loadMs > 0L && wallMs > stats.loadMs -> wallMs - stats.loadMs
-                                            else -> wallMs
-                                        }.coerceAtLeast(1L)
-                                        val loadMs = (stats?.loadMs ?: 0L).coerceAtLeast(0L)
-                                        aiNode.loadDurationMs = loadMs
-                                        // Total latency shown to user includes load when present.
-                                        aiNode.latencyMs = if (loadMs > 0L) (loadMs + genMs) else wallMs
-                                        aiNode.completionTokens = if (tokenCount > 0) tokenCount else (stats?.completionTokens ?: event.completionTokens)
-                                        aiNode.promptTokens = (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 } ?: (prompt.length / 4).coerceAtLeast(1)
-                                        if (aiNode.completionTokens > 0) {
-                                            // tok/s = generation only (never divide by load+gen wall).
-                                            aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / genMs
+                                        val enginePublished = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                                            VocabCounts.enginePublished(
+                                                sawContext,
+                                                stats?.contextTokens ?: 0,
+                                                stats?.prefillMs ?: 0L,
+                                            )
+                                        if (enginePublished) {
+                                            tokenCount = VocabCounts.completionTokens(
+                                                enginePublished = true,
+                                                vocabulary = stats?.completionTokens ?: event.completionTokens,
+                                                pieces = pieces,
+                                            )
+                                            aiNode.bubbleTokensSent = tokenCount
+                                        }
+                                        // Keep the clocks the live line was already showing. Image turns
+                                        // keep the worker clocks; their card is one duration, not Load/Gen.
+                                        val frozeLiveClock = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                                            aiNode.freezeBubbleClock(nowMs, tokenCount)
+                                        var fallbackGenMs = 0L
+                                        if (!frozeLiveClock) {
+                                            // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
+                                            fallbackGenMs = when {
+                                                stats != null && stats.durationMs > 0L -> stats.durationMs
+                                                event.durationMs > 0L -> event.durationMs
+                                                stats != null && stats.loadMs > 0L && wallMs > stats.loadMs -> wallMs - stats.loadMs
+                                                else -> wallMs
+                                            }.coerceAtLeast(1L)
+                                            val loadMs = (stats?.loadMs ?: 0L).coerceAtLeast(0L)
+                                            aiNode.loadDurationMs = loadMs
+                                            // Total latency shown to user includes load when present.
+                                            aiNode.latencyMs = if (loadMs > 0L) (loadMs + fallbackGenMs) else wallMs
+                                        }
+                                        aiNode.completionTokens = if (enginePublished) {
+                                            tokenCount
+                                        } else if (pieces > 0) {
+                                            pieces
+                                        } else {
+                                            stats?.completionTokens ?: event.completionTokens
+                                        }
+                                        aiNode.promptTokens = if (enginePublished) {
+                                            VocabCounts.promptTokens(
+                                                enginePublished = true,
+                                                vocabulary = stats?.promptTokens ?: event.promptTokens,
+                                                textLength = prompt.length,
+                                            )
+                                        } else {
+                                            (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
+                                                ?: VocabCounts.promptTokens(false, 0, prompt.length)
+                                        }
+                                        aiNode.prefillMs = if (enginePublished) stats?.prefillMs ?: 0L else 0L
+                                        if (enginePublished) {
+                                            val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                                            if (parent != null && parent.sender == "USER") {
+                                                parent.promptTokens = aiNode.promptTokens
+                                                parent.prefillMs = aiNode.prefillMs
+                                            }
+                                            val finalContext = stats?.contextTokens ?: 0
+                                            if (finalContext > 0) onContextTokens?.invoke(finalContext)
+                                        }
+                                        if (!frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
+                                            aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / fallbackGenMs
                                         }
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {
                                             ConversationEngine.visionBubbleHeading(visionHeadingName)
@@ -761,6 +829,50 @@ class InferenceCoordinator(private val context: Context) {
                 sb.append(currentPrompt.trim())
             }
             return sb.toString()
+        }
+
+        /** Text from the last Context Memory Anchor, in the form the next prefill would read. */
+        fun contextSuffixForCount(conversationTree: ConversationTree, customSystemPrompt: String): String {
+            val thread = conversationTree.getActiveDisplayThread()
+            if (thread.isEmpty()) return ""
+            val anchorAt = thread.indexOfLast { it.node.route == "Context Memory Anchor" }
+            val nodes = if (anchorAt >= 0) thread.subList(anchorAt, thread.size) else thread
+            val sb = StringBuilder()
+            if (customSystemPrompt.isNotBlank()) {
+                sb.append("System: ").append(customSystemPrompt.trim()).append("\n\n")
+            }
+            for (item in nodes) {
+                val node = item.node
+                when {
+                    node.route == "Context Memory Anchor" ->
+                        sb.append(node.text.trim()).append("\n\n")
+                    node.sender == "USER" ->
+                        sb.append("User: ").append(sanitizeContextText(node.text).trim()).append("\n")
+                    node.sender == "AI" && node.text.isNotBlank() && !node.isGenerating ->
+                        sb.append(
+                            ConversationEngine.assistantTranscript(
+                                sanitizeContextText(node.text),
+                                node.thinkingText,
+                            ),
+                        )
+                }
+            }
+            return sb.toString().trim()
+        }
+
+        /** The user bubble shows the prefill of the active reply on this thread. */
+        fun syncUserPrefill(conversationTree: ConversationTree) {
+            val thread = conversationTree.getActiveDisplayThread()
+            for (index in thread.indices) {
+                val user = conversationTree.nodes[thread[index].node.id] ?: continue
+                if (user.sender != "USER") continue
+                val childId = thread.getOrNull(index + 1)?.node?.id ?: continue
+                val child = conversationTree.nodes[childId] ?: continue
+                if (child.sender != "AI") continue
+                if (child.prefillMs <= 0L && child.promptTokens <= 0) continue
+                user.promptTokens = child.promptTokens
+                user.prefillMs = child.prefillMs
+            }
         }
 
         private val openPat = Regex("""<\s*(?:think(?:ing)?|redacted_reasoning)\b[^>]*>?""", RegexOption.IGNORE_CASE)

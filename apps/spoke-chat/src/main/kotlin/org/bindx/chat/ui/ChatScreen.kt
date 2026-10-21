@@ -2,6 +2,7 @@ package org.bindx.chat.ui
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -111,7 +112,20 @@ fun ChatScreen(
                 )
             },
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) {
+                ChatBackdropLayer(
+                    backdrop = chatBackdrop(
+                        isGenerating = viewModel.isGenerating,
+                        voiceOverlay = viewModel.showVoiceOverlay,
+                        composerText = viewModel.composerText,
+                        animationsEnabled = viewModel.backgroundAnimations,
+                    ),
+                    modifier = Modifier.matchParentSize(),
+                )
                 Scaffold(
                     modifier = modifier,
                     topBar = {
@@ -208,7 +222,7 @@ fun ChatScreen(
                         )
                     },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    containerColor = Color(0xFF121212),
+                    containerColor = Color.Transparent,
                 ) { innerPadding ->
                     CompositionLocalProvider(LocalClipboardManager provides conversationalClipboard) {
                         val scrollState = rememberScrollState()
@@ -647,6 +661,8 @@ fun ChatScreen(
                     ChatSettingsSheet(
                         showMetrics = viewModel.showMetrics,
                         onShowMetricsChange = { viewModel.updateMetrics(it) },
+                        backgroundAnimations = viewModel.backgroundAnimations,
+                        onBackgroundAnimationsChange = { viewModel.updateBackgroundAnimations(it) },
                         autoCompress = viewModel.autoCompress,
                         onAutoCompressChange = { viewModel.updateAutoCompress(it) },
                         systemPrompt = viewModel.customSystemPrompt,

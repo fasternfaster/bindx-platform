@@ -59,11 +59,13 @@ data class MessageNode(
     val childrenIds: MutableList<String> = mutableListOf(),
     var activeChildIndex: Int = 0,
     var latencyMs: Long = 0L,
-    /** Model load duration when this turn incurred a load; 0 if resident/warm. */
+    /** In-bubble load clock: weights, shaders, or warmup until generation starts. 0 when that phase was not shown. */
     var loadDurationMs: Long = 0L,
     var tokensPerSec: Float = 0f,
     var promptTokens: Int = 0,
     var completionTokens: Int = 0,
+    /** Time spent evaluating [promptTokens]. 0 when the engine did not publish it. */
+    var prefillMs: Long = 0L,
     /** In-bubble load-timer start. Zero when this turn is not waiting. Not persisted. */
     var bubbleWaitStartedAtMs: Long = 0L,
     /** When the load time froze and generation started. Zero while still loading. Not persisted. */
@@ -91,6 +93,7 @@ data class MessageNode(
         put("tokensPerSec", tokensPerSec.toDouble())
         put("promptTokens", promptTokens)
         put("completionTokens", completionTokens)
+        put("prefillMs", prefillMs)
 
         val childrenArr = JSONArray()
         for (c in childrenIds) childrenArr.put(c)
@@ -139,6 +142,7 @@ data class MessageNode(
                 tokensPerSec = obj.optDouble("tokensPerSec", 0.0).toFloat(),
                 promptTokens = obj.optInt("promptTokens", 0),
                 completionTokens = obj.optInt("completionTokens", 0),
+                prefillMs = obj.optLong("prefillMs", 0L),
             )
         }
     }

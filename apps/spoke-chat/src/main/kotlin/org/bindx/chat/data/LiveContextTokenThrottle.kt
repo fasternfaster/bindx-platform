@@ -1,11 +1,8 @@
 package org.bindx.chat.data
 
 /**
- * Throttles live context-token gauge publishes during streaming (SPOKE-11.2).
- *
- * Call [consider] on each stream/display refresh with an estimate (typically
- * [ConversationTree.calculateActiveTokens]); call [snap] at turn end (or session
- * switch) to force the authoritative value through immediately.
+ * Drops repeats inside [minIntervalMs].
+ * The context gauge follows the runtime count and does not estimate tokens from text.
  */
 class LiveContextTokenThrottle(
     private val minIntervalMs: Long = 150L,

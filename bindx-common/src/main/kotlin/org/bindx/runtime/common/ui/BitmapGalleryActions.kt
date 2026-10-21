@@ -67,7 +67,9 @@ object BitmapGalleryActions {
                 file,
             )
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newUri(context.contentResolver, clipLabel, uri)
+        // PNG bytes. Name the clip image/png even if the provider type lookup is empty.
+        // The clipboard service grants FLAG_GRANT_READ_URI_PERMISSION when another app reads it.
+        val clip = ClipData(clipLabel, arrayOf("image/png"), ClipData.Item(uri))
         clipboard.setPrimaryClip(clip)
         Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
         true

@@ -235,6 +235,20 @@ class BindXService : Service() {
             audioStreamHandler.handleAdvanceAudioWritePointer(requestId, bytesWritten)
         }
 
+        override fun countContextSuffix(text: String?): Int {
+            val callingUid = Binder.getCallingUid()
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(callingUid) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) return -1
+            val body = text ?: return -1
+            val worker = app.workerProcessManager.getWorker() ?: return -1
+            return try {
+                worker.countContextSuffix(body)
+            } catch (e: Exception) {
+                Log.w(TAG, "countContextSuffix failed: ${e.message}")
+                -1
+            }
+        }
+
         override fun endAudioStream(requestId: String) {
             audioStreamHandler.handleEndAudioStream(requestId)
         }

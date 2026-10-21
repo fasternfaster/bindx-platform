@@ -144,6 +144,8 @@ internal class TtsInferencePath(
 
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
 
+            override fun onContextTokens(contextTokens: Int) {}
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "TTS worker failed"))
             }

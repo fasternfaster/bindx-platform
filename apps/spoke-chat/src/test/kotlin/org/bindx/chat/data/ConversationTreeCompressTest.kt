@@ -121,6 +121,12 @@ class ConversationTreeCompressTest {
         assertTrue(prompt.contains("And the river?"))
         assertFalse(prompt.contains("Paragraph 11"))
         assertFalse(prompt.contains("User: What is the capital of France?"))
+
+        val suffix = InferenceCoordinator.contextSuffixForCount(tree, "")
+        assertTrue(suffix.contains("Context Memory Anchor"))
+        assertTrue(suffix.contains("And the river?"))
+        assertFalse(suffix.contains("Paragraph 11"))
+        assertFalse(suffix.contains("User: What is the capital of France?"))
     }
 
     @Test

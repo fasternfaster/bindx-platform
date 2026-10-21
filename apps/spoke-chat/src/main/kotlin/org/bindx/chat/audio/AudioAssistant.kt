@@ -147,7 +147,7 @@ class AudioAssistant(
      * Unlike [resumeSpeaking], this does not continue from a pause point.
      * If no WAV is cached, speak the last utterance again.
      */
-    fun restartSpeaking() = tts.restartSpeaking()
+    fun restartSpeaking(onDone: (() -> Unit)? = null) = tts.restartSpeaking(onDone)
 
     fun cachedUtteranceMatches(text: String): Boolean = tts.cachedUtteranceMatches(text)
 

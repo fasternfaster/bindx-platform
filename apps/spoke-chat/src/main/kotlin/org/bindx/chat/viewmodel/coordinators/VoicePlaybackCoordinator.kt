@@ -14,6 +14,9 @@ class VoicePlaybackCoordinator(
     var ttsPlayingNodeId: String? by mutableStateOf<String?>(null)
         private set
 
+    /** Bumps on each speak or restart so a stopped utterance cannot clear the new one. */
+    private var playbackAttempt = 0
+
     fun toggleSpeakMessage(
         nodeId: String,
         text: String,
@@ -29,20 +32,10 @@ class VoicePlaybackCoordinator(
                     assistant.resumeSpeaking()
                 }
 
-                TtsPlaybackState.IDLE -> {
-                    ttsPlayingNodeId = nodeId
-                    voiceCoordinator.syncAuditSessionId()
-                    assistant.speak(text, preferredVoiceProvider()) {
-                        if (ttsPlayingNodeId == nodeId) ttsPlayingNodeId = null
-                    }
-                }
+                TtsPlaybackState.IDLE -> speakTracked(nodeId, text)
             }
         } else {
-            ttsPlayingNodeId = nodeId
-            voiceCoordinator.syncAuditSessionId()
-            assistant.speak(text, preferredVoiceProvider()) {
-                if (ttsPlayingNodeId == nodeId) ttsPlayingNodeId = null
-            }
+            speakTracked(nodeId, text)
         }
     }
 
@@ -51,13 +44,27 @@ class VoicePlaybackCoordinator(
         text: String,
     ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
+        val onDone = trackPlayback(nodeId)
+        if (assistant.cachedUtteranceMatches(text)) {
+            assistant.restartSpeaking(onDone)
+        } else {
+            assistant.speak(text, preferredVoiceProvider(), onDone)
+        }
+    }
+
+    private fun speakTracked(nodeId: String, text: String) {
+        val assistant = voiceCoordinator.audioAssistant ?: return
+        val onDone = trackPlayback(nodeId)
+        assistant.speak(text, preferredVoiceProvider(), onDone)
+    }
+
+    private fun trackPlayback(nodeId: String): () -> Unit {
+        val attempt = ++playbackAttempt
         ttsPlayingNodeId = nodeId
         voiceCoordinator.syncAuditSessionId()
-        if (assistant.cachedUtteranceMatches(text)) {
-            assistant.restartSpeaking()
-        } else {
-            assistant.speak(text, preferredVoiceProvider()) {
-                if (ttsPlayingNodeId == nodeId) ttsPlayingNodeId = null
+        return {
+            if (playbackAttempt == attempt && ttsPlayingNodeId == nodeId) {
+                ttsPlayingNodeId = null
             }
         }
     }

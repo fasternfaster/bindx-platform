@@ -283,6 +283,10 @@ internal class TextInferencePath(
 
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
 
+            override fun onContextTokens(contextTokens: Int) {
+                callback.onContextTokens(contextTokens)
+            }
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 slot.done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Inference worker failed"))
             }
@@ -478,6 +482,8 @@ internal class TextInferencePath(
                     Log.w(tag, "Pipe verification: spliced=${bridgeResult.totalBytes} reported=$responseBytes")
                 }
                 val completionTokens = audit?.optInt("completionTokens", outcome.chunksWritten) ?: outcome.chunksWritten
+                val contextTokens = audit?.optInt("contextTokens") ?: 0
+                val prefillMs = audit?.optLong("prefillMs") ?: 0L
                 val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                 val ttftMs = audit?.optLong("ttftMs") ?: 0L
                 val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
@@ -526,6 +532,8 @@ internal class TextInferencePath(
                     loadMs = loadDurationMs,
                     ttftMs = ttftMs,
                     isColdLoad = coldLoad,
+                    contextTokens = contextTokens,
+                    prefillMs = prefillMs,
                 )
             }
             null -> Unit

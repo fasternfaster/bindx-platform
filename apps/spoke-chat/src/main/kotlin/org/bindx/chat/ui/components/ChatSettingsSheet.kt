@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.sp
 fun ChatSettingsSheet(
     showMetrics: Boolean,
     onShowMetricsChange: (Boolean) -> Unit,
+    backgroundAnimations: Boolean,
+    onBackgroundAnimationsChange: (Boolean) -> Unit,
     autoCompress: Boolean,
     onAutoCompressChange: (Boolean) -> Unit,
     systemPrompt: String,
@@ -62,6 +64,26 @@ fun ChatSettingsSheet(
                 Switch(
                     checked = showMetrics,
                     onCheckedChange = onShowMetricsChange,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Background animations",
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = backgroundAnimations,
+                    onCheckedChange = onBackgroundAnimationsChange,
                     colors = SwitchDefaults.colors(checkedThumbColor = Color(0xFF00E676)),
                 )
             }

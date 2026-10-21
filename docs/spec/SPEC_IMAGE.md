@@ -339,7 +339,7 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite ([`
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Parent for the image-generation UX children moved from `SPOKE-07`. State derived from children.
-Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](SPEC_SPOKE.md#req-spoke-07): generation controls and intent ([`IMG-02.3`](#req-img-02-3) with [`IMG-02.3.1`](#req-img-02-3-1)..[`IMG-02.3.3`](#req-img-02-3-3), [`IMG-02.4`](#req-img-02-4), §5), execution, timeout and context handling ([`IMG-02.5`](#req-img-02-5), [`IMG-02.6`](#req-img-02-6), [`IMG-02.11`](#req-img-02-11), §6), and the viewer, insets, clipboard and bubble gating ([`IMG-02.7`](#req-img-02-7)..[`IMG-02.10`](#req-img-02-10), §7).
+Parent for the Spoke Chat image-generation requirements moved from [`SPOKE-07`](SPEC_SPOKE.md#req-spoke-07): generation controls and intent ([`IMG-02.3`](#req-img-02-3) with [`IMG-02.3.1`](#req-img-02-3-1)..[`IMG-02.3.3`](#req-img-02-3-3), [`IMG-02.4`](#req-img-02-4), §5), execution, timeout and context handling ([`IMG-02.5`](#req-img-02-5), [`IMG-02.6`](#req-img-02-6), [`IMG-02.11`](#req-img-02-11), §6), and the viewer, insets, clipboard and bubble gating ([`IMG-02.7`](#req-img-02-7)..[`IMG-02.10`](#req-img-02-10), [`IMG-02.12`](#req-img-02-12), §7).
 
 ### IMG-02.3 Spoke Chat Generation Controls & Intent Architecture
 ###### req-img-02-3
@@ -442,7 +442,7 @@ Fullscreen preview dialog applies window insets (`navigationBarsPadding()`) ensu
 ###### req-img-02-9
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-02-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type.
+**Notes:** Clipboard image sharing supports cross-app paste using a FileProvider content URI, read grant, and image/png MIME type. Lev 2026-10-21: a copied Spoke image pasted into another chat app. The Google search bar did not accept it. Pasting a clipboard image into the Spoke composer is [`IMG-02.12`](#req-img-02-12).
 **Summary:** Clipboard Image Cross-App Paste Compatibility
 *   **Sharing Contract:** Copying an image to the Android clipboard must supply a `FileProvider` content URI with `FLAG_GRANT_READ_URI_PERMISSION` and standard MIME type `image/png`.
 
@@ -464,6 +464,14 @@ Assistant turn action bars inspect message content: on image-only bubbles, **Spe
 #### Follow-Up Turn CHUNK Accounting ([`IMG-02.11`](#req-img-02-11))
 
 Inbound token pipe drain asserts completion tokens against actual written `0x01` CHUNK frames (`PipedCallback.chunksWritten`). This eliminates false truncation error `508` on text turns following an image generation turn. RAM-aware residency unloads diffusion before `TEXT_LLM` only when free RAM cannot fit the subsequent load ([`ENG-07.2`](SPEC_ENG.md#req-eng-07-2)). Error `508` remains a genuine truncate indicator.
+
+### IMG-02.12 Clipboard Image Paste Into Spoke
+###### req-img-02-12
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-img-02-12) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** Lev 2026-10-21. Later. Outbound copy stays [`IMG-02.9`](#req-img-02-9). Not started.
+**Summary:** Paste a clipboard image into the Spoke composer
+*   **Clipboard image paste ([`IMG-02.12`](#req-img-02-12)):** When the clipboard's primary clip is an image, Paste in the Spoke composer adds that image as a composer attachment, the same way a gallery pick does, and the next send includes it. Text on the clipboard still inserts as text ([`SPOKE-01.9`](SPEC_SPOKE.md#req-spoke-01-9)). Copying an image out of Spoke stays [`IMG-02.9`](#req-img-02-9). A paste with no image leaves the attachments unchanged.
 
 ---
 

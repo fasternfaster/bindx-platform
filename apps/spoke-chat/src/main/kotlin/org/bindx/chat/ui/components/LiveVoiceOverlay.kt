@@ -96,7 +96,7 @@ fun LiveVoiceOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E121A))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

@@ -14,13 +14,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
-import org.bindx.chat.data.LiveContextTokenThrottle
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -105,6 +107,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
+            onContextTokens = { count -> publishRuntimeContext(count) },
             selectedImageGenModelIdProvider = { hubCoordinator.selectedImageGenModelId },
             visionLinkedProvider = { hubCoordinator.visionLinked },
             selectedVisionModelIdProvider = { hubCoordinator.selectedVisionModelId },
@@ -191,14 +194,13 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     /**
-     * Live used-token count for the context speedometer (SPOKE-11.2).
-     * Updated on a ~150ms throttle while tokens stream; snapped to
-     * [ConversationTree.calculateActiveTokens] at turn end / session switch.
+     * Runtime context occupancy for the speedometer.
+     * Comes from the engine's context count, or from a suffix tokenize after compress.
      */
     var liveContextTokens: Int by mutableStateOf(0)
         private set
 
-    private val liveContextThrottle = LiveContextTokenThrottle(minIntervalMs = 150L)
+    private var suffixCountJob: Job? = null
 
     /** Hub modality code for the in-flight turn (TEXT_LLM / TEXT_TO_IMAGE / VISION); drives parking chrome. */
     var activeInferenceModality: String? by mutableStateOf(null)
@@ -211,6 +213,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Settings - explicit types
     var showSettingsSheet: Boolean by mutableStateOf(false)
     var showMetrics: Boolean by mutableStateOf(false)
+    var backgroundAnimations: Boolean by mutableStateOf(true)
     var autoCompress: Boolean by mutableStateOf(false)
     var customSystemPrompt: String by mutableStateOf("")
     var warnCloudSpeechFallback: Boolean by mutableStateOf(false)
@@ -272,6 +275,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         showMetrics = prefs.getBoolean("show_metrics", false)
+        backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
         customSystemPrompt = promptCoordinator.customSystemPrompt
         warnCloudSpeechFallback = privacyCoordinator.warnCloudSpeechFallback
@@ -306,7 +310,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             stopGeneration()
         }
         checkHubInstallationAndConnect()
-        snapLiveContextTokens()
     }
 
     private fun onHubClientReadyInternal(client: BindXClient) {
@@ -326,6 +329,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             sendMessage(capturedText)
         }
         wireDictationStaging()
+        requestSuffixCount()
     }
 
     fun onResume() {
@@ -404,53 +408,67 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     // Session delegation
     fun startNewChat() {
         sessionCoordinator.startNewChat()
-        snapLiveContextTokens()
+        suffixCountJob?.cancel()
+        liveContextTokens = 0
     }
     fun loadSession(sessionId: String) {
         sessionCoordinator.loadSession(sessionId)
-        snapLiveContextTokens()
+        liveContextTokens = 0
+        InferenceCoordinator.syncUserPrefill(sessionCoordinator.conversationTree)
+        requestSuffixCount()
     }
     fun renameSession(sessionId: String, newTitle: String) = sessionCoordinator.renameSession(sessionId, newTitle)
     fun deleteSession(sessionId: String) = sessionCoordinator.deleteSession(sessionId) { startNewChat() }
     fun copySessionText(sessionId: String, context: Context) = sessionCoordinator.copySessionText(sessionId)
     fun selectBranch(parentId: String?, branchIndex: Int) {
         sessionCoordinator.selectBranch(parentId, branchIndex)
-        snapLiveContextTokens()
+        InferenceCoordinator.syncUserPrefill(sessionCoordinator.conversationTree)
+        liveContextTokens = 0
+        requestSuffixCount()
     }
     fun refreshDisplayMessages() = sessionCoordinator.refreshDisplayMessages()
     fun compressActiveContext() {
         sessionCoordinator.compressActiveContext()
-        snapLiveContextTokens()
+        requestSuffixCount()
     }
 
-    /** Display refresh during inference: update transcript + throttled live gauge. */
+    /** Display refresh during inference. The gauge follows runtime context counts. */
     private fun onInferenceDisplayRefresh() {
         sessionCoordinator.refreshDisplayMessages()
-        publishLiveContextTokens(force = false)
     }
 
     private fun onInferenceGenerationStateChanged(generating: Boolean) {
         isGenerating = generating
+        if (generating) suffixCountJob?.cancel()
         if (!generating) {
             activeInferenceModality = null
             hubParkingStatus = null
-            snapLiveContextTokens()
-        } else {
-            // Baseline at stream start so the gauge does not lag the first tokens.
-            snapLiveContextTokens()
         }
     }
 
-    private fun publishLiveContextTokens(force: Boolean) {
-        val estimate = sessionCoordinator.conversationTree.calculateActiveTokens()
-        val changed = if (force) liveContextThrottle.snap(estimate) else liveContextThrottle.consider(estimate)
-        if (changed) {
-            liveContextTokens = liveContextThrottle.published
-        }
+    fun publishRuntimeContext(count: Int) {
+        if (count < 0) return
+        suffixCountJob?.cancel()
+        liveContextTokens = count
     }
 
-    private fun snapLiveContextTokens() {
-        publishLiveContextTokens(force = true)
+    private fun requestSuffixCount() {
+        suffixCountJob?.cancel()
+        val text = InferenceCoordinator.contextSuffixForCount(
+            sessionCoordinator.conversationTree,
+            promptCoordinator.effectiveSystemPromptForRequest(),
+        )
+        if (text.isBlank()) {
+            liveContextTokens = 0
+            return
+        }
+        val client = hubCoordinator.hubClient
+        suffixCountJob = viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) {
+                client?.countContextSuffix(text) ?: -1
+            }
+            if (count >= 0) liveContextTokens = count
+        }
     }
 
     // Attachments - force lazy init
@@ -672,12 +690,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (needsSave) {
             sessionCoordinator.refreshDisplayMessages()
             sessionCoordinator.saveCurrentSession()
-            snapLiveContextTokens()
         } else {
             // Even if no generating nodes, ensure we save partial response
             // This fixes inspector not logging stopped generations
             sessionCoordinator.saveCurrentSession()
-            snapLiveContextTokens()
         }
         // Also stop voice if active
         voiceCoordinator.voiceState.let {
@@ -692,6 +708,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun updateMetrics(enabled: Boolean) {
         showMetrics = enabled
         prefs.edit().putBoolean("show_metrics", enabled).apply()
+    }
+    fun updateBackgroundAnimations(enabled: Boolean) {
+        backgroundAnimations = enabled
+        prefs.edit().putBoolean("background_animations", enabled).apply()
     }
     fun updateAutoCompress(enabled: Boolean) {
         autoCompress = enabled
@@ -773,6 +793,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
+            onContextTokens = { count -> publishRuntimeContext(count) },
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
             visionLinked = hubCoordinator.visionLinked,
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,
@@ -837,6 +858,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             onActiveInferenceModality = { modality: String? -> activeInferenceModality = modality },
             onHubParkingStatus = { status -> hubParkingStatus = status },
+            onContextTokens = { count -> publishRuntimeContext(count) },
             selectedImageGenModelId = hubCoordinator.selectedImageGenModelId,
             visionLinked = hubCoordinator.visionLinked,
             selectedVisionModelId = hubCoordinator.selectedVisionModelId,

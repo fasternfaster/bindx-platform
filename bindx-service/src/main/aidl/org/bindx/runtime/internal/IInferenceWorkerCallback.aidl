@@ -18,4 +18,6 @@ oneway interface IInferenceWorkerCallback {
      * Fires before onExecutionFinished; the daemon attaches a read-only fd for the client.
      */
     void onImageGenerated(in GeneratedImage image);
+    /** ENG-01.4 live context count. The daemon relays this to IInferenceCallback. */
+    void onContextTokens(int contextTokens);
 }

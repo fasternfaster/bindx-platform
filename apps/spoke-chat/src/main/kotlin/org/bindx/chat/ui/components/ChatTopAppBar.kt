@@ -167,6 +167,9 @@ fun ChatTopAppBar(
                 Icon(Icons.Default.Add, contentDescription = "New Chat", tint = Color.White)
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF121212)),
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = Color.Transparent,
+            scrolledContainerColor = Color.Transparent,
+        ),
     )
 }

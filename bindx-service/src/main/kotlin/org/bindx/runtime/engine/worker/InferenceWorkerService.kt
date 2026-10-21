@@ -150,6 +150,13 @@ class InferenceWorkerService : Service() {
             } catch (_: Exception) {
             }
         }
+
+        override fun onContextTokens(contextTokens: Int) {
+            try {
+                callback.onContextTokens(contextTokens)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun releaseText() {
@@ -320,6 +327,13 @@ class InferenceWorkerService : Service() {
         }
 
         override fun getWorkerPid(): Int = Process.myPid()
+
+        override fun countContextSuffix(text: String?): Int {
+            val body = text ?: return -1
+            if (body.isEmpty()) return 0
+            val llama = engines?.llamaEngine ?: return -1
+            return llama.countTokens(body)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

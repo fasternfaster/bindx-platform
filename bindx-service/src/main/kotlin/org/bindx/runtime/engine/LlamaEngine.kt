@@ -27,6 +27,55 @@ class LlamaEngine(
     private var mockSize = 0L
     private var activeConfig = EngineConfig()
     private var residentProjectorUri: String? = null
+    private val contextBeats = ContextTokenBeat()
+
+    /** Live session occupancy. The worker relays this on Lane 1. Null outside a turn. */
+    var contextBeat: ((Int) -> Unit)? = null
+
+    @Volatile
+    private var turnCounts: EngineTurnCounts? = null
+
+    /** Counts from the turn that just finished, or null when this engine did not publish any. */
+    fun takeTurnCounts(): EngineTurnCounts? = turnCounts
+
+    /**
+     * Vocabulary size of text that has not been prefilled.
+     * -1 when no GGUF is resident or a turn already holds the model lock.
+     */
+    fun countTokens(text: String): Int {
+        if (text.isEmpty()) return 0
+        return try {
+            nativeCountTokens(text)
+        } catch (_: UnsatisfiedLinkError) {
+            -1
+        }
+    }
+
+    private fun resetTurnCounts() {
+        turnCounts = null
+        contextBeats.reset()
+    }
+
+    @Suppress("unused")
+    private fun nativeTurnBeat(contextTokens: Int) {
+        val publish = contextBeats.observe(contextTokens) ?: return
+        contextBeat?.invoke(publish)
+    }
+
+    @Suppress("unused")
+    private fun nativeTurnCounts(
+        promptTokens: Int,
+        completionTokens: Int,
+        contextTokens: Int,
+        prefillMs: Long,
+    ) {
+        turnCounts = EngineTurnCounts(
+            promptTokens = promptTokens,
+            completionTokens = completionTokens,
+            contextTokens = contextTokens,
+            prefillMs = prefillMs,
+        )
+    }
 
     init {
         context?.applicationInfo?.nativeLibraryDir?.let {
@@ -172,6 +221,7 @@ class LlamaEngine(
         warmSuffix: Boolean = false,
         listener: TokenListener,
     ): Boolean = try {
+        resetTurnCounts()
         generateTokens(
             prompt,
             maxTokens,
@@ -297,6 +347,8 @@ class LlamaEngine(
     private external fun restoreStateNative(bytes: ByteArray): Boolean
 
     private external fun unloadModel()
+
+    private external fun nativeCountTokens(text: String): Int
 
     private external fun isModelResident(): Boolean
 

@@ -36,4 +36,10 @@ interface IInferenceWorker {
     void trimMemory(int level);
 
     int getWorkerPid();
+
+    /**
+     * Vocabulary count of text that has not been prefilled.
+     * -1 when no GGUF is resident or a turn holds the model.
+     */
+    int countContextSuffix(String text);
 }

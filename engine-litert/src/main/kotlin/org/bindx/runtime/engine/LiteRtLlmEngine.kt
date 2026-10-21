@@ -10,6 +10,8 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig as LiteRtEngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -54,6 +56,17 @@ class LiteRtLlmEngine(
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
 
+    private val contextBeats = ContextTokenBeat()
+
+    /** Live session occupancy. The worker relays this on Lane 1. */
+    var contextBeat: ((Int) -> Unit)? = null
+
+    @Volatile
+    private var turnCounts: EngineTurnCounts? = null
+
+    /** Counts from the turn that just finished, or null when benchmark info was unavailable. */
+    fun takeTurnCounts(): EngineTurnCounts? = turnCounts
+
     fun isAvailable(): Boolean = true
 
     fun getActiveBackendName(): String = activeBackendName
@@ -93,6 +106,7 @@ class LiteRtLlmEngine(
          * Attempt one LiteRT backend. On any failure, close the local Engine.
          * Only publish to activeEngine/activeConversation after full success.
          */
+        @OptIn(ExperimentalApi::class)
         fun tryBackend(
             label: String,
             backendName: String,
@@ -100,6 +114,7 @@ class LiteRtLlmEngine(
         ): Boolean {
             var engine: Engine? = null
             return try {
+                ExperimentalFlags.enableBenchmark = true
                 Log.i(TAG, "Attempting LiteRT-LM with $label...")
                 engine = buildEngine()
                 engine!!.initialize()
@@ -366,6 +381,8 @@ class LiteRtLlmEngine(
     ): Boolean {
         var shouldContinue = true
         var receivedTokens = 0
+        contextBeats.reset()
+        turnCounts = null
         val text = prompt.ifBlank { "Describe this image." }
         val messages =
             if (imageJpeg == null) {
@@ -381,6 +398,7 @@ class LiteRtLlmEngine(
         val thoughts = ThoughtChannelEncoder()
         runBlocking(Dispatchers.IO) {
             messages.collect { message ->
+                publishContext(conv)
                 if (shouldContinue) {
                     val answer =
                         message.contents.contents
@@ -405,7 +423,46 @@ class LiteRtLlmEngine(
                 callback.onToken(tail)
             }
         }
+        recordTurn(conv)
         return receivedTokens > 0
+    }
+
+    @OptIn(ExperimentalApi::class)
+    private fun publishContext(conv: Conversation) {
+        val count = try {
+            conv.getTokenCount()
+        } catch (_: Throwable) {
+            return
+        }
+        val publish = contextBeats.observe(count) ?: return
+        contextBeat?.invoke(publish)
+    }
+
+    @OptIn(ExperimentalApi::class)
+    private fun recordTurn(conv: Conversation) {
+        val info = try {
+            conv.getBenchmarkInfo()
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        val context = try {
+            conv.getTokenCount()
+        } catch (_: Throwable) {
+            0
+        }
+        val prefillCount = info.lastPrefillTokenCount
+        val tps = info.lastPrefillTokensPerSecond
+        val prefillMs = if (tps > 0.0) {
+            ((prefillCount.toDouble() / tps) * 1000.0).toLong()
+        } else {
+            0L
+        }
+        turnCounts = EngineTurnCounts(
+            promptTokens = prefillCount,
+            completionTokens = info.lastDecodeTokenCount,
+            contextTokens = context,
+            prefillMs = prefillMs,
+        )
     }
 
     private fun acceleratorFaultOrInference(message: String, cause: Exception): RuntimeException {

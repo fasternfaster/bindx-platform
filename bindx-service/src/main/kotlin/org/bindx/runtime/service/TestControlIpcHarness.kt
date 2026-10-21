@@ -172,6 +172,7 @@ internal object TestControlIpcHarness {
                                 override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
                                     try { image?.imageFd?.close() } catch (_: Exception) {}
                                 }
+                                override fun onContextTokens(contextTokens: Int) {}
                             }
                             val pfd = service.streamInference(effectiveRequest, callback)
                             val readerThread = Thread {
@@ -327,6 +328,7 @@ internal object TestControlIpcHarness {
                             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
                                 try { image?.imageFd?.close() } catch (_: Exception) {}
                             }
+                            override fun onContextTokens(contextTokens: Int) {}
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {

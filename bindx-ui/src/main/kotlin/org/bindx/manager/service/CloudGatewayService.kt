@@ -84,6 +84,8 @@ class CloudGatewayService : Service() {
 
             override fun endAudioStream(requestId: String) {
             }
+
+            override fun countContextSuffix(text: String?): Int = -1
         }
 
     override fun onBind(intent: Intent?): IBinder = binder

@@ -111,9 +111,9 @@ graph TD
 
 ### SPOKE-01.9 Composer Long-Press Paste Support
 ###### req-spoke-01-9
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-01-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-9) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Enables clipboard paste action in composer long-press context menu.
+**Notes:** Lev 2026-10-21: Paste already appears beside Copy and Cut when the clipboard has text. No code change.
 *   **Composer Long-Press Paste Support ([`SPOKE-01.9`](#req-spoke-01-9)):** Compose `TextField` selection manager enables Paste on long-press alongside Copy and Cut.
 
 ### SPOKE-01.10 User stop keeps the partial reply
@@ -207,7 +207,7 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 ###### req-spoke-05
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-05) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** AIDL session lifecycle primitives and mid-session model switch history cards. Emulator 2026-10-20 (`TC-SPK-005`).
+**Notes:** AIDL session lifecycle primitives. Emulator 2026-10-20 (`TC-SPK-005`).
 **Summary:** Session Lifecycle & Lineage
 *   **Attachment Preservation on Branching ([`SPOKE-05`](#req-spoke-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3)):** Forking or editing a prompt that has attachments preserves those attached media items (e.g. photos/documents) on the branched node by default, ensuring multi-modal turns retain their attached frames upon re-execution.
 *   **Inline Branch Switcher:** Assistant turns with multiple alternatives render an inline branch selector (`< N / M >`) to toggle between branches.
@@ -220,25 +220,17 @@ The chat UI covers components and theme styling, markdown and math rendering, th
 **Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Propagates parent and branch session identifiers into audit tables with authoritative caller UID and package namespacing. Emulator 2026-10-20 (`TC-SPK-005`).
 **Summary:** Session Mint, Continue & Authoritative Namespacing
-
-### SPOKE-05.2 Lifecycle Primitives & Authoritative Namespacing
-###### req-spoke-05-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-05-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
-**Tests:** [`TC-SPK-005`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Collapses ancestral turns into context card when switching models mid-chat.
-**Summary:** Mid-Session Model Switch Ancestral Context Card
 *   **Lifecycle Primitives & Authoritative Namespacing ([`SPOKE-05.1`](#req-spoke-05-1)):** Exposes session mint and continue operations over AIDL, propagating parent and branch IDs to audit tables. To prevent cross-app collision or takeover, the daemon enforces authoritative session key namespacing: `CanonicalSessionId = "${callingUid}:${callingPackage}:${clientSessionId}"`. Turns submitted without a session ID are automatically minted a unique ephemeral key (`ephemeral-${UUID.randomUUID()}`), deprecating un-namespaced omit-ID pooling into empty-string audit sinkholes. `parentSessionId` and `branchId` ride on the inference request; the daemon canonicalizes `parentSessionId` the same way as `sessionId`, stores `branchId` as sent, and a `branchId` with no parent is `ERROR_FORBIDDEN` and writes no audit row.
-*   **Mid-Session Model Switch Context Card ([`SPOKE-05.2`](#req-spoke-05-2)):** Switching models mid-chat collapses prior history into a card: `(Previous context from other model)`.
 
 #### Multimodal Voice HUD & Attachment Ingestion ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.3`](SPEC_VISION.md#req-vis-05-3))
 
 *   **Multimodal Voice Hooks ([`VIS-05`](SPEC_VISION.md#req-vis-05)):** Camera capture or SAF attachment (`ACTION_OPEN_DOCUMENT`) during voice overlay preserves session state. Attached images are scaled client-side to the **active model's visual budget** (Gemma soft-token budgets per [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1); other towers retain their native patch ceilings) before Lane 3 dispatch ($\le 42\text{ MB}$ for 10 frames). Detailed specifications are canonically defined in [`SPEC_VISION.md#61-multimodal-voice-hud--attachment-hooks-spoke-071`](SPEC_VISION.md#req-vis-05).
 *   **Attached Photo Thumbnails ([`VIS-05.3`](SPEC_VISION.md#req-vis-05-3)):** Displays inline thumbnail previews of attached photos in message bubbles while cached in app-private storage (`attachments/`). Manages pre-send draft composer preview chips, EXIF orientation correction, and display name extraction. Detailed specifications are canonically defined in [`SPEC_VISION.md#62-attached-photo-thumbnails--composer-draft-chip-spoke-072`](SPEC_VISION.md#req-vis-05).
 
-##### Spoke Image Generation Controls & Actions ([`IMG-02.3`](SPEC_IMAGE.md#req-img-02-3)..[`IMG-02.11`](SPEC_IMAGE.md#req-img-02-11))
+##### Spoke Image Generation Controls & Actions ([`IMG-02.3`](SPEC_IMAGE.md#req-img-02-3)..[`IMG-02.12`](SPEC_IMAGE.md#req-img-02-12))
 
 > [!NOTE]
-> All Spoke Chat image generation controls, composer slash commands (`/image`, `/draw` - [`IMG-02.3`](SPEC_IMAGE.md#req-img-02-3)), parameter customization ([`IMG-02.4`](SPEC_IMAGE.md#req-img-02-4)), timeout & retry policy ([`IMG-02.5`](SPEC_IMAGE.md#req-img-02-5)), context token sanitization ([`IMG-02.6`](SPEC_IMAGE.md#req-img-02-6)), interactive viewer & specs ([`IMG-02.7`](SPEC_IMAGE.md#req-img-02-7)), window insets ([`IMG-02.8`](SPEC_IMAGE.md#req-img-02-8)), clipboard sharing ([`IMG-02.9`](SPEC_IMAGE.md#req-img-02-9)), image bubble action gating ([`IMG-02.10`](SPEC_IMAGE.md#req-img-02-10)), and post-generation CHUNK accounting ([`IMG-02.11`](SPEC_IMAGE.md#req-img-02-11)) have been consolidated into the dedicated specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
+> All Spoke Chat image generation controls, composer slash commands (`/image`, `/draw` - [`IMG-02.3`](SPEC_IMAGE.md#req-img-02-3)), parameter customization ([`IMG-02.4`](SPEC_IMAGE.md#req-img-02-4)), timeout & retry policy ([`IMG-02.5`](SPEC_IMAGE.md#req-img-02-5)), context token sanitization ([`IMG-02.6`](SPEC_IMAGE.md#req-img-02-6)), interactive viewer & specs ([`IMG-02.7`](SPEC_IMAGE.md#req-img-02-7)), window insets ([`IMG-02.8`](SPEC_IMAGE.md#req-img-02-8)), clipboard sharing ([`IMG-02.9`](SPEC_IMAGE.md#req-img-02-9)), pasting a clipboard image into the composer ([`IMG-02.12`](SPEC_IMAGE.md#req-img-02-12)), image bubble action gating ([`IMG-02.10`](SPEC_IMAGE.md#req-img-02-10)), and post-generation CHUNK accounting ([`IMG-02.11`](SPEC_IMAGE.md#req-img-02-11)) have been consolidated into the dedicated specification: [`SPEC_IMAGE.md`](SPEC_IMAGE.md).
 
 ---
 
@@ -274,13 +266,21 @@ flowchart TD
 **Summary:** Header Greeting & Name Formatting (Possessive Fix)
 *   **Header Greeting & Name Preferences ([`SPOKE-07.2`](#req-spoke-07-2)):** Greeting logic formats display names cleanly without possessive apostrophes (e.g., "Good morning, Lev"). An overflow "Edit name" dialog (*"What should Spoke Chat call you?"*) stores custom naming in local preferences (`spoke_chat_prefs`) without requiring account access or OS contact permissions. Reverting to device name is supported.
 
-### SPOKE-07.3 Welcome Ambient Gradient
+### SPOKE-07.3 Generating Aurora
 ###### req-spoke-07-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Idle background green radial gradient fading to dark on first message.
-**Summary:** Welcome Ambient Gradient & Entrance Pulse Animation
-*   **Welcome Ambient Gradient ([`SPOKE-07.3`](#req-spoke-07-3)):** Idle chat background features a subtle green radial/vertical gradient (similar to Gemini's ambient blue) with an entrance pulse animation, fading smoothly to neutral dark (`#121212`) when the first turn starts.
+**Notes:** Override 2026-10-21. Empty composer is black. Aurora starts on Send for text, vision, and image, and while live voice is open. A phase change fades through black. The top bar and the composer band are transparent. Typing prism is SPOKE-07.3.1. Lev may replace the live-voice animation later. Chat & Model Settings can turn both background animations off, and the chat stays black.
+**Summary:** Generating Aurora, Idle Black
+*   **Generating Aurora ([`SPOKE-07.3`](#req-spoke-07-3)):** An empty composer on an idle chat is solid black. There is no welcome gradient and no entrance pulse. The aurora starts when the user presses Send, before the modality is classified, and it stays up through weight load until that turn ends. Text, vision, and image generation all use it, and it wins over a prompt already sitting in the composer. The live voice sheet uses the same aurora. On API 33 and above the aurora is AGSL. Color stops are `#00D8FF`, `#7CFF67`, `#00D8FF`. Amplitude is 1.2, blend is 0.6, and speed is 0.8. The curtains hang from the top. Below API 33 that phase shows a static vertical wash from the first stop into black. A change of phase fades the current animation to black, then fades the next one in. Leaving the aurora fades to black before idle or the typing prism. The top bar and the band around the composer are transparent, so the animation fills the screen, including behind the status and navigation bars. The composer pill, the model pill, and the icon buttons stay filled. The shader is not composed while the chat is idle. Chat & Model Settings has a Background animations switch, on by default. Off keeps the chat black and does not compose either shader.
+
+#### SPOKE-07.3.1 Typing Prism
+###### req-spoke-07-3-1
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
+**Notes:** 2026-10-21. Prism while the composer has a prompt and nothing is in flight. Empty composer stays black. Send, image render, and live voice use the aurora. No drag-to-spin. The Background animations switch in Chat & Model Settings turns this off with the aurora.
+**Summary:** Typing Prism Background
+*   **Typing Prism ([`SPOKE-07.3.1`](#req-spoke-07-3-1)):** While the composer contains a non-blank prompt, including a draft that starts with `/image`, and no turn is generating and the live voice sheet is down, the chat background runs an AGSL volumetric prism on API 33 and above. Scale is 3.9, height is 3.2, and base width is 2.0. The prism rotates in 3D. Glow is 1.2, noise is 0.08, color frequency is 1.0, and time scale is 0.5. The base under the glow is black. There is no drag-to-spin. Clearing the composer returns to black. Sending the prompt, or opening live voice, replaces the prism with the aurora ([`SPOKE-07.3`](#req-spoke-07-3)). The change fades through black. Below API 33 this phase stays black. The shader is not composed while the composer is empty. The Background animations switch turns this phase off with the aurora.
 
 ### SPOKE-07.4 Badge Pruning & Decluttering
 ###### req-spoke-07-4
@@ -333,7 +333,7 @@ flowchart TD
 ###### req-spoke-11-2
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Phone 2026-10-08: compress lowered the gauge from 15% to 8% using the client estimate. The gauge draws the runtime context count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). That source is not in the app yet.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Phone 2026-10-08: compress lowered the gauge from 15% to 8% using the client estimate. The gauge draws the runtime context count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). The phone check of that count is not done.
 **Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
 *   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The number on the gauge is the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Spoke does not divide text by 4, does not count Lane 2 writes, and does not add a per-image constant. The gauge updates as the runtime pushes that count during the turn, including while thinking tokens occupy the cache, not only when the turn completes. The count starts at the last `Context Memory Anchor`, so turns still visible above the anchor do not raise the gauge. A compress asks the runtime to count that suffix and snaps `liveContextTokens` to the returned count in the same action. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%.
     *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)

@@ -42,6 +42,7 @@ class InferenceOrchestrator(
     private val onGenerationStateChanged: (Boolean) -> Unit,
     private val onActiveInferenceModality: ((String?) -> Unit)? = null,
     private val onHubParkingStatus: ((HubParkingStatus?) -> Unit)? = null,
+    private val onContextTokens: ((Int) -> Unit)? = null,
     private val selectedImageGenModelIdProvider: () -> String? = { null },
     private val visionLinkedProvider: () -> Boolean = { true },
     private val selectedVisionModelIdProvider: () -> String? = { null },
@@ -267,6 +268,7 @@ class InferenceOrchestrator(
             requestedModality = requestedModality,
             onActiveInferenceModality = onActiveInferenceModality,
             onHubParkingStatus = onHubParkingStatus,
+            onContextTokens = onContextTokens,
         )
     }
 

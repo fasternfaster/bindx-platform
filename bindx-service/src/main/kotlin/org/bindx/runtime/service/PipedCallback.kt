@@ -78,6 +78,13 @@ class PipedCallback(
         } catch (_: Exception) {}
     }
 
+    fun onContextTokens(contextTokens: Int) {
+        TurnHeartbeat.beat()
+        try {
+            callback.onContextTokens(contextTokens)
+        } catch (_: Exception) {}
+    }
+
     fun onComplete(
         finishReason: String,
         promptTokens: Int,
@@ -86,6 +93,8 @@ class PipedCallback(
         loadMs: Long = 0L,
         ttftMs: Long = 0L,
         isColdLoad: Boolean = false,
+        contextTokens: Int = 0,
+        prefillMs: Long = 0L,
     ) {
         // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
@@ -101,6 +110,8 @@ class PipedCallback(
             loadMs = loadMs,
             ttftMs = ttftMs,
             isColdLoad = isColdLoad,
+            contextTokens = contextTokens,
+            prefillMs = prefillMs,
         )
         try {
             callback.onComplete(stats)

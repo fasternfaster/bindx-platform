@@ -52,6 +52,9 @@ internal interface WorkerTurnEvents {
 
     /** TEXT_TO_IMAGE final image file, before [onFinished]. */
     fun onImageGenerated(image: GeneratedImage) = Unit
+
+    /** ENG-01.4 live session occupancy. Text turns publish it. Other turns do not. */
+    fun onContextTokens(contextTokens: Int) = Unit
 }
 
 /**
@@ -169,7 +172,7 @@ internal class WorkerTextTurn(
             }
             emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
             var chunksWritten = 0
-            var completionTokens = 0
+            var pieces = 0
             val response = StringBuilder()
             var ttftMs = -1L
             val genStarted = System.currentTimeMillis()
@@ -190,11 +193,13 @@ internal class WorkerTextTurn(
                 }
             }
             var generated = false
+            activeLlama?.contextBeat = { count -> events.onContextTokens(count) }
+            activeLiteRt?.contextBeat = { count -> events.onContextTokens(count) }
             val listener = TokenListener { token ->
                 if (pipeStalled.get() != null || pipeClosed.get() != null) return@TokenListener false
                 generated = true
                 response.append(token)
-                completionTokens++
+                pieces++
                 if (ttftMs < 0L) {
                     ttftMs = System.currentTimeMillis() - genStarted
                     emit(events, InferenceStatus.GENERATING, spec, "", "", started)
@@ -216,17 +221,22 @@ internal class WorkerTextTurn(
                     maxThoughtTokens = spec.maxThoughtTokens,
                 ),
             )
-            val success = generateSession(
-                request,
-                activeLiteRt,
-                activeLlama,
-                engine,
-                prompt,
-                system,
-                spec,
-                frame,
-                listener,
-            )
+            val success = try {
+                generateSession(
+                    request,
+                    activeLiteRt,
+                    activeLlama,
+                    engine,
+                    prompt,
+                    system,
+                    spec,
+                    frame,
+                    listener,
+                )
+            } finally {
+                activeLlama?.contextBeat = null
+                activeLiteRt?.contextBeat = null
+            }
             batcher.flush()
             val stalled = pipeStalled.get()
             if (stalled != null) {
@@ -252,7 +262,13 @@ internal class WorkerTextTurn(
                 slots.commit(prompt, response.toString())
             }
             val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
-            val promptTokens = (prompt.length / 4).coerceAtLeast(1)
+            val counts = when {
+                activeLlama != null -> activeLlama.takeTurnCounts()
+                activeLiteRt != null -> activeLiteRt.takeTurnCounts()
+                else -> null
+            }
+            val promptTokens = counts?.promptTokens ?: (prompt.length / 4).coerceAtLeast(1)
+            val publishedCompletion = counts?.completionTokens ?: pieces
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
             pipe.close()
             writer = null
@@ -270,7 +286,9 @@ internal class WorkerTextTurn(
             )
             val audit = JSONObject()
                 .put("responseText", response.toString())
-                .put("completionTokens", completionTokens)
+                .put("completionTokens", publishedCompletion)
+                .put("contextTokens", counts?.contextTokens ?: 0)
+                .put("prefillMs", counts?.prefillMs ?: 0L)
                 .put("loadDurationMs", loadDurationMs)
                 .put("ttftMs", ttftMs.coerceAtLeast(0L))
                 .put("coldLoad", cold)

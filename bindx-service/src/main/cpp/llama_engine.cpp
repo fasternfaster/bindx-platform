@@ -6,6 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include "llama.h"
 #include "mtmd.h"
@@ -607,10 +608,116 @@ static size_t get_trailing_incomplete_utf8_bytes(const std::string& s) {
     return 0;
 }
 
+static jmethodID turn_method(JNIEnv* env, jclass clazz, const char* name, const char* sig) {
+    jmethodID method = env->GetMethodID(clazz, name, sig);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    return method;
+}
+
+static void call_turn_beat(JNIEnv* env, jobject engine, jmethodID method, jint context_tokens) {
+    if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
+    env->CallVoidMethod(engine, method, context_tokens);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+static void call_turn_counts(
+    JNIEnv* env,
+    jobject engine,
+    jmethodID method,
+    jint prompt_tokens,
+    jint completion_tokens,
+    jint context_tokens,
+    jlong prefill_ms
+) {
+    if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
+    env->CallVoidMethod(engine, method, prompt_tokens, completion_tokens, context_tokens, prefill_ms);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+static int tokenize_count(const std::string& formatted) {
+    if (!g_active.vocab) return -1;
+    std::vector<llama_token> tokens(formatted.size() + 64);
+    int n_tokens = llama_tokenize(
+        g_active.vocab,
+        formatted.c_str(),
+        (int32_t)formatted.length(),
+        tokens.data(),
+        (int32_t)tokens.size(),
+        true,
+        true);
+    if (n_tokens < 0) {
+        tokens.resize((size_t)(-n_tokens));
+        n_tokens = llama_tokenize(
+            g_active.vocab,
+            formatted.c_str(),
+            (int32_t)formatted.length(),
+            tokens.data(),
+            (int32_t)tokens.size(),
+            true,
+            true);
+    }
+    return n_tokens;
+}
+
+// Same chat-template split as a cold prefill, then llama_tokenize. Does not touch KV.
+static int count_prefill_tokens(const std::string& source) {
+    if (!g_active.model || !g_active.vocab) return -1;
+    if (source.empty()) return 0;
+    const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
+    if (chat_tmpl == nullptr) return -1;
+
+    std::vector<llama_chat_message> msgs;
+    std::string sys_content;
+    std::string user_content;
+    if (source.rfind("System: ", 0) == 0) {
+        size_t sep = source.find("\n\n");
+        if (sep != std::string::npos) {
+            sys_content = source.substr(8, sep - 8);
+            user_content = source.substr(sep + 2);
+            msgs.push_back({"system", sys_content.c_str()});
+            msgs.push_back({"user", user_content.c_str()});
+        } else {
+            msgs.push_back({"user", source.c_str()});
+        }
+    } else {
+        msgs.push_back({"user", source.c_str()});
+    }
+
+    std::vector<char> tmpl_buf(source.length() * 4 + 256);
+    int32_t applied = llama_chat_apply_template(
+        chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+    if (applied > (int32_t)tmpl_buf.size()) {
+        tmpl_buf.resize((size_t)applied);
+        applied = llama_chat_apply_template(
+            chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+    }
+    if (applied <= 0 || applied > (int32_t)tmpl_buf.size()) return -1;
+    return tokenize_count(std::string(tmpl_buf.data(), (size_t)applied));
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_nativeCountTokens(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jstring jtext
+) {
+    std::unique_lock<std::mutex> lock(g_active_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) return -1;
+    if (jtext == nullptr) return -1;
+    const char* chars = env->GetStringUTFChars(jtext, nullptr);
+    if (chars == nullptr) return -1;
+    std::string source(chars);
+    env->ReleaseStringUTFChars(jtext, chars);
+    return count_prefill_tokens(source);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     JNIEnv* env,
-    jobject /* this */,
+    jobject thiz,
     jstring jprompt,
     jint max_tokens,
     jfloat temperature,
@@ -637,6 +744,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Could not find onToken method on listener.");
         return JNI_FALSE;
     }
+    jclass engineClass = env->GetObjectClass(thiz);
+    jmethodID beatMethod = turn_method(env, engineClass, "nativeTurnBeat", "(I)V");
+    jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJ)V");
+    env->DeleteLocalRef(engineClass);
 
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
     std::string prompt = prompt_cstr ? prompt_cstr : "";
@@ -745,6 +856,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     }
 
     int n_tokens = 0;
+    int context_base = 0;
+    double prefill_ms = 0.0;
     if (frame_bitmap) {
         const char* marker = mtmd_get_marker(g_active.mtmd);
         if (marker != nullptr) {
@@ -754,9 +867,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                 formatted_prompt.push_back('\n');
             }
         }
+        auto t_media_start = std::chrono::steady_clock::now();
         if (!eval_media_prompt(formatted_prompt, frame_bitmap.get(), &n_tokens)) {
             return JNI_FALSE;
         }
+        prefill_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t_media_start).count();
         frame_bitmap.reset();
     } else {
     __android_log_print(ANDROID_LOG_INFO, TAG, "Tokenizing prompt (length: %zu)", formatted_prompt.length());
@@ -802,6 +918,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             llama_memory_clear(mem, true);
         }
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_PREFILL");
+    } else {
+        llama_memory_t mem = llama_get_memory(g_active.ctx);
+        if (mem) {
+            llama_pos pos = llama_memory_seq_pos_max(mem, 0);
+            if (pos >= 0) context_base = static_cast<int>(pos) + 1;
+        }
     }
 
     // Process prompt in batches
@@ -816,7 +938,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         }
     }
     auto t_prefill_end = std::chrono::steady_clock::now();
-    double prefill_ms = std::chrono::duration<double, std::milli>(t_prefill_end - t_prefill_start).count();
+    prefill_ms = std::chrono::duration<double, std::milli>(t_prefill_end - t_prefill_start).count();
     double prefill_tps = prefill_ms > 0 ? (n_tokens / (prefill_ms / 1000.0)) : 0.0;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Prompt prefill: %d tokens evaluated in %.1f ms (%.1f tok/s)",
                         n_tokens, prefill_ms, prefill_tps);
@@ -842,6 +964,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     int n_cur = n_tokens;
+    call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
     int max_steps = max_tokens > 0 ? max_tokens : 128;
     bool saw_think_open = false;
     bool saw_think_close = false;
@@ -945,6 +1068,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
             break;
         }
+        call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
         note_think(piece_str);
 
         // Budget enforcement: if thought tokens reached max_thought_tokens, forcefully close reasoning block
@@ -1000,6 +1124,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                         llama_sampler_accept(smpl, closure_tokens[c]);
                     }
                 }
+                call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
                 note_think(closure_str);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG, "Forcefully injected </think>\\n closure into KV context; guaranteed 512 overflow response tokens (new max_steps=%d)", max_steps);
@@ -1055,6 +1180,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         g_thought_lo = -1;
         g_thought_hi = -1;
     }
+    call_turn_counts(
+        env,
+        thiz,
+        countsMethod,
+        n_tokens,
+        gen_tokens,
+        context_base + n_cur,
+        static_cast<jlong>(std::llround(prefill_ms)));
     return JNI_TRUE;
 }
 

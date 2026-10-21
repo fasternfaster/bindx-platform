@@ -199,4 +199,68 @@ class BubbleTurnTimerTest {
             BubbleTurnTimer.label(generating, next.nowMs, next.tokensSent),
         )
     }
+
+    @Test
+    fun finishedClockKeepsTheLiveSplit() {
+        // Warmup until the first token is the Load the bubble already showed.
+        // Folding that window into Gen is what dropped ~30 t/s to ~1.5 t/s.
+        val marks = BubbleTurnTimer.onFirstToken(
+            BubbleTurnTimer.onHubStatus(
+                BubbleTurnTimer.beginLoad(1_000L),
+                InferenceStatus.WARMING_UP,
+                1_000L,
+            ),
+            9_000L,
+        )
+        val now = 9_400L
+        val tokens = 12
+        val live = BubbleTurnTimer.label(marks, now, tokens)
+        val frozen = BubbleTurnTimer.finish(marks, now, tokens)
+        assertEquals("Load: 8.00s • Gen: 0.40s • ⚡ 30.0 t/s", live)
+        assertEquals(8_000L, frozen!!.loadDurationMs)
+        assertEquals(8_400L, frozen.latencyMs)
+        assertEquals(30f, frozen.tokensPerSec, 0.01f)
+        assertEquals(
+            live,
+            BubbleTurnTimer.finishedLabel(frozen.loadDurationMs, frozen.latencyMs, frozen.tokensPerSec),
+        )
+
+        val node = MessageNode(sender = "AI", text = "hi")
+        node.bubbleWaitStartedAtMs = marks.waitStartedAtMs
+        node.bubbleGenerateStartedAtMs = marks.generateStartedAtMs
+        node.bubbleHadLoad = marks.hadLoad
+        assertTrue(node.freezeBubbleClock(now, tokens))
+        assertEquals(live, BubbleTurnTimer.finishedLabel(node.loadDurationMs, node.latencyMs, node.tokensPerSec))
+    }
+
+    @Test
+    fun finishedWarmTurnSaysGen() {
+        val marks = BubbleTurnTimer.onHubStatus(
+            BubbleTurnTimer.beginLoad(1_000L),
+            InferenceStatus.GENERATING,
+            1_200L,
+        )
+        val frozen = BubbleTurnTimer.finish(marks, 1_500L, 3)
+        assertEquals(0L, frozen!!.loadDurationMs)
+        assertEquals(300L, frozen.latencyMs)
+        assertEquals(
+            "Gen: 0.30s • ⚡ 10.0 t/s",
+            BubbleTurnTimer.finishedLabel(frozen.loadDurationMs, frozen.latencyMs, frozen.tokensPerSec),
+        )
+    }
+
+    @Test
+    fun userPrefillLineUsesTokensAndPrefillTime() {
+        assertEquals("12 tok • 0.04s • ⚡ 300.0 t/s", userPrefillLabel(12, 40L))
+        assertNull(userPrefillLabel(0, 0L))
+    }
+
+    @Test
+    fun finishIsNullUntilTheLiveLineShows() {
+        assertNull(BubbleTurnTimer.finish(BubbleTurnTimer.beginLoad(1_000L), 1_500L, 0))
+        val node = MessageNode(sender = "AI", text = "")
+        node.beginBubbleLoad(1_000L)
+        assertFalse(node.freezeBubbleClock(1_500L, 0))
+        assertEquals(0L, node.latencyMs)
+    }
 }

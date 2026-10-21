@@ -94,6 +94,13 @@ internal class TtsPlayback(
     private var lastOnDone: (() -> Unit)? = null
     private var lastWavFile: File? = null
 
+    /** Installed before [TextToSpeech.stop] so a restart is not reported as the end of playback. */
+    private val ignoredUtteranceListener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {}
+        override fun onDone(utteranceId: String?) {}
+        override fun onError(utteranceId: String?) {}
+    }
+
     init {
         initTts()
     }
@@ -266,10 +273,12 @@ internal class TtsPlayback(
         isTtsPaused = false
 
         // Single-flight: drop barge-in monitor + prior player focus before a new utterance.
+        // Bump the generation before stop so the interrupted utterance cannot report idle.
         host.stopBargeInMonitor()
         val myGeneration = synchronized(host.lock) {
-            stopSpeakingLocked(bumpGeneration = false, clearCache = true)
             ++ttsGeneration
+            stopSpeakingLocked(bumpGeneration = false, clearCache = true)
+            ttsGeneration
         }
         host.abandonTtsAudioFocus()
         notifyPlayback(TtsPlaybackState.LOADING)
@@ -651,6 +660,7 @@ internal class TtsPlayback(
             host.applyPlaybackAudioAttributes(player)
             player.setDataSource(file.absolutePath)
             player.setOnCompletionListener {
+                if (generation != ttsGeneration) return@setOnCompletionListener
                 // Keep isTtsPlaying across mid-utterance sentence chunks so VAD stays armed.
                 // Final onDone tears down focus / monitor.
                 if (onDone != null) {
@@ -665,6 +675,7 @@ internal class TtsPlayback(
                 if (cont.isActive) cont.resume(Unit) { _ -> }
             }
             player.setOnErrorListener { _, what, extra ->
+                if (generation != ttsGeneration) return@setOnErrorListener true
                 Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
                 finishPlayback(onDone)
                 if (cont.isActive) cont.resume(Unit) { _ -> }
@@ -672,6 +683,8 @@ internal class TtsPlayback(
             }
             cont.invokeOnCancellation {
                 try {
+                    player.setOnCompletionListener(null)
+                    player.setOnErrorListener(null)
                     player.stop()
                     player.reset()
                     player.release()
@@ -704,6 +717,7 @@ internal class TtsPlayback(
             host.applyPlaybackAudioAttributes(this)
             setDataSource(file.absolutePath)
             setOnCompletionListener {
+                if (generation != ttsGeneration) return@setOnCompletionListener
                 host.stopBargeInMonitor()
                 isTtsPlaying = false
                 isTtsPaused = false
@@ -715,6 +729,7 @@ internal class TtsPlayback(
                 }
             }
             setOnErrorListener { _, _, _ ->
+                if (generation != ttsGeneration) return@setOnErrorListener true
                 finishPlayback(onDone)
                 true
             }
@@ -729,6 +744,7 @@ internal class TtsPlayback(
     }
 
     private fun speakWithPlatformTts(cleanText: String, onDone: (() -> Unit)?) {
+        val generation = ttsGeneration
         synchronized(host.lock) {
             try {
                 mediaPlayer?.stop()
@@ -752,6 +768,7 @@ internal class TtsPlayback(
 
         textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {
+                if (generation != ttsGeneration) return
                 isTtsPlaying = true
                 isTtsPaused = false
                 notifyPlayback(TtsPlaybackState.PLAYING)
@@ -761,6 +778,7 @@ internal class TtsPlayback(
             }
 
             override fun onDone(id: String?) {
+                if (generation != ttsGeneration) return
                 host.stopBargeInMonitor()
                 isTtsPlaying = false
                 isTtsPaused = false
@@ -774,6 +792,7 @@ internal class TtsPlayback(
             }
 
             override fun onError(id: String?) {
+                if (generation != ttsGeneration) return
                 Log.w(TAG, "Platform TextToSpeech playback encountered an error.")
                 finishPlayback(onDone)
             }
@@ -856,22 +875,25 @@ internal class TtsPlayback(
      * Unlike [resumeSpeaking], this ignores the pause point.
      * If no WAV is cached, speak [lastSpeakText] again.
      */
-    fun restartSpeaking() {
+    fun restartSpeaking(onDone: (() -> Unit)? = null) {
+        if (onDone != null) lastOnDone = onDone
+        val done = lastOnDone
         val wav = lastWavFile
         val generation = synchronized(host.lock) {
             if (wav != null && wav.exists()) {
-                stopSpeakingLocked(bumpGeneration = false, clearCache = false)
                 ++ttsGeneration
+                stopSpeakingLocked(bumpGeneration = false, clearCache = false)
+                ttsGeneration
             } else {
                 null
             }
         }
         if (generation != null && wav != null && wav.exists()) {
-            startMediaPlayer(wav, lastOnDone, generation)
+            startMediaPlayer(wav, done, generation)
             return
         }
         val text = lastSpeakText ?: return
-        speak(text, lastPreferredVoice, lastOnDone)
+        speak(text, lastPreferredVoice, done)
     }
 
     fun cachedUtteranceMatches(text: String): Boolean = lastSpeakText == SpeechTextSanitizer.sanitizeForSpeech(text)
@@ -889,13 +911,19 @@ internal class TtsPlayback(
         } catch (_: Exception) {}
         chunkInbox = null
         synchronized(pendingSpeakChunks) { pendingSpeakChunks.clear() }
-        try {
-            mediaPlayer?.stop()
-            mediaPlayer?.reset()
-            mediaPlayer?.release()
-        } catch (_: Exception) {}
+        val player = mediaPlayer
         mediaPlayer = null
+        if (player != null) {
+            try {
+                player.setOnCompletionListener(null)
+                player.setOnErrorListener(null)
+                player.stop()
+                player.reset()
+                player.release()
+            } catch (_: Exception) {}
+        }
         try {
+            textToSpeech?.setOnUtteranceProgressListener(ignoredUtteranceListener)
             textToSpeech?.stop()
         } catch (_: Exception) {}
         if (clearCache) {

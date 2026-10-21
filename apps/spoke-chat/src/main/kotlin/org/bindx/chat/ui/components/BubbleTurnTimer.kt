@@ -22,6 +22,16 @@ data class TimerSample(
     val tokensSent: Int,
 )
 
+/**
+ * Live Load / Gen clocks copied onto the stored pill fields.
+ * [latencyMs] is load plus gen, so Gen on the pill is [latencyMs] minus [loadDurationMs].
+ */
+data class FinishedTurnClock(
+    val loadDurationMs: Long,
+    val latencyMs: Long,
+    val tokensPerSec: Float,
+)
+
 object BubbleTurnTimer {
     fun beginLoad(nowMs: Long): BubbleTimerMarks =
         BubbleTimerMarks(waitStartedAtMs = nowMs, generateStartedAtMs = 0L, hadLoad = false)
@@ -83,6 +93,44 @@ object BubbleTurnTimer {
         return "$line • ${formatTps(tokensSent, genMs)}"
     }
 
+    /**
+     * Freezes [label] at the end of the turn.
+     * Null when the live line never showed Load or Gen, so the caller keeps the worker clocks.
+     */
+    fun finish(marks: BubbleTimerMarks, nowMs: Long, tokensSent: Int): FinishedTurnClock? {
+        if (label(marks, nowMs, tokensSent) == null) return null
+        val generating = marks.generateStartedAtMs > 0L
+        val loadMs = if (marks.hadLoad && marks.waitStartedAtMs > 0L) {
+            val loadEnd = if (generating) marks.generateStartedAtMs else nowMs
+            (loadEnd - marks.waitStartedAtMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val genMs = if (generating) (nowMs - marks.generateStartedAtMs).coerceAtLeast(0L) else 0L
+        val latencyMs = (loadMs + genMs).let { if (it > 0L) it else 1L }
+        return FinishedTurnClock(
+            loadDurationMs = loadMs,
+            latencyMs = latencyMs,
+            tokensPerSec = displayedTps(tokensSent, genMs),
+        )
+    }
+
+    /**
+     * Finished pill from the stored clocks. Hundredths truncate and tok/s rounds
+     * the same way as [label], so the line does not jump when the turn ends.
+     * A turn with no load phase says `Gen:` rather than a single stopwatch time.
+     */
+    fun finishedLabel(loadMs: Long, latencyMs: Long, tokensPerSec: Float): String {
+        val load = loadMs.coerceAtLeast(0L)
+        val total = latencyMs.coerceAtLeast(0L)
+        val gen = if (load > 0L) (total - load).coerceAtLeast(0L) else total
+        val parts = ArrayList<String>(3)
+        if (load > 0L) parts += stage("Load", load)
+        parts += stage("Gen", gen)
+        if (tokensPerSec > 0f) parts += formatStoredTps(tokensPerSec)
+        return parts.joinToString(" • ")
+    }
+
     private fun isLoadPhase(statusCode: Int): Boolean =
         statusCode == InferenceStatus.LOADING_WEIGHTS ||
             statusCode == InferenceStatus.COMPILING_SHADERS ||
@@ -97,9 +145,25 @@ object BubbleTurnTimer {
     }
 
     /** One decimal, half up, with the finished-line bolt. [elapsedMs] must be positive. */
-    private fun formatTps(tokens: Int, elapsedMs: Long): String {
-        val tenths = (tokens.toLong() * 10_000L + elapsedMs / 2) / elapsedMs
-        return "⚡ ${tenths / 10}.${tenths % 10} t/s"
+    private fun formatTps(tokens: Int, elapsedMs: Long): String =
+        formatTenths(tpsTenths(tokens, elapsedMs))
+
+    /** Rate stored on the node so a later pill redraw matches [formatTps]. */
+    private fun displayedTps(tokens: Int, elapsedMs: Long): Float {
+        if (tokens <= 0 || elapsedMs <= 0L) return 0f
+        val tenths = tpsTenths(tokens, elapsedMs)
+        return (tenths / 10).toFloat() + (tenths % 10).toFloat() / 10f
+    }
+
+    private fun tpsTenths(tokens: Int, elapsedMs: Long): Long =
+        (tokens.toLong() * 10_000L + elapsedMs / 2) / elapsedMs
+
+    private fun formatTenths(tenths: Long): String =
+        "⚡ ${tenths / 10}.${tenths % 10} t/s"
+
+    private fun formatStoredTps(rate: Float): String {
+        val tenths = kotlin.math.round(rate.toDouble() * 10.0).toLong().coerceAtLeast(0L)
+        return formatTenths(tenths)
     }
 
     private fun BubbleTimerMarks.ensureWaiting(nowMs: Long): BubbleTimerMarks =
@@ -123,7 +187,41 @@ fun MessageNode.shiftBubbleTimer(marks: BubbleTimerMarks): Boolean {
     return true
 }
 
+/**
+ * Copies the live Load / Gen clocks onto the stored pill fields.
+ * False when the live line never showed Load or Gen.
+ */
+fun MessageNode.freezeBubbleClock(nowMs: Long, tokensSent: Int): Boolean {
+    val frozen = BubbleTurnTimer.finish(bubbleTimerMarks(), nowMs, tokensSent) ?: return false
+    loadDurationMs = frozen.loadDurationMs
+    latencyMs = frozen.latencyMs
+    tokensPerSec = frozen.tokensPerSec
+    return true
+}
+
 /** New wait. Drops the previous attempt's tokens and finished timings. */
+/**
+ * Tokens read, the time spent reading them, and tok/s from those two.
+ * Null when the engine published neither number.
+ */
+fun userPrefillLabel(promptTokens: Int, prefillMs: Long): String? {
+    val tokens = promptTokens.coerceAtLeast(0)
+    val elapsed = prefillMs.coerceAtLeast(0L)
+    if (tokens == 0 && elapsed == 0L) return null
+    val parts = ArrayList<String>(3)
+    if (tokens > 0) parts += "$tokens tok"
+    if (elapsed > 0L) {
+        val centis = elapsed / 10
+        val frac = (centis % 100).toString().padStart(2, '0')
+        parts += "${centis / 100}.${frac}s"
+    }
+    if (tokens > 0 && elapsed > 0L) {
+        val tenths = (tokens.toLong() * 10_000L + elapsed / 2) / elapsed
+        parts += "⚡ ${tenths / 10}.${tenths % 10} t/s"
+    }
+    return parts.joinToString(" • ")
+}
+
 fun MessageNode.beginBubbleLoad(nowMs: Long) {
     bubbleTokensSent = 0
     latencyMs = 0L

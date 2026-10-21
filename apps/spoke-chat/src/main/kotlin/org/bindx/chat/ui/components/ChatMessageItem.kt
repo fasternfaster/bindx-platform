@@ -142,6 +142,16 @@ fun ChatMessageItem(
                 }
             }
 
+            val prefillLine = userPrefillLabel(node.promptTokens, node.prefillMs)
+            if (prefillLine != null) {
+                Text(
+                    text = prefillLine,
+                    fontSize = 11.sp,
+                    color = Color(0xFF78909C),
+                    modifier = Modifier.padding(top = 2.dp, end = 4.dp),
+                )
+            }
+
             // User Message Toolbar: Branch Navigator `< 1/2 >` and Edit Button `[✏️]`
             DisableSelection {
                 Row(
@@ -346,14 +356,11 @@ fun ChatMessageItem(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                             ) {
-                                val loadMs = node.loadDurationMs
-                                val genMs = if (loadMs > 0L) (node.latencyMs - loadMs).coerceAtLeast(0L) else node.latencyMs
-                                val tpsStr = if (node.tokensPerSec > 0f) " • ⚡ %.1f t/s".format(node.tokensPerSec) else ""
-                                val metricsText = if (loadMs > 0L) {
-                                    "Load: %.2fs • Gen: %.2fs%s".format(loadMs / 1000.0, genMs / 1000.0, tpsStr)
-                                } else {
-                                    "⏱️ %.2fs%s".format(genMs / 1000.0, tpsStr)
-                                }
+                                val metricsText = BubbleTurnTimer.finishedLabel(
+                                    node.loadDurationMs,
+                                    node.latencyMs,
+                                    node.tokensPerSec,
+                                )
                                 Text(
                                     text = metricsText,
                                     fontSize = 11.sp,
@@ -411,7 +418,7 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Action Bar below AI response (Copy, Speak/Replay when speakable text, Retry)
+                // Action Bar below AI response (Copy, Speak when speakable, Restart while this bubble is playing, Retry)
                 if (!isAnchor && !node.isGenerating && node.text.isNotBlank()) {
                     val speakableText = remember(node.text, node.thinkingText, disclosure.expanded) {
                         val answerSource = if (node.thinkingText.isNullOrBlank()) {
@@ -496,16 +503,18 @@ fun ChatMessageItem(
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = { onSpeakRestart(node.id, speakableText) },
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Replay,
-                                        contentDescription = "Restart from beginning",
-                                        tint = speakTint,
-                                        modifier = Modifier.size(16.dp),
-                                    )
+                                if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
+                                    IconButton(
+                                        onClick = { onSpeakRestart(node.id, speakableText) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Replay,
+                                            contentDescription = "Restart from beginning",
+                                            tint = speakTint,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
 

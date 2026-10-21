@@ -203,6 +203,7 @@ internal object TestControlInferenceProbe {
                         Log.i(TAG, "TEST_IMG_01_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
                         try { image?.imageFd?.close() } catch (_: Exception) {}
                     }
+                    override fun onContextTokens(contextTokens: Int) {}
                 }
                 val pipe = TokenPipeHelper.createPipe()
                 if (readerMode == "stall") {
