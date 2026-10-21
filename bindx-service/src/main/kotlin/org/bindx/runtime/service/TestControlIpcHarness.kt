@@ -173,6 +173,7 @@ internal object TestControlIpcHarness {
                                     try { image?.imageFd?.close() } catch (_: Exception) {}
                                 }
                                 override fun onContextTokens(contextTokens: Int) {}
+                                override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
                             }
                             val pfd = service.streamInference(effectiveRequest, callback)
                             val readerThread = Thread {
@@ -329,6 +330,7 @@ internal object TestControlIpcHarness {
                                 try { image?.imageFd?.close() } catch (_: Exception) {}
                             }
                             override fun onContextTokens(contextTokens: Int) {}
+                            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
                         }
                         val pfd = serviceBinder!!.streamInference(binderReq, callback)
                         val readerThread = Thread {

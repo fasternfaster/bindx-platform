@@ -55,6 +55,9 @@ internal interface WorkerTurnEvents {
 
     /** ENG-01.4 live session occupancy. Text turns publish it. Other turns do not. */
     fun onContextTokens(contextTokens: Int) = Unit
+
+    /** ENG-01.4 prompt eval. Text turns publish it once prefill finishes. Other turns do not. */
+    fun onPrefill(promptTokens: Int, prefillMs: Long) = Unit
 }
 
 /**
@@ -194,7 +197,9 @@ internal class WorkerTextTurn(
             }
             var generated = false
             activeLlama?.contextBeat = { count -> events.onContextTokens(count) }
+            activeLlama?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
             activeLiteRt?.contextBeat = { count -> events.onContextTokens(count) }
+            activeLiteRt?.prefillBeat = { tokens, ms -> events.onPrefill(tokens, ms) }
             val listener = TokenListener { token ->
                 if (pipeStalled.get() != null || pipeClosed.get() != null) return@TokenListener false
                 generated = true
@@ -235,7 +240,9 @@ internal class WorkerTextTurn(
                 )
             } finally {
                 activeLlama?.contextBeat = null
+                activeLlama?.prefillBeat = null
                 activeLiteRt?.contextBeat = null
+                activeLiteRt?.prefillBeat = null
             }
             batcher.flush()
             val stalled = pipeStalled.get()

@@ -287,6 +287,10 @@ internal class TextInferencePath(
                 callback.onContextTokens(contextTokens)
             }
 
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+                callback.onPrefill(promptTokens, prefillMs)
+            }
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 slot.done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Inference worker failed"))
             }

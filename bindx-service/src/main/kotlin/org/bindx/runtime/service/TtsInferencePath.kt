@@ -146,6 +146,8 @@ internal class TtsInferencePath(
 
             override fun onContextTokens(contextTokens: Int) {}
 
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
+
             override fun onError(errorCode: Int, errorMessage: String?) {
                 done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "TTS worker failed"))
             }

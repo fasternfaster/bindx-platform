@@ -32,6 +32,9 @@ class LlamaEngine(
     /** Live session occupancy. The worker relays this on Lane 1. Null outside a turn. */
     var contextBeat: ((Int) -> Unit)? = null
 
+    /** Prompt tokens and prefill time, once prompt eval finishes. Null outside a turn. */
+    var prefillBeat: ((Int, Long) -> Unit)? = null
+
     @Volatile
     private var turnCounts: EngineTurnCounts? = null
 
@@ -60,6 +63,11 @@ class LlamaEngine(
     private fun nativeTurnBeat(contextTokens: Int) {
         val publish = contextBeats.observe(contextTokens) ?: return
         contextBeat?.invoke(publish)
+    }
+
+    @Suppress("unused")
+    private fun nativeTurnPrefill(promptTokens: Int, prefillMs: Long) {
+        prefillBeat?.invoke(promptTokens, prefillMs)
     }
 
     @Suppress("unused")

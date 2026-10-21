@@ -15,6 +15,7 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
@@ -56,10 +57,11 @@ class LiteRtLlmEngine(
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
 
-    private val contextBeats = ContextTokenBeat()
-
     /** Live session occupancy. The worker relays this on Lane 1. */
     var contextBeat: ((Int) -> Unit)? = null
+
+    /** Prompt tokens and prefill time, once prompt eval finishes. Null outside a turn. */
+    var prefillBeat: ((Int, Long) -> Unit)? = null
 
     @Volatile
     private var turnCounts: EngineTurnCounts? = null
@@ -381,7 +383,6 @@ class LiteRtLlmEngine(
     ): Boolean {
         var shouldContinue = true
         var receivedTokens = 0
-        contextBeats.reset()
         turnCounts = null
         val text = prompt.ifBlank { "Describe this image." }
         val messages =
@@ -396,46 +397,63 @@ class LiteRtLlmEngine(
                 )
             }
         val thoughts = ThoughtChannelEncoder()
-        runBlocking(Dispatchers.IO) {
-            messages.collect { message ->
-                publishContext(conv)
-                if (shouldContinue) {
-                    val answer =
-                        message.contents.contents
-                            .filterIsInstance<Content.Text>()
-                            .joinToString("") { it.text }
-                    val piece = thoughts.onChunk(message.channels["thought"], answer)
-                    if (piece.isNotEmpty()) {
-                        receivedTokens++
-                        val keepGoing = callback.onToken(piece)
-                        if (!keepGoing) {
-                            shouldContinue = false
-                            conv.cancelProcess()
+        val rendered = StringBuilder()
+        val started = System.currentTimeMillis()
+        var firstPieceMs = -1L
+        // The flow starts native prefill when it is collected. Read benchmark
+        // info on a side thread: getTokenCount and getBenchmarkInfo on this
+        // collector stall the callback Flow, and trySend then drops chunks.
+        val watch = watchPrefill(conv)
+        try {
+            runBlocking(Dispatchers.IO) {
+                messages.collect { message ->
+                    if (shouldContinue) {
+                        val answer =
+                            message.contents.contents
+                                .filterIsInstance<Content.Text>()
+                                .joinToString("") { it.text }
+                        val piece = thoughts.onChunk(message.channels["thought"], answer)
+                        if (piece.isNotEmpty()) {
+                            if (firstPieceMs < 0L) {
+                                firstPieceMs = System.currentTimeMillis() - started
+                                watch.noteOutputStarted()
+                            }
+                            rendered.append(piece)
+                            receivedTokens++
+                            val keepGoing = callback.onToken(piece)
+                            if (!keepGoing) {
+                                shouldContinue = false
+                                conv.cancelProcess()
+                            }
                         }
                     }
                 }
             }
-        }
-        if (shouldContinue) {
-            val tail = thoughts.finish()
-            if (tail.isNotEmpty()) {
-                receivedTokens++
-                callback.onToken(tail)
+            if (shouldContinue) {
+                val tail = thoughts.finish()
+                if (tail.isNotEmpty()) {
+                    if (firstPieceMs < 0L) {
+                        firstPieceMs = System.currentTimeMillis() - started
+                        watch.noteOutputStarted()
+                    }
+                    rendered.append(tail)
+                    receivedTokens++
+                    callback.onToken(tail)
+                }
             }
+        } finally {
+            watch.close()
         }
+        val elapsed = System.currentTimeMillis() - started
+        Log.i(
+            TAG,
+            "LiteRT stream pieces=$receivedTokens chars=${rendered.length} " +
+                "firstPieceMs=$firstPieceMs elapsedMs=$elapsed " +
+                "preview=${rendered.toString().replace("\n", " ").take(180)}",
+        )
         recordTurn(conv)
+        turnCounts?.contextTokens?.takeIf { it > 0 }?.let { contextBeat?.invoke(it) }
         return receivedTokens > 0
-    }
-
-    @OptIn(ExperimentalApi::class)
-    private fun publishContext(conv: Conversation) {
-        val count = try {
-            conv.getTokenCount()
-        } catch (_: Throwable) {
-            return
-        }
-        val publish = contextBeats.observe(count) ?: return
-        contextBeat?.invoke(publish)
     }
 
     @OptIn(ExperimentalApi::class)
@@ -451,18 +469,92 @@ class LiteRtLlmEngine(
             0
         }
         val prefillCount = info.lastPrefillTokenCount
-        val tps = info.lastPrefillTokensPerSecond
-        val prefillMs = if (tps > 0.0) {
-            ((prefillCount.toDouble() / tps) * 1000.0).toLong()
-        } else {
-            0L
-        }
+        val prefillMs = prefillDurationMs(prefillCount, info.lastPrefillTokensPerSecond)
         turnCounts = EngineTurnCounts(
             promptTokens = prefillCount,
             completionTokens = info.lastDecodeTokenCount,
             contextTokens = context,
             prefillMs = prefillMs,
         )
+        Log.i(
+            TAG,
+            "LiteRT counts prompt=$prefillCount prefillMs=$prefillMs " +
+                "completion=${info.lastDecodeTokenCount} " +
+                "decodeTps=${info.lastDecodeTokensPerSecond} context=$context",
+        )
+    }
+
+    private class PrefillWatch(
+        private val thread: Thread,
+        private val outputStarted: AtomicBoolean,
+        private val stop: AtomicBoolean,
+    ) {
+        fun noteOutputStarted() {
+            outputStarted.set(true)
+        }
+
+        fun close() {
+            stop.set(true)
+            thread.interrupt()
+            thread.join(1_000)
+        }
+    }
+
+    /**
+     * LiteRT records the prefill turn before decode starts, but the Kotlin API
+     * has no prefill callback. Poll benchmark info off the collector until that
+     * turn changes, then stop. A matching previous turn is published once output
+     * has started, which is after prefill has been recorded.
+     */
+    @OptIn(ExperimentalApi::class)
+    private fun watchPrefill(conv: Conversation): PrefillWatch {
+        val before = try {
+            val info = conv.getBenchmarkInfo()
+            info.lastPrefillTokenCount to info.lastPrefillTokensPerSecond
+        } catch (_: Throwable) {
+            null
+        }
+        val outputStarted = AtomicBoolean(false)
+        val stop = AtomicBoolean(false)
+        val thread = Thread {
+            while (!stop.get()) {
+                // Sample this before the read. A first token means prefill is
+                // already recorded, so this read is not the previous turn.
+                val sawOutput = outputStarted.get()
+                val info = try {
+                    conv.getBenchmarkInfo()
+                } catch (_: Throwable) {
+                    null
+                }
+                if (stop.get()) return@Thread
+                if (info != null && info.lastPrefillTokenCount > 0) {
+                    val changed = before == null ||
+                        info.lastPrefillTokenCount != before.first ||
+                        info.lastPrefillTokensPerSecond != before.second
+                    if (changed || sawOutput) {
+                        val count = info.lastPrefillTokenCount
+                        val prefillMs = prefillDurationMs(count, info.lastPrefillTokensPerSecond)
+                        Log.i(TAG, "LiteRT prefill prompt=$count prefillMs=$prefillMs")
+                        prefillBeat?.invoke(count, prefillMs)
+                        return@Thread
+                    }
+                }
+                try {
+                    Thread.sleep(15)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+            }
+        }
+        thread.name = "litert-prefill"
+        thread.isDaemon = true
+        thread.start()
+        return PrefillWatch(thread, outputStarted, stop)
+    }
+
+    private fun prefillDurationMs(count: Int, tokensPerSecond: Double): Long {
+        if (tokensPerSecond <= 0.0) return 0L
+        return ((count.toDouble() / tokensPerSecond) * 1000.0).toLong()
     }
 
     private fun acceleratorFaultOrInference(message: String, cause: Exception): RuntimeException {

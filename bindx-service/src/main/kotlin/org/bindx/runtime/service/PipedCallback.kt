@@ -85,6 +85,13 @@ class PipedCallback(
         } catch (_: Exception) {}
     }
 
+    fun onPrefill(promptTokens: Int, prefillMs: Long) {
+        TurnHeartbeat.beat()
+        try {
+            callback.onPrefill(promptTokens, prefillMs)
+        } catch (_: Exception) {}
+    }
+
     fun onComplete(
         finishReason: String,
         promptTokens: Int,

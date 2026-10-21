@@ -150,9 +150,20 @@ class ConversationTree(
                     Pair(1, 1)
                 }
 
+            val displayNode = node.copy()
+            // The user row shows the active reply's prefill. A reply that has not
+            // published counts yet leaves the line blank instead of the previous sibling.
+            if (node.sender == "USER" && node.childrenIds.isNotEmpty()) {
+                val childIndex = node.activeChildIndex.coerceIn(0, node.childrenIds.lastIndex)
+                val child = nodes[node.childrenIds[childIndex]]
+                if (child != null && child.sender == "AI") {
+                    displayNode.promptTokens = child.promptTokens
+                    displayNode.prefillMs = child.prefillMs
+                }
+            }
             result.add(
                 DisplayMessage(
-                    node = node.copy(),
+                    node = displayNode,
                     branchIndex = branchIdx,
                     branchTotal = branchTotal,
                     parentId = node.parentId,

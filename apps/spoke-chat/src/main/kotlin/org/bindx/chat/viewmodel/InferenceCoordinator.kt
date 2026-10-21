@@ -464,6 +464,16 @@ class InferenceCoordinator(private val context: Context) {
                                         }
                                     }
 
+                                    is InferenceEvent.Prefill -> {
+                                        if (effectiveModality != Modality.TEXT_TO_IMAGE &&
+                                            (event.promptTokens > 0 || event.prefillMs > 0L)
+                                        ) {
+                                            aiNode.promptTokens = event.promptTokens
+                                            aiNode.prefillMs = event.prefillMs
+                                            onDisplayRefresh()
+                                        }
+                                    }
+
                                     is InferenceEvent.Token -> {
                                         val token = event.text
                                         markHubGenerating()
@@ -869,7 +879,6 @@ class InferenceCoordinator(private val context: Context) {
                 val childId = thread.getOrNull(index + 1)?.node?.id ?: continue
                 val child = conversationTree.nodes[childId] ?: continue
                 if (child.sender != "AI") continue
-                if (child.prefillMs <= 0L && child.promptTokens <= 0) continue
                 user.promptTokens = child.promptTokens
                 user.prefillMs = child.prefillMs
             }

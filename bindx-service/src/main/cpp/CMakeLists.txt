@@ -12,7 +12,8 @@ set(LLAMA_BUILD_TESTS OFF CACHE BOOL "llama tests" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "llama examples" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "llama tools" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "llama server" FORCE)
-set(LLAMA_BUILD_COMMON OFF CACHE BOOL "llama common" FORCE)
+set(LLAMA_BUILD_COMMON ON CACHE BOOL "llama common" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "llama openssl" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "build shared" FORCE)
 
 # Ensure native inference engine is heavily optimized (-O3) regardless of APK debug variant
@@ -44,6 +45,9 @@ endif()
 set(LLAMA_BUILD_MTMD ON CACHE BOOL "llama: build tools/mtmd" FORCE)
 set(MTMD_VIDEO OFF CACHE BOOL "mtmd video" FORCE)
 
+# llama-common is a static lib linked into libbindx_llama.so.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
 add_subdirectory(llama.cpp)
 
 find_library(
@@ -66,6 +70,8 @@ add_library(
 target_include_directories(
     bindx_llama
     PRIVATE
+    llama.cpp
+    llama.cpp/common
     llama.cpp/include
     llama.cpp/ggml/include
     llama.cpp/tools/mtmd
@@ -75,6 +81,7 @@ target_link_libraries(
     bindx_llama
     PRIVATE
     mtmd
+    llama-common
     llama
     ggml
     ${log-lib}

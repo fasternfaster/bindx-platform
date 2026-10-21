@@ -20,4 +20,6 @@ oneway interface IInferenceWorkerCallback {
     void onImageGenerated(in GeneratedImage image);
     /** ENG-01.4 live context count. The daemon relays this to IInferenceCallback. */
     void onContextTokens(int contextTokens);
+    /** ENG-01.4 prompt eval for this turn. The daemon relays this to IInferenceCallback. */
+    void onPrefill(int promptTokens, long prefillMs);
 }

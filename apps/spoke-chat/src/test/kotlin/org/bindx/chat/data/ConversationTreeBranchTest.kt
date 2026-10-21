@@ -181,6 +181,47 @@ class ConversationTreeBranchTest {
     }
 
     @Test
+    fun `user display metrics follow the active reply`() {
+        val bare = ConversationTree()
+        val only = bare.addRootMessage(sender = "USER", text = "hi")
+        only.promptTokens = 4
+        only.prefillMs = 12L
+        val bareThread = bare.getActiveDisplayThread()
+        assertEquals(4, bareThread[0].node.promptTokens)
+        assertEquals(12L, bareThread[0].node.prefillMs)
+
+        val tree = ConversationTree()
+        val user = tree.addRootMessage(sender = "USER", text = "explain reflection")
+        user.promptTokens = 99
+        user.prefillMs = 999L
+        val first = tree.appendChild(user.id, "AI", "first")
+        first.promptTokens = 20
+        first.prefillMs = 169L
+        val second = tree.appendChild(user.id, "AI", "second")
+        second.promptTokens = 18
+        second.prefillMs = 138L
+
+        tree.selectBranch(user.id, 1)
+        var thread = tree.getActiveDisplayThread()
+        assertEquals(18, thread[0].node.promptTokens)
+        assertEquals(138L, thread[0].node.prefillMs)
+        assertEquals(99, user.promptTokens)
+        assertEquals(999L, user.prefillMs)
+
+        tree.selectBranch(user.id, 0)
+        thread = tree.getActiveDisplayThread()
+        assertEquals(20, thread[0].node.promptTokens)
+        assertEquals(169L, thread[0].node.prefillMs)
+
+        val generating = tree.appendChild(user.id, "AI", "")
+        generating.isGenerating = true
+        thread = tree.getActiveDisplayThread()
+        assertEquals(generating.id, thread[1].node.id)
+        assertEquals(0, thread[0].node.promptTokens)
+        assertEquals(0L, thread[0].node.prefillMs)
+    }
+
+    @Test
     fun `trunk request omits lineage and a branch request repeats parent and branch`() {
         val tree = ConversationTree(sessionId = "chat-file")
         val trunk = lineageRequest(tree)

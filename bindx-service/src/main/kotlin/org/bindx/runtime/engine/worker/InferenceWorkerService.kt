@@ -157,6 +157,13 @@ class InferenceWorkerService : Service() {
             } catch (_: Exception) {
             }
         }
+
+        override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+            try {
+                callback.onPrefill(promptTokens, prefillMs)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun releaseText() {

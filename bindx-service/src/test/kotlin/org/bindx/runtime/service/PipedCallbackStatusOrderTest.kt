@@ -32,6 +32,7 @@ class PipedCallbackStatusOrderTest {
             override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
             override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
         }
         val piped = PipedCallback(callback, pipe[1])
         piped.status = InferenceStatusNotifier(0L, clock = { 0L }) { code, detail, elapsed ->
@@ -60,6 +61,7 @@ class PipedCallbackStatusOrderTest {
             override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
             override fun onContextTokens(contextTokens: Int) {}
+            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
         }
         val pipe = TokenPipeHelper.createPipe()
         val piped = PipedCallback(callback, pipe[1])

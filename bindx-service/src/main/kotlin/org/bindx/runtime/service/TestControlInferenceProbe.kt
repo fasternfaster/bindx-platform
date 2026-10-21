@@ -204,6 +204,9 @@ internal object TestControlInferenceProbe {
                         try { image?.imageFd?.close() } catch (_: Exception) {}
                     }
                     override fun onContextTokens(contextTokens: Int) {}
+                    override fun onPrefill(promptTokens: Int, prefillMs: Long) {
+                        Log.i(TAG, "TEST_INFERENCE_PREFILL: promptTokens=$promptTokens prefillMs=$prefillMs")
+                    }
                 }
                 val pipe = TokenPipeHelper.createPipe()
                 if (readerMode == "stall") {
