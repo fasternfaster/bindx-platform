@@ -406,7 +406,7 @@ A visual bottom sheet accessible from the composer attachment menu allows users 
 ###### req-img-02-6
 [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-img-02-6) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| History still serializes a generated image as a short alt string. The gauge uses the runtime context count, not a flat 10.
+**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| History still serializes a generated image as a short alt string. The gauge uses the runtime context count, not a flat 10. Phone 2026-10-22: `/draw` showed 10 tok under the user prompt, from `prompt.length / 4`, and the context gauge stayed at 0.
 **Summary:** Image Generation Context Sanitization & Dynamic Gauge Tokens
 
 #### Context Token Sanitization ([`IMG-02.6`](#req-img-02-6))
