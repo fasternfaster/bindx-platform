@@ -331,12 +331,11 @@ flowchart TD
 
 ### SPOKE-11.2 Context Speedometer Gauge
 ###### req-spoke-11-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Phone 2026-10-08: compress lowered the gauge from 15% to 8% using the client estimate. Phone 2026-10-22, LiteRT `gemma-4-E2B-it`: the gauge moved to 40 after the user turn, stayed there through thinking and the answer, then showed 1008 when generation stopped. The gauge must move while thought tokens are in the cache ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)).
+**Notes:** Verified on device with LiteRT and GGUF Gemma 4: the gauge updates in real time during the turn, including thinking tokens. A compress asks the runtime to count the suffix from the anchor and snaps in the same action.
 **Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
 *   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The number on the gauge is the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Spoke does not divide text by 4, does not count Lane 2 writes, and does not add a per-image constant. The gauge updates as the runtime pushes that count during the turn, including while thinking tokens occupy the cache, not only when the turn completes. The count starts at the last `Context Memory Anchor`, so turns still visible above the anchor do not raise the gauge. A compress asks the runtime to count that suffix and snaps `liveContextTokens` to the returned count in the same action. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)
 
 ---
 

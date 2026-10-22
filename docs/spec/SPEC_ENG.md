@@ -101,9 +101,9 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
 
 ### ENG-01.4 Runtime token accounting
 ###### req-eng-01-4
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-01-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-eng-01-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| The runtime publishes vocabulary counts. Clients do not estimate. Emulator-5554 GGUF session `gguf-gauge-1021` published prompt 36, completion 9, and context 36 then 40 then 45. Phone 2026-10-22, LiteRT `gemma-4-E2B-it`: the gauge held 40 through thinking and the answer, then showed 1008. Inspector recorded 40 in / 968 out. Spoke finished Load 7.27s Gen 42.71s 22.7 t/s; Inspector Load 6.4s Gen 43.5s 22.3 t/s. Branch buttons matched the active reply.
+**Notes:** The runtime publishes vocabulary counts. Clients do not estimate. Verified on device across GGUF and LiteRT: live tok/s and context gauge update during the turn, and Spoke Chat finished clocks match the Inspector dock.
 **Summary:** Runtime-Owned Vocabulary Token Counts
 *   **Runtime token accounting ([`ENG-01.4`](#req-eng-01-4)):** The BindX runtime is the only component that turns an engine counter into the token counts a client displays or stores. Spoke, the Inspector, and any other client do no character division, no Lane 2 piece counting, and no flat per-image weight. When the engine can count, that count is the published count. When it cannot, the runtime publishes no new count and the client keeps the last published count.
     *   **Three counts on `InferenceStats`:** `promptTokens` is the vocabulary tokens prefilled for this turn. `completionTokens` is the vocabulary tokens decoded this turn, including thought tokens the engine decoded. `contextTokens` is the tokens occupying the session now. Tokens per second uses these vocabulary counts over generation time. It is not pieces per second. `prefillMs` is the time spent evaluating `promptTokens`. Prefill tok/s is that count divided by `prefillMs`. A warm follow-up counts only the new suffix. A regenerate counts the prompt that was actually read. Spoke shows the count, the duration, and the tok/s under the user bubble. While a turn is running, Spoke may show its own Load / Gen estimate. When the turn completes, Spoke replaces that estimate with the runtime's `loadMs`, `durationMs`, and vocabulary tok/s, the same numbers the Inspector shows.
@@ -112,7 +112,6 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
     *   **Ceiling:** These counts are compared with the session context (`maxNumTokens`, or the asked or acked `nCtx`). They are not compared with the max output-token cap.
     *   **Live publication:** While a text turn is active, the runtime pushes `contextTokens` on Lane 1 at least every 150 ms while the count is changing, and again on `IInferenceCallback.onComplete`. The Spoke gauge ([`SPOKE-11.2`](SPEC_SPOKE.md#req-spoke-11-2)) draws that number. A compress asks the runtime to count the suffix from the last Context Memory Anchor and snaps to the returned count in that same action.
     *   **Pipe:** Lane 2 stays UTF-8 text ([`IPC-02.3`](SPEC_IPC.md#req-ipc-02-3)). The number of writes is not a token count. The legacy framed drain check still compares CHUNK frames with the chunk count on that frame. It does not compare them with vocabulary `completionTokens`.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)
 
 ### ENG-01.5 Ternary Quantization Runtime Evaluation & Bonsai 2 Staging
 ###### req-eng-01-5

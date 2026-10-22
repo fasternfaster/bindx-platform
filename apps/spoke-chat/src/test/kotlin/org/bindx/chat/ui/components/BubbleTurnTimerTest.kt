@@ -256,6 +256,42 @@ class BubbleTurnTimerTest {
     }
 
     @Test
+    fun runtimeClockUsesTheInspectorWindow() {
+        // Phone 2026-10-22: Inspector Load 6.4s, Gen 43.5s, 968 out, 22.3 t/s.
+        val clock = BubbleTurnTimer.runtimeClock(6_400L, 43_500L, 968)
+        assertEquals(6_400L, clock!!.loadDurationMs)
+        assertEquals(49_900L, clock.latencyMs)
+        assertEquals(22.3f, clock.tokensPerSec, 0.01f)
+        assertEquals(
+            "Load: 6.40s • Gen: 43.50s • ⚡ 22.3 t/s",
+            BubbleTurnTimer.finishedLabel(clock.loadDurationMs, clock.latencyMs, clock.tokensPerSec),
+        )
+        val node = MessageNode(sender = "AI", text = "hi")
+        assertTrue(node.applyRuntimeClock(6_400L, 43_500L, 968))
+        assertEquals(6_400L, node.loadDurationMs)
+        assertEquals(22.3f, node.tokensPerSec, 0.01f)
+    }
+
+    @Test
+    fun runtimeClockOmitsLoadWhenWeightsWereResident() {
+        val clock = BubbleTurnTimer.runtimeClock(0L, 43_500L, 968)
+        assertEquals(0L, clock!!.loadDurationMs)
+        assertEquals(43_500L, clock.latencyMs)
+        assertEquals(
+            "Gen: 43.50s • ⚡ 22.3 t/s",
+            BubbleTurnTimer.finishedLabel(clock.loadDurationMs, clock.latencyMs, clock.tokensPerSec),
+        )
+    }
+
+    @Test
+    fun runtimeClockIsNullWhenTheRuntimePublishedNoWindow() {
+        assertNull(BubbleTurnTimer.runtimeClock(0L, 0L, 10))
+        val node = MessageNode(sender = "AI", text = "hi")
+        assertFalse(node.applyRuntimeClock(0L, 0L, 10))
+        assertEquals(0L, node.latencyMs)
+    }
+
+    @Test
     fun finishIsNullUntilTheLiveLineShows() {
         assertNull(BubbleTurnTimer.finish(BubbleTurnTimer.beginLoad(1_000L), 1_500L, 0))
         val node = MessageNode(sender = "AI", text = "")

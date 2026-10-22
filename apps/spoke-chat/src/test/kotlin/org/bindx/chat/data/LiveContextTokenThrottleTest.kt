@@ -65,5 +65,8 @@ class LiveContextTokenThrottleTest {
         assertTrue(VocabCounts.enginePublished(sawContext = true, contextTokens = 0, prefillMs = 0L))
         assertTrue(VocabCounts.enginePublished(sawContext = false, contextTokens = 0, prefillMs = 12L))
         assertFalse(VocabCounts.enginePublished(sawContext = false, contextTokens = 0, prefillMs = 0L))
+        assertEquals(5, VocabCounts.liveRateTokens(pieces = 5, contextGenerated = 0))
+        assertEquals(8, VocabCounts.liveRateTokens(pieces = 5, contextGenerated = 8))
+        assertEquals(0, VocabCounts.liveRateTokens(pieces = 0, contextGenerated = 0))
     }
 }

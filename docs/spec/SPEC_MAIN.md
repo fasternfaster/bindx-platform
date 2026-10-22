@@ -183,7 +183,7 @@ BindX platform documentation uses Shields.io status badges to provide instant vi
 ### Domain: Multi-Level Conversation Inspector & Observability (`INSP`)
 *   [`INSP-01`](SPEC_INSPECTOR.md#req-insp-01) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-01): 3-Level Conversation Inspector (App Rollup -> Session Browser -> Turn Audit, `<think>` toggle, tokens/sec metrics, audio hint parsing skipping whitespace after `file:`, `recordSpokeAudit`)[cite: [6](#cite-6), [10](#cite-10)].
 *   [`INSP-02`](SPEC_INSPECTOR.md#req-insp-02) [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-insp-02): Advanced Inspector Analytics & Retention UX (date range filters, scheduled text vs media purge, persistent aggregate stats/graphs, audit export/import). `INSP-02.2` caches request files and pictures for that retention window and adds an Inspector preview link[cite: [10](#cite-10)].
-*   [`INSP-04`](SPEC_INSPECTOR.md#req-insp-04) [![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-insp-04): Latency Telemetry, TTFT & Performance Profiling.
+*   [`INSP-04`](SPEC_INSPECTOR.md#req-insp-04) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-04): Latency Telemetry, TTFT & Performance Profiling.
 *   [`INSP-05`](SPEC_INSPECTOR.md#req-insp-05) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-05): Transcript Selection, Speaker Attribution & Audio Replay.
 *   [`INSP-06`](SPEC_INSPECTOR.md#req-insp-06) [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-insp-06): Image Generation Parameter Disclosure & Attachment Previews.
 

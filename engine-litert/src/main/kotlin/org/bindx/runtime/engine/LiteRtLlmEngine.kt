@@ -66,6 +66,10 @@ class LiteRtLlmEngine(
     @Volatile
     private var turnCounts: EngineTurnCounts? = null
 
+    /** Conversation whose [residentContextTokens] were measured. A new conversation starts at 0. */
+    private var countedConversation: Conversation? = null
+    private var residentContextTokens = 0
+
     /** Counts from the turn that just finished, or null when benchmark info was unavailable. */
     fun takeTurnCounts(): EngineTurnCounts? = turnCounts
 
@@ -400,11 +404,12 @@ class LiteRtLlmEngine(
         val rendered = StringBuilder()
         val started = System.currentTimeMillis()
         var firstPieceMs = -1L
-        // The flow starts native prefill when it is collected. Read benchmark
-        // info and the token count on side threads: those calls on this
-        // collector stall the callback Flow, and trySend then drops chunks.
-        val prefillWatch = watchPrefill(conv)
-        val contextWatch = watchContext(conv)
+        // getTokenCount takes the executor decode holds for the whole turn, so a
+        // poll does not return until generation stops. Count streamed chunks
+        // instead. getBenchmarkInfo stays on the prefill thread: on this
+        // collector it stalls the callback Flow and trySend drops chunks.
+        val live = LiveContextCount(residentBase(conv))
+        val prefillWatch = watchPrefill(conv) { tokens -> emitContext(live.onPrefill(tokens)) }
         try {
             runBlocking(Dispatchers.IO) {
                 messages.collect { message ->
@@ -413,7 +418,11 @@ class LiteRtLlmEngine(
                             message.contents.contents
                                 .filterIsInstance<Content.Text>()
                                 .joinToString("") { it.text }
-                        val piece = thoughts.onChunk(message.channels["thought"], answer)
+                        val thought = message.channels["thought"]
+                        if (!thought.isNullOrEmpty() || answer.isNotEmpty()) {
+                            emitContext(live.onDecodeStep())
+                        }
+                        val piece = thoughts.onChunk(thought, answer)
                         if (piece.isNotEmpty()) {
                             if (firstPieceMs < 0L) {
                                 firstPieceMs = System.currentTimeMillis() - started
@@ -444,7 +453,6 @@ class LiteRtLlmEngine(
             }
         } finally {
             prefillWatch.close()
-            contextWatch.close()
         }
         val elapsed = System.currentTimeMillis() - started
         Log.i(
@@ -470,6 +478,7 @@ class LiteRtLlmEngine(
         } catch (_: Throwable) {
             0
         }
+        if (context > 0) residentContextTokens = context
         val prefillCount = info.lastPrefillTokenCount
         val prefillMs = prefillDurationMs(prefillCount, info.lastPrefillTokensPerSecond)
         turnCounts = EngineTurnCounts(
@@ -508,8 +517,22 @@ class LiteRtLlmEngine(
      * turn changes, then stop. A matching previous turn is published once output
      * has started, which is after prefill has been recorded.
      */
+    private fun residentBase(conv: Conversation): Int {
+        if (countedConversation !== conv) {
+            countedConversation = conv
+            residentContextTokens = 0
+        }
+        return residentContextTokens
+    }
+
+    private fun emitContext(count: Int?) {
+        if (count == null) return
+        Log.i(TAG, "LiteRT context contextTokens=$count")
+        contextBeat?.invoke(count)
+    }
+
     @OptIn(ExperimentalApi::class)
-    private fun watchPrefill(conv: Conversation): PrefillWatch {
+    private fun watchPrefill(conv: Conversation, onTokens: (Int) -> Unit): PrefillWatch {
         val before = try {
             val info = conv.getBenchmarkInfo()
             info.lastPrefillTokenCount to info.lastPrefillTokensPerSecond
@@ -538,6 +561,7 @@ class LiteRtLlmEngine(
                         val prefillMs = prefillDurationMs(count, info.lastPrefillTokensPerSecond)
                         Log.i(TAG, "LiteRT prefill prompt=$count prefillMs=$prefillMs")
                         prefillBeat?.invoke(count, prefillMs)
+                        onTokens(count)
                         return@Thread
                     }
                 }
@@ -552,54 +576,6 @@ class LiteRtLlmEngine(
         thread.isDaemon = true
         thread.start()
         return PrefillWatch(thread, outputStarted, stop)
-    }
-
-    private class ContextWatch(
-        private val thread: Thread,
-        private val stop: AtomicBoolean,
-    ) {
-        fun close() {
-            stop.set(true)
-            thread.interrupt()
-            thread.join(1_000)
-        }
-    }
-
-    /**
-     * Session occupancy while the turn is running. getTokenCount stays off the
-     * collector. The first count publishes immediately. Later changes publish
-     * at least every 150 ms.
-     */
-    @OptIn(ExperimentalApi::class)
-    private fun watchContext(conv: Conversation): ContextWatch {
-        val stop = AtomicBoolean(false)
-        val beat = ContextTokenBeat()
-        val thread = Thread {
-            while (!stop.get()) {
-                val count = try {
-                    conv.getTokenCount()
-                } catch (_: Throwable) {
-                    0
-                }
-                if (stop.get()) return@Thread
-                if (count > 0) {
-                    val publish = beat.observe(count)
-                    if (publish != null) {
-                        Log.i(TAG, "LiteRT context contextTokens=$publish")
-                        contextBeat?.invoke(publish)
-                    }
-                }
-                try {
-                    Thread.sleep(40)
-                } catch (_: InterruptedException) {
-                    return@Thread
-                }
-            }
-        }
-        thread.name = "litert-context"
-        thread.isDaemon = true
-        thread.start()
-        return ContextWatch(thread, stop)
     }
 
     private fun prefillDurationMs(count: Int, tokensPerSecond: Double): Long {

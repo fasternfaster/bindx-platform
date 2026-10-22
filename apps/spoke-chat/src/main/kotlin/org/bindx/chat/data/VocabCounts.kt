@@ -19,4 +19,12 @@ object VocabCounts {
         } else {
             (textLength / 4).coerceAtLeast(1)
         }
+
+    /**
+     * Numerator for the running tok/s line.
+     * Pieces keep the rate on screen. A larger vocabulary delta replaces them.
+     * A context event that is still at the prefill baseline does not clear the pieces.
+     */
+    fun liveRateTokens(pieces: Int, contextGenerated: Int): Int =
+        maxOf(pieces.coerceAtLeast(0), contextGenerated.coerceAtLeast(0))
 }
