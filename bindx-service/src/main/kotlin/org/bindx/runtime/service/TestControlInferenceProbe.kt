@@ -173,7 +173,7 @@ internal object TestControlInferenceProbe {
                         Log.i(TAG, "TEST_INFERENCE_ROUTING: route='$route'")
                     }
                     override fun onComplete(stats: org.bindx.core.InferenceStats?) {
-                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens}")
+                        Log.i(TAG, "TEST_INFERENCE_COMPLETE: reason='${stats?.finishReason}' promptTokens=${stats?.promptTokens} completionTokens=${stats?.completionTokens} contextTokens=${stats?.contextTokens}")
                         logReaderOutcome(readerMode, 0, context)
                         readerDone.countDown()
                     }
@@ -203,7 +203,9 @@ internal object TestControlInferenceProbe {
                         Log.i(TAG, "TEST_IMG_01_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
                         try { image?.imageFd?.close() } catch (_: Exception) {}
                     }
-                    override fun onContextTokens(contextTokens: Int) {}
+                    override fun onContextTokens(contextTokens: Int) {
+                        Log.i(TAG, "TEST_INFERENCE_CONTEXT: contextTokens=$contextTokens")
+                    }
                     override fun onPrefill(promptTokens: Int, prefillMs: Long) {
                         Log.i(TAG, "TEST_INFERENCE_PREFILL: promptTokens=$promptTokens prefillMs=$prefillMs")
                     }
