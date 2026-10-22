@@ -257,13 +257,14 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 * The stored audit `sessionId` also carries the runtime uid. `InferencePipeline` and `TextInferencePath.writeAudit` call `Binder.getCallingUid()` off the binder thread, so the row's session id is `10217:org.bindx.chat:` plus the binder canonical id. `parentSessionId` stays the binder canonical id.
 
 #### TC-SPK-001: Branching Tree & Streaming Recomposition
-* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-05.3`
+* **Target Requirements:** `SPOKE-01.1`, `SPOKE-01.1.1`, `SPOKE-01.4`, `SPOKE-01.7`, `SPOKE-01.8`, `VIS-05.3`
 * **Verification Objectives:** Non-destructive branching edits across conversation history; live in-place streaming recomposition; frame retention across branches.
 * **Core Verification Procedure:**
   * Edit turn index 3 of 10 in conversation tree.
   * Assert sibling node is created and navigation `< 2 / 2 >` switcher renders.
   * Assert original turns 4–10 remain completely intact in primary branch.
 * **Device check:** Live streaming updates the same bubble token by token. A branch edit keeps attached media on both branches.
+* **Phone check (Lev 2026-10-22, `SPOKE-01.1`, `SPOKE-01.1.1`):** Verified on device. Non-destructive branching and active branch path display on regenerate/edit preserve sibling history and render only the active path with `< N / M >` switcher.
 * **Follow stream (`SPOKE-01.7`):** Tokens scrolling into the active bubble keep the bottom in view when the user is already there. Scrolling up holds that position. While following, the live timer stays in one place as lines are added. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.ui.FollowStreamTest`. Phone check is still open.
 * **Liveness watchdog (`SPOKE-01.8`):** A worker that is loading, thinking, or replying is not cancelled at the 35s silence window and is not stopped by the 300s text, 120s vision, or 60s image walls. A long prompt with no first token yet, and a long reply, both finish. A worker that goes silent is cancelled. The worker process stays up. JVM: `:apps:spoke-chat:testDebugUnitTest --tests org.bindx.chat.viewmodel.SpokeTurnWatchTest` and `--tests org.bindx.chat.ui.statuschrome.HubParkingStatusTest`. Phone check is still open.
 

@@ -12,9 +12,9 @@ Conversations are modeled as acyclic directed trees, with text selection and att
 
 ### SPOKE-01.1 Non-Linear Tree Branching
 ###### req-spoke-01-1
-[![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-01-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Regressed (Lev 2026-10-06): after regenerate/edit the chat view shows follow-ons from the prior sibling path as if they belonged to the new turn (`SPOKE-01.1.1`). Tree data must keep sibling history.
+**Notes:** Non-destructive conversation branching with editing forks and `< N / M >` sibling navigation verified on device.
 **Summary:** `ConversationTree` Non-Linear Fork State & Switcher
 Conversations are modeled as acyclic directed trees rather than flat linear lists:
 *   **Data Structure:** Every turn is a `MessageNode(nodeId, parentId, childrenIds, role, content, metadata)`.
@@ -22,9 +22,9 @@ Conversations are modeled as acyclic directed trees rather than flat linear list
 
 #### SPOKE-01.1.1 Active Branch Path Display on Regenerate/Edit
 ###### req-spoke-01-1-1
-[![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-01-1-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Defect: regenerate/edit is a new sibling branch; do not delete tree nodes. Chat view must show only the active path; navigate siblings via `< N / M >`.
+**Notes:** Regenerate/edit creates sibling branches without deleting prior nodes; transcript renders active path only, verified on device.
 *   **Active Branch Path Display on Regenerate/Edit ([`SPOKE-01.1.1`](#req-spoke-01-1-1)):** Regenerating an assistant turn, or editing a prompt and regenerating, creates a **new sibling branch** under the same parent. Do **not** delete or prune follow-on messages from the conversation tree; prior branch history remains intact as siblings. The chat transcript must show only the **active branch path** (ancestors plus descendants of the newly selected turn). Follow-ons that belong to a different sibling path must not appear as if they were children of the new turn. Users navigate between all retained branches with the existing `< N / M >` switcher controls.
 
 ```mermaid
