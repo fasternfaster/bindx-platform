@@ -1,0 +1,492 @@
+package org.bindx.runtime.common.ui
+
+import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+
+/**
+ * Text-to-Speech Pre-processing & Normalization Rule Options (TTS-02, TTS-02.8).
+ */
+data class TtsRuleOptions(
+    val preset: String = "Casual",
+    val voicePrompt: String = "default-voice",
+    val codeBlocks: Boolean = false,
+    val acronyms: Boolean = false,
+    val mathSymbols: Boolean = false,
+    val numbersDates: Boolean = true,
+    val emojiVerbalization: Boolean = true,
+    val urlsPaths: Boolean = false,
+    val homographs: Boolean = true,
+) {
+    companion object {
+        fun fromPreset(preset: String, voicePrompt: String = "default-voice"): TtsRuleOptions = when (preset) {
+            "Developer" -> TtsRuleOptions(
+                preset = "Developer",
+                voicePrompt = voicePrompt,
+                codeBlocks = true,
+                acronyms = true,
+                mathSymbols = true,
+                numbersDates = true,
+                emojiVerbalization = false,
+                urlsPaths = true,
+                homographs = true,
+            )
+            "Accessibility" -> TtsRuleOptions(
+                preset = "Accessibility",
+                voicePrompt = voicePrompt,
+                codeBlocks = false,
+                acronyms = true,
+                mathSymbols = true,
+                numbersDates = true,
+                emojiVerbalization = true,
+                urlsPaths = true,
+                homographs = true,
+            )
+            else -> TtsRuleOptions(
+                preset = "Casual",
+                voicePrompt = voicePrompt,
+                codeBlocks = false,
+                acronyms = false,
+                mathSymbols = false,
+                numbersDates = true,
+                emojiVerbalization = true,
+                urlsPaths = false,
+                homographs = true,
+            )
+        }
+    }
+}
+
+/**
+ * Shared preferences persistence for TTS options (shared between :bindx-service and Spoke Chat).
+ */
+object TtsOptionsPrefs {
+    const val PREFS_NAME = "bindx_tts_tuning_prefs"
+
+    fun load(context: Context, modelId: String): TtsRuleOptions {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
+        val voicePrompt = sp.getString("voice_prompt_$modelId", "default-voice") ?: "default-voice"
+        if (preset != "Custom") {
+            return TtsRuleOptions.fromPreset(preset, voicePrompt)
+        }
+        return TtsRuleOptions(
+            preset = "Custom",
+            voicePrompt = voicePrompt,
+            codeBlocks = sp.getBoolean("dial_code_$modelId", false),
+            acronyms = sp.getBoolean("dial_acronym_$modelId", false),
+            mathSymbols = sp.getBoolean("dial_math_$modelId", false),
+            numbersDates = sp.getBoolean("dial_numbers_$modelId", true),
+            emojiVerbalization = sp.getBoolean("dial_emoji_$modelId", true),
+            urlsPaths = sp.getBoolean("dial_urls_$modelId", false),
+            homographs = sp.getBoolean("dial_homographs_$modelId", true),
+        )
+    }
+
+    fun save(context: Context, modelId: String, options: TtsRuleOptions) {
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        sp.edit()
+            .putString("preset_$modelId", options.preset)
+            .putString("voice_prompt_$modelId", options.voicePrompt)
+            .putBoolean("dial_code_$modelId", options.codeBlocks)
+            .putBoolean("dial_acronym_$modelId", options.acronyms)
+            .putBoolean("dial_math_$modelId", options.mathSymbols)
+            .putBoolean("dial_numbers_$modelId", options.numbersDates)
+            .putBoolean("dial_emoji_$modelId", options.emojiVerbalization)
+            .putBoolean("dial_urls_$modelId", options.urlsPaths)
+            .putBoolean("dial_homographs_$modelId", options.homographs)
+            .apply()
+    }
+}
+
+/**
+ * Shared TTS Options Component for ModelTuningSheet (:bindx-service) and ModelSelectorSheet (Spoke Chat).
+ */
+@Composable
+fun TtsOptionsContent(
+    options: TtsRuleOptions,
+    onOptionsChanged: (TtsRuleOptions) -> Unit,
+    availableVoicePrompts: List<String> = listOf("default-voice"),
+    isPhononModel: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
+    var voiceMenuExpanded by remember { mutableStateOf(false) }
+    var dialsExpanded by remember { mutableStateOf(false) }
+
+    val accentGreen = Color(0xFF4DD0A7)
+    val cardBackground = Color(0xFF1E1E1E)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        // Voice Prompt Dropdown (Phonon models only)
+        if (isPhononModel) {
+            Text(
+                text = "VOICE PROMPT EMBEDDING (TTS-06.3)",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF9E9E9E),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = cardBackground,
+                    border = BorderStroke(1.dp, Color(0xFF333333)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { voiceMenuExpanded = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.RecordVoiceOver,
+                                contentDescription = null,
+                                tint = accentGreen,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = options.voicePrompt,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                        }
+                        Icon(
+                            Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            tint = Color.LightGray,
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = voiceMenuExpanded,
+                    onDismissRequest = { voiceMenuExpanded = false },
+                ) {
+                    availableVoicePrompts.forEach { voice ->
+                        DropdownMenuItem(
+                            text = { Text(voice, fontSize = 13.sp) },
+                            onClick = {
+                                voiceMenuExpanded = false
+                                onOptionsChanged(options.copy(voicePrompt = voice))
+                            },
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+        }
+
+        // Rule Style Presets (TTS-02.8)
+        Text(
+            text = "RULE STYLE PRESETS (TTS-02.8)",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF9E9E9E),
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("Casual", "Developer", "Accessibility", "Custom").forEach { presetName ->
+                val isSelected = options.preset == presetName
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        if (presetName == "Custom") {
+                            onOptionsChanged(options.copy(preset = "Custom"))
+                            dialsExpanded = true
+                        } else {
+                            onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt))
+                        }
+                    },
+                    label = { Text(presetName, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = accentGreen.copy(alpha = 0.25f),
+                        selectedLabelColor = accentGreen,
+                        containerColor = cardBackground,
+                        labelColor = Color(0xFFCCCCCC),
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = Color(0xFF333333),
+                        selectedBorderColor = accentGreen,
+                    ),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Expandable Text Pre-processing Dials (TTS-02.1 - TTS-02.7)
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = cardBackground,
+            border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { dialsExpanded = !dialsExpanded },
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Tune, contentDescription = null, tint = accentGreen, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Text Normalization Dials (${if (dialsExpanded) "Hide" else "Customize"})",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                }
+                Icon(
+                    imageVector = if (dialsExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = Color.Gray,
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = dialsExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RuleDialToggle(
+                    title = "Code blocks & syntax (TTS-02.1)",
+                    subtitle = "Read programming tokens and keywords aloud",
+                    checked = options.codeBlocks,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(codeBlocks = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Acronyms & initialisms (TTS-02.2)",
+                    subtitle = "Spell letter-by-letter (e.g. U-S-A, N-A-S-A)",
+                    checked = options.acronyms,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(acronyms = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Math & scientific symbols (TTS-02.3)",
+                    subtitle = "Voice formulas, superscripts, and scientific exponents",
+                    checked = options.mathSymbols,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(mathSymbols = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Numbers & currencies (TTS-02.4)",
+                    subtitle = "Expand decimals, trillions, and monetary units",
+                    checked = options.numbersDates,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(numbersDates = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Emoji verbalization (TTS-02.5)",
+                    subtitle = "Verbalize emoticons into descriptive phrases",
+                    checked = options.emojiVerbalization,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(emojiVerbalization = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "URLs & file paths (TTS-02.6)",
+                    subtitle = "Voice full web addresses and paths",
+                    checked = options.urlsPaths,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(urlsPaths = checked, preset = "Custom"))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Homograph disambiguation (TTS-02.7)",
+                    subtitle = "Resolve ambiguous words by linguistic context (read/read, lead/lead)",
+                    checked = options.homographs,
+                    onCheckedChange = { checked ->
+                        onOptionsChanged(options.copy(homographs = checked, preset = "Custom"))
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuleDialToggle(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF161616),
+        border = BorderStroke(1.dp, Color(0xFF242424)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                Text(subtitle, fontSize = 10.sp, color = Color(0xFF888888))
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF00E676),
+                    checkedTrackColor = Color(0xFF1B3828),
+                    uncheckedThumbColor = Color.Gray,
+                    uncheckedTrackColor = Color(0xFF262626),
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Modal dialog for tuning TTS parameters from Spoke Chat or Service UI.
+ */
+@Composable
+fun TtsOptionsDialog(
+    context: Context,
+    modelId: String,
+    modelDisplayName: String,
+    availableVoicePrompts: List<String> = listOf("default-voice"),
+    isPhononModel: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    var options by remember(modelId) {
+        mutableStateOf(TtsOptionsPrefs.load(context, modelId))
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF181818),
+            border = BorderStroke(1.dp, Color(0xFF333333)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(20.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(
+                            text = "TTS Options & Rules",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                        )
+                        Text(
+                            text = modelDisplayName,
+                            fontSize = 12.sp,
+                            color = Color(0xFF4DD0A7),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = Color(0xFF2A2A2A))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                TtsOptionsContent(
+                    options = options,
+                    onOptionsChanged = { updated ->
+                        options = updated
+                        TtsOptionsPrefs.save(context, modelId, updated)
+                    },
+                    availableVoicePrompts = availableVoicePrompts,
+                    isPhononModel = isPhononModel,
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = {
+                        TtsOptionsPrefs.save(context, modelId, options)
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4DD0A7)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Done", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}

@@ -56,6 +56,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.TtsOptionsContent
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
@@ -127,6 +130,14 @@ fun ModelTuningSheet(
     val isVision = remember(selectedModality, model.modality, model.modalitiesCsv) {
         val m = selectedModality.ifBlank { model.modality }.uppercase()
         m == Modality.VISION || model.modalitiesCsv.split(',', ';', '|').any { it.trim().uppercase() == Modality.VISION }
+    }
+
+    val isTts = remember(selectedModality, model.modality) {
+        val m = selectedModality.ifBlank { model.modality }.uppercase()
+        m == Modality.TTS || m == "TEXT_TO_SPEECH"
+    }
+    var ttsOptions by remember(model.modelId) {
+        mutableStateOf(TtsOptionsPrefs.load(app, model.modelId))
     }
 
     var visionMaxEdge by remember {
@@ -555,6 +566,14 @@ fun ModelTuningSheet(
                                 }
                             }
                         }
+                        if (isTts) {
+                            TtsOptionsContent(
+                                options = ttsOptions,
+                                onOptionsChanged = { ttsOptions = it },
+                                availableVoicePrompts = listOf("default-voice", "aria", "herald", "narrator"),
+                                isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
+                            )
+                        }
                         ModelRamFootprintCard(ram)
                         ModelTuningPrivacyNote()
                     }
@@ -644,6 +663,10 @@ fun ModelTuningSheet(
                                 visionMaxEdgeImportant = false
                             }
 
+                            if (isTts) {
+                                ttsOptions = TtsRuleOptions.fromPreset("Casual")
+                            }
+
                             Toast.makeText(app, "Reset to defaults", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -695,6 +718,10 @@ fun ModelTuningSheet(
                                 editor
                                     .putInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), visionMaxEdge)
                                     .putBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), visionMaxEdgeImportant)
+                            }
+
+                            if (isTts) {
+                                TtsOptionsPrefs.save(app, model.modelId, ttsOptions)
                             }
                             editor.apply()
 
