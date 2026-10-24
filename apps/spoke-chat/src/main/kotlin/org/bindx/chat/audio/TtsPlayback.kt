@@ -65,6 +65,11 @@ internal class TtsPlayback(
 
     companion object {
         internal const val INTER_SENTENCE_PAUSE_MS = 300L
+
+        internal fun shouldApplyInterSentencePause(voice: String?): Boolean {
+            if (voice == null) return true
+            return !voice.contains("phonon", ignoreCase = true)
+        }
     }
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
@@ -395,7 +400,7 @@ internal class TtsPlayback(
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
                 if (myGeneration != ttsGeneration) return
-                if (played > 0 && lastItemWasSentenceEnd) {
+                if (played > 0 && lastItemWasSentenceEnd && shouldApplyInterSentencePause(preferredVoice)) {
                     kotlinx.coroutines.delay(INTER_SENTENCE_PAUSE_MS)
                     if (myGeneration != ttsGeneration) return
                 }

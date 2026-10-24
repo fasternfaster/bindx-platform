@@ -35,6 +35,14 @@ class TtsPlaybackTest {
     }
 
     @Test
+    fun shouldApplyInterSentencePause_bypassesForPhonon() {
+        assertFalse(TtsPlayback.shouldApplyInterSentencePause("phonon-31m-en"))
+        assertFalse(TtsPlayback.shouldApplyInterSentencePause("phonon-40m"))
+        assertTrue(TtsPlayback.shouldApplyInterSentencePause("en_US-ryan-medium"))
+        assertTrue(TtsPlayback.shouldApplyInterSentencePause(null))
+    }
+
+    @Test
     fun mixedLanguageSentenceSplitsIntoHomogeneousChunks() {
         val mixed = "The word is мир, which means peace."
         val chunks = SpeechTextSanitizer.splitSentencesAndScripts(mixed)
