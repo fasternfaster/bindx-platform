@@ -72,7 +72,11 @@ internal class TtsPlayback(
             return !voice.contains("phonon", ignoreCase = true)
         }
 
-        internal fun groupChunksForSynthesis(chunks: List<String>, maxChars: Int = 180): List<String> {
+        internal fun groupChunksForSynthesis(
+            chunks: List<String>,
+            firstChunkMaxChars: Int = 180,
+            subsequentMaxChars: Int = firstChunkMaxChars,
+        ): List<String> {
             if (chunks.size <= 1) return chunks
             val grouped = mutableListOf<String>()
             var current = StringBuilder()
@@ -80,10 +84,11 @@ internal class TtsPlayback(
 
             for (chunk in chunks) {
                 val isPiper = SpeechTextSanitizer.isPiperSupported(chunk)
+                val limit = if (grouped.isEmpty()) firstChunkMaxChars else subsequentMaxChars
                 if (current.isEmpty()) {
                     current.append(chunk)
                     currentPiper = isPiper
-                } else if (isPiper == currentPiper && current.length + 1 + chunk.length <= maxChars) {
+                } else if (isPiper == currentPiper && current.length + 1 + chunk.length <= limit) {
                     current.append(" ").append(chunk)
                 } else {
                     grouped.add(current.toString())
@@ -200,9 +205,10 @@ internal class TtsPlayback(
         }
 
         val isPhonon = preferredVoice?.contains("phonon", ignoreCase = true) == true
-        val maxChars = if (isPhonon) 600 else 180
+        val firstLimit = if (isPhonon) 140 else 180
+        val subsequentLimit = if (isPhonon) 280 else 180
         val rawChunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
-        val chunks = groupChunksForSynthesis(rawChunks, maxChars)
+        val chunks = groupChunksForSynthesis(rawChunks, firstLimit, subsequentLimit)
         beginUtterance(preferredVoice, onDone, seedText = cleanText)
         val inbox = chunkInbox
         if (inbox == null) {

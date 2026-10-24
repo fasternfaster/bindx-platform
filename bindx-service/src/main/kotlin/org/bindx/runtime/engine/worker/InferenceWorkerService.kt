@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
@@ -275,7 +276,7 @@ class InferenceWorkerService : Service() {
                             image().run(request, outboundTokenPipe, spec, events)
 
                         modality.equals(Modality.TTS, ignoreCase = true) ->
-                            tts().run(request, outboundTokenPipe, spec, events)
+                            tts().run(request, outboundTokenPipe, spec, events, isCancelled = { !isActive })
 
                         modality.equals(Modality.STT, ignoreCase = true) ->
                             batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)

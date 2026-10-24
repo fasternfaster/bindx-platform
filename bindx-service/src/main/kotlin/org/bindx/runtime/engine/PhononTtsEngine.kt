@@ -164,9 +164,13 @@ class PhononTtsEngine(
         modelId: String,
         voiceName: String? = null,
         steps: Int = DEFAULT_INTEGRATION_STEPS,
+        isCancelled: (() -> Boolean)? = null,
     ): File {
         val config = getOrLoadManifest(modelDirUri, modelId)
-        val pcm = synthesizePcm(text, config, voiceName, steps)
+        val pcm = synthesizePcm(text, config, voiceName, steps, isCancelled)
+        if (isCancelled?.invoke() == true) {
+            throw kotlinx.coroutines.CancellationException("Phonon synthesis cancelled")
+        }
         val wavBytes = WavPcm.wrapPcmWithWavHeader(pcm, config.sampleRate, NUM_CHANNELS, BITS_PER_SAMPLE)
 
         val audioDir = File(context.cacheDir, "phonon_audio").apply { if (!exists()) mkdirs() }
@@ -184,6 +188,7 @@ class PhononTtsEngine(
         config: ManifestConfig,
         voiceName: String? = null,
         steps: Int = DEFAULT_INTEGRATION_STEPS,
+        isCancelled: (() -> Boolean)? = null,
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val tokenizer = getOrLoadTokenizer(config)
@@ -225,6 +230,7 @@ class PhononTtsEngine(
                         modelId = config.id,
                         voiceName = voiceName,
                         steps = steps,
+                        isCancelled = isCancelled,
                         onPcmChunk = onPcmChunk,
                     )
                 } catch (e: Exception) {
@@ -251,7 +257,8 @@ class PhononTtsEngine(
         modelId: String,
         voiceName: String?,
         steps: Int,
-        onPcmChunk: ((ByteArray) -> Unit)?,
+        isCancelled: (() -> Boolean)? = null,
+        onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val voiceKey = "$modelId:${voiceName ?: "default"}"
         val voiceDim = 512
@@ -367,6 +374,10 @@ class PhononTtsEngine(
         val pcmBaos = ByteArrayOutputStream()
 
         for (frame in 0 until maxFrames) {
+            if (isCancelled?.invoke() == true) {
+                Log.i(TAG, "Phonon synthesis cancelled at frame $frame of $maxFrames")
+                break
+            }
             val noiseArr = FloatArray(32) { (rng.nextGaussian() * noiseScale).toFloat() }
 
             val emptyTextStep = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))

@@ -49,6 +49,7 @@ internal class WorkerTtsTurn(
         outboundTokenPipe: ParcelFileDescriptor?,
         spec: WorkerLoadSpec,
         events: WorkerTurnEvents,
+        isCancelled: (() -> Boolean)? = null,
     ) {
         val started = System.currentTimeMillis()
         var writer: TokenPipeWriter? = null
@@ -79,7 +80,13 @@ internal class WorkerTtsTurn(
                 if (isPhonon) {
                     val voicePrompt = request.systemPrompt?.takeIf { it.isNotBlank() }
                         ?: TtsOptionsPrefs.load(phonon().context, modelId).voicePrompt
-                    phonon().synthesizeToFile(request.prompt, modelUri, modelId, voicePrompt)
+                    phonon().synthesizeToFile(
+                        text = request.prompt,
+                        modelDirUri = modelUri,
+                        modelId = modelId,
+                        voiceName = voicePrompt,
+                        isCancelled = isCancelled,
+                    )
                 } else {
                     piper().synthesizeToFile(request.prompt, modelUri, modelId)
                 }
@@ -131,6 +138,9 @@ internal class WorkerTtsTurn(
                 .put("route", spec.displayName)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            Log.i(tag, "TTS turn cancelled: ${e.message}")
+            fail(writer, events, BindXError.ERROR_CANCELLED, "TTS cancelled")
         } catch (e: Lane2WriteTimeoutException) {
             Log.w(tag, "TEST_IPC_02_3_WRITE_TIMEOUT")
             fail(writer, events, BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
