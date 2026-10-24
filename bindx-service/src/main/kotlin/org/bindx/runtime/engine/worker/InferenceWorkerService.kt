@@ -24,6 +24,7 @@ import org.bindx.core.Modality
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EpContextUNetResidency
 import org.bindx.runtime.engine.OnnxEngine
+import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.StableDiffusionEngine
@@ -46,6 +47,7 @@ class InferenceWorkerService : Service() {
     private var whisperEngine: WhisperEngine? = null
     private var onnxEngine: OnnxEngine? = null
     private var piperEngine: PiperTtsEngine? = null
+    private var phononEngine: PhononTtsEngine? = null
     private var sdEngine: StableDiffusionEngine? = null
     private var ttsTurn: WorkerTtsTurn? = null
     private var batchStt: WorkerBatchSttTurn? = null
@@ -82,10 +84,13 @@ class InferenceWorkerService : Service() {
     private fun piper(): PiperTtsEngine = piperEngine ?: PiperTtsEngine(applicationContext, onnx()).also { piperEngine = it }
 
     @Synchronized
+    private fun phonon(): PhononTtsEngine = phononEngine ?: PhononTtsEngine(applicationContext, onnx()).also { phononEngine = it }
+
+    @Synchronized
     private fun sd(): StableDiffusionEngine = sdEngine ?: StableDiffusionEngine().also { sdEngine = it }
 
     @Synchronized
-    private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, onnx = { onnx() }).also { ttsTurn = it }
+    private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, phonon = { phonon() }, onnx = { onnx() }).also { ttsTurn = it }
 
     @Synchronized
     private fun batch(): WorkerBatchSttTurn = batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }).also { batchStt = it }

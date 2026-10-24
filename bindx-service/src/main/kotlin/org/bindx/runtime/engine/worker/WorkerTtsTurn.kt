@@ -12,14 +12,17 @@ import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.engine.OnnxEngine
+import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
 import org.json.JSONObject
 
 /**
- * Neural TTS inside `:inference_worker`. One warm OrtSession per voice.
+ * Neural TTS inside `:inference_worker`. Supports Piper VITS and Phonon flow-matching.
+ * One warm OrtSession per voice / engine family.
  */
 internal class WorkerTtsTurn(
     private val piper: () -> PiperTtsEngine,
+    private val phonon: () -> PhononTtsEngine,
     private val onnx: () -> OnnxEngine,
 ) {
     private val tag = "InferenceWorker"
@@ -30,6 +33,9 @@ internal class WorkerTtsTurn(
         if (!opened) return
         val id = warmModelId
         warmModelId = null
+        try {
+            phonon().resetWarmState()
+        } catch (_: Exception) {}
         try {
             if (id != null) onnx().unload(id) else onnx().unloadAll()
         } catch (e: Exception) {
@@ -66,20 +72,26 @@ internal class WorkerTtsTurn(
             }
             emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
             val modelUri = spec.modelUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            val isPhonon = PhononTtsEngine.isPhononModel(modelId, modelUri)
+
             val audioFile = try {
-                piper().synthesizeToFile(request.prompt, modelUri, modelId)
+                if (isPhonon) {
+                    phonon().synthesizeToFile(request.prompt, modelUri, modelId, request.preferredModelId)
+                } else {
+                    piper().synthesizeToFile(request.prompt, modelUri, modelId)
+                }
             } catch (e: PiperTtsEngine.MissingConfigException) {
                 fail(writer, events, BindXError.ERROR_NOT_FOUND, e.message ?: "Piper voice JSON sidecar is missing.")
                 return
             } catch (e: IllegalStateException) {
                 onnx().invalidate(modelId, e.message ?: "IllegalStateException")
                 warmModelId = null
-                fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Piper TTS failed")
+                fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS failed")
                 return
             } catch (e: OutOfMemoryError) {
                 onnx().invalidate(modelId, "OOM")
                 warmModelId = null
-                fail(writer, events, BindXError.ERROR_INTERNAL, "Piper TTS ran out of memory for '$modelId'.")
+                fail(writer, events, BindXError.ERROR_INTERNAL, "TTS ran out of memory for '$modelId'.")
                 return
             }
             warmModelId = modelId
@@ -121,7 +133,7 @@ internal class WorkerTtsTurn(
             fail(writer, events, BindXError.ERROR_TIMEOUT, e.message ?: "Lane 2 write timed out")
         } catch (e: Lane2PipeClosedException) {
             Log.w(tag, "tts lane 2 closed: ${e.message}")
-            fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
+            fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: "Lane 2 pipe closed")
         } catch (e: Exception) {
             Log.e(tag, "tts turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS worker failed")
