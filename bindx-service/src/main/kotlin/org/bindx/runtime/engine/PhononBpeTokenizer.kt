@@ -6,10 +6,11 @@ import java.io.InputStream
 
 /**
  * Tokenizer for Phonon / Pocket-TTS models.
- * Supports Hugging Face tokenizer.json (Unigram with Metaspace and byte fallback, or BPE).
+ * Supports Hugging Face tokenizer.json (Unigram with Metaspace and Viterbi DP, or BPE).
  */
 class PhononBpeTokenizer(
     val vocab: Map<String, Long>,
+    val scores: Map<String, Float> = emptyMap(),
     val merges: List<Pair<String, String>> = emptyList(),
     val unkToken: String = "<unk>",
     val bosToken: String? = null,
@@ -19,6 +20,7 @@ class PhononBpeTokenizer(
     private val bosId: Long? = bosToken?.let { vocab[it] }
     private val eosId: Long? = eosToken?.let { vocab[it] }
 
+    private val isUnigram = scores.isNotEmpty()
     private val isMetaspace = vocab.keys.any { it.contains("\u2581") }
     private val bpeRanks: Map<Pair<String, String>, Int> = merges.mapIndexed { idx, pair -> pair to idx }.toMap()
 
@@ -26,14 +28,83 @@ class PhononBpeTokenizer(
         val clean = text.trim()
         if (clean.isEmpty()) return LongArray(0)
 
-        return if (isMetaspace) {
-            encodeMetaspace(clean)
-        } else {
-            encodeBpe(clean)
+        return when {
+            isUnigram -> encodeUnigramViterbi(clean)
+            isMetaspace -> encodeMetaspaceGreedy(clean)
+            else -> encodeBpe(clean)
         }
     }
 
-    private fun encodeMetaspace(text: String): LongArray {
+    /**
+     * Official SentencePiece / Hugging Face Unigram Viterbi algorithm.
+     * Computes optimal token segmentation maximizing the sum of token negative log probabilities.
+     */
+    private fun encodeUnigramViterbi(text: String): LongArray {
+        val normalized = normalizeTextForPhonon(text)
+        if (normalized.isEmpty()) return LongArray(0)
+        val target = "\u2581" + normalized.replace(" ", "\u2581")
+        val n = target.length
+
+        val bestScore = FloatArray(n + 1) { -1e9f }
+        val bestPrev = IntArray(n + 1) { -1 }
+        val bestTokenId = LongArray(n + 1) { -1L }
+        bestScore[0] = 0.0f
+
+        for (i in 0 until n) {
+            if (bestScore[i] < -1e8f) continue
+            val maxLen = minOf(32, n - i)
+            for (len in 1..maxLen) {
+                val sub = target.substring(i, i + len)
+                val sc = scores[sub]
+                if (sc != null) {
+                    val candidateScore = bestScore[i] + sc
+                    if (candidateScore > bestScore[i + len]) {
+                        bestScore[i + len] = candidateScore
+                        bestPrev[i + len] = i
+                        bestTokenId[i + len] = vocab[sub] ?: unkId
+                    }
+                }
+            }
+            // Byte fallback if no subword advanced from index i
+            if (bestPrev[i + 1] == -1) {
+                val ch = target[i]
+                val bytes = ch.toString().toByteArray(Charsets.UTF_8)
+                for (b in bytes) {
+                    val hex = String.format("<0x%02X>", b.toInt() and 0xFF)
+                    val sc = scores[hex] ?: -100.0f
+                    val candidateScore = bestScore[i] + sc
+                    if (candidateScore > bestScore[i + 1]) {
+                        bestScore[i + 1] = candidateScore
+                        bestPrev[i + 1] = i
+                        bestTokenId[i + 1] = vocab[hex] ?: unkId
+                    }
+                }
+            }
+        }
+
+        // Backtrack
+        val tokenIds = mutableListOf<Long>()
+        var curr = n
+        while (curr > 0) {
+            val prev = bestPrev[curr]
+            val tid = bestTokenId[curr]
+            if (prev == -1 || tid == -1L) {
+                curr--
+            } else {
+                tokenIds.add(tid)
+                curr = prev
+            }
+        }
+        tokenIds.reverse()
+
+        val result = mutableListOf<Long>()
+        bosId?.let { result.add(it) }
+        result.addAll(tokenIds)
+        eosId?.let { result.add(it) }
+        return result.toLongArray()
+    }
+
+    private fun encodeMetaspaceGreedy(text: String): LongArray {
         val normalized = normalizeTextForPhonon(text)
         if (normalized.isEmpty()) return LongArray(0)
         val target = "\u2581" + normalized.replace(" ", "\u2581")
@@ -75,8 +146,8 @@ class PhononBpeTokenizer(
         var s = text.trim()
         if (s.isEmpty()) return ""
 
-        // 1. Unwrap/replace parentheses and semicolons: (media) -> media, ; -> ,
-        s = s.replace(Regex("""[;()]"""), " ")
+        // 1. Unwrap/replace parentheses and colons/semicolons with comma pause: (media) -> , media,
+        s = s.replace(Regex("""(?<!\S):|:(?!\S)|[;()]"""), ", ")
 
         // 2. Normalize ellipses and multiple dots: ... -> .
         s = s.replace("…", ".").replace("...", ".")
@@ -90,17 +161,16 @@ class PhononBpeTokenizer(
 
         // 5. Clean punctuation spacing before period or comma: e.g. " ," -> ","
         s = s.replace(Regex("""\s+([.,!?])"""), "$1")
+        s = s.replace(Regex("""[,;]+\s*([.,!?])"""), "$1")
+        s = s.replace(Regex(""",\s*,"""), ",")
 
-        // 6. Ensure first letter is capitalized (Phonon vocabulary expects capitalized initial tokens like \u2581Tra, \u2581So)
+        // 6. Ensure first letter is capitalized
         if (s.isNotEmpty()) {
             val firstChar = s[0]
             if (firstChar.isLowerCase()) {
                 s = firstChar.uppercaseChar() + s.substring(1)
             }
         }
-
-        // 6b. Map common pronunciation pitfalls in Phonon BPE vocab (e.g. \btravel -> Travel splits into _Tra + vel instead of _tr + av + el)
-        s = s.replace(Regex("""\btravel""", RegexOption.IGNORE_CASE), "Travel")
 
         // 7. Ensure ending punctuation
         if (s.isNotEmpty() && s.last().isLetterOrDigit()) {
@@ -120,9 +190,9 @@ class PhononBpeTokenizer(
             val subwords = bpeTokenizeWord(word)
             for (sub in subwords) {
                 val id = vocab[sub]
-                    ?: vocab["\u0120$sub"]
+                    ?: vocab["Ġ$sub"]
                     ?: vocab[sub.lowercase()]
-                    ?: vocab["\u0120${sub.lowercase()}"]
+                    ?: vocab["Ġ${sub.lowercase()}"]
                     ?: unkId
                 tokenIds.add(id)
             }
@@ -175,6 +245,7 @@ class PhononBpeTokenizer(
         fun fromJson(jsonText: String): PhononBpeTokenizer {
             val json = JSONObject(jsonText)
             val vocabMap = mutableMapOf<String, Long>()
+            val scoresMap = mutableMapOf<String, Float>()
             val mergesList = mutableListOf<Pair<String, String>>()
 
             val modelObj = json.optJSONObject("model")
@@ -187,6 +258,9 @@ class PhononBpeTokenizer(
                     val token = if (item != null) item.optString(0) else vocabArr.optString(i)
                     val cleanToken = if (token.startsWith("\u0000")) token.substring(1) else token
                     vocabMap[cleanToken] = i.toLong()
+                    if (item != null && item.length() > 1) {
+                        scoresMap[cleanToken] = item.optDouble(1).toFloat()
+                    }
                 }
             } else if (vocabObj != null) {
                 val keys = vocabObj.keys()
@@ -216,6 +290,7 @@ class PhononBpeTokenizer(
 
             return PhononBpeTokenizer(
                 vocab = vocabMap,
+                scores = scoresMap,
                 merges = mergesList,
                 unkToken = unk,
                 bosToken = bos,

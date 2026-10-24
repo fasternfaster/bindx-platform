@@ -113,6 +113,41 @@ class PhononTtsEngineTest {
     }
 
     @Test
+    fun viterbiUnigram_prefersHigherLikelihoodOverGreedyLongestMatch() {
+        // In greedy longest-match, at "d" it would pick "di" (length 2) then "um", yielding [di, um].
+        // In Viterbi DP, it evaluates:
+        // score("d") + score("ium") = -8.0 + -10.0 = -18.0
+        // score("di") + score("um") = -8.0 + -11.0 = -19.0
+        // Because -18.0 > -19.0, Viterbi picks "d" + "ium".
+        val tokenizerJson = """
+            {
+                "model": {
+                    "type": "Unigram",
+                    "vocab": [
+                        ["<unk>", 0.0],
+                        ["\u2581", -1.0],
+                        [".", -2.0],
+                        ["\u2581Me", -7.0],
+                        ["d", -8.0],
+                        ["di", -8.0],
+                        ["ium", -10.0],
+                        ["um", -11.0]
+                    ]
+                }
+            }
+        """.trimIndent()
+
+        val tokenizer = PhononBpeTokenizer.fromJson(tokenizerJson)
+        val tokens = tokenizer.encode("medium")
+        // Expected: "\u2581Me" (3), "d" (4), "ium" (6), "." (2)
+        assertEquals(4, tokens.size)
+        assertEquals(3L, tokens[0]) // \u2581Me
+        assertEquals(4L, tokens[1]) // d
+        assertEquals(6L, tokens[2]) // ium (NOT di + um)
+        assertEquals(2L, tokens[3]) // .
+    }
+
+    @Test
     fun isPhononModel_detectsFromModelId() {
         assertTrue(PhononTtsEngine.isPhononModel("phonon-31m-en", null))
         assertTrue(PhononTtsEngine.isPhononModel("phonon-40m", null))
