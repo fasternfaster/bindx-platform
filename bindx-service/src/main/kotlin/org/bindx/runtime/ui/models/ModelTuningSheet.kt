@@ -132,9 +132,11 @@ fun ModelTuningSheet(
         m == Modality.VISION || model.modalitiesCsv.split(',', ';', '|').any { it.trim().uppercase() == Modality.VISION }
     }
 
-    val isTts = remember(selectedModality, model.modality) {
+    val isTts = remember(selectedModality, model.modality, model.modelId) {
         val m = selectedModality.ifBlank { model.modality }.uppercase()
-        m == Modality.TTS || m == "TEXT_TO_SPEECH"
+        m == Modality.TTS || m == "TEXT_TO_SPEECH" ||
+            model.modelId.contains("phonon", ignoreCase = true) ||
+            model.modelId.contains("piper", ignoreCase = true)
     }
     var ttsOptions by remember(model.modelId) {
         mutableStateOf(TtsOptionsPrefs.load(app, model.modelId))

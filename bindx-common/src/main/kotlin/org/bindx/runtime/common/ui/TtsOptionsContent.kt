@@ -112,6 +112,39 @@ data class TtsRuleOptions(
                 homographs = true,
             )
         }
+
+        fun determinePreset(
+            codeBlocks: Boolean,
+            acronyms: Boolean,
+            mathSymbols: Boolean,
+            numbersDates: Boolean,
+            emojiVerbalization: Boolean,
+            urlsPaths: Boolean,
+            homographs: Boolean,
+        ): String {
+            val allFalse = !codeBlocks && !acronyms && !mathSymbols && !numbersDates && !emojiVerbalization && !urlsPaths && !homographs
+            if (allFalse) return "None"
+
+            val casual = fromPreset("Casual")
+            if (codeBlocks == casual.codeBlocks && acronyms == casual.acronyms && mathSymbols == casual.mathSymbols &&
+                numbersDates == casual.numbersDates && emojiVerbalization == casual.emojiVerbalization &&
+                urlsPaths == casual.urlsPaths && homographs == casual.homographs
+            ) return "Casual"
+
+            val dev = fromPreset("Developer")
+            if (codeBlocks == dev.codeBlocks && acronyms == dev.acronyms && mathSymbols == dev.mathSymbols &&
+                numbersDates == dev.numbersDates && emojiVerbalization == dev.emojiVerbalization &&
+                urlsPaths == dev.urlsPaths && homographs == dev.homographs
+            ) return "Developer"
+
+            val acc = fromPreset("Accessibility")
+            if (codeBlocks == acc.codeBlocks && acronyms == acc.acronyms && mathSymbols == acc.mathSymbols &&
+                numbersDates == acc.numbersDates && emojiVerbalization == acc.emojiVerbalization &&
+                urlsPaths == acc.urlsPaths && homographs == acc.homographs
+            ) return "Accessibility"
+
+            return "Custom"
+        }
     }
 }
 
@@ -169,6 +202,7 @@ fun TtsOptionsContent(
     modifier: Modifier = Modifier,
 ) {
     var voiceMenuExpanded by remember { mutableStateOf(false) }
+    var presetMenuExpanded by remember { mutableStateOf(false) }
     var dialsExpanded by remember { mutableStateOf(false) }
 
     val accentGreen = Color(0xFF4DD0A7)
@@ -240,7 +274,7 @@ fun TtsOptionsContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Rule Style Presets
+        // Rule Style Presets Dropdown
         Text(
             text = "Rule Style Presets",
             fontSize = 11.sp,
@@ -249,38 +283,68 @@ fun TtsOptionsContent(
         )
         Spacer(modifier = Modifier.height(6.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("None", "Casual", "Developer", "Accessibility", "Custom").forEach { presetName ->
-                val isSelected = options.preset == presetName
-                FilterChip(
-                    selected = isSelected,
-                    onClick = {
-                        if (presetName == "Custom") {
-                            onOptionsChanged(options.copy(preset = "Custom"))
-                            dialsExpanded = true
-                        } else {
-                            onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt))
-                        }
-                    },
-                    label = { Text(presetName, fontSize = 11.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = accentGreen.copy(alpha = 0.25f),
-                        selectedLabelColor = accentGreen,
-                        containerColor = cardBackground,
-                        labelColor = Color(0xFFCCCCCC),
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = Color(0xFF333333),
-                        selectedBorderColor = accentGreen,
-                    ),
-                )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = cardBackground,
+                border = BorderStroke(1.dp, Color(0xFF333333)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { presetMenuExpanded = true },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.Tune,
+                            contentDescription = null,
+                            tint = accentGreen,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = options.preset,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = Color.LightGray,
+                    )
+                }
+            }
+
+            DropdownMenu(
+                expanded = presetMenuExpanded,
+                onDismissRequest = { presetMenuExpanded = false },
+            ) {
+                listOf("None", "Casual", "Developer", "Accessibility", "Custom").forEach { presetName ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = presetName,
+                                fontSize = 13.sp,
+                                fontWeight = if (options.preset == presetName) FontWeight.Bold else FontWeight.Normal,
+                                color = if (options.preset == presetName) accentGreen else Color.White,
+                            )
+                        },
+                        onClick = {
+                            presetMenuExpanded = false
+                            if (presetName == "Custom") {
+                                onOptionsChanged(options.copy(preset = "Custom"))
+                                dialsExpanded = true
+                            } else {
+                                onOptionsChanged(TtsRuleOptions.fromPreset(presetName, options.voicePrompt))
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -330,7 +394,16 @@ fun TtsOptionsContent(
                     subtitle = "Read programming tokens and keywords aloud",
                     checked = options.codeBlocks,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(codeBlocks = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = checked,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(codeBlocks = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -338,7 +411,16 @@ fun TtsOptionsContent(
                     subtitle = "Spell letter-by-letter (e.g. U-S-A, N-A-S-A)",
                     checked = options.acronyms,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(acronyms = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = checked,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(acronyms = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -346,7 +428,16 @@ fun TtsOptionsContent(
                     subtitle = "Voice formulas, superscripts, and scientific exponents",
                     checked = options.mathSymbols,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(mathSymbols = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = checked,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(mathSymbols = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -354,7 +445,16 @@ fun TtsOptionsContent(
                     subtitle = "Expand decimals, trillions, and monetary units",
                     checked = options.numbersDates,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(numbersDates = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = checked,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(numbersDates = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -362,7 +462,16 @@ fun TtsOptionsContent(
                     subtitle = "Verbalize emoticons into descriptive phrases",
                     checked = options.emojiVerbalization,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(emojiVerbalization = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = checked,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(emojiVerbalization = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -370,7 +479,16 @@ fun TtsOptionsContent(
                     subtitle = "Voice full web addresses and paths",
                     checked = options.urlsPaths,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(urlsPaths = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = checked,
+                            homographs = options.homographs,
+                        )
+                        onOptionsChanged(options.copy(urlsPaths = checked, preset = autoPreset))
                     },
                 )
                 RuleDialToggle(
@@ -378,7 +496,16 @@ fun TtsOptionsContent(
                     subtitle = "Resolve ambiguous words by linguistic context (read/read, lead/lead)",
                     checked = options.homographs,
                     onCheckedChange = { checked ->
-                        onOptionsChanged(options.copy(homographs = checked, preset = "Custom"))
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = checked,
+                        )
+                        onOptionsChanged(options.copy(homographs = checked, preset = autoPreset))
                     },
                 )
             }

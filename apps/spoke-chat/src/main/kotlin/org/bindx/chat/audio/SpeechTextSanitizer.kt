@@ -1,5 +1,7 @@
 package org.bindx.chat.audio
 
+import org.bindx.runtime.common.ui.TtsRuleOptions
+
 /**
  * Converts chat/markdown/LaTeX assistant text into natural speakable prose for TTS.
  * Display UI should keep the original markdown; only the synth path uses this.
@@ -119,8 +121,23 @@ object SpeechTextSanitizer {
         )
     private val leadingJunk = Regex("""^[\s?？!！.。,，;；:：\-–—…"'“”‘’]+""")
 
-    fun sanitizeForSpeech(text: String): String {
+    fun sanitizeForSpeech(text: String, options: TtsRuleOptions? = null): String {
         var s = text
+
+        // Stage 0: Strip thinking blocks and data URIs (always stripped)
+        s = thinkBlockClosed.replace(s, " ")
+        s = thinkBlockUnclosed.replace(s, " ")
+        s = thinkTagFragments.replace(s, " ")
+        s = htmlComment.replace(s, " ")
+        s = dataUri.replace(s, " ")
+
+        // When "None" preset is selected, bypass normalization and let the TTS engine receive raw text
+        if (options != null && options.preset == "None") {
+            s = imageMd.replace(s, " ")
+            s = s.replace("\r\n", "\n").replace('\r', '\n')
+            s = s.replace(Regex("""\s+"""), " ").trim()
+            return s
+        }
 
         // Stage 1: Strip non-speech and structural markers
         s = thinkBlockClosed.replace(s, " ")

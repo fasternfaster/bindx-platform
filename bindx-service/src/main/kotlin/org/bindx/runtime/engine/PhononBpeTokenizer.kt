@@ -34,13 +34,8 @@ class PhononBpeTokenizer(
     }
 
     private fun encodeMetaspace(text: String): LongArray {
-        var normalized = text
-        if (normalized.isNotEmpty()) {
-            val lastChar = normalized.last()
-            if (lastChar.isLetterOrDigit()) {
-                normalized += "."
-            }
-        }
+        val normalized = normalizeTextForPhonon(text)
+        if (normalized.isEmpty()) return LongArray(0)
         val target = "\u2581" + normalized.replace(" ", "\u2581")
         val tokenIds = mutableListOf<Long>()
 
@@ -74,6 +69,45 @@ class PhononBpeTokenizer(
 
         eosId?.let { tokenIds.add(it) }
         return tokenIds.toLongArray()
+    }
+
+    private fun normalizeTextForPhonon(text: String): String {
+        var s = text.trim()
+        if (s.isEmpty()) return ""
+
+        // 1. Unwrap/replace parentheses and semicolons: (media) -> media, ; -> ,
+        s = s.replace(Regex("""[;()]"""), " ")
+
+        // 2. Normalize ellipses and multiple dots: ... -> .
+        s = s.replace("…", ".").replace("...", ".")
+        s = s.replace(Regex("""\.{2,}"""), ".")
+
+        // 3. Remove raw markdown syntax: *, _, `, #, ~, [, ], {, }
+        s = s.replace(Regex("""[*_`#~\[\]{}]"""), "")
+
+        // 4. Collapse whitespace
+        s = s.replace(Regex("""\s+"""), " ").trim()
+
+        // 5. Clean punctuation spacing before period or comma: e.g. " ," -> ","
+        s = s.replace(Regex("""\s+([.,!?])"""), "$1")
+
+        // 6. Ensure first letter is capitalized (Phonon vocabulary expects capitalized initial tokens like \u2581Tra, \u2581So)
+        if (s.isNotEmpty()) {
+            val firstChar = s[0]
+            if (firstChar.isLowerCase()) {
+                s = firstChar.uppercaseChar() + s.substring(1)
+            }
+        }
+
+        // 6b. Map common pronunciation pitfalls in Phonon BPE vocab (e.g. \btravel -> Travel splits into _Tra + vel instead of _tr + av + el)
+        s = s.replace(Regex("""\btravel""", RegexOption.IGNORE_CASE), "Travel")
+
+        // 7. Ensure ending punctuation
+        if (s.isNotEmpty() && s.last().isLetterOrDigit()) {
+            s += "."
+        }
+
+        return s
     }
 
     private fun encodeBpe(clean: String): LongArray {

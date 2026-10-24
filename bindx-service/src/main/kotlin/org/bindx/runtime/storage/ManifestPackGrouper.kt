@@ -94,12 +94,15 @@ internal object ManifestPackGrouper {
 
                 val found = inside.any { file ->
                     val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
+                    val decodedDir = try { java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/') } catch (_: Exception) { fileDir }
                     val matchesName = file.name.equals(targetFileName, ignoreCase = true)
                     if (!matchesName) return@any false
                     if (targetSubdir.isEmpty()) {
-                        fileDir == rootNormalized
+                        fileDir == rootNormalized || decodedDir == (try { java.net.URLDecoder.decode(rootNormalized, "UTF-8") } catch (_: Exception) { rootNormalized })
                     } else {
-                        fileDir == "$rootNormalized/$targetSubdir" || fileDir.endsWith("/$targetSubdir")
+                        fileDir.endsWith("/$targetSubdir") || decodedDir.endsWith("/$targetSubdir") ||
+                            file.uriString.contains("/$targetSubdir/", ignoreCase = true) ||
+                            file.uriString.contains("%2F$targetSubdir%2F", ignoreCase = true)
                     }
                 }
                 if (!found) {

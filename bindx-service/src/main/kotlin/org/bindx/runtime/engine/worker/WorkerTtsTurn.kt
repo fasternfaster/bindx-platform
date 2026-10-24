@@ -11,6 +11,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
@@ -76,7 +77,9 @@ internal class WorkerTtsTurn(
 
             val audioFile = try {
                 if (isPhonon) {
-                    phonon().synthesizeToFile(request.prompt, modelUri, modelId, request.preferredModelId)
+                    val voicePrompt = request.systemPrompt?.takeIf { it.isNotBlank() }
+                        ?: TtsOptionsPrefs.load(phonon().context, modelId).voicePrompt
+                    phonon().synthesizeToFile(request.prompt, modelUri, modelId, voicePrompt)
                 } else {
                     piper().synthesizeToFile(request.prompt, modelUri, modelId)
                 }

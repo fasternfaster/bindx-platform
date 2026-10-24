@@ -46,6 +46,7 @@ fun SpokeModelCard(
     detailFontWeight: FontWeight = FontWeight.Normal,
     line1Extra: @Composable (() -> Unit)? = null,
     line2Note: @Composable (() -> Unit)? = null,
+    line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
     val (badgeTitle, badgeColor) = resolveSpokeModalityBadge(model)
@@ -92,6 +93,7 @@ fun SpokeModelCard(
         modality = { SpokeModalityBadge(badgeTitle, badgeColor) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
+        line2Extra = line2Extra,
         below = below,
     )
     if (showPlatformInfo && platformInfoText != null) {

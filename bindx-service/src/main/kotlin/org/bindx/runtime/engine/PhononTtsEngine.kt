@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
  * to synthesize high-fidelity 24 kHz linear PCM speech directly on-device.
  */
 class PhononTtsEngine(
-    private val context: Context,
+    val context: Context,
     private val onnxEngine: OnnxEngine,
 ) {
     companion object {
@@ -353,7 +353,8 @@ class PhononTtsEngine(
 
         // Step 4: Frame Generation Loop
         var currentLatent = FloatArray(32) { Float.NaN }
-        val maxFrames = minOf(300, (tokenIds.size * 5) + 30)
+        // Pocket-TTS reference frame budget: ~12.5 fps with proportional ceiling (prevents acoustic feedback runaway)
+        val maxFrames = (((tokenIds.size / 2.5) + 3.0) * 12.5).toInt().coerceIn(24, 250)
         var countdown: Int? = null
         val rng = java.util.Random(42)
         val noiseScale = Math.sqrt(0.3).toFloat()
@@ -424,8 +425,11 @@ class PhononTtsEngine(
                 pcmBaos.write(pcm16)
             }
 
-            if (countdown == null && eosLogit > 4.0f) {
-                countdown = if (tokenIds.size <= 4) 3 else 1
+            // EOS threshold: Pocket-TTS default is -4.0 to 0.0. During speech, logits sit in [-15, -6.5].
+            // At natural phrase end, logits jump to positive (+1.0 to +9.0). 0.0f ensures reliable termination.
+            val eosThreshold = 0.0f
+            if (countdown == null && eosLogit > eosThreshold) {
+                countdown = if (tokenIds.size <= 4) 2 else 1
             }
             if (countdown != null) {
                 countdown--

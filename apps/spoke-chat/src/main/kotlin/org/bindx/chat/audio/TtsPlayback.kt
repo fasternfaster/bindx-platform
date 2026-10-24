@@ -29,6 +29,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import java.util.UUID
 
 /**
@@ -164,8 +165,9 @@ internal class TtsPlayback(
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text ≠ display text: strip markdown/symbols before Piper/platform TTS.
-        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
+        // Synth text != display text: strip markdown/symbols before Piper/platform TTS according to tuned rules.
+        val ttsOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text, ttsOptions)
 
         if (cleanText.isEmpty()) {
             onDone?.invoke()
@@ -504,10 +506,13 @@ internal class TtsPlayback(
         val audioBuffer = StringBuilder()
         var sawToken = false
         // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
+        val voiceOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val voicePrompt = voiceOptions?.voicePrompt?.takeIf { it.isNotBlank() }
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = host.auditSessionId,
             prompt = chunk,
+            systemPrompt = voicePrompt,
             modality = Modality.TTS,
             preferredModelId = preferredVoice,
             executionMode = ExecutionMode.INTERACTIVE,

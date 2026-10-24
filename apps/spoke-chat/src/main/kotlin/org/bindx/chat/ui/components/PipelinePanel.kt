@@ -2,6 +2,7 @@ package org.bindx.chat.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -168,25 +169,32 @@ fun PipelinePanel(
             model = ttsModel,
             emptyLabel = "No speech-out model",
             onClick = { onPick(PipelineSlot.TTS) },
-            line1Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
+            line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
                 {
-                    TextButton(
-                        onClick = { onTtsOptions(ttsModel) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF263238),
+                        border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
+                        modifier = Modifier.clickable { onTtsOptions(ttsModel) },
                     ) {
-                        Icon(
-                            Icons.Default.Tune,
-                            contentDescription = "Options",
-                            tint = Color(0xFF4DD0A7),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "Options",
-                            color = Color(0xFF4DD0A7),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Tune,
+                                contentDescription = "Options",
+                                tint = Color(0xFF4DD0A7),
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Options",
+                                color = Color(0xFF4DD0A7),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             } else null,
@@ -237,6 +245,7 @@ private fun SlotCard(
     onClick: () -> Unit,
     linkHint: Boolean = false,
     line1Extra: @Composable (() -> Unit)? = null,
+    line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
     val hint: @Composable (() -> Unit)? = if (linkHint) {
@@ -273,6 +282,7 @@ private fun SlotCard(
         outlineColor = modality.tint,
         line1Extra = line1Extra,
         line2Note = hint,
+        line2Extra = line2Extra,
         below = below,
     )
 }
@@ -354,25 +364,32 @@ fun PipelinePickList(
                 },
                 detailColor = if (included) outlineColor else Color(0xFFAAAAAA),
                 detailFontWeight = if (included) FontWeight.SemiBold else FontWeight.Normal,
-                line1Extra = if (showOptions) {
+                line2Extra = if (showOptions) {
                     {
-                        TextButton(
-                            onClick = { onTtsOptions(model) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF263238),
+                            border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
+                            modifier = Modifier.clickable { onTtsOptions(model) },
                         ) {
-                            Icon(
-                                Icons.Default.Tune,
-                                contentDescription = "Options",
-                                tint = Color(0xFF4DD0A7),
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "Options",
-                                color = Color(0xFF4DD0A7),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.Tune,
+                                    contentDescription = "Options",
+                                    tint = Color(0xFF4DD0A7),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Options",
+                                    color = Color(0xFF4DD0A7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                     }
                 } else null,
