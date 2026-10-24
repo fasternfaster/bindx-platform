@@ -387,4 +387,31 @@ class SpeechTextSanitizerTest {
         assertEquals("Two, Bending: Ray bends at the point.", chunks[1])
         assertEquals("Simple Example: When you look at a straw.", chunks[2])
     }
+
+    @Test
+    fun regressionTestParenthesesBeforePeriodAndPunctuationCollision() {
+        val markdown = """
+            Refraction is the phenomenon where light **bends or changes direction** when it passes from one medium to another (for example, from air into water, or glass).
+
+            ### Key Concepts:
+            1. **Change in Speed:** Light travels at different speeds through different materials (media). When light enters a new medium, its speed changes, causing it to slow down or speed up.
+            2. **Bending:** Because the speed of light is different in each layer, the path of the light ray bends at the point where it enters and exits a new medium.
+
+            ### Simple Example:
+            When you look at a straw in a glass of water, the straw appears bent or "broken" because light rays bend as they travel from the water into the air.
+
+            **In summary:** Refraction is essentially a change in direction of light caused by its interaction with different materials.
+        """.trimIndent()
+
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(markdown)
+        assertTrue(clean.contains("materials, media."))
+        assertFalse(clean.contains(", media,."))
+        assertFalse(clean.contains("media, ."))
+        assertFalse(clean.contains(",."))
+        assertFalse(clean.contains(", ."))
+
+        val sentences = SpeechTextSanitizer.splitSentences(clean)
+        val grouped = TtsPlayback.groupChunksForSynthesis(sentences)
+        assertTrue(grouped.isNotEmpty())
+    }
 }

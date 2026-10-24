@@ -187,7 +187,8 @@ class PhononTtsEngine(
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val tokenizer = getOrLoadTokenizer(config)
-        val tokenIds = tokenizer.encode(text)
+        val cleanText = text.trim().trimEnd('.', ',')
+        val tokenIds = tokenizer.encode(cleanText)
         if (tokenIds.isEmpty()) return ByteArray(0)
 
         val voicePrompt = getOrLoadVoicePrompt(config, voiceName)
@@ -421,8 +422,11 @@ class PhononTtsEngine(
             }
 
             if (audioSamples.isNotEmpty()) {
-                val pcm16 = convertFloatSamplesToPcm16(audioSamples, onPcmChunk)
-                pcmBaos.write(pcm16)
+                // Drop frame 0 (cold-start convolution click on fresh Mimi decoder)
+                if (frame > 0) {
+                    val pcm16 = convertFloatSamplesToPcm16(audioSamples, onPcmChunk)
+                    pcmBaos.write(pcm16)
+                }
             }
 
             // EOS detection (Pocket-TTS reference: eos_threshold = -2.0f).
@@ -430,20 +434,10 @@ class PhononTtsEngine(
             // A minimum frame gate (80% of token count) prevents early false triggers during prompt onset.
             // Stopping promptly (countdown = 0 or 1) avoids trailing vocalization of punctuation ("dot") and repeated tail words.
             val minFrames = (tokenIds.size * 0.8).toInt().coerceAtLeast(6)
-            val eosThreshold = -2.0f
-            if (frame >= minFrames && countdown == null && eosLogit > eosThreshold) {
-                countdown = if (eosLogit > 0.0f) 0 else 1
-                if (countdown == 0) {
-                    Log.i(TAG, "Phonon synthesis completed naturally via EOS at frame $frame (${pcmBaos.size()} bytes)")
-                    break
-                }
-            }
-            if (countdown != null) {
-                countdown--
-                if (countdown <= 0) {
-                    Log.i(TAG, "Phonon synthesis completed naturally via EOS at frame $frame (${pcmBaos.size()} bytes)")
-                    break
-                }
+            val eosThreshold = -3.5f
+            if (frame >= minFrames && eosLogit > eosThreshold) {
+                Log.i(TAG, "Phonon synthesis completed naturally via EOS at frame $frame (${pcmBaos.size()} bytes)")
+                break
             }
         }
 

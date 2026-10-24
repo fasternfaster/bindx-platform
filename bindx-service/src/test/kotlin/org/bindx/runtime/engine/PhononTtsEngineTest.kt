@@ -64,6 +64,8 @@ class PhononTtsEngineTest {
     fun bpeTokenizer_parsesJsonAndEncodes() {
         val tokenizerJson = """
             {
+                "bos_token": "<s>",
+                "eos_token": "</s>",
                 "model": {
                     "type": "BPE",
                     "vocab": {
@@ -99,6 +101,8 @@ class PhononTtsEngineTest {
     fun metaspaceTokenizer_encodesUnigram() {
         val tokenizerJson = """
             {
+                "bos_token": "<s>",
+                "eos_token": "</s>",
                 "model": {
                     "type": "Unigram",
                     "vocab": [
@@ -129,6 +133,8 @@ class PhononTtsEngineTest {
         // Because -18.0 > -19.0, Viterbi picks "d" + "ium".
         val tokenizerJson = """
             {
+                "bos_token": "<s>",
+                "eos_token": "</s>",
                 "model": {
                     "type": "Unigram",
                     "vocab": [

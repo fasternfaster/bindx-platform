@@ -160,6 +160,8 @@ class PhononBpeTokenizer(
         s = s.replace(Regex("""\s+"""), " ").trim()
 
         // 5. Clean punctuation spacing before period or comma: e.g. " ," -> ","
+        s = s.replace(Regex("""[,;]+\s*\."""), ".")
+        s = s.replace(Regex("""\.\s*[,;]+"""), ".")
         s = s.replace(Regex("""\s+([.,!?])"""), "$1")
         s = s.replace(Regex("""[,;]+\s*([.,!?])"""), "$1")
         s = s.replace(Regex(""",\s*,"""), ",")
@@ -175,7 +177,7 @@ class PhononBpeTokenizer(
         // 7. Clean trailing punctuation: do not force trailing period token on phrases
         s = s.replace(Regex("""[,;:]+\s*$"""), "")
         s = s.replace(Regex("""\.{2,}\s*$"""), ".")
-        s = s.trim()
+                s = s.trim()
 
         return s
     }
@@ -284,9 +286,7 @@ class PhononBpeTokenizer(
 
             val unk = json.optString("unk_token", "<unk>")
             val bos = json.optString("bos_token").takeIf { it.isNotBlank() }
-                ?: if (vocabMap.containsKey("<s>")) "<s>" else null
             val eos = json.optString("eos_token").takeIf { it.isNotBlank() }
-                ?: if (vocabMap.containsKey("</s>")) "</s>" else null
 
             return PhononBpeTokenizer(
                 vocab = vocabMap,

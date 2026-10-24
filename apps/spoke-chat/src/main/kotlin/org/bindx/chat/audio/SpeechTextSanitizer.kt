@@ -316,6 +316,7 @@ object SpeechTextSanitizer {
         s = inlineCode.replace(s, " $1 ")
         s = linkMd.replace(s, " $1 ")
         s = strikethrough.replace(s, " $1 ")
+        s = s.replace(Regex("""\(([^()]+)\)\."""), ", $1.")
         s = s.replace(Regex("""\(([^()]+)\)"""), ", $1,")
         s = mdDecor.replace(s, "")
 
@@ -327,6 +328,8 @@ object SpeechTextSanitizer {
         s = s.replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
         s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")
+        s = s.replace(Regex("""[,;]+\s*\."""), ".")
+        s = s.replace(Regex("""\.\s*[,;]+"""), ".")
         s = s.replace(Regex("""[,;]+\s*([.,!?])"""), "$1")
         s = s.replace(Regex(""",\s*,"""), ",")
 
