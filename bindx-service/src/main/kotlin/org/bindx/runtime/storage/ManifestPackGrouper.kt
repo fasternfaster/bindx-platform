@@ -30,6 +30,8 @@ internal data class ManifestPackInfo(
 internal object ManifestPackGrouper {
     const val MANIFEST_FILE = "manifest.json"
 
+    val discoveredVoicesByModelId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
     fun group(scannedFiles: List<ScannedFile>): Map<String, ManifestPackInfo> {
         val out = mutableMapOf<String, ManifestPackInfo>()
         for (manifestFile in scannedFiles.filter { it.name.equals(MANIFEST_FILE, ignoreCase = true) && it.dirKey.isNotBlank() }) {
@@ -138,10 +140,27 @@ internal object ManifestPackGrouper {
                 entryPoints = entryPoints,
                 voicesDir = voicesDir,
             )
+            val packVoices = mutableListOf<String>()
+            val targetVoicesSubdir = (voicesDir ?: "voices").replace('\\', '/').trim('/')
+            for (file in inside) {
+                if ((file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) && !file.name.startsWith(".")) {
+                    val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
+                    val decodedDir = try { java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/') } catch (_: Exception) { fileDir }
+                    if (fileDir.endsWith("/$targetVoicesSubdir") || decodedDir.endsWith("/$targetVoicesSubdir") ||
+                        file.uriString.contains("/$targetVoicesSubdir/", ignoreCase = true) ||
+                        file.uriString.contains("%2F$targetVoicesSubdir%2F", ignoreCase = true)) {
+                        packVoices.add(file.name.substringBeforeLast('.'))
+                    }
+                }
+            }
+            if (packVoices.isNotEmpty() || modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true)) {
+                discoveredVoicesByModelId[rawId] = org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(packVoices)
+            }
+
             out[root] = info
             android.util.Log.i(
                 "SafModelLoader",
-                "Manifest pack dirKey=$root id=$rawId modality=$modality complete=$complete missing=$missing size=$totalSize",
+                "Manifest pack dirKey=$root id=$rawId modality=$modality complete=$complete missing=$missing size=$totalSize voices=${discoveredVoicesByModelId[rawId]}",
             )
         }
         return out

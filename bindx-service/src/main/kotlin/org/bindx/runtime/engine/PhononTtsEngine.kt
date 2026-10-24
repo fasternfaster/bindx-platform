@@ -149,9 +149,9 @@ class PhononTtsEngine(
                 voices.add(File(config.defaultVoiceRelPath).nameWithoutExtension)
             }
             if (voices.isEmpty()) voices.add("default-voice")
-            voices.distinct()
+            org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(voices)
         } catch (_: Exception) {
-            listOf("default-voice")
+            listOf("Default (US)")
         }
     }
 
@@ -187,7 +187,12 @@ class PhononTtsEngine(
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val tokenizer = getOrLoadTokenizer(config)
-        val cleanText = text.trim().trimEnd('.', ',')
+        val trimmed = text.trim()
+        val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
+            "$trimmed."
+        } else {
+            trimmed
+        }
         val tokenIds = tokenizer.encode(cleanText)
         if (tokenIds.isEmpty()) return ByteArray(0)
 
@@ -355,7 +360,7 @@ class PhononTtsEngine(
         // Step 4: Frame Generation Loop
         var currentLatent = FloatArray(32) { Float.NaN }
         // Pocket-TTS reference frame budget: ~12.5 fps with proportional ceiling (prevents acoustic feedback runaway)
-        val maxFrames = (((tokenIds.size / 2.5) + 3.0) * 12.5).toInt().coerceIn(24, 250)
+        val maxFrames = (((tokenIds.size / 2.0) + 5.0) * 12.5).toInt().coerceIn(24, 1000)
         var countdown: Int? = null
         val rng = java.util.Random(42)
         val noiseScale = Math.sqrt(0.3).toFloat()
@@ -433,11 +438,16 @@ class PhononTtsEngine(
             // During speech, EOS logits stay below -6.0. At natural phrase end, logits jump above -2.0 (to +5.0 ~ +10.0).
             // A minimum frame gate (80% of token count) prevents early false triggers during prompt onset.
             // Stopping promptly (countdown = 0 or 1) avoids trailing vocalization of punctuation ("dot") and repeated tail words.
-            val minFrames = (tokenIds.size * 0.8).toInt().coerceAtLeast(6)
-            val eosThreshold = -3.5f
-            if (frame >= minFrames && eosLogit > eosThreshold) {
-                Log.i(TAG, "Phonon synthesis completed naturally via EOS at frame $frame (${pcmBaos.size()} bytes)")
-                break
+            val minFrames = (tokenIds.size * 0.75).toInt().coerceAtLeast(6)
+            val eosThreshold = 0.0f
+            if (countdown != null) {
+                countdown = countdown!! - 1
+                if (countdown!! <= 0) {
+                    Log.i(TAG, "Phonon synthesis completed naturally via EOS countdown at frame $frame (${pcmBaos.size()} bytes)")
+                    break
+                }
+            } else if (frame >= minFrames && eosLogit > eosThreshold) {
+                countdown = 2
             }
         }
 
@@ -586,9 +596,17 @@ class PhononTtsEngine(
         return voicePromptCache.getOrPut(cacheKey) {
             val candidateFile = if (!voiceName.isNullOrBlank()) {
                 val voicesDir = if (config.voicesDirRelPath != null) File(config.modelDir, config.voicesDirRelPath) else File(config.modelDir, "voices")
-                File(voicesDir, "$voiceName.safetensors").takeIf { it.exists() }
-                    ?: File(voicesDir, "$voiceName.bin").takeIf { it.exists() }
-                    ?: File(voicesDir, "$voiceName").takeIf { it.exists() }
+                var found: File? = null
+                for (c in org.bindx.runtime.common.ui.VoiceNames.candidateFilenames(voiceName)) {
+                    val f = File(voicesDir, "$c.safetensors").takeIf { it.exists() }
+                        ?: File(voicesDir, "$c.bin").takeIf { it.exists() }
+                        ?: File(voicesDir, "$c").takeIf { it.exists() }
+                    if (f != null) {
+                        found = f
+                        break
+                    }
+                }
+                found
             } else null
 
             val promptFile = candidateFile

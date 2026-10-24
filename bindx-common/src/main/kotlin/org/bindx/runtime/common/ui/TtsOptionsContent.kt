@@ -58,7 +58,7 @@ import androidx.compose.ui.window.Dialog
  */
 data class TtsRuleOptions(
     val preset: String = "Casual",
-    val voicePrompt: String = "default-voice",
+    val voicePrompt: String = "Default (US)",
     val codeBlocks: Boolean = false,
     val acronyms: Boolean = false,
     val mathSymbols: Boolean = false,
@@ -68,7 +68,7 @@ data class TtsRuleOptions(
     val homographs: Boolean = true,
 ) {
     companion object {
-        fun fromPreset(preset: String, voicePrompt: String = "default-voice"): TtsRuleOptions = when (preset) {
+        fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
             "None" -> TtsRuleOptions(
                 preset = "None",
                 voicePrompt = voicePrompt,
@@ -159,7 +159,14 @@ object TtsOptionsPrefs {
     fun load(context: Context, modelId: String): TtsRuleOptions {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
-        val voicePrompt = sp.getString("voice_prompt_$modelId", "default-voice") ?: "default-voice"
+        val rawVoice = sp.getString("voice_prompt_$modelId", "Default (US)") ?: "Default (US)"
+        val voicePrompt = when (rawVoice.lowercase()) {
+            "default", "default-voice" -> "Default (US)"
+            "aria" -> "Aria (US)"
+            "herald" -> "Herald (US)"
+            "narrator" -> "Narrator (US)"
+            else -> rawVoice
+        }
         if (preset != "Custom") {
             return TtsRuleOptions.fromPreset(preset, voicePrompt)
         }
@@ -191,53 +198,8 @@ object TtsOptionsPrefs {
             .apply()
     }
 
-    /**
-     * Scans on-device directories for available neural voice prompts (.safetensors, .bin).
-     */
-    fun scanAvailableVoices(modelId: String, extraPath: String? = null): List<String> {
-        val list = mutableListOf("default-voice", "aria", "herald", "narrator")
-        try {
-            val candidateDirs = mutableListOf<File>()
-            if (!extraPath.isNullOrBlank()) {
-                val f = File(extraPath)
-                candidateDirs.add(if (f.isDirectory) f else f.parentFile ?: f)
-                candidateDirs.add(File("/sdcard/$extraPath"))
-            }
-            candidateDirs.add(File("/sdcard/Documents/LLM Models/$modelId"))
-            try {
-                val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-                if (docsDir != null) {
-                    candidateDirs.add(File(docsDir, "LLM Models/$modelId"))
-                }
-                val extStorage = Environment.getExternalStorageDirectory()
-                if (extStorage != null) {
-                    candidateDirs.add(File(extStorage, "Documents/LLM Models/$modelId"))
-                }
-            } catch (_: Throwable) {}
-
-            val parentDir = File("/sdcard/Documents/LLM Models")
-            if (parentDir.exists() && parentDir.isDirectory) {
-                parentDir.listFiles()?.forEach { dir ->
-                    if (dir.isDirectory && (dir.name.equals(modelId, ignoreCase = true) ||
-                        (modelId.contains("phonon", ignoreCase = true) && dir.name.contains("phonon", ignoreCase = true)))) {
-                        candidateDirs.add(dir)
-                    }
-                }
-            }
-            for (dir in candidateDirs) {
-                val voicesDir = File(dir, "voices")
-                if (voicesDir.exists() && voicesDir.isDirectory) {
-                    voicesDir.listFiles()?.forEach { f ->
-                        if ((f.name.endsWith(".safetensors") || f.name.endsWith(".bin")) && !f.name.startsWith(".")) {
-                            list.add(f.nameWithoutExtension)
-                        }
-                    }
-                }
-            }
-        } catch (_: Throwable) {}
-        return list.distinct()
-    }
 }
+
 
 /**
  * Shared TTS Options Component for ModelTuningSheet (:bindx-service) and ModelSelectorSheet (Spoke Chat).
@@ -246,7 +208,7 @@ object TtsOptionsPrefs {
 fun TtsOptionsContent(
     options: TtsRuleOptions,
     onOptionsChanged: (TtsRuleOptions) -> Unit,
-    availableVoicePrompts: List<String> = listOf("default-voice"),
+    availableVoicePrompts: List<String> = emptyList(),
     isPhononModel: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -256,6 +218,9 @@ fun TtsOptionsContent(
 
     val accentGreen = Color(0xFF4DD0A7)
     val cardBackground = Color(0xFF1E1E1E)
+    val effectiveVoicePrompts = remember(availableVoicePrompts) {
+        VoiceNames.normalizeAndGroup(availableVoicePrompts.ifEmpty { listOf("Default (US)") })
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Voice Prompt Dropdown (Phonon models only)
@@ -291,7 +256,7 @@ fun TtsOptionsContent(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = options.voicePrompt,
+                                text = options.voicePrompt.ifBlank { effectiveVoicePrompts.firstOrNull() ?: "Default (US)" },
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
@@ -309,7 +274,7 @@ fun TtsOptionsContent(
                     expanded = voiceMenuExpanded,
                     onDismissRequest = { voiceMenuExpanded = false },
                 ) {
-                    availableVoicePrompts.forEach { voice ->
+                    effectiveVoicePrompts.forEach { voice ->
                         DropdownMenuItem(
                             text = { Text(voice, fontSize = 13.sp) },
                             onClick = {
@@ -607,16 +572,15 @@ fun TtsOptionsDialog(
     context: Context,
     modelId: String,
     modelDisplayName: String,
-    availableVoicePrompts: List<String> = listOf("default-voice"),
+    availableVoicePrompts: List<String> = listOf("Default (US)"),
     isPhononModel: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     var options by remember(modelId) {
         mutableStateOf(TtsOptionsPrefs.load(context, modelId))
     }
-    val effectiveVoicePrompts = remember(modelId, availableVoicePrompts) {
-        val scanned = TtsOptionsPrefs.scanAvailableVoices(modelId)
-        (availableVoicePrompts + scanned).distinct().filter { it.isNotBlank() }
+    val effectiveVoicePrompts = remember(availableVoicePrompts) {
+        VoiceNames.normalizeAndGroup(availableVoicePrompts)
     }
 
     Dialog(onDismissRequest = onDismiss) {

@@ -199,8 +199,10 @@ internal class TtsPlayback(
             return
         }
 
+        val isPhonon = preferredVoice?.contains("phonon", ignoreCase = true) == true
+        val maxChars = if (isPhonon) 600 else 180
         val rawChunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
-        val chunks = groupChunksForSynthesis(rawChunks)
+        val chunks = groupChunksForSynthesis(rawChunks, maxChars)
         beginUtterance(preferredVoice, onDone, seedText = cleanText)
         val inbox = chunkInbox
         if (inbox == null) {
@@ -663,8 +665,8 @@ internal class TtsPlayback(
                     Log.w(TAG, "AudioTrack write failed ($written)")
                     return@withContext false
                 }
-                // Brief settle so the last buffer drains
-                kotlinx.coroutines.delay(40)
+                // Brief settle so the last buffer drains completely through the speaker
+                kotlinx.coroutines.delay(200)
                 true
             } catch (e: Exception) {
                 Log.w(TAG, "VoIP AudioTrack play failed: ${e.message}")

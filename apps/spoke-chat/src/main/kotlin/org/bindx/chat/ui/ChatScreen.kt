@@ -581,14 +581,11 @@ fun ChatScreen(
                 val ttsTarget = ttsOptionsModel
                 if (ttsTarget != null) {
                     val isPhonon = ttsTarget.id.contains("phonon", ignoreCase = true) || ttsTarget.name.contains("phonon", ignoreCase = true)
-                    val voices = remember(ttsTarget.id) {
-                        org.bindx.runtime.common.ui.TtsOptionsPrefs.scanAvailableVoices(ttsTarget.id)
-                    }
                     TtsOptionsDialog(
                         context = context,
                         modelId = ttsTarget.id,
                         modelDisplayName = ttsTarget.name,
-                        availableVoicePrompts = voices,
+                        availableVoicePrompts = ttsTarget.voices.ifEmpty { listOf("Default (US)") },
                         isPhononModel = isPhonon,
                         onDismiss = { ttsOptionsModel = null },
                     )

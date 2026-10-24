@@ -183,6 +183,7 @@ class HubConnectionCoordinator(
                             modalitiesCsv = m.modalitiesCsv,
                             maxImageEdge = m.maxImageEdge,
                             sttMode = resolvedStt.json,
+                            voices = m.voices,
                         ),
                     )
                 }

@@ -46,6 +46,7 @@ data class ModelOption(
     val maxImageEdge: Int = 1024,
     /** For STT: streaming | batch | empty (platform). */
     val sttMode: String = "",
+    val voices: List<String> = emptyList(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -591,14 +592,11 @@ fun ModelSelectorSheet(
 
         if (tuningVoice != null) {
             val v = tuningVoice!!
-            val availableVoices = remember(v.id) {
-                org.bindx.runtime.common.ui.TtsOptionsPrefs.scanAvailableVoices(v.id)
-            }
             TtsOptionsDialog(
                 context = androidx.compose.ui.platform.LocalContext.current,
                 modelId = v.id,
                 modelDisplayName = v.name,
-                availableVoicePrompts = availableVoices,
+                availableVoicePrompts = v.voices.ifEmpty { listOf("Default (US)") },
                 isPhononModel = v.id.contains("phonon", ignoreCase = true),
                 onDismiss = { tuningVoice = null },
             )
