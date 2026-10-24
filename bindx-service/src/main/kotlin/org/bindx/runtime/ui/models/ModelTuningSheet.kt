@@ -399,7 +399,7 @@ fun ModelTuningSheet(
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
                         )
-                        if (!isTextToImage) {
+                        if (!isTextToImage && !isTts) {
                             ModelContextKnob(
                                 contextSize = contextSize,
                                 onContextSizeChange = { contextSize = it },
@@ -421,7 +421,7 @@ fun ModelTuningSheet(
                                 onSelected = { selectedAccel = it },
                                 modelFormat = modelFormat,
                             )
-                        } else {
+                        } else if (isTextToImage) {
                             // Dedicated NPU Card (IMG-01.2.2)
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -567,10 +567,23 @@ fun ModelTuningSheet(
                             }
                         }
                         if (isTts) {
+                            val availableVoices = remember(model.modelId, filePath) {
+                                val list = mutableListOf("default-voice", "aria", "herald", "narrator")
+                                val modelDir = java.io.File(filePath).let { if (it.isDirectory) it else it.parentFile ?: it }
+                                val voicesDir = java.io.File(modelDir, "voices")
+                                if (voicesDir.exists() && voicesDir.isDirectory) {
+                                    voicesDir.listFiles()?.forEach { f ->
+                                        if (f.name.endsWith(".safetensors") || f.name.endsWith(".bin")) {
+                                            list.add(f.nameWithoutExtension)
+                                        }
+                                    }
+                                }
+                                list.distinct()
+                            }
                             TtsOptionsContent(
                                 options = ttsOptions,
                                 onOptionsChanged = { ttsOptions = it },
-                                availableVoicePrompts = listOf("default-voice", "aria", "herald", "narrator"),
+                                availableVoicePrompts = availableVoices,
                                 isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
                             )
                         }

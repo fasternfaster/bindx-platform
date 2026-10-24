@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,17 @@ data class TtsRuleOptions(
 ) {
     companion object {
         fun fromPreset(preset: String, voicePrompt: String = "default-voice"): TtsRuleOptions = when (preset) {
+            "None" -> TtsRuleOptions(
+                preset = "None",
+                voicePrompt = voicePrompt,
+                codeBlocks = false,
+                acronyms = false,
+                mathSymbols = false,
+                numbersDates = false,
+                emojiVerbalization = false,
+                urlsPaths = false,
+                homographs = false,
+            )
             "Developer" -> TtsRuleOptions(
                 preset = "Developer",
                 voicePrompt = voicePrompt,
@@ -166,7 +178,7 @@ fun TtsOptionsContent(
         // Voice Prompt Dropdown (Phonon models only)
         if (isPhononModel) {
             Text(
-                text = "VOICE PROMPT EMBEDDING (TTS-06.3)",
+                text = "Voice",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF9E9E9E),
@@ -228,9 +240,9 @@ fun TtsOptionsContent(
             Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // Rule Style Presets (TTS-02.8)
+        // Rule Style Presets
         Text(
-            text = "RULE STYLE PRESETS (TTS-02.8)",
+            text = "Rule Style Presets",
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             color = Color(0xFF9E9E9E),
@@ -238,10 +250,12 @@ fun TtsOptionsContent(
         Spacer(modifier = Modifier.height(6.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            listOf("Casual", "Developer", "Accessibility", "Custom").forEach { presetName ->
+            listOf("None", "Casual", "Developer", "Accessibility", "Custom").forEach { presetName ->
                 val isSelected = options.preset == presetName
                 FilterChip(
                     selected = isSelected,
@@ -272,7 +286,7 @@ fun TtsOptionsContent(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Expandable Text Pre-processing Dials (TTS-02.1 - TTS-02.7)
+        // Expandable Text Pre-processing Dials
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = cardBackground,
@@ -312,7 +326,7 @@ fun TtsOptionsContent(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 RuleDialToggle(
-                    title = "Code blocks & syntax (TTS-02.1)",
+                    title = "Code blocks & syntax",
                     subtitle = "Read programming tokens and keywords aloud",
                     checked = options.codeBlocks,
                     onCheckedChange = { checked ->
@@ -320,7 +334,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Acronyms & initialisms (TTS-02.2)",
+                    title = "Acronyms & initialisms",
                     subtitle = "Spell letter-by-letter (e.g. U-S-A, N-A-S-A)",
                     checked = options.acronyms,
                     onCheckedChange = { checked ->
@@ -328,7 +342,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Math & scientific symbols (TTS-02.3)",
+                    title = "Math & scientific symbols",
                     subtitle = "Voice formulas, superscripts, and scientific exponents",
                     checked = options.mathSymbols,
                     onCheckedChange = { checked ->
@@ -336,7 +350,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Numbers & currencies (TTS-02.4)",
+                    title = "Numbers & currencies",
                     subtitle = "Expand decimals, trillions, and monetary units",
                     checked = options.numbersDates,
                     onCheckedChange = { checked ->
@@ -344,7 +358,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Emoji verbalization (TTS-02.5)",
+                    title = "Emoji verbalization",
                     subtitle = "Verbalize emoticons into descriptive phrases",
                     checked = options.emojiVerbalization,
                     onCheckedChange = { checked ->
@@ -352,7 +366,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "URLs & file paths (TTS-02.6)",
+                    title = "URLs & file paths",
                     subtitle = "Voice full web addresses and paths",
                     checked = options.urlsPaths,
                     onCheckedChange = { checked ->
@@ -360,7 +374,7 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Homograph disambiguation (TTS-02.7)",
+                    title = "Homograph disambiguation",
                     subtitle = "Resolve ambiguous words by linguistic context (read/read, lead/lead)",
                     checked = options.homographs,
                     onCheckedChange = { checked ->

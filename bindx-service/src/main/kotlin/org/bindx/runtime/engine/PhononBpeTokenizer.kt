@@ -5,8 +5,8 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * Byte-Pair Encoding (BPE) tokenizer for Phonon / Pocket-TTS models.
- * Parses Hugging Face tokenizer.json (or vocab.json) and maps input text to token IDs.
+ * Tokenizer for Phonon / Pocket-TTS models.
+ * Supports Hugging Face tokenizer.json (Unigram with Metaspace and byte fallback, or BPE).
  */
 class PhononBpeTokenizer(
     val vocab: Map<String, Long>,
@@ -19,12 +19,64 @@ class PhononBpeTokenizer(
     private val bosId: Long? = bosToken?.let { vocab[it] }
     private val eosId: Long? = eosToken?.let { vocab[it] }
 
+    private val isMetaspace = vocab.keys.any { it.contains("\u2581") }
     private val bpeRanks: Map<Pair<String, String>, Int> = merges.mapIndexed { idx, pair -> pair to idx }.toMap()
 
     fun encode(text: String): LongArray {
         val clean = text.trim()
         if (clean.isEmpty()) return LongArray(0)
 
+        return if (isMetaspace) {
+            encodeMetaspace(clean)
+        } else {
+            encodeBpe(clean)
+        }
+    }
+
+    private fun encodeMetaspace(text: String): LongArray {
+        var normalized = text
+        if (normalized.isNotEmpty()) {
+            val lastChar = normalized.last()
+            if (lastChar.isLetterOrDigit()) {
+                normalized += "."
+            }
+        }
+        val target = "\u2581" + normalized.replace(" ", "\u2581")
+        val tokenIds = mutableListOf<Long>()
+
+        bosId?.let { tokenIds.add(it) }
+
+        var i = 0
+        while (i < target.length) {
+            var matched = false
+            val maxLen = minOf(30, target.length - i)
+            for (len in maxLen downTo 1) {
+                val sub = target.substring(i, i + len)
+                val id = vocab[sub]
+                if (id != null) {
+                    tokenIds.add(id)
+                    i += len
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) {
+                val ch = target[i]
+                val bytes = ch.toString().toByteArray(Charsets.UTF_8)
+                for (b in bytes) {
+                    val hex = String.format("<0x%02X>", b.toInt() and 0xFF)
+                    val id = vocab[hex] ?: unkId
+                    tokenIds.add(id)
+                }
+                i += 1
+            }
+        }
+
+        eosId?.let { tokenIds.add(it) }
+        return tokenIds.toLongArray()
+    }
+
+    private fun encodeBpe(clean: String): LongArray {
         val words = clean.split(Regex("\\s+"))
         val tokenIds = mutableListOf<Long>()
 
@@ -34,16 +86,15 @@ class PhononBpeTokenizer(
             val subwords = bpeTokenizeWord(word)
             for (sub in subwords) {
                 val id = vocab[sub]
-                    ?: vocab["Ġ$sub"]
+                    ?: vocab["\u0120$sub"]
                     ?: vocab[sub.lowercase()]
-                    ?: vocab["Ġ${sub.lowercase()}"]
+                    ?: vocab["\u0120${sub.lowercase()}"]
                     ?: unkId
                 tokenIds.add(id)
             }
         }
 
         eosId?.let { tokenIds.add(it) }
-
         return tokenIds.toLongArray()
     }
 
@@ -51,12 +102,10 @@ class PhononBpeTokenizer(
         if (word.isEmpty()) return emptyList()
         if (vocab.containsKey(word)) return listOf(word)
 
-        // Split into characters
         var symbols = word.map { it.toString() }.toMutableList()
         if (symbols.size <= 1) return symbols
 
         while (symbols.size > 1) {
-            // Find lowest rank pair
             var minRank = Int.MAX_VALUE
             var bestPair: Pair<String, String>? = null
 
@@ -71,7 +120,6 @@ class PhononBpeTokenizer(
 
             if (bestPair == null || minRank == Int.MAX_VALUE) break
 
-            // Merge bestPair
             val newSymbols = mutableListOf<String>()
             var i = 0
             while (i < symbols.size) {
@@ -96,20 +144,26 @@ class PhononBpeTokenizer(
             val mergesList = mutableListOf<Pair<String, String>>()
 
             val modelObj = json.optJSONObject("model")
-            val vocabObj = modelObj?.optJSONObject("vocab")
-                ?: json.optJSONObject("vocab")
+            val vocabObj = modelObj?.optJSONObject("vocab") ?: json.optJSONObject("vocab")
+            val vocabArr = modelObj?.optJSONArray("vocab") ?: json.optJSONArray("vocab")
 
-            if (vocabObj != null) {
+            if (vocabArr != null) {
+                for (i in 0 until vocabArr.length()) {
+                    val item = vocabArr.optJSONArray(i)
+                    val token = if (item != null) item.optString(0) else vocabArr.optString(i)
+                    val cleanToken = if (token.startsWith("\u0000")) token.substring(1) else token
+                    vocabMap[cleanToken] = i.toLong()
+                }
+            } else if (vocabObj != null) {
                 val keys = vocabObj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()
-                    vocabMap[k] = vocabObj.getLong(k)
+                    val cleanToken = if (k.startsWith("\u0000")) k.substring(1) else k
+                    vocabMap[cleanToken] = vocabObj.getLong(k)
                 }
             }
 
-            val mergesArr = modelObj?.optJSONArray("merges")
-                ?: json.optJSONArray("merges")
-
+            val mergesArr = modelObj?.optJSONArray("merges") ?: json.optJSONArray("merges")
             if (mergesArr != null) {
                 for (i in 0 until mergesArr.length()) {
                     val line = mergesArr.getString(i).trim()

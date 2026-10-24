@@ -88,6 +88,31 @@ class PhononTtsEngineTest {
     }
 
     @Test
+    fun metaspaceTokenizer_encodesUnigram() {
+        val tokenizerJson = """
+            {
+                "model": {
+                    "type": "Unigram",
+                    "vocab": [
+                        ["<unk>", 0.0],
+                        ["\u2581", -1.0],
+                        [".", -2.0],
+                        ["\u2581Hello", -3.0],
+                        ["\u2581world", -4.0]
+                    ]
+                }
+            }
+        """.trimIndent()
+
+        val tokenizer = PhononBpeTokenizer.fromJson(tokenizerJson)
+        val tokens = tokenizer.encode("Hello world.")
+        assertEquals(3, tokens.size)
+        assertEquals(3L, tokens[0])
+        assertEquals(4L, tokens[1])
+        assertEquals(2L, tokens[2])
+    }
+
+    @Test
     fun isPhononModel_detectsFromModelId() {
         assertTrue(PhononTtsEngine.isPhononModel("phonon-31m-en", null))
         assertTrue(PhononTtsEngine.isPhononModel("phonon-40m", null))
