@@ -29,9 +29,9 @@ object SpeechTextSanitizer {
     private val inlineCode = Regex("`([^`]+)`")
     private val imageMd = Regex("!\\[[^\\]]*\\]\\([^)]*\\)")
     private val linkMd = Regex("\\[([^\\]]+)\\]\\([^)]*\\)")
-    private val heading = Regex("^#{1,6}\\s*", RegexOption.MULTILINE)
-    private val bullet = Regex("^\\s*[-*+]\\s+", RegexOption.MULTILINE)
-    private val numbered = Regex("^\\s*\\d+\\.\\s+", RegexOption.MULTILINE)
+    private val heading = Regex("""^#{1,6}\s*(.+)$""", RegexOption.MULTILINE)
+    private val bullet = Regex("""^\s*[-*+]\s+""", RegexOption.MULTILINE)
+    private val numbered = Regex("""^(\s*)(\d+)\.\s+""", RegexOption.MULTILINE)
     private val tableRow = Regex("^\\s*\\|.*\\|\\s*$", RegexOption.MULTILINE)
     private val tableSep = Regex("^\\s*[-|:\\s]{3,}\\s*$", RegexOption.MULTILINE)
     private val strikethrough = Regex("~~([^~]+)~~")
@@ -131,15 +131,7 @@ object SpeechTextSanitizer {
         s = htmlComment.replace(s, " ")
         s = dataUri.replace(s, " ")
 
-        // When "None" preset is selected, bypass normalization and let the TTS engine receive raw text
-        if (options != null && options.preset == "None") {
-            s = imageMd.replace(s, " ")
-            s = s.replace("\r\n", "\n").replace('\r', '\n')
-            s = s.replace(Regex("""\s+"""), " ").trim()
-            return s
-        }
-
-        // Stage 1: Strip non-speech and structural markers
+        // Stage 1: Strip non-speech and structural markers (always applied so markdown syntax is never read aloud)
         s = thinkBlockClosed.replace(s, " ")
         s = thinkBlockUnclosed.replace(s, " ")
         s = thinkTagFragments.replace(s, " ")
@@ -164,10 +156,25 @@ object SpeechTextSanitizer {
             }
         }
         s = tableSep.replace(s, "")
-        s = heading.replace(s, "")
+        // Format headings as clear standalone statements with terminating periods so they pause and don't collide with bullets
+        s = heading.replace(s) { m ->
+            val h = m.groupValues[1].trim().trimEnd(':')
+            if (h.endsWith(".") || h.endsWith("!") || h.endsWith("?")) "$h\n\n" else "$h.\n\n"
+        }
         s = bullet.replace(s, "")
-        s = numbered.replace(s, "")
+        // Preserve numbered list items as spoken numbers rather than skipping them
+        s = numbered.replace(s) { m ->
+            val num = m.groupValues[2].toLongOrNull()
+            val spoken = if (num != null && num in 1..20) {
+                numberToWords(num).replaceFirstChar { it.uppercaseChar() }
+            } else {
+                m.groupValues[2]
+            }
+            "$spoken, "
+        }
 
+        // When "None" preset is selected, bypass phonetic and linguistic expansion but keep clean prose
+        if (options == null || options.preset != "None") {
         // Stage 1b: Normalize Unicode superscripts to caret notation
         s = unicodeSuperscripts.replace(s) { m ->
             val converted = m.value.map { unicodeSuperscriptMap[it] ?: it }.joinToString("")
@@ -302,6 +309,8 @@ object SpeechTextSanitizer {
         s = arrowImplies.replace(s, " implies ")
         s = arrowTo.replace(s, " to ")
         s = arrowFrom.replace(s, " from ")
+
+        }
 
         // Stage 5: Markdown formatting prose preservation
         s = inlineCode.replace(s, " $1 ")

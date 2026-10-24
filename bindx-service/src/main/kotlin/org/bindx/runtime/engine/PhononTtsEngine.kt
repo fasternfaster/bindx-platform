@@ -425,11 +425,13 @@ class PhononTtsEngine(
                 pcmBaos.write(pcm16)
             }
 
-            // EOS threshold: Pocket-TTS default is -4.0 to 0.0. During speech, logits sit in [-15, -6.5].
-            // At natural phrase end, logits jump to positive (+1.0 to +9.0). 0.0f ensures reliable termination.
-            val eosThreshold = 0.0f
-            if (countdown == null && eosLogit > eosThreshold) {
-                countdown = if (tokenIds.size <= 4) 2 else 1
+            // EOS detection (Pocket-TTS reference: eos_threshold = -4.0f with 2 trailing decay frames).
+            // During speech, EOS logits stay below -6.0. At natural phrase end, logits jump above -4.0 (to +5.0 ~ +10.0).
+            // A minimum frame gate (80% of token count) prevents early false triggers during prompt onset.
+            val minFrames = (tokenIds.size * 0.8).toInt().coerceAtLeast(6)
+            val eosThreshold = -4.0f
+            if (frame >= minFrames && countdown == null && eosLogit > eosThreshold) {
+                countdown = 2
             }
             if (countdown != null) {
                 countdown--

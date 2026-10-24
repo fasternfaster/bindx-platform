@@ -364,6 +364,30 @@ class SpeechTextSanitizerTest {
         assertFalse(clean.contains("---"))
         assertFalse(clean.contains(":---"))
     }
+
+    @Test
+    fun sanitizesMarkdownHeadingsAndNumberedLists() {
+        val markdown = """
+            ### Key Concepts:
+            1. **Change in Speed:** Light travels at different speeds.
+            2. **Bending:** Ray bends at the point.
+
+            ### Simple Example:
+            When you look at a straw.
+        """.trimIndent()
+
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(markdown)
+        assertTrue(clean.contains("Key Concepts."))
+        assertTrue(clean.contains("One, Change in Speed: Light travels at different speeds."))
+        assertTrue(clean.contains("Two, Bending: Ray bends at the point."))
+        assertTrue(clean.contains("Simple Example."))
+
+        val chunks = SpeechTextSanitizer.splitSentences(clean)
+        assertEquals(5, chunks.size)
+        assertEquals("Key Concepts.", chunks[0])
+        assertEquals("One, Change in Speed: Light travels at different speeds.", chunks[1])
+        assertEquals("Two, Bending: Ray bends at the point.", chunks[2])
+        assertEquals("Simple Example.", chunks[3])
+        assertEquals("When you look at a straw.", chunks[4])
+    }
 }
-
-
