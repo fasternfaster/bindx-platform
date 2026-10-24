@@ -591,11 +591,14 @@ fun ModelSelectorSheet(
 
         if (tuningVoice != null) {
             val v = tuningVoice!!
+            val availableVoices = remember(v.id) {
+                org.bindx.runtime.common.ui.TtsOptionsPrefs.scanAvailableVoices(v.id)
+            }
             TtsOptionsDialog(
                 context = androidx.compose.ui.platform.LocalContext.current,
                 modelId = v.id,
                 modelDisplayName = v.name,
-                availableVoicePrompts = listOf("default-voice", "aria", "herald", "narrator"),
+                availableVoicePrompts = availableVoices,
                 isPhononModel = v.id.contains("phonon", ignoreCase = true),
                 onDismiss = { tuningVoice = null },
             )

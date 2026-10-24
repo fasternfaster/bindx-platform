@@ -570,17 +570,7 @@ fun ModelTuningSheet(
                         }
                         if (isTts) {
                             val availableVoices = remember(model.modelId, filePath) {
-                                val list = mutableListOf("default-voice", "aria", "herald", "narrator")
-                                val modelDir = java.io.File(filePath).let { if (it.isDirectory) it else it.parentFile ?: it }
-                                val voicesDir = java.io.File(modelDir, "voices")
-                                if (voicesDir.exists() && voicesDir.isDirectory) {
-                                    voicesDir.listFiles()?.forEach { f ->
-                                        if (f.name.endsWith(".safetensors") || f.name.endsWith(".bin")) {
-                                            list.add(f.nameWithoutExtension)
-                                        }
-                                    }
-                                }
-                                list.distinct()
+                                org.bindx.runtime.common.ui.TtsOptionsPrefs.scanAvailableVoices(model.modelId, filePath)
                             }
                             TtsOptionsContent(
                                 options = ttsOptions,

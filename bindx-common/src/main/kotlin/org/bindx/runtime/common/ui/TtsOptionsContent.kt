@@ -1,6 +1,8 @@
 package org.bindx.runtime.common.ui
 
 import android.content.Context
+import android.os.Environment
+import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -187,6 +189,53 @@ object TtsOptionsPrefs {
             .putBoolean("dial_urls_$modelId", options.urlsPaths)
             .putBoolean("dial_homographs_$modelId", options.homographs)
             .apply()
+    }
+
+    /**
+     * Scans on-device directories for available neural voice prompts (.safetensors, .bin).
+     */
+    fun scanAvailableVoices(modelId: String, extraPath: String? = null): List<String> {
+        val list = mutableListOf("default-voice", "aria", "herald", "narrator")
+        try {
+            val candidateDirs = mutableListOf<File>()
+            if (!extraPath.isNullOrBlank()) {
+                val f = File(extraPath)
+                candidateDirs.add(if (f.isDirectory) f else f.parentFile ?: f)
+                candidateDirs.add(File("/sdcard/$extraPath"))
+            }
+            candidateDirs.add(File("/sdcard/Documents/LLM Models/$modelId"))
+            try {
+                val docsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+                if (docsDir != null) {
+                    candidateDirs.add(File(docsDir, "LLM Models/$modelId"))
+                }
+                val extStorage = Environment.getExternalStorageDirectory()
+                if (extStorage != null) {
+                    candidateDirs.add(File(extStorage, "Documents/LLM Models/$modelId"))
+                }
+            } catch (_: Throwable) {}
+
+            val parentDir = File("/sdcard/Documents/LLM Models")
+            if (parentDir.exists() && parentDir.isDirectory) {
+                parentDir.listFiles()?.forEach { dir ->
+                    if (dir.isDirectory && (dir.name.equals(modelId, ignoreCase = true) ||
+                        (modelId.contains("phonon", ignoreCase = true) && dir.name.contains("phonon", ignoreCase = true)))) {
+                        candidateDirs.add(dir)
+                    }
+                }
+            }
+            for (dir in candidateDirs) {
+                val voicesDir = File(dir, "voices")
+                if (voicesDir.exists() && voicesDir.isDirectory) {
+                    voicesDir.listFiles()?.forEach { f ->
+                        if ((f.name.endsWith(".safetensors") || f.name.endsWith(".bin")) && !f.name.startsWith(".")) {
+                            list.add(f.nameWithoutExtension)
+                        }
+                    }
+                }
+            }
+        } catch (_: Throwable) {}
+        return list.distinct()
     }
 }
 
@@ -565,6 +614,10 @@ fun TtsOptionsDialog(
     var options by remember(modelId) {
         mutableStateOf(TtsOptionsPrefs.load(context, modelId))
     }
+    val effectiveVoicePrompts = remember(modelId, availableVoicePrompts) {
+        val scanned = TtsOptionsPrefs.scanAvailableVoices(modelId)
+        (availableVoicePrompts + scanned).distinct().filter { it.isNotBlank() }
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -610,7 +663,7 @@ fun TtsOptionsDialog(
                         options = updated
                         TtsOptionsPrefs.save(context, modelId, updated)
                     },
-                    availableVoicePrompts = availableVoicePrompts,
+                    availableVoicePrompts = effectiveVoicePrompts,
                     isPhononModel = isPhononModel,
                 )
 

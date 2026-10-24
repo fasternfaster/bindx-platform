@@ -404,7 +404,8 @@ class SpeechTextSanitizerTest {
         """.trimIndent()
 
         val clean = SpeechTextSanitizer.sanitizeForSpeech(markdown)
-        assertTrue(clean.contains("materials, media."))
+        assertTrue(clean.contains("materials media."))
+        assertFalse(clean.contains("materials, media."))
         assertFalse(clean.contains(", media,."))
         assertFalse(clean.contains("media, ."))
         assertFalse(clean.contains(",."))

@@ -316,8 +316,8 @@ object SpeechTextSanitizer {
         s = inlineCode.replace(s, " $1 ")
         s = linkMd.replace(s, " $1 ")
         s = strikethrough.replace(s, " $1 ")
-        s = s.replace(Regex("""\(([^()]+)\)\."""), ", $1.")
-        s = s.replace(Regex("""\(([^()]+)\)"""), ", $1,")
+        // Unwrap parentheses to spaces rather than commas to avoid phoneme/pause collisions before single words like (media)
+        s = s.replace(Regex("""\(([^()]+)\)"""), " $1 ")
         s = mdDecor.replace(s, "")
 
         // Stage 6: Spoken prose normalization

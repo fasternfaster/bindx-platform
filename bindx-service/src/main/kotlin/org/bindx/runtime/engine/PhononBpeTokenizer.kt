@@ -146,8 +146,9 @@ class PhononBpeTokenizer(
         var s = text.trim()
         if (s.isEmpty()) return ""
 
-        // 1. Unwrap/replace parentheses and colons/semicolons with comma pause: (media) -> , media,
-        s = s.replace(Regex("""(?<!\S):|:(?!\S)|[;()]"""), ", ")
+        // 1. Map colon to comma pause, semicolons to comma pause, and unwrap parentheses with space
+        s = s.replace(Regex("""(?<!\S):|:(?!\S)|[;]"""), ", ")
+        s = s.replace(Regex("""[()]"""), " ")
 
         // 2. Normalize ellipses and multiple dots: ... -> .
         s = s.replace("…", ".").replace("...", ".")

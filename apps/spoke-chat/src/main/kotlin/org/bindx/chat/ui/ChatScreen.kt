@@ -582,20 +582,7 @@ fun ChatScreen(
                 if (ttsTarget != null) {
                     val isPhonon = ttsTarget.id.contains("phonon", ignoreCase = true) || ttsTarget.name.contains("phonon", ignoreCase = true)
                     val voices = remember(ttsTarget.id) {
-                        val list = mutableListOf("default-voice", "aria", "herald", "narrator")
-                        try {
-                            val storageDir = java.io.File("/sdcard/Documents/LLM Models")
-                            val modelDir = java.io.File(storageDir, ttsTarget.id)
-                            val voicesDir = java.io.File(modelDir, "voices")
-                            if (voicesDir.exists() && voicesDir.isDirectory) {
-                                voicesDir.listFiles()?.forEach { f ->
-                                    if (f.name.endsWith(".safetensors") || f.name.endsWith(".bin")) {
-                                        list.add(f.nameWithoutExtension)
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) {}
-                        list.distinct()
+                        org.bindx.runtime.common.ui.TtsOptionsPrefs.scanAvailableVoices(ttsTarget.id)
                     }
                     TtsOptionsDialog(
                         context = context,
