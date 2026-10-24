@@ -47,6 +47,10 @@ internal object ScannedModelAssembler {
         val epContextFolders = EpContextFolderGrouper.group(scannedFiles)
         val epContextComponentUris = epContextFolders.values.flatMap { it.componentUris }.toSet()
 
+        // Pass 1.7: Manifest-based directory model packs (AST-01.5 / GAP-AST-02)
+        val manifestPacksByDir = ManifestPackGrouper.group(scannedFiles)
+        val manifestComponentUris = manifestPacksByDir.values.flatMap { it.componentUris }.toSet()
+
         // Pass 2: Partition .gguf files into three distinct pools.
         // mmproj files: auxiliary vision/audio projectors for libmtmd.
         // mtp files: speculative-decoding draft models (--model-draft); not base models, no projector.
@@ -89,6 +93,12 @@ internal object ScannedModelAssembler {
             if (file.uriString in epContextComponentUris) {
                 secondaryShardUris.add(file.uriString)
                 android.util.Log.i("SafModelLoader", "Suppressing EPContext graph file: ${file.name} in dirKey=${file.dirKey}")
+                continue
+            }
+            val isInsideManifestPack = file.uriString in manifestComponentUris || file.dirKey in manifestPacksByDir || (file.parentDirName != null && file.parentDirName in manifestPacksByDir)
+            if (isInsideManifestPack) {
+                secondaryShardUris.add(file.uriString)
+                android.util.Log.i("SafModelLoader", "Suppressing manifest pack component: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
             val isInsideSherpaPack =
@@ -439,6 +449,28 @@ internal object ScannedModelAssembler {
             android.util.Log.i(
                 "SafModelLoader",
                 "EMITTING EPCONTEXT FOLDER: id=${entity.modelId}, kind=${folder.kind}, complete=${folder.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
+            )
+        }
+
+        // Pass 4e: Emit manifest-based directory model packs (AST-01.5 / GAP-AST-02)
+        for (pack in manifestPacksByDir.values.distinctBy { it.dirKey }) {
+            val entity =
+                LocalModelEntity(
+                    modelId = pack.modelId,
+                    displayName = if (pack.complete) pack.displayName else "${pack.displayName} (missing ${pack.missing.joinToString(", ")})",
+                    modality = if (pack.complete) pack.modality else Modality.UNCLASSIFIED,
+                    tier = pack.tier,
+                    contextWindow = 0,
+                    fileUriString = pack.directoryUri,
+                    sizeBytes = pack.totalSize,
+                    isAvailable = pack.complete,
+                    hasSidecar = true,
+                    modalitiesCsv = if (pack.complete) pack.modality else "",
+                )
+            models.add(entity)
+            android.util.Log.i(
+                "SafModelLoader",
+                "EMITTING MANIFEST_PACK: id=${entity.modelId}, name=${entity.displayName}, complete=${pack.complete}, size=${entity.sizeBytes}, uri=${entity.fileUriString}",
             )
         }
 

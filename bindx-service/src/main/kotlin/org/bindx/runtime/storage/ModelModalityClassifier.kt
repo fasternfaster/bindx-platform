@@ -66,7 +66,7 @@ internal object ModelModalityClassifier {
 
         val engine = json.optString("engine")
         when {
-            engine.equals("PIPER", ignoreCase = true) -> return Modality.TTS
+            engine.equals("PIPER", ignoreCase = true) || engine.equals("PHONON_ONNX", ignoreCase = true) || engine.equals("PHONON", ignoreCase = true) -> return Modality.TTS
 
             engine.equals("WHISPER_CPP", ignoreCase = true) || engine.equals("WHISPER", ignoreCase = true) -> return Modality.STT
 

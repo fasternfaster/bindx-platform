@@ -239,8 +239,8 @@ internal fun detectModelFormat(fileUriString: String, modality: String? = null):
     ).any { leaf.endsWith(it) }
     // Sherpa STT packs use a directory URI (no weight extension) — treat as ONNX (AST-01.5).
     val looksLikeSherpaPackDir = !hasKnownWeightExt && (
-        modality.equals(Modality.STT, ignoreCase = true) ||
-            clean.contains("sherpa") ||
+        modality.equals(Modality.STT, ignoreCase = true) || modality.equals(Modality.TTS, ignoreCase = true) ||
+            clean.contains("sherpa") || clean.contains("phonon") ||
             clean.contains("zipformer") ||
             clean.contains("conformer") ||
             (clean.contains("nemo") && clean.contains("streaming"))
