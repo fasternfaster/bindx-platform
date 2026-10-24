@@ -45,11 +45,7 @@ class VoicePlaybackCoordinator(
     ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
         val onDone = trackPlayback(nodeId)
-        if (assistant.cachedUtteranceMatches(text)) {
-            assistant.restartSpeaking(onDone)
-        } else {
-            assistant.speak(text, preferredVoiceProvider(), onDone)
-        }
+        assistant.speak(text, preferredVoiceProvider(), onDone)
     }
 
     private fun speakTracked(nodeId: String, text: String) {

@@ -922,20 +922,6 @@ internal class TtsPlayback(
     fun restartSpeaking(onDone: (() -> Unit)? = null) {
         if (onDone != null) lastOnDone = onDone
         val done = lastOnDone
-        val wav = lastWavFile
-        val generation = synchronized(host.lock) {
-            if (wav != null && wav.exists()) {
-                ++ttsGeneration
-                stopSpeakingLocked(bumpGeneration = false, clearCache = false)
-                ttsGeneration
-            } else {
-                null
-            }
-        }
-        if (generation != null && wav != null && wav.exists()) {
-            startMediaPlayer(wav, done, generation)
-            return
-        }
         val text = lastSpeakText ?: return
         speak(text, lastPreferredVoice, done)
     }
