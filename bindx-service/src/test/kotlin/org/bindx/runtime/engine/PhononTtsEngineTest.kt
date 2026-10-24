@@ -50,6 +50,14 @@ class PhononTtsEngineTest {
         assertEquals(-2.5f, tensor[1], 1e-4f)
         assertEquals(3.14f, tensor[2], 1e-4f)
         assertEquals(0.0f, tensor[3], 1e-4f)
+
+        val realVoice = File("../models/phonon-31m-en/voices/narrator.safetensors")
+        if (realVoice.exists()) {
+            val realTensor = SafetensorsReader.readFloatTensor(realVoice)
+            assertNotNull("Real narrator.safetensors failed to parse!", realTensor)
+            assertEquals(64000, realTensor!!.size)
+            println("Real narrator.safetensors parsed successfully: ${realTensor.size} floats, first=${realTensor[0]}")
+        }
     }
 
     @Test
@@ -139,12 +147,15 @@ class PhononTtsEngineTest {
 
         val tokenizer = PhononBpeTokenizer.fromJson(tokenizerJson)
         val tokens = tokenizer.encode("medium")
-        // Expected: "\u2581Me" (3), "d" (4), "ium" (6), "." (2)
-        assertEquals(4, tokens.size)
+        // Expected: "\u2581Me" (3), "d" (4), "ium" (6) without artificial period
+        assertEquals(3, tokens.size)
         assertEquals(3L, tokens[0]) // \u2581Me
         assertEquals(4L, tokens[1]) // d
         assertEquals(6L, tokens[2]) // ium (NOT di + um)
-        assertEquals(2L, tokens[3]) // .
+
+        val tokensWithDot = tokenizer.encode("medium.")
+        assertEquals(4, tokensWithDot.size)
+        assertEquals(2L, tokensWithDot[3]) // .
     }
 
     @Test

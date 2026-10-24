@@ -156,10 +156,10 @@ object SpeechTextSanitizer {
             }
         }
         s = tableSep.replace(s, "")
-        // Format headings as clear standalone statements with terminating periods so they pause and don't collide with bullets
+        // Format headings as clear section statements with a colon pause so they flow into the content without becoming isolated 2-word chunks
         s = heading.replace(s) { m ->
-            val h = m.groupValues[1].trim().trimEnd(':')
-            if (h.endsWith(".") || h.endsWith("!") || h.endsWith("?")) "$h\n\n" else "$h.\n\n"
+            val h = m.groupValues[1].trim().trimEnd(':', '.')
+            if (h.endsWith("!") || h.endsWith("?")) "$h\n\n" else "$h:\n"
         }
         s = bullet.replace(s, "")
         // Preserve numbered list items as spoken numbers rather than skipping them
@@ -316,6 +316,7 @@ object SpeechTextSanitizer {
         s = inlineCode.replace(s, " $1 ")
         s = linkMd.replace(s, " $1 ")
         s = strikethrough.replace(s, " $1 ")
+        s = s.replace(Regex("""\(([^()]+)\)"""), ", $1,")
         s = mdDecor.replace(s, "")
 
         // Stage 6: Spoken prose normalization
@@ -326,6 +327,8 @@ object SpeechTextSanitizer {
         s = s.replace('\n', ' ')
         s = multiSpace.replace(s, " ").trim()
         s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")
+        s = s.replace(Regex("""[,;]+\s*([.,!?])"""), "$1")
+        s = s.replace(Regex(""",\s*,"""), ",")
 
         // Strip repeated role prefixes and leading junk in alternation
         repeat(3) {

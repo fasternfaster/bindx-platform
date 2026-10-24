@@ -71,6 +71,31 @@ internal class TtsPlayback(
             if (voice == null) return true
             return !voice.contains("phonon", ignoreCase = true)
         }
+
+        internal fun groupChunksForSynthesis(chunks: List<String>, maxChars: Int = 180): List<String> {
+            if (chunks.size <= 1) return chunks
+            val grouped = mutableListOf<String>()
+            var current = StringBuilder()
+            var currentPiper = true
+
+            for (chunk in chunks) {
+                val isPiper = SpeechTextSanitizer.isPiperSupported(chunk)
+                if (current.isEmpty()) {
+                    current.append(chunk)
+                    currentPiper = isPiper
+                } else if (isPiper == currentPiper && current.length + 1 + chunk.length <= maxChars) {
+                    current.append(" ").append(chunk)
+                } else {
+                    grouped.add(current.toString())
+                    current = StringBuilder(chunk)
+                    currentPiper = isPiper
+                }
+            }
+            if (current.isNotEmpty()) {
+                grouped.add(current.toString())
+            }
+            return grouped
+        }
     }
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
@@ -174,7 +199,8 @@ internal class TtsPlayback(
             return
         }
 
-        val chunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
+        val rawChunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
+        val chunks = groupChunksForSynthesis(rawChunks)
         beginUtterance(preferredVoice, onDone, seedText = cleanText)
         val inbox = chunkInbox
         if (inbox == null) {

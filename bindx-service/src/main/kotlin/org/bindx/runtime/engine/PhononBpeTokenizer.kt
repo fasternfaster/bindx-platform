@@ -172,10 +172,10 @@ class PhononBpeTokenizer(
             }
         }
 
-        // 7. Ensure ending punctuation
-        if (s.isNotEmpty() && s.last().isLetterOrDigit()) {
-            s += "."
-        }
+        // 7. Clean trailing punctuation: do not force trailing period token on phrases
+        s = s.replace(Regex("""[,;:]+\s*$"""), "")
+        s = s.replace(Regex("""\.{2,}\s*$"""), ".")
+        s = s.trim()
 
         return s
     }

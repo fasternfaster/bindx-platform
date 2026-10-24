@@ -425,13 +425,18 @@ class PhononTtsEngine(
                 pcmBaos.write(pcm16)
             }
 
-            // EOS detection (Pocket-TTS reference: eos_threshold = -4.0f with 2 trailing decay frames).
-            // During speech, EOS logits stay below -6.0. At natural phrase end, logits jump above -4.0 (to +5.0 ~ +10.0).
+            // EOS detection (Pocket-TTS reference: eos_threshold = -2.0f).
+            // During speech, EOS logits stay below -6.0. At natural phrase end, logits jump above -2.0 (to +5.0 ~ +10.0).
             // A minimum frame gate (80% of token count) prevents early false triggers during prompt onset.
+            // Stopping promptly (countdown = 0 or 1) avoids trailing vocalization of punctuation ("dot") and repeated tail words.
             val minFrames = (tokenIds.size * 0.8).toInt().coerceAtLeast(6)
-            val eosThreshold = -4.0f
+            val eosThreshold = -2.0f
             if (frame >= minFrames && countdown == null && eosLogit > eosThreshold) {
-                countdown = 2
+                countdown = if (eosLogit > 0.0f) 0 else 1
+                if (countdown == 0) {
+                    Log.i(TAG, "Phonon synthesis completed naturally via EOS at frame $frame (${pcmBaos.size()} bytes)")
+                    break
+                }
             }
             if (countdown != null) {
                 countdown--
