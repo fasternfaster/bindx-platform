@@ -324,6 +324,39 @@ Vector embeddings runtime (`all-MiniLM-L6-v2`, `bge-micro`) for local semantic s
 **Cites:** [cite: [10](../TRACE.md#cite-10)]
 *   **Multi-Model Benchmark Harness ([`ENG-13`](#req-eng-13)):** Benchmark suite in BindX Manager for comparative speed (tok/s), Time-To-First-Token (TTFT), serial load/unload cycles, blind testing, and side-by-side TTS evaluation.
 
+### ENG-13.1 Model Manager Test & Benchmark Workspace
+###### req-eng-13-1
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-13-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** [Sprint 22](../sprints/SPRINT_22.md): Model Manager Test workspace and navigation.
+*   **Model Manager Test & Benchmark Workspace ([`ENG-13.1`](#req-eng-13-1)):** A dedicated top-level navigation section ("Test" or "Benchmark") within BindX Model Manager (`bindx-ui`) providing integrated access to single-model validation (Playground) and multi-model comparative benchmarking across installed models.
+
+### ENG-13.2 Standalone Single-Model Testing (Playground)
+###### req-eng-13-2
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-eng-13-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** [Sprint 22](../sprints/SPRINT_22.md): Modality-specific playground with live metrics, multi-turn text, and no spoke pipeline.
+*   **Standalone Single-Model Testing Playground ([`ENG-13.2`](#req-eng-13-2)):** Interactive test interface for individual models displaying real-time execution metrics (TTFT, tok/s, total tokens, duration, peak RSS) similar to Spoke Chat, adapted to five distinct modality workflows:
+    *   **Text / LLM:** Input prompt with multi-turn conversation support; streams answer with live generation metrics. Operates as isolated language generation without Spoke Chat's autonomous modality chaining or tool execution pipeline.
+    *   **Text-to-Speech (TTS):** Input text prompt with direct neural speech synthesis; output plays audio directly via `AudioTrack`.
+    *   **Speech-to-Text (STT):** Audio input via live microphone streaming, snippet recording, or audio file selection (`.wav`/`.m4a`); output displays transcribed text and recognition latency.
+    *   **Image Generation:** Prompt input with generation parameter controls (inference steps, CFG scale, dimensions, seed); output renders high-resolution image preview.
+    *   **Vision Multimodal:** Multi-file image attachment alongside text prompt input; output produces evaluated text analysis.
+
+### ENG-13.3 Serial Multi-Model Same-Modality Comparative Benchmark
+###### req-eng-13-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Sequential load/call/unload cycles and swipable comparative output cards.
+*   **Serial Multi-Model Comparative Benchmark ([`ENG-13.3`](#req-eng-13-3)):** Batch benchmark evaluator across multiple user-selected models sharing the same modality. Enforces strict serial lifecycle execution (**Load → Infer → Unload** per model) to preserve mobile device RAM residency ceilings without OOM risk. Delivers outputs in a swipable card UI where each card's sticky header displays model name and individual performance metrics (TTFT, tok/s, peak RAM, latency), enabling horizontal swipe navigation to directly compare generation quality.
+
+### ENG-13.4 Performance Metrics Summary Comparison Matrix
+###### req-eng-13-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-eng-13-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Aggregate side-by-side performance comparison view in BindX Manager.
+*   **Performance Metrics Summary Comparison Matrix ([`ENG-13.4`](#req-eng-13-4)):** Aggregated tabular comparative report in BindX Manager presenting side-by-side performance telemetry across all models in a benchmark run (model load time, Time-To-First-Token, generation throughput in tok/s, total execution latency, and peak RAM consumption).
+
 ---
 
 ## ENG-14 System 1 Decision Runtime
