@@ -66,6 +66,7 @@ data class TtsRuleOptions(
     val emojiVerbalization: Boolean = true,
     val urlsPaths: Boolean = false,
     val homographs: Boolean = true,
+    val leetspeak: Boolean = true,
 ) {
     companion object {
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
@@ -79,6 +80,7 @@ data class TtsRuleOptions(
                 emojiVerbalization = false,
                 urlsPaths = false,
                 homographs = false,
+                leetspeak = false,
             )
             "Developer" -> TtsRuleOptions(
                 preset = "Developer",
@@ -90,6 +92,7 @@ data class TtsRuleOptions(
                 emojiVerbalization = false,
                 urlsPaths = true,
                 homographs = true,
+                leetspeak = false,
             )
             "Accessibility" -> TtsRuleOptions(
                 preset = "Accessibility",
@@ -101,6 +104,7 @@ data class TtsRuleOptions(
                 emojiVerbalization = true,
                 urlsPaths = true,
                 homographs = true,
+                leetspeak = false,
             )
             else -> TtsRuleOptions(
                 preset = "Casual",
@@ -112,6 +116,7 @@ data class TtsRuleOptions(
                 emojiVerbalization = true,
                 urlsPaths = false,
                 homographs = true,
+                leetspeak = true,
             )
         }
 
@@ -123,26 +128,27 @@ data class TtsRuleOptions(
             emojiVerbalization: Boolean,
             urlsPaths: Boolean,
             homographs: Boolean,
+            leetspeak: Boolean = true,
         ): String {
-            val allFalse = !codeBlocks && !acronyms && !mathSymbols && !numbersDates && !emojiVerbalization && !urlsPaths && !homographs
+            val allFalse = !codeBlocks && !acronyms && !mathSymbols && !numbersDates && !emojiVerbalization && !urlsPaths && !homographs && !leetspeak
             if (allFalse) return "None"
 
             val casual = fromPreset("Casual")
             if (codeBlocks == casual.codeBlocks && acronyms == casual.acronyms && mathSymbols == casual.mathSymbols &&
                 numbersDates == casual.numbersDates && emojiVerbalization == casual.emojiVerbalization &&
-                urlsPaths == casual.urlsPaths && homographs == casual.homographs
+                urlsPaths == casual.urlsPaths && homographs == casual.homographs && leetspeak == casual.leetspeak
             ) return "Casual"
 
             val dev = fromPreset("Developer")
             if (codeBlocks == dev.codeBlocks && acronyms == dev.acronyms && mathSymbols == dev.mathSymbols &&
                 numbersDates == dev.numbersDates && emojiVerbalization == dev.emojiVerbalization &&
-                urlsPaths == dev.urlsPaths && homographs == dev.homographs
+                urlsPaths == dev.urlsPaths && homographs == dev.homographs && leetspeak == dev.leetspeak
             ) return "Developer"
 
             val acc = fromPreset("Accessibility")
             if (codeBlocks == acc.codeBlocks && acronyms == acc.acronyms && mathSymbols == acc.mathSymbols &&
                 numbersDates == acc.numbersDates && emojiVerbalization == acc.emojiVerbalization &&
-                urlsPaths == acc.urlsPaths && homographs == acc.homographs
+                urlsPaths == acc.urlsPaths && homographs == acc.homographs && leetspeak == acc.leetspeak
             ) return "Accessibility"
 
             return "Custom"
@@ -180,6 +186,7 @@ object TtsOptionsPrefs {
             emojiVerbalization = sp.getBoolean("dial_emoji_$modelId", true),
             urlsPaths = sp.getBoolean("dial_urls_$modelId", false),
             homographs = sp.getBoolean("dial_homographs_$modelId", true),
+            leetspeak = sp.getBoolean("dial_leetspeak_$modelId", true),
         )
     }
 
@@ -195,6 +202,7 @@ object TtsOptionsPrefs {
             .putBoolean("dial_emoji_$modelId", options.emojiVerbalization)
             .putBoolean("dial_urls_$modelId", options.urlsPaths)
             .putBoolean("dial_homographs_$modelId", options.homographs)
+            .putBoolean("dial_leetspeak_$modelId", options.leetspeak)
             .apply()
     }
 
@@ -416,6 +424,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(codeBlocks = checked, preset = autoPreset))
                     },
@@ -433,6 +442,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(acronyms = checked, preset = autoPreset))
                     },
@@ -450,6 +460,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(mathSymbols = checked, preset = autoPreset))
                     },
@@ -467,6 +478,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(numbersDates = checked, preset = autoPreset))
                     },
@@ -484,6 +496,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = checked,
                             urlsPaths = options.urlsPaths,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(emojiVerbalization = checked, preset = autoPreset))
                     },
@@ -501,6 +514,7 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = checked,
                             homographs = options.homographs,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(urlsPaths = checked, preset = autoPreset))
                     },
@@ -518,8 +532,27 @@ fun TtsOptionsContent(
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
                             homographs = checked,
+                            leetspeak = options.leetspeak,
                         )
                         onOptionsChanged(options.copy(homographs = checked, preset = autoPreset))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Decode leetspeak",
+                    subtitle = "Decode slang and alphanumeric substitutions (1337 -> leet, h4ck3r -> hacker, n00b -> noob)",
+                    checked = options.leetspeak,
+                    onCheckedChange = { checked ->
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                            leetspeak = checked,
+                        )
+                        onOptionsChanged(options.copy(leetspeak = checked, preset = autoPreset))
                     },
                 )
             }
@@ -579,8 +612,13 @@ fun TtsOptionsDialog(
     var options by remember(modelId) {
         mutableStateOf(TtsOptionsPrefs.load(context, modelId))
     }
-    val effectiveVoicePrompts = remember(availableVoicePrompts) {
-        VoiceNames.normalizeAndGroup(availableVoicePrompts)
+    val effectiveVoicePrompts = remember(availableVoicePrompts, modelId) {
+        val raw = if (availableVoicePrompts.isEmpty() || (availableVoicePrompts.size == 1 && availableVoicePrompts[0].equals("Default (US)", ignoreCase = true))) {
+            VoiceNames.findLocalVoices(modelId).ifEmpty { availableVoicePrompts.ifEmpty { listOf("Default (US)") } }
+        } else {
+            availableVoicePrompts
+        }
+        VoiceNames.normalizeAndGroup(raw)
     }
 
     Dialog(onDismissRequest = onDismiss) {

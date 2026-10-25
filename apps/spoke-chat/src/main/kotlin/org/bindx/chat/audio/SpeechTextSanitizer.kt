@@ -1,5 +1,6 @@
 package org.bindx.chat.audio
 
+import java.util.Locale
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
 /**
@@ -109,10 +110,58 @@ object SpeechTextSanitizer {
     private val gigahertzUnit = Regex("""(?<=\d)\s*GHz\b""")
     private val hertzUnit = Regex("""(?<=\d)\s*Hz\b""")
 
+    // Latin abbreviations to natural spoken English
+    private val egAbbrev = Regex("""\b(?:e\.g\.|e\.g|eg\.)(?=[,\s]|$)""", RegexOption.IGNORE_CASE)
+    private val ieAbbrev = Regex("""\b(?:i\.e\.|i\.e|ie\.)(?=[,\s]|$)""", RegexOption.IGNORE_CASE)
+
+    // Dotted code identifiers (e.g. java.lang.reflect.Method, org.bindx.chat.TtsPlayback)
+    private val dottedIdentifier = Regex("""\b[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)+\b""")
+
+    // Developer code identifiers: pure regex splitting for snake_case and camelCase / PascalCase
+    private val snakeCaseJoin = Regex("""(?<=[a-zA-Z0-9])_(?=[a-zA-Z0-9])""")
+    private val camelCaseBoundary = Regex("""([a-z]{2,})([A-Z])""")
+    private val pascalAcronymBoundary = Regex("""([A-Z]{2,})([A-Z][a-z]{2,})""")
+
     // Markdown syntax chars and lingering brackets/escapes to strip
     private val mdDecor = Regex("""[*_~>`#|$\\{}]""")
     private val multiSpace = Regex("\\s{2,}")
     private val sentenceSplit = Regex("(?<=[.!?])\\s+|\\r?\\n+")
+
+    internal fun convertParenthesesToPeriods(text: String): String {
+        var s = text
+        val parenPattern = Regex("""([,;:]?[ \t]*)\(([^()]+)\)([ \t]*[.,;:!?]?)""")
+        var prev: String
+        do {
+            prev = s
+            s = parenPattern.replace(s) { m ->
+                val lead = m.groupValues[1]
+                val inner = m.groupValues[2].trim()
+                val trail = m.groupValues[3]
+                if (inner.isEmpty()) return@replace " "
+                if (isAcronym(inner)) return@replace "$lead$inner$trail"
+                val innerClean = if (inner.endsWith('.') || inner.endsWith('!') || inner.endsWith('?')) {
+                    inner
+                } else {
+                    "$inner."
+                }
+                val innerCap = innerClean.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+                ". $innerCap "
+            }
+        } while (s != prev && s.contains('(') && s.contains(')'))
+
+        s = s.replace(Regex("""[()]"""), " ")
+        s = s.replace(Regex("""\.{2,}"""), ".")
+        s = s.replace(Regex("""\.[ \t]*\."""), ". ")
+        s = s.replace(Regex("""[,;:]+[ \t]*\."""), ".")
+        s = s.replace(Regex("""\.[ \t]*[,;:]+"""), ".")
+        s = s.replace(Regex("""^[ \t]*\.+[ \t]*"""), "")
+        s = s.replace(Regex("""[ \t]{2,}"""), " ")
+        s = s.replace(Regex("""[ \t]+([.,;:!?])"""), "$1")
+        s = Regex("""([.!?])[ \t]+([a-z])""").replace(s) { match ->
+            "${match.groupValues[1]} ${match.groupValues[2].uppercase()}"
+        }
+        return s.replace(Regex("""\.{2,}"""), ".").trim()
+    }
 
     /** Model echo / chat-template role labels that must never be spoken. */
     private val rolePrefix =
@@ -298,17 +347,15 @@ object SpeechTextSanitizer {
         s = gigahertzUnit.replace(s, " gigahertz")
         s = hertzUnit.replace(s, " hertz")
 
-        // Stage 3c: Acronym Parentheses Unwrapping (G2P engine handles pronunciation)
-        s = parenthesizedAcronym.replace(s) { m ->
-            val inner = m.groupValues[1]
-            if (isAcronym(inner)) " $inner " else m.value
-        }
+
 
         // Stage 4: Flow arrows
         s = arrowEquivalent.replace(s, " is equivalent to ")
         s = arrowImplies.replace(s, " implies ")
         s = arrowTo.replace(s, " to ")
         s = arrowFrom.replace(s, " from ")
+        s = egAbbrev.replace(s, "for example")
+        s = ieAbbrev.replace(s, "that is")
 
         }
 
@@ -316,8 +363,22 @@ object SpeechTextSanitizer {
         s = inlineCode.replace(s, " $1 ")
         s = linkMd.replace(s, " $1 ")
         s = strikethrough.replace(s, " $1 ")
-        // Unwrap parentheses to spaces rather than commas to avoid phoneme/pause collisions before single words like (media)
-        s = s.replace(Regex("""\(([^()]+)\)"""), " $1 ")
+
+        // Dotted identifiers (e.g. java.lang.reflect.Method -> java dot lang dot reflect dot Method)
+        if (options == null || options.preset != "None") {
+            s = dottedIdentifier.replace(s) { m ->
+                m.value.replace(".", " dot ")
+            }
+        }
+
+        // Developer code identifiers: pure regex splitting for snake_case and camelCase/PascalCase words
+        if (options == null || options.preset == "Developer" || options.codeBlocks || options.preset != "None") {
+            s = snakeCaseJoin.replace(s, " ")
+            s = camelCaseBoundary.replace(s, "$1 $2")
+            s = pascalAcronymBoundary.replace(s, "$1 $2")
+        }
+        // Convert parentheses to periods for natural pause prosody without double dots
+        s = convertParenthesesToPeriods(s)
         s = mdDecor.replace(s, "")
 
         // Stage 6: Spoken prose normalization
@@ -340,6 +401,12 @@ object SpeechTextSanitizer {
         }
         s = leadingJunk.replace(s, "").trim()
         s = s.trimStart('?', '!', '.', ',', ';', ':', '-', '—', '…', '"', '\'', '“', '”', '？', '！')
+        s = s.replace(Regex("""\.{2,}"""), ".")
+        s = s.replace(Regex("""\.\s*\."""), ". ")
+        s = s.replace(Regex("""[,;:]+\s*\."""), ".")
+        s = s.replace(Regex("""\.\s*[,;:]+"""), ".")
+        s = s.replace(Regex("""\s{2,}"""), " ")
+        s = s.replace(Regex("""\s+([.,;:!?])"""), "$1")
         return s.trim()
     }
 
@@ -539,12 +606,12 @@ object SpeechTextSanitizer {
         }
         val cjk = han + kana + hangul
         return when {
-            cyrillic > 0 && cyrillic >= cjk && cyrillic >= arabic -> java.util.Locale("ru")
-            kana > 0 -> java.util.Locale.JAPANESE
-            hangul > 0 -> java.util.Locale.KOREAN
-            han > 0 -> java.util.Locale.CHINESE
-            arabic > 0 && arabic >= cyrillic && arabic >= cjk -> java.util.Locale("ar")
-            else -> java.util.Locale.US
+            cyrillic > 0 && cyrillic >= cjk && cyrillic >= arabic -> Locale("ru")
+            kana > 0 -> Locale.JAPANESE
+            hangul > 0 -> Locale.KOREAN
+            han > 0 -> Locale.CHINESE
+            arabic > 0 && arabic >= cyrillic && arabic >= cjk -> Locale("ar")
+            else -> Locale.US
         }
     }
 

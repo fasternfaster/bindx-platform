@@ -55,7 +55,15 @@ object EnglishG2P {
             "octodecillion" to "ˌɑktoʊdɪsˈɪljən",
             "novemdecillion" to "ˌnoʊvəmdɪsˈɪljən",
             "vigintillion" to "vɪdʒɪntˈɪljən",
+            // Slang and tech words matching leetspeak substitutions
+            "pwn" to "pˈoʊn",
+            "pwned" to "pˈoʊnd",
+            "noob" to "nˈuːb",
+            "noobs" to "nˈuːbz",
+            "eleet" to "ɪlˈiːt",
         )
+
+    private val LEET_DIGITS = setOf('0', '1', '3', '4', '5', '7', '8')
 
     // Canonical English letter pronunciations (IPA) matching CMUDict letter names
     private val LETTER_IPA =
@@ -132,6 +140,73 @@ object EnglishG2P {
             return true
         }
         return false
+    }
+
+    /**
+     * Checks if a word is leetspeak (e.g. "1337", "h4ck3r", "l33t", "gr33n", "pwn3d")
+     * by substituting numbers for letters and checking if the result matches in the
+     * 126,000-word CMUDict pronunciation dictionary or ACRONYMS map.
+     */
+    internal fun decodeLeetWord(word: String): String? {
+        if (word.length < 3) return null
+        if (word.startsWith("#") || word.startsWith("0x", ignoreCase = true)) return null
+        if (word.contains("://") || word.contains("@") || word.contains("/") || word.contains("\\")) return null
+        if (word.none { it in LEET_DIGITS }) return null
+
+        val lower = word.lowercase()
+        var candidates = listOf("")
+        for (ch in lower) {
+            val replacements: List<Char> = when (ch) {
+                '0' -> listOf('o')
+                '1' -> listOf('l', 'i')
+                '3' -> listOf('e')
+                '4' -> listOf('a')
+                '5' -> listOf('s')
+                '7' -> listOf('t')
+                '8' -> listOf('b')
+                else -> listOf(ch)
+            }
+            candidates = candidates.flatMap { prefix ->
+                replacements.map { prefix + it }
+            }
+            if (candidates.size > 16) {
+                candidates = candidates.take(16)
+            }
+        }
+
+        for (candidate in candidates) {
+            if (dictionary.containsKey(candidate) || ACRONYMS.containsKey(candidate)) {
+                return candidate
+            }
+        }
+        return null
+    }
+
+    internal fun restoreCasing(original: String, decoded: String): String {
+        return when {
+            original.any { it.isLetter() } && original.all { it.isUpperCase() || it.isDigit() } -> decoded.uppercase()
+            original.firstOrNull()?.isUpperCase() == true -> decoded.replaceFirstChar { it.uppercaseChar() }
+            else -> decoded.lowercase()
+        }
+    }
+
+    /**
+     * Replaces leetspeak tokens in natural text with their dictionary-validated word equivalents.
+     */
+    fun decodeLeetspeakInText(text: String, context: Context? = null): String {
+        if (!isLoaded && context != null) {
+            initialize(context)
+        }
+        val wordRegex = Regex("""\b[A-Za-z0-9#_]+\b""")
+        return wordRegex.replace(text) { matchResult ->
+            val token = matchResult.value
+            val decoded = decodeLeetWord(token)
+            if (decoded != null) {
+                restoreCasing(token, decoded)
+            } else {
+                token
+            }
+        }
     }
 
     fun initialize(context: Context) {
@@ -266,8 +341,9 @@ object EnglishG2P {
     /**
      * Converts input English sentence into IPA phoneme string.
      */
-    fun textToIpa(text: String): String {
-        val normalized = normalizeNumbers(text)
+    fun textToIpa(text: String, context: Context? = null): String {
+        val leetDecoded = decodeLeetspeakInText(text, context)
+        val normalized = normalizeNumbers(leetDecoded)
         val tokens = tokenize(normalized)
         val result = StringBuilder()
 
@@ -300,6 +376,12 @@ object EnglishG2P {
 
         // 2. Dictionary lookup (e.g. "roadmap", "ram", "nasa" in all-caps or lowercase)
         dictionary[lower]?.let { return it }
+
+        // 2b. Leetspeak decode check against dictionary & ACRONYMS
+        decodeLeetWord(lower)?.let { decoded ->
+            dictionary[decoded]?.let { return it }
+            ACRONYMS[decoded]?.let { return it }
+        }
 
         // 3. Compound word decomposition fallback (e.g. spacetime -> space-time or space + time)
         findCompoundIpa(lower)?.let { return it }

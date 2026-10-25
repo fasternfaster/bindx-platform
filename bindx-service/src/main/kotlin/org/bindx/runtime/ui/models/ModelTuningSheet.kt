@@ -570,8 +570,7 @@ fun ModelTuningSheet(
                         }
                         if (isTts) {
                             val availableVoices = remember(model.modelId) {
-                                val discovered = org.bindx.runtime.storage.ManifestPackGrouper.discoveredVoicesByModelId[model.modelId]
-                                    ?: emptyList()
+                                val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString)
                                 org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(discovered)
                             }
                             TtsOptionsContent(

@@ -239,12 +239,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        viewModel.onPause()
+        if (!isChangingConfigurations) {
+            viewModel.onPause()
+        }
     }
 
     override fun onStop() {
         super.onStop()
-        viewModel.onStop()
+        if (!isChangingConfigurations) {
+            viewModel.onStop()
+        }
     }
 
     override fun onDestroy() {

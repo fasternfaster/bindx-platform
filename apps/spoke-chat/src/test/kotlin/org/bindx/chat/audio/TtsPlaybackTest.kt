@@ -53,5 +53,13 @@ class TtsPlaybackTest {
         assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[0]))
         assertFalse(SpeechTextSanitizer.isPiperSupported(chunks[1]))
         assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[2]))
+        assertEquals("ru", SpeechTextSanitizer.detectLanguageLocale(chunks[1]).language)
+    }
+
+    @Test
+    fun russianScriptDetectsRussianLocale() {
+        val ruText = "Привет, как твои дела?"
+        val locale = SpeechTextSanitizer.detectLanguageLocale(ruText)
+        assertEquals("ru", locale.language)
     }
 }

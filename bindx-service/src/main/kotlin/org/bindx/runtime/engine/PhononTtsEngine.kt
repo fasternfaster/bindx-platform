@@ -77,6 +77,12 @@ class PhononTtsEngine(
     private var warmVoiceKey: String? = null
     private var warmVoiceState: Map<String, TensorState>? = null
 
+    init {
+        Thread({
+            EnglishG2P.initialize(context)
+        }, "PhononG2P-Preload").start()
+    }
+
     /**
      * Resets warm cache and latent continuity state (called on complete, cancel, or idle eviction).
      */
@@ -130,6 +136,8 @@ class PhononTtsEngine(
      * Lists available voice prompts for a Phonon model.
      */
     fun listAvailableVoices(modelDirUri: Uri?, modelId: String): List<String> {
+        val resolved = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(modelId, modelDirUri?.toString())
+        if (resolved.isNotEmpty()) return resolved
         return try {
             val config = getOrLoadManifest(modelDirUri, modelId)
             val voices = mutableListOf<String>()
@@ -192,7 +200,8 @@ class PhononTtsEngine(
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val tokenizer = getOrLoadTokenizer(config)
-        val trimmed = text.trim()
+        val leetDecoded = EnglishG2P.decodeLeetspeakInText(text, context)
+        val trimmed = leetDecoded.trim()
         val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
             "$trimmed."
         } else {
@@ -367,99 +376,110 @@ class PhononTtsEngine(
         // Step 4: Frame Generation Loop
         var currentLatent = FloatArray(32) { Float.NaN }
         // Pocket-TTS reference frame budget: ~12.5 fps with proportional ceiling (prevents acoustic feedback runaway)
-        val maxFrames = (((tokenIds.size / 2.0) + 5.0) * 12.5).toInt().coerceIn(24, 1000)
+        val maxFrames = (((tokenIds.size / 2.5) + 3.0) * 12.5).toInt().coerceIn(16, 300)
         var countdown: Int? = null
         val rng = java.util.Random(42)
         val noiseScale = Math.sqrt(0.3).toFloat()
         val pcmBaos = ByteArrayOutputStream()
 
-        for (frame in 0 until maxFrames) {
-            if (isCancelled?.invoke() == true) {
-                Log.i(TAG, "Phonon synthesis cancelled at frame $frame of $maxFrames")
-                break
-            }
-            val noiseArr = FloatArray(32) { (rng.nextGaussian() * noiseScale).toFloat() }
+        val emptyTextStep = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
+        val emptyVoiceStep = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        val numSpeakersStep = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
+        val durationDeltaStep = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
 
-            val emptyTextStep = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
-            val emptyVoiceStep = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
-            val latentTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
-            val noiseTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(noiseArr), longArrayOf(1, 32))
-            val numSpeakersStep = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
-            val durationDeltaStep = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
-
-            val flowStepCache = genFlowState.mapValues { (_, v) ->
-                OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
-            }
-
-            val flowStepInputs = mutableMapOf<String, OnnxTensor>(
-                "text_ids" to emptyTextStep,
-                "voice_latents" to emptyVoiceStep,
-                "latent" to latentTensor,
-                "noise" to noiseTensor,
-                "num_speakers" to numSpeakersStep,
-                "duration_delta" to durationDeltaStep,
-            )
-            flowStepInputs.putAll(flowStepCache)
-
-            val eosLogit: Float
-            try {
-                flowSession.run(flowStepInputs).use { res ->
-                    currentLatent = extractLatentOut(res)
-                    eosLogit = extractEosLogit(res)
-                    genFlowState = extractState(res, "present.", "past_key_values.")
-                }
-            } finally {
-                flowStepInputs.values.forEach { it.close() }
-            }
-
-            // Decode frame via Mimi
-            val mimiLatent = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
-            val mimiOffsetTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(mimiOffset)), longArrayOf(1))
-            val mimiCacheTensors = mimiState.mapValues { (_, v) ->
-                OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
-            }
-
-            val mimiInputs = mutableMapOf<String, OnnxTensor>(
-                "latent" to mimiLatent,
-                "past_offset" to mimiOffsetTensor,
-            )
-            mimiInputs.putAll(mimiCacheTensors)
-
-            val audioSamples: FloatArray
-            try {
-                mimiSession.run(mimiInputs).use { res ->
-                    audioSamples = extractAudio(res)
-                    mimiOffset = extractOffset(res)
-                    val updatedStates = extractMimiState(res)
-                    mimiState.putAll(updatedStates)
-                }
-            } finally {
-                mimiInputs.values.forEach { it.close() }
-            }
-
-            if (audioSamples.isNotEmpty()) {
-                // Drop frame 0 (cold-start convolution click on fresh Mimi decoder)
-                if (frame > 0) {
-                    val pcm16 = convertFloatSamplesToPcm16(audioSamples, onPcmChunk)
-                    pcmBaos.write(pcm16)
-                }
-            }
-
-            // EOS detection (Pocket-TTS reference: eos_threshold = -2.0f).
-            // During speech, EOS logits stay below -6.0. At natural phrase end, logits jump above -2.0 (to +5.0 ~ +10.0).
-            // A minimum frame gate (80% of token count) prevents early false triggers during prompt onset.
-            // Stopping promptly (countdown = 0 or 1) avoids trailing vocalization of punctuation ("dot") and repeated tail words.
-            val minFrames = (tokenIds.size * 0.75).toInt().coerceAtLeast(6)
-            val eosThreshold = 0.0f
-            if (countdown != null) {
-                countdown = countdown!! - 1
-                if (countdown!! <= 0) {
-                    Log.i(TAG, "Phonon synthesis completed naturally via EOS countdown at frame $frame (${pcmBaos.size()} bytes)")
+        try {
+            for (frame in 0 until maxFrames) {
+                if (isCancelled?.invoke() == true) {
+                    Log.i(TAG, "Phonon synthesis cancelled at frame $frame of $maxFrames")
                     break
                 }
-            } else if (frame >= minFrames && eosLogit > eosThreshold) {
-                countdown = 2
+                val noiseArr = FloatArray(32) { (rng.nextGaussian() * noiseScale).toFloat() }
+
+                val latentTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
+                val noiseTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(noiseArr), longArrayOf(1, 32))
+
+                val flowStepCache = genFlowState.mapValues { (_, v) ->
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
+                }
+
+                val flowStepInputs = mutableMapOf<String, OnnxTensor>(
+                    "text_ids" to emptyTextStep,
+                    "voice_latents" to emptyVoiceStep,
+                    "latent" to latentTensor,
+                    "noise" to noiseTensor,
+                    "num_speakers" to numSpeakersStep,
+                    "duration_delta" to durationDeltaStep,
+                )
+                flowStepInputs.putAll(flowStepCache)
+
+                val eosLogit: Float
+                try {
+                    flowSession.run(flowStepInputs).use { res ->
+                        currentLatent = extractLatentOut(res)
+                        eosLogit = extractEosLogit(res)
+                        genFlowState = extractState(res, "present.", "past_key_values.")
+                    }
+                } finally {
+                    latentTensor.close()
+                    noiseTensor.close()
+                    flowStepCache.values.forEach { it.close() }
+                }
+
+                // Decode frame via Mimi
+                val mimiLatent = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
+                val mimiOffsetTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(mimiOffset)), longArrayOf(1))
+                val mimiCacheTensors = mimiState.mapValues { (_, v) ->
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
+                }
+
+                val mimiInputs = mutableMapOf<String, OnnxTensor>(
+                    "latent" to mimiLatent,
+                    "past_offset" to mimiOffsetTensor,
+                )
+                mimiInputs.putAll(mimiCacheTensors)
+
+                val audioSamples: FloatArray
+                try {
+                    mimiSession.run(mimiInputs).use { res ->
+                        audioSamples = extractAudio(res)
+                        mimiOffset = extractOffset(res)
+                        val updatedStates = extractMimiState(res)
+                        mimiState.putAll(updatedStates)
+                    }
+                } finally {
+                    mimiLatent.close()
+                    mimiOffsetTensor.close()
+                    mimiCacheTensors.values.forEach { it.close() }
+                }
+
+                if (audioSamples.isNotEmpty()) {
+                    // Drop frame 0 (cold-start convolution click on fresh Mimi decoder)
+                    if (frame > 0) {
+                        val pcm16 = convertFloatSamplesToPcm16(audioSamples, onPcmChunk)
+                        pcmBaos.write(pcm16)
+                    }
+                }
+
+                // EOS detection (Gradium reference: eos_threshold = 4.0f from generation_config.json).
+                // During speech, EOS logits stay below -4.0. At sentence completion, logits spike to +7.0 ~ +10.0.
+                // Stopping promptly upon EOS eliminates residual acoustic hallucinations (unconditioned latents fed into Mimi).
+                val eosThreshold = 2.5f
+                if (countdown != null) {
+                    countdown = countdown!! - 1
+                    if (countdown!! <= 0) {
+                        Log.i(TAG, "Phonon synthesis completed naturally via EOS countdown at frame $frame (${pcmBaos.size()} bytes)")
+                        break
+                    }
+                } else if (frame >= 4 && eosLogit > eosThreshold) {
+                    Log.i(TAG, "Phonon EOS reached at frame $frame (logit=$eosLogit). Ending generation cleanly.")
+                    break
+                }
             }
+        } finally {
+            emptyTextStep.close()
+            emptyVoiceStep.close()
+            numSpeakersStep.close()
+            durationDeltaStep.close()
         }
 
         return pcmBaos.toByteArray()

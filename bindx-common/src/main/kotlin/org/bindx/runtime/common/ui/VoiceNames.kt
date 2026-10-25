@@ -95,4 +95,27 @@ object VoiceNames {
         candidates.add(clean.lowercase(Locale.US))
         return candidates.toList()
     }
+
+    /**
+     * Fallback search for local voice files in standard external storage directories.
+     */
+    fun findLocalVoices(modelId: String): List<String> {
+        val searchPaths = listOf(
+            "/sdcard/Documents/LLM Models/$modelId/voices",
+            "/sdcard/Download/$modelId/voices",
+            "/sdcard/Documents/$modelId/voices",
+        )
+        for (p in searchPaths) {
+            val dir = java.io.File(p)
+            if (dir.exists() && dir.isDirectory) {
+                val found = dir.listFiles()?.filter {
+                    (it.name.endsWith(".safetensors", ignoreCase = true) || it.name.endsWith(".bin", ignoreCase = true)) && !it.name.startsWith(".")
+                }?.map { it.name.substringBeforeLast('.') } ?: emptyList()
+                if (found.isNotEmpty()) {
+                    return normalizeAndGroup(found)
+                }
+            }
+        }
+        return emptyList()
+    }
 }

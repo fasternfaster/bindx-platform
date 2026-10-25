@@ -29,11 +29,13 @@ internal class WorkerTtsTurn(
     private val tag = "InferenceWorker"
     private var warmModelId: String? = null
     private var opened = false
+    private val sessionChunkCounts = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun unload() {
         if (!opened) return
         val id = warmModelId
         warmModelId = null
+        sessionChunkCounts.clear()
         try {
             phonon().resetWarmState()
         } catch (_: Exception) {}
@@ -54,6 +56,28 @@ internal class WorkerTtsTurn(
         val started = System.currentTimeMillis()
         var writer: TokenPipeWriter? = null
         val modelId = spec.modelId.ifBlank { "piper_tts" }
+        val sessionId = request.sessionId ?: request.requestId
+        if (sessionChunkCounts.size > 64) sessionChunkCounts.clear()
+        val chunkIndex = sessionChunkCounts.compute(sessionId) { _, count -> (count ?: 0) + 1 } ?: 1
+
+        val originalPriority = try {
+            android.os.Process.getThreadPriority(android.os.Process.myTid())
+        } catch (_: Exception) {
+            android.os.Process.THREAD_PRIORITY_DEFAULT
+        }
+        val targetPriority = if (chunkIndex <= 2) {
+            android.os.Process.THREAD_PRIORITY_URGENT_AUDIO
+        } else {
+            android.os.Process.THREAD_PRIORITY_DEFAULT
+        }
+        try {
+            android.os.Process.setThreadPriority(targetPriority)
+        } catch (_: Exception) {
+        }
+        Log.i(
+            tag,
+            "TTS chunk #$chunkIndex (session=${sessionId.take(8)}) priority=${if (chunkIndex <= 2) "URGENT_AUDIO (-19)" else "DEFAULT (0)"}",
+        )
         try {
             if (outboundTokenPipe == null) {
                 events.onError(BindXError.ERROR_INTERNAL, "Token pipe was not handed to the worker.")
@@ -150,6 +174,11 @@ internal class WorkerTtsTurn(
         } catch (e: Exception) {
             Log.e(tag, "tts turn failed: ${e.message}", e)
             fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS worker failed")
+        } finally {
+            try {
+                android.os.Process.setThreadPriority(originalPriority)
+            } catch (_: Exception) {
+            }
         }
     }
 

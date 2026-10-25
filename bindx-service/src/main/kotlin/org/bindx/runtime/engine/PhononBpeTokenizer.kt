@@ -110,7 +110,7 @@ class PhononBpeTokenizer(
         val target = "\u2581" + normalized.replace(" ", "\u2581")
         val tokenIds = mutableListOf<Long>()
 
-        bosId?.let { tokenIds.add(it) }
+        // No BOS/EOS in Phonon text_ids (causes tail murmurs)
 
         var i = 0
         while (i < target.length) {
@@ -138,7 +138,6 @@ class PhononBpeTokenizer(
             }
         }
 
-        eosId?.let { tokenIds.add(it) }
         return tokenIds.toLongArray()
     }
 
@@ -146,13 +145,33 @@ class PhononBpeTokenizer(
         var s = text.trim()
         if (s.isEmpty()) return ""
 
-        // 1. Map colon to comma pause, semicolons to comma pause, and unwrap parentheses with space
+        // 1. Convert parentheses to periods for natural pause prosody without double dots
+        val parenPattern = Regex("""([,;:]?\s*)\(([^()]+)\)(\s*[.,;:!?]?)""")
+        var prev: String
+        do {
+            prev = s
+            s = parenPattern.replace(s) { m ->
+                val inner = m.groupValues[2].trim()
+                if (inner.isEmpty()) return@replace " "
+                val innerClean = if (inner.endsWith('.') || inner.endsWith('!') || inner.endsWith('?')) {
+                    inner
+                } else {
+                    "$inner."
+                }
+                val innerCap = innerClean.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString() }
+                ". $innerCap "
+            }
+        } while (s != prev && s.contains('(') && s.contains(')'))
+
         s = s.replace(Regex("""(?<!\S):|:(?!\S)|[;]"""), ", ")
         s = s.replace(Regex("""[()]"""), " ")
 
         // 2. Normalize ellipses and multiple dots: ... -> .
         s = s.replace("…", ".").replace("...", ".")
         s = s.replace(Regex("""\.{2,}"""), ".")
+        s = s.replace(Regex("""\.\s*\."""), ". ")
+        s = s.replace(Regex("""[,;:]+\s*\."""), ".")
+        s = s.replace(Regex("""\.\s*[,;:]+"""), ".")
 
         // 3. Remove raw markdown syntax: *, _, `, #, ~, [, ], {, }
         s = s.replace(Regex("""[*_`#~\[\]{}]"""), "")
@@ -175,10 +194,13 @@ class PhononBpeTokenizer(
             }
         }
 
-        // 7. Clean trailing punctuation: do not force trailing period token on phrases
+        // 7. Ensure terminal punctuation (Gradium/Pocket-TTS reference: models are trained on sentences
+        // ending with terminal punctuation; without it or with double punctuation, tail artifacts occur).
         s = s.replace(Regex("""[,;:]+\s*$"""), "")
-        s = s.replace(Regex("""\.{2,}\s*$"""), ".")
-                s = s.trim()
+        s = s.replace(Regex("""\.{2,}\s*$"""), ".").trim()
+        if (s.isNotEmpty() && s.last().isLetterOrDigit()) {
+            s += "."
+        }
 
         return s
     }
@@ -187,7 +209,7 @@ class PhononBpeTokenizer(
         val words = clean.split(Regex("\\s+"))
         val tokenIds = mutableListOf<Long>()
 
-        bosId?.let { tokenIds.add(it) }
+        // No BOS/EOS in Phonon text_ids (causes tail murmurs)
 
         for (word in words) {
             val subwords = bpeTokenizeWord(word)
@@ -201,7 +223,6 @@ class PhononBpeTokenizer(
             }
         }
 
-        eosId?.let { tokenIds.add(it) }
         return tokenIds.toLongArray()
     }
 

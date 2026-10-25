@@ -32,6 +32,52 @@ internal object ManifestPackGrouper {
 
     val discoveredVoicesByModelId = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
 
+    fun getOrResolveVoices(modelId: String, fileUriString: String?): List<String> {
+        val cached = discoveredVoicesByModelId[modelId]
+        if (!cached.isNullOrEmpty()) return cached
+
+        if (fileUriString.isNullOrBlank()) return emptyList()
+
+        try {
+            val rawPath = if (fileUriString.startsWith("file://")) {
+                android.net.Uri.parse(fileUriString).path ?: fileUriString.removePrefix("file://")
+            } else {
+                fileUriString
+            }
+            val decodedPath = try {
+                java.net.URLDecoder.decode(rawPath, "UTF-8")
+            } catch (_: Exception) {
+                rawPath
+            }
+            val dir = java.io.File(decodedPath).let { if (it.isDirectory) it else it.parentFile }
+            if (dir != null && dir.exists()) {
+                val manifestFile = java.io.File(dir, MANIFEST_FILE)
+                val voicesSubdir = if (manifestFile.exists()) {
+                    try {
+                        val json = org.json.JSONObject(manifestFile.readText())
+                        json.optString("voices_dir").takeIf { it.isNotBlank() } ?: "voices"
+                    } catch (_: Exception) { "voices" }
+                } else {
+                    "voices"
+                }
+                val voicesDir = java.io.File(dir, voicesSubdir)
+                if (voicesDir.exists() && voicesDir.isDirectory) {
+                    val found = voicesDir.listFiles()?.filter {
+                        (it.name.endsWith(".safetensors", ignoreCase = true) || it.name.endsWith(".bin", ignoreCase = true)) && !it.name.startsWith(".")
+                    }?.map { it.name.substringBeforeLast('.') } ?: emptyList()
+                    if (found.isNotEmpty()) {
+                        val grouped = org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(found)
+                        discoveredVoicesByModelId[modelId] = grouped
+                        return grouped
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("ManifestPackGrouper", "Failed resolving voices for $modelId: ${e.message}")
+        }
+        return emptyList()
+    }
+
     fun group(scannedFiles: List<ScannedFile>): Map<String, ManifestPackInfo> {
         val out = mutableMapOf<String, ManifestPackInfo>()
         for (manifestFile in scannedFiles.filter { it.name.equals(MANIFEST_FILE, ignoreCase = true) && it.dirKey.isNotBlank() }) {

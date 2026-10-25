@@ -135,6 +135,17 @@ class InferencePipeline(
             return
         }
 
+        if (canonicalRequest.preferredModelId?.startsWith("platform:", ignoreCase = true) == true) {
+            frame?.close()
+            onInferenceFinished()
+            TurnHeartbeat.turnFinished()
+            piped.onError(
+                BindXError.ERROR_NOT_FOUND,
+                "Platform engine '${canonicalRequest.preferredModelId}' is handled by the client application, not BindX.",
+            )
+            return
+        }
+
         // 4. Link to Death for interactive requests
         var deathRecipient: IBinder.DeathRecipient? = null
         if (request.executionMode == ExecutionMode.INTERACTIVE) {

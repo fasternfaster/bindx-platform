@@ -93,8 +93,8 @@ class PhononTtsEngineTest {
         val tokenizer = PhononBpeTokenizer.fromJson(tokenizerJson)
         val tokens = tokenizer.encode("hello")
         assertTrue(tokens.isNotEmpty())
-        assertEquals(1L, tokens.first()) // BOS
-        assertEquals(2L, tokens.last()) // EOS
+        // Phonon Flow-LM expects bare text tokens without BOS/EOS tokens
+        assertTrue(tokens.none { it == 1L || it == 2L })
     }
 
     @Test
@@ -152,16 +152,13 @@ class PhononTtsEngineTest {
         """.trimIndent()
 
         val tokenizer = PhononBpeTokenizer.fromJson(tokenizerJson)
-        val tokens = tokenizer.encode("medium")
-        // Expected: "\u2581Me" (3), "d" (4), "ium" (6) without artificial period
-        assertEquals(3, tokens.size)
+        val tokens = tokenizer.encode("medium.")
+        // Expected: "\u2581Me" (3), "d" (4), "ium" (6), "." (2)
+        assertEquals(4, tokens.size)
         assertEquals(3L, tokens[0]) // \u2581Me
         assertEquals(4L, tokens[1]) // d
         assertEquals(6L, tokens[2]) // ium (NOT di + um)
-
-        val tokensWithDot = tokenizer.encode("medium.")
-        assertEquals(4, tokensWithDot.size)
-        assertEquals(2L, tokensWithDot[3]) // .
+        assertEquals(2L, tokens[3]) // .
     }
 
     @Test

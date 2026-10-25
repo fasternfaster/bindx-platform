@@ -74,6 +74,28 @@ class PiperTtsEngine(
             s = s.replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
             s = s.replace(Regex("^\\s*[-*+]\\s+", RegexOption.MULTILINE), "")
             s = s.replace(Regex("^\\s*\\d+\\.\\s+", RegexOption.MULTILINE), "")
+            // Convert parentheses to periods for natural pause prosody without double dots
+            val parenPattern = Regex("""([,;:]?\s*)\(([^()]+)\)(\s*[.,;:!?]?)""")
+            var prev: String
+            do {
+                prev = s
+                s = parenPattern.replace(s) { m ->
+                    val inner = m.groupValues[2].trim()
+                    if (inner.isEmpty()) return@replace " "
+                    val innerClean = if (inner.endsWith('.') || inner.endsWith('!') || inner.endsWith('?')) {
+                        inner
+                    } else {
+                        "$inner."
+                    }
+                    val innerCap = innerClean.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString() }
+                    ". $innerCap "
+                }
+            } while (s != prev && s.contains('(') && s.contains(')'))
+            s = s.replace(Regex("""[()]"""), " ")
+            s = s.replace(Regex("""\.{2,}"""), ".")
+            s = s.replace(Regex("""\.\s*\."""), ". ")
+            s = s.replace(Regex("""[,;:]+\s*\."""), ".")
+            s = s.replace(Regex("""\.\s*[,;:]+"""), ".")
             s = s.replace(Regex("[*_~>`#|]"), "")
             s = s.replace('\r', ' ').replace('\n', ' ')
             s = s.replace(Regex("\\s{2,}"), " ").trim()
