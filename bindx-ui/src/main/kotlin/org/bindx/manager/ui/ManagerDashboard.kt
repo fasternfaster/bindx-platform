@@ -28,6 +28,7 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.MarketplaceModel
 import org.bindx.manager.ui.components.*
+import org.bindx.manager.ui.components.playground.TextPlaygroundHarness
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
@@ -77,6 +78,19 @@ fun ManagerDashboard(
                 client.getAvailableModels(modality)
             }.distinctBy { it.id }
             daemonModels = all
+        }
+    }
+
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                bindxClient?.let { refreshDaemonModels(it) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -382,6 +396,15 @@ fun ManagerDashboard(
                         onSelectModel = { selectedPlaygroundModel = it },
                         telemetry = playgroundTelemetry,
                         onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
+                        textPlaygroundContent = {
+                            if (selectedPlaygroundModel != null) {
+                                TextPlaygroundHarness(
+                                    selectedModel = selectedPlaygroundModel!!,
+                                    bindxClient = bindxClient,
+                                    onTelemetryUpdate = { playgroundTelemetry = it },
+                                )
+                            }
+                        },
                     )
                 }
             }
