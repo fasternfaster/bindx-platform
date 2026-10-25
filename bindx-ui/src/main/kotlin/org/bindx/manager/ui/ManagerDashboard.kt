@@ -2,6 +2,7 @@ package org.bindx.manager.ui
 
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,12 +21,18 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.bindx.client.BindXClient
+import org.bindx.client.DiscoveredModel
+import org.bindx.core.Modality
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.MarketplaceModel
 import org.bindx.manager.ui.components.*
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
+import org.bindx.manager.ui.model.ManagerTab
+import org.bindx.manager.ui.model.ModalityClassifier
+import org.bindx.manager.ui.model.PlaygroundModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -43,13 +50,14 @@ fun ManagerDashboard(
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
+    var currentTab by remember { mutableStateOf(ManagerTab.CATALOG) }
+
     val prefs = remember { context.getSharedPreferences("model_manager_prefs", Context.MODE_PRIVATE) }
     var selectedTreeUri by remember {
         mutableStateOf(prefs.getString("selected_tree_uri", null)?.let { Uri.parse(it) })
     }
     var pendingDownload by remember { mutableStateOf<((Uri) -> Unit)?>(null) }
     var showLegend by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
 
     var liveSearchQuery by remember { mutableStateOf("") }
     var liveMarketplaceResults by remember { mutableStateOf<List<MarketplaceModel>>(emptyList()) }
@@ -57,6 +65,41 @@ fun ManagerDashboard(
 
     var installedFiles by remember { mutableStateOf<List<InstalledFileInfo>>(emptyList()) }
     var fileToDelete by remember { mutableStateOf<InstalledFileInfo?>(null) }
+
+    // BindX Client connection & Daemon models
+    var bindxClient by remember { mutableStateOf<BindXClient?>(null) }
+    var serviceConnection by remember { mutableStateOf<ServiceConnection?>(null) }
+    var daemonModels by remember { mutableStateOf<List<DiscoveredModel>>(emptyList()) }
+
+    fun refreshDaemonModels(client: BindXClient) {
+        coroutineScope.launch(Dispatchers.IO) {
+            val all = Modality.ALL.flatMap { modality ->
+                client.getAvailableModels(modality)
+            }.distinctBy { it.id }
+            daemonModels = all
+        }
+    }
+
+    DisposableEffect(Unit) {
+        if (BindXClient.isInstalled(context)) {
+            serviceConnection = BindXClient.connect(
+                context = context,
+                requestedModalities = Modality.ALL.toSet(),
+                onReady = { client ->
+                    bindxClient = client
+                    refreshDaemonModels(client)
+                },
+                onError = {
+                    bindxClient = null
+                },
+            )
+        }
+        onDispose {
+            serviceConnection?.let {
+                try { context.unbindService(it) } catch (_: Exception) {}
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         isSearchingLive = true
@@ -128,8 +171,58 @@ fun ManagerDashboard(
     LaunchedEffect(workInfos) {
         if (workInfos.any { it.state == WorkInfo.State.SUCCEEDED }) {
             refreshInstalledFiles(selectedTreeUri)
+            bindxClient?.let { refreshDaemonModels(it) }
         }
     }
+
+    // Combine daemon discovered models and SAF installed files into unified Playground models
+    val playgroundModels = remember(daemonModels, installedFiles, catalog) {
+        val result = mutableListOf<PlaygroundModel>()
+        daemonModels.forEach { dm ->
+            val detected = ModalityClassifier.detectModality(dm.id, dm.modality)
+            result.add(
+                PlaygroundModel(
+                    id = dm.id,
+                    displayName = dm.displayName.ifBlank { dm.id },
+                    modality = detected,
+                    tier = dm.tier.ifBlank { "STANDARD" },
+                    sizeBytes = dm.sizeBytes,
+                    contextWindow = dm.contextWindow,
+                    format = dm.format.ifBlank { "GGUF" },
+                    voices = dm.voices,
+                ),
+            )
+        }
+        installedFiles.forEach { file ->
+            val baseName = file.name.substringBeforeLast(".")
+            if (result.none { it.id.equals(baseName, ignoreCase = true) || it.displayName.equals(file.name, ignoreCase = true) }) {
+                val matchedCatalog = catalog.find { it.id.equals(baseName, ignoreCase = true) || it.name.equals(baseName, ignoreCase = true) }
+                val detected = ModalityClassifier.detectModality(file.name, matchedCatalog?.modalityCode)
+                result.add(
+                    PlaygroundModel(
+                        id = baseName,
+                        displayName = matchedCatalog?.name ?: file.name,
+                        modality = detected,
+                        tier = matchedCatalog?.tier ?: "STANDARD",
+                        sizeBytes = file.sizeBytes,
+                        contextWindow = if (detected == Modality.TEXT_TO_IMAGE) 77 else 2048,
+                    ),
+                )
+            }
+        }
+        result
+    }
+
+    var selectedPlaygroundModel by remember { mutableStateOf<PlaygroundModel?>(null) }
+    LaunchedEffect(playgroundModels) {
+        if (selectedPlaygroundModel == null && playgroundModels.isNotEmpty()) {
+            selectedPlaygroundModel = playgroundModels.first()
+        } else if (selectedPlaygroundModel != null && playgroundModels.none { it.id == selectedPlaygroundModel?.id }) {
+            selectedPlaygroundModel = playgroundModels.firstOrNull()
+        }
+    }
+
+    var playgroundTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
 
     // Dialogs
     if (isRecipeMode) {
@@ -171,96 +264,142 @@ fun ManagerDashboard(
     Scaffold(
         topBar = {
             DashboardTopBar(
+                currentTab = currentTab,
                 onHelp = { showLegend = !showLegend },
-                onSettingsToggle = { showSettings = !showSettings },
+                onSettingsToggle = {
+                    currentTab = if (currentTab == ManagerTab.SETTINGS) ManagerTab.CATALOG else ManagerTab.SETTINGS
+                },
             )
         },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (showLegend) {
-                item { TaxonomyLegendCard() }
-            }
-            if (showSettings) {
-                item {
-                    StorageFolderCard(
-                        selectedTreeUri = selectedTreeUri,
-                        onSelectFolder = { folderLauncher.launch(null) },
+        bottomBar = {
+            NavigationBar(
+                containerColor = Color(0xFF1E1E1E),
+                contentColor = Color.White,
+            ) {
+                ManagerTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentTab == tab,
+                        onClick = { currentTab = tab },
+                        icon = { Icon(tab.icon, contentDescription = tab.title) },
+                        label = { Text(tab.title) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Color(0xFF00E676),
+                            selectedTextColor = Color(0xFF00E676),
+                            unselectedIconColor = Color(0xFF888888),
+                            unselectedTextColor = Color(0xFF888888),
+                            indicatorColor = Color(0xFF2E3B33),
+                        ),
                     )
                 }
             }
-            item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
+        },
+    ) { innerPadding ->
+        when (currentTab) {
+            ManagerTab.CATALOG -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (showLegend) {
+                        item { TaxonomyLegendCard() }
+                    }
 
-            item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
+                    item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
 
-            item {
-                QuickStarterCard(
-                    onDownloadStarter = {
-                        val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
-                        requireFolderAndDownload { uri -> onDownload(starter, uri) }
-                    },
-                )
-            }
+                    item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
 
-            item {
-                SuiteCard(catalog = catalog, onDownload = { model ->
-                    requireFolderAndDownload { uri -> onDownload(model, uri) }
-                })
-            }
-
-            item {
-                InstalledModelsSection(
-                    installedFiles = installedFiles,
-                    onDelete = { fileToDelete = it },
-                )
-            }
-
-            // Catalog
-            val filtered = catalog.filter { true } // keep filter hook for future tag filtering
-            items(filtered.size) { idx ->
-                val model = filtered[idx]
-                ModelCatalogCard(
-                    model = model,
-                    isFolderSelected = selectedTreeUri != null,
-                    onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
-                )
-            }
-
-            item {
-                MarketplaceSearchSection(
-                    query = liveSearchQuery,
-                    onQueryChange = { liveSearchQuery = it },
-                    isSearching = isSearchingLive,
-                    results = liveMarketplaceResults,
-                    onSearch = {
-                        coroutineScope.launch {
-                            isSearchingLive = true
-                            liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
-                            isSearchingLive = false
-                        }
-                    },
-                    onDownloadLiveModel = { liveModel ->
-                        val converted = CatalogModel(
-                            id = liveModel.id.replace("/", "-"),
-                            name = liveModel.name,
-                            taskTag = "Text Generation",
-                            taskColor = androidx.compose.ui.graphics.Color(0xFFF59E0B),
-                            modalityCode = "TEXT_LLM",
-                            tier = "SMALL",
-                            sizeText = liveModel.estimatedSizeText,
-                            compatibilityBadge = "Live from Hugging Face",
-                            isFeatured = false,
-                            description = "Downloaded from Hugging Face marketplace",
-                            downloadUrl = liveModel.downloadUrl ?: "",
+                    item {
+                        QuickStarterCard(
+                            onDownloadStarter = {
+                                val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
+                                requireFolderAndDownload { uri -> onDownload(starter, uri) }
+                            },
                         )
-                        requireFolderAndDownload { uri -> onDownload(converted, uri) }
-                    },
-                )
-            }
+                    }
 
-            item { SettingsSection(app = app) }
+                    item {
+                        SuiteCard(catalog = catalog, onDownload = { model ->
+                            requireFolderAndDownload { uri -> onDownload(model, uri) }
+                        })
+                    }
+
+                    item {
+                        InstalledModelsSection(
+                            installedFiles = installedFiles,
+                            onDelete = { fileToDelete = it },
+                        )
+                    }
+
+                    // Catalog items
+                    val filtered = catalog.filter { true }
+                    items(filtered.size) { idx ->
+                        val model = filtered[idx]
+                        ModelCatalogCard(
+                            model = model,
+                            isFolderSelected = selectedTreeUri != null,
+                            onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                        )
+                    }
+
+                    item {
+                        MarketplaceSearchSection(
+                            query = liveSearchQuery,
+                            onQueryChange = { liveSearchQuery = it },
+                            isSearching = isSearchingLive,
+                            results = liveMarketplaceResults,
+                            onSearch = {
+                                coroutineScope.launch {
+                                    isSearchingLive = true
+                                    liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
+                                    isSearchingLive = false
+                                }
+                            },
+                            onDownloadLiveModel = { liveModel ->
+                                val converted = CatalogModel(
+                                    id = liveModel.id.replace("/", "-"),
+                                    name = liveModel.name,
+                                    taskTag = "Text Generation",
+                                    taskColor = Color(0xFFF59E0B),
+                                    modalityCode = "TEXT_LLM",
+                                    tier = "SMALL",
+                                    sizeText = liveModel.estimatedSizeText,
+                                    compatibilityBadge = "Live from Hugging Face",
+                                    isFeatured = false,
+                                    description = "Downloaded from Hugging Face marketplace",
+                                    downloadUrl = liveModel.downloadUrl ?: "",
+                                )
+                                requireFolderAndDownload { uri -> onDownload(converted, uri) }
+                            },
+                        )
+                    }
+                }
+            }
+            ManagerTab.TEST_WORKSPACE -> {
+                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                    TestWorkspaceSection(
+                        models = playgroundModels,
+                        selectedModel = selectedPlaygroundModel,
+                        onSelectModel = { selectedPlaygroundModel = it },
+                        telemetry = playgroundTelemetry,
+                        onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
+                    )
+                }
+            }
+            ManagerTab.SETTINGS -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item {
+                        StorageFolderCard(
+                            selectedTreeUri = selectedTreeUri,
+                            onSelectFolder = { folderLauncher.launch(null) },
+                        )
+                    }
+                    item { TaxonomyLegendCard() }
+                    item { SettingsSection(app = app) }
+                }
+            }
         }
     }
 }
