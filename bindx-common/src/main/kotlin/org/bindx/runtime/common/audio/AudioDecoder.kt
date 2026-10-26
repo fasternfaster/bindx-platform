@@ -12,6 +12,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
 
+data class AudioMetadata(
+    val durationMs: Long,
+    val durationSeconds: Double,
+    val sampleRate: Int,
+    val channels: Int,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val chunkCount: Int,
+)
+
 data class DecodedAudio(
     val pcmData: ByteArray,
     val sampleRate: Int,
@@ -52,33 +62,119 @@ object AudioDecoder {
     const val TARGET_CHANNELS = 1
     const val TARGET_BITS_PER_SAMPLE = 16
 
+    fun extractMetadata(context: Context, uri: Uri): AudioMetadata? {
+        val sizeBytes = try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        } catch (_: Throwable) { -1L }
+
+        val mmr = android.media.MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, uri)
+            val durStr = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val durationMs = durStr?.toLongOrNull() ?: 0L
+            val mime = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "audio/*"
+            val sampleRate = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() ?: 16000
+            val channels = mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_NUM_TRACKS)?.toIntOrNull() ?: 1
+            val durationSec = durationMs / 1000.0
+            val chunkCount = kotlin.math.max(1, kotlin.math.ceil(durationSec / 30.0).toInt())
+            AudioMetadata(
+                durationMs = durationMs,
+                durationSeconds = durationSec,
+                sampleRate = sampleRate,
+                channels = channels,
+                sizeBytes = sizeBytes,
+                mimeType = mime,
+                chunkCount = chunkCount,
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "extractMetadata failed: ${t.message}")
+            null
+        } finally {
+            try { mmr.release() } catch (_: Throwable) {}
+        }
+    }
+
     /**
      * Decode an audio resource (Uri or file) into standard 16 kHz 16-bit Mono PCM and WAV.
-     * Supports PCM WAV directly, and uses MediaExtractor/MediaCodec for .m4a, .aac, .mp3, etc.
+     * For small RIFF WAV (<25MB), parses directly.
+     * For large files or compressed formats (.mp3, .m4a, .aac), safely extracts using MediaCodec
+     * capped at [maxDurationMs] to prevent heap exhaustion / OOM.
      */
-    fun decodeAudioUri(context: Context, uri: Uri): DecodedAudio? {
-        val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to read URI bytes: ${e.message}")
-            null
-        }
+    fun decodeAudioUri(context: Context, uri: Uri, maxDurationMs: Long = 30_000L): DecodedAudio? {
+        val sizeBytes = try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        } catch (_: Throwable) { -1L }
 
-        // Fast-path: If it's a RIFF WAV, parse directly
-        if (bytes != null && isRiffWav(bytes)) {
-            val direct = decodeWav(bytes)
-            if (direct != null) {
-                return normalizeTo16kMono(direct)
+        // Fast-path: If it's a RIFF WAV under 25MB, parse directly
+        if (sizeBytes in 1..25_000_000L) {
+            val isWav = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val header = ByteArray(12)
+                    val read = stream.read(header)
+                    read >= 12 && isRiffWav(header)
+                } ?: false
+            } catch (_: Throwable) { false }
+
+            if (isWav) {
+                val bytes = try {
+                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Throwable) { null }
+
+                if (bytes != null) {
+                    val direct = decodeWav(bytes)
+                    if (direct != null) {
+                        val normalized = normalizeTo16kMono(direct)
+                        return if (maxDurationMs > 0 && normalized.durationMs > maxDurationMs) {
+                            slicePcm16Mono(normalized, 0L, maxDurationMs)
+                        } else {
+                            normalized
+                        }
+                    }
+                }
             }
         }
 
-        // Use MediaExtractor & MediaCodec for compressed audio (e.g. .m4a, .aac)
+        // Use streaming MediaCodec for compressed formats or large files
         return try {
-            decodeWithMediaCodec(context, uri)
-        } catch (e: Exception) {
-            Log.e(TAG, "MediaCodec decoding failed for uri: $uri", e)
+            decodeWithMediaCodec(context, uri, startOffsetMs = 0L, maxDurationMs = maxDurationMs)
+        } catch (t: Throwable) {
+            Log.e(TAG, "MediaCodec decoding failed for uri: $uri", t)
             null
         }
+    }
+
+    /**
+     * Decode a specific 30s chunk from an audio file at [startOffsetMs].
+     */
+    fun decodeAudioChunk(
+        context: Context,
+        uri: Uri,
+        startOffsetMs: Long,
+        chunkDurationMs: Long = 30_000L,
+    ): DecodedAudio? {
+        return try {
+            decodeWithMediaCodec(context, uri, startOffsetMs = startOffsetMs, maxDurationMs = chunkDurationMs)
+        } catch (t: Throwable) {
+            Log.e(TAG, "decodeAudioChunk failed at $startOffsetMs ms: ${t.message}", t)
+            null
+        }
+    }
+
+    fun slicePcm16Mono(audio: DecodedAudio, startMs: Long, durationMs: Long): DecodedAudio {
+        val bytesPerMs = (TARGET_SAMPLE_RATE * TARGET_CHANNELS * (TARGET_BITS_PER_SAMPLE / 8)) / 1000
+        val startByte = (startMs * bytesPerMs).toInt().coerceIn(0, audio.pcmData.size)
+        val byteLength = (durationMs * bytesPerMs).toInt().coerceIn(0, audio.pcmData.size - startByte)
+        val slicedPcm = audio.pcmData.copyOfRange(startByte, startByte + byteLength)
+        val newDurMs = calculateDurationMs(slicedPcm.size, TARGET_SAMPLE_RATE, TARGET_CHANNELS, TARGET_BITS_PER_SAMPLE)
+        val wav = wrapPcm16MonoWav(slicedPcm, TARGET_SAMPLE_RATE)
+        return DecodedAudio(
+            pcmData = slicedPcm,
+            sampleRate = TARGET_SAMPLE_RATE,
+            channels = TARGET_CHANNELS,
+            bitsPerSample = TARGET_BITS_PER_SAMPLE,
+            durationMs = newDurMs,
+            wavBytes = wav,
+        )
     }
 
     fun isRiffWav(bytes: ByteArray): Boolean {
@@ -174,12 +270,17 @@ object AudioDecoder {
         )
     }
 
-    private fun decodeWithMediaCodec(context: Context, uri: Uri): DecodedAudio? {
+    fun decodeWithMediaCodec(
+        context: Context,
+        uri: Uri,
+        startOffsetMs: Long = 0L,
+        maxDurationMs: Long = 30_000L,
+    ): DecodedAudio? {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(context, uri, null)
-        } catch (e: Exception) {
-            extractor.release()
+        } catch (t: Throwable) {
+            try { extractor.release() } catch (_: Throwable) {}
             return null
         }
 
@@ -201,19 +302,40 @@ object AudioDecoder {
         }
 
         extractor.selectTrack(audioTrackIndex)
+        if (startOffsetMs > 0L) {
+            extractor.seekTo(startOffsetMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        }
+
         val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-        val codec = MediaCodec.createDecoderByType(mime)
-        codec.configure(format, null, null, 0)
-        codec.start()
+        val codec = try {
+            MediaCodec.createDecoderByType(mime)
+        } catch (t: Throwable) {
+            extractor.release()
+            return null
+        }
+
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+        } catch (t: Throwable) {
+            try { codec.release() } catch (_: Throwable) {}
+            try { extractor.release() } catch (_: Throwable) {}
+            return null
+        }
 
         val outputBuffer = ByteArrayOutputStream()
         val info = MediaCodec.BufferInfo()
         var sawInputEOS = false
         var sawOutputEOS = false
-        var outSampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        var outChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        var outSampleRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 44100
+        var outChannels = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
 
         val timeoutUs = 5000L
+        val maxExpectedBytes = if (maxDurationMs > 0L) {
+            ((maxDurationMs / 1000.0) * outSampleRate * outChannels * 2 * 1.5).toLong().coerceAtLeast(4096L)
+        } else {
+            Long.MAX_VALUE
+        }
 
         try {
             while (!sawOutputEOS) {
@@ -245,7 +367,7 @@ object AudioDecoder {
                         outputBuffer.write(chunk)
                     }
                     codec.releaseOutputBuffer(res, false)
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || outputBuffer.size() >= maxExpectedBytes) {
                         sawOutputEOS = true
                     }
                 } else if (res == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -258,13 +380,20 @@ object AudioDecoder {
                     }
                 }
             }
+        } catch (t: Throwable) {
+            Log.e(TAG, "MediaCodec decode iteration failed: ${t.message}", t)
         } finally {
-            codec.stop()
-            codec.release()
-            extractor.release()
+            try { codec.stop() } catch (_: Throwable) {}
+            try { codec.release() } catch (_: Throwable) {}
+            try { extractor.release() } catch (_: Throwable) {}
         }
 
-        val rawPcm = outputBuffer.toByteArray()
+        val rawPcm = try {
+            outputBuffer.toByteArray()
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to allocate PCM buffer: ${t.message}")
+            return null
+        }
         if (rawPcm.isEmpty()) return null
 
         val initialDecoded = DecodedAudio(
@@ -275,7 +404,12 @@ object AudioDecoder {
             durationMs = calculateDurationMs(rawPcm.size, outSampleRate, outChannels, 16),
             wavBytes = ByteArray(0),
         )
-        return normalizeTo16kMono(initialDecoded)
+        val normalized = normalizeTo16kMono(initialDecoded)
+        return if (maxDurationMs > 0L && normalized.durationMs > maxDurationMs) {
+            slicePcm16Mono(normalized, 0L, maxDurationMs)
+        } else {
+            normalized
+        }
     }
 
     fun convertStereoToMono16Bit(stereo: ByteArray): ByteArray {

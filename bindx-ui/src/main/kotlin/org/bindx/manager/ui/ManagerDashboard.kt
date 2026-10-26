@@ -226,6 +226,25 @@ fun ManagerDashboard(
                 )
             }
         }
+        // Built-in Android Platform Options
+        result.add(
+            PlaygroundModel(
+                id = "platform-speech-recognizer",
+                displayName = "Android Platform SpeechRecognizer",
+                modality = Modality.STT,
+                tier = "SYSTEM",
+                format = "PLATFORM",
+            ),
+        )
+        result.add(
+            PlaygroundModel(
+                id = "platform-text-to-speech",
+                displayName = "Android Platform TextToSpeech",
+                modality = Modality.TTS,
+                tier = "SYSTEM",
+                format = "PLATFORM",
+            ),
+        )
         result
     }
 

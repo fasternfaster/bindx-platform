@@ -1,5 +1,7 @@
 package org.bindx.manager.ui.components.playground
 
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -29,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.io.File
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
@@ -114,6 +118,23 @@ fun TtsPlaygroundHarness(
     var audioFile by remember { mutableStateOf<File?>(null) }
     var decodedWav by remember { mutableStateOf<DecodedWav?>(null) }
     var autoPlayKey by remember { mutableIntStateOf(0) }
+    var platformTts by remember { mutableStateOf<TextToSpeech?>(null) }
+
+    DisposableEffect(context) {
+        var ttsInstance: TextToSpeech? = null
+        ttsInstance = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ttsInstance?.language = Locale.US
+            }
+        }
+        platformTts = ttsInstance
+        onDispose {
+            try {
+                ttsInstance?.stop()
+                ttsInstance?.shutdown()
+            } catch (_: Exception) {}
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -124,12 +145,78 @@ fun TtsPlaygroundHarness(
     fun stopAll() {
         activeJob?.cancel()
         activeJob = null
+        try {
+            platformTts?.stop()
+        } catch (_: Exception) {}
         isSynthesizing = false
     }
 
     fun synthesizeAndPlay() {
         val text = promptText.trim()
         if (text.isBlank() || isSynthesizing) return
+
+        if (selectedModel.id == "platform-text-to-speech") {
+            val tts = platformTts
+            if (tts == null) {
+                errorMessage = "Platform TextToSpeech initializing, please try again."
+                return
+            }
+            errorMessage = null
+            stopAll()
+            isSynthesizing = true
+            val startTime = System.currentTimeMillis()
+            var firstAudioTime = 0L
+            val utteranceId = UUID.randomUUID().toString()
+            val textToSynth = textToSend.ifBlank { text }
+            onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {
+                    firstAudioTime = System.currentTimeMillis()
+                    val ttft = firstAudioTime - startTime
+                    val currentRss = getProcessRssMb(context)
+                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                    coroutineScope.launch(Dispatchers.Main) {
+                        onTelemetryUpdate(PlaygroundTelemetry(ttftMs = ttft, isRunning = true, peakRssMb = sessionPeakRss))
+                    }
+                }
+
+                override fun onDone(id: String?) {
+                    val totalMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
+                    val ttft = if (firstAudioTime > 0L) firstAudioTime - startTime else totalMs
+                    val words = textToSynth.split("\\s+".toRegex()).size
+                    val tokPerSec = (words.toDouble() * 1000.0) / totalMs
+                    val currentRss = getProcessRssMb(context)
+                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                    coroutineScope.launch(Dispatchers.Main) {
+                        isSynthesizing = false
+                        onTelemetryUpdate(
+                            PlaygroundTelemetry(
+                                ttftMs = ttft,
+                                durationMs = totalMs,
+                                totalTokens = words,
+                                tokPerSec = tokPerSec,
+                                peakRssMb = sessionPeakRss,
+                                isRunning = false,
+                            ),
+                        )
+                    }
+                }
+
+                override fun onError(id: String?) {
+                    coroutineScope.launch(Dispatchers.Main) {
+                        isSynthesizing = false
+                        errorMessage = "Platform TextToSpeech playback error"
+                        onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+                    }
+                }
+            })
+            val result = tts.speak(textToSynth, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (result != TextToSpeech.SUCCESS) {
+                isSynthesizing = false
+                errorMessage = "Failed to start platform speech synthesis ($result)"
+            }
+            return
+        }
 
         if (bindxClient == null) {
             errorMessage = "BindX runtime daemon not connected. Ensure BindX Service is running."

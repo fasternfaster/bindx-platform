@@ -4,8 +4,13 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,11 +57,13 @@ import org.bindx.client.InferenceEvent
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.audio.AudioDecoder
+import org.bindx.runtime.common.audio.AudioMetadata
 import org.bindx.runtime.common.audio.DecodedAudio
 import org.bindx.runtime.common.audio.MicAudioRecorder
 import org.bindx.runtime.common.ui.audio.AudioWaveformVisualizer
@@ -111,6 +118,26 @@ fun SttPlaygroundHarness(
 
     // File Picker Details
     var selectedFileName by remember { mutableStateOf<String?>(null) }
+    var selectedFileUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedFileMetadata by remember { mutableStateOf<AudioMetadata?>(null) }
+    var currentChunkProgress by remember { mutableStateOf<String?>(null) }
+
+    // Platform SpeechRecognizer instance
+    var platformRecognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+
+    DisposableEffect(context) {
+        val recognizer = if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } else {
+            null
+        }
+        platformRecognizer = recognizer
+        onDispose {
+            try {
+                recognizer?.destroy()
+            } catch (_: Exception) {}
+        }
+    }
 
     // STT Transcription State
     var isTranscribing by remember { mutableStateOf(false) }
@@ -137,6 +164,9 @@ fun SttPlaygroundHarness(
         currentDecodedAudio = null
         cachedAudioFile = null
         selectedFileName = null
+        selectedFileUri = null
+        selectedFileMetadata = null
+        currentChunkProgress = null
         liveRmsLevel = 0f
     }
 
@@ -146,6 +176,10 @@ fun SttPlaygroundHarness(
             micRecorder.stopRecording()
             isRecording = false
         }
+        try {
+            platformRecognizer?.stopListening()
+            platformRecognizer?.cancel()
+        } catch (_: Exception) {}
         streamingJob?.cancel()
         streamingJob = null
         transcriptionJob?.cancel()
@@ -154,6 +188,13 @@ fun SttPlaygroundHarness(
         liveRmsLevel = 0f
         statusHint = "Stopped"
         onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+    }
+
+    fun formatTimestamp(ms: Long): String {
+        val totalSec = ms / 1000
+        val minutes = totalSec / 60
+        val seconds = totalSec % 60
+        return String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
     }
 
     // Transcribe Audio Byte Array (WAV) via BindX Service
@@ -181,7 +222,7 @@ fun SttPlaygroundHarness(
             val fullTranscript = StringBuilder()
             val dataUri = AudioDecoder.encodeWavToDataUri(wavBytes)
 
-            val request = InferenceRequest(
+            var request = InferenceRequest(
                 requestId = UUID.randomUUID().toString(),
                 prompt = dataUri,
                 modality = Modality.STT,
@@ -189,6 +230,9 @@ fun SttPlaygroundHarness(
                 executionMode = ExecutionMode.INTERACTIVE,
                 textParams = TextGenerationParams(maxTokens = 1024),
             )
+            if (dataUri.length > 64 * 1024) {
+                request = org.bindx.core.TextPipeHelper.createPipedRequest(request)
+            }
 
             try {
                 bindxClient.streamEvents(request)
@@ -203,8 +247,17 @@ fun SttPlaygroundHarness(
                     .collect { event ->
                         when (event) {
                             is InferenceEvent.StatusUpdate -> {
+                                val readable = when (event.statusCode) {
+                                    InferenceStatus.LOADING_WEIGHTS -> "Loading weights…"
+                                    InferenceStatus.COMPILING_SHADERS -> "Compiling shaders…"
+                                    InferenceStatus.WARMING_UP -> "Warming up…"
+                                    InferenceStatus.GENERATING -> "Transcribing…"
+                                    InferenceStatus.WORKER_ALIVE -> "Transcribing…"
+                                    InferenceStatus.IDLE -> "Ready"
+                                    else -> if (event.detailMessage.startsWith("v=")) "Transcribing…" else event.detailMessage.ifBlank { "Processing audio…" }
+                                }
                                 withContext(Dispatchers.Main) {
-                                    statusHint = event.detailMessage.ifBlank { "Processing audio…" }
+                                    statusHint = readable
                                 }
                             }
                             is InferenceEvent.Token -> {
@@ -224,7 +277,6 @@ fun SttPlaygroundHarness(
                                 val now = System.currentTimeMillis()
                                 val elapsedMs = now - t0
                                 val ttft = if (firstTokenTime > 0L) firstTokenTime - t0 else elapsedMs
-                                val rtf = if (audioDurationSec > 0.0) (elapsedMs / 1000.0) / audioDurationSec else 0.0
 
                                 val currentRss = getProcessRssMb(context)
                                 if (currentRss > sessionPeakRss) {
@@ -272,10 +324,262 @@ fun SttPlaygroundHarness(
         }
     }
 
+    // Transcribe All Chunks for Long Audio (e.g. Podcasts / Long Recordings)
+    fun transcribeAllChunks(uri: Uri, meta: AudioMetadata) {
+        if (bindxClient == null) {
+            errorMessage = "BindX daemon service is not connected."
+            return
+        }
+
+        transcriptionJob?.cancel()
+        errorMessage = null
+        isTranscribing = true
+        transcriptText = ""
+        partialToken = ""
+        statusHint = "Starting chunked transcription (0/${meta.chunkCount})…"
+        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+
+        transcriptionJob = coroutineScope.launch(Dispatchers.IO) {
+            val totalStart = System.currentTimeMillis()
+            var totalTokensAccum = 0
+            val aggregated = StringBuilder()
+
+            for (chunkIdx in 0 until meta.chunkCount) {
+                if (!isTranscribing) break
+
+                val startMs = chunkIdx * 30_000L
+                val endMs = ((chunkIdx + 1) * 30_000L).coerceAtMost(meta.durationMs)
+                val startLabel = formatTimestamp(startMs)
+                val endLabel = formatTimestamp(endMs)
+                val chunkHeader = "[$startLabel - $endLabel]"
+
+                withContext(Dispatchers.Main) {
+                    currentChunkProgress = "Chunk ${chunkIdx + 1}/${meta.chunkCount} ($startLabel - $endLabel)"
+                    statusHint = "Transcribing chunk ${chunkIdx + 1}/${meta.chunkCount}…"
+                }
+
+                val chunkAudio = AudioDecoder.decodeAudioChunk(context, uri, startMs, 30_000L)
+                if (chunkAudio == null || chunkAudio.wavBytes.isEmpty()) {
+                    continue
+                }
+
+                val chunkWav = chunkAudio.wavBytes
+                val dataUri = AudioDecoder.encodeWavToDataUri(chunkWav)
+                var request = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    prompt = dataUri,
+                    modality = Modality.STT,
+                    preferredModelId = selectedModel.id,
+                    executionMode = ExecutionMode.INTERACTIVE,
+                    textParams = TextGenerationParams(maxTokens = 1024),
+                )
+                if (dataUri.length > 64 * 1024) {
+                    request = org.bindx.core.TextPipeHelper.createPipedRequest(request)
+                }
+
+                val chunkText = StringBuilder()
+
+                try {
+                    bindxClient.streamEvents(request)
+                        .catch { e ->
+                            withContext(Dispatchers.Main) {
+                                errorMessage = "Error on chunk ${chunkIdx + 1}: ${e.message}"
+                            }
+                        }
+                        .collect { event ->
+                            when (event) {
+                                is InferenceEvent.Token -> {
+                                    chunkText.append(event.text)
+                                    withContext(Dispatchers.Main) {
+                                        partialToken = event.text
+                                    }
+                                }
+                                is InferenceEvent.Error -> {
+                                    withContext(Dispatchers.Main) {
+                                        errorMessage = "Chunk error: ${event.message}"
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        }
+                } catch (e: Exception) {
+                    android.util.Log.e("SttPlaygroundHarness", "Chunk $chunkIdx failed: ${e.message}")
+                }
+
+                val trimmed = chunkText.toString().trim()
+                if (trimmed.isNotBlank()) {
+                    val words = trimmed.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                    totalTokensAccum += words
+                    if (aggregated.isNotEmpty()) aggregated.append("\n\n")
+                    aggregated.append("$chunkHeader $trimmed")
+                    withContext(Dispatchers.Main) {
+                        transcriptText = aggregated.toString()
+                    }
+                }
+
+                val currentElapsed = (System.currentTimeMillis() - totalStart).coerceAtLeast(1L)
+                val currentRss = getProcessRssMb(context)
+                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                withContext(Dispatchers.Main) {
+                    onTelemetryUpdate(
+                        PlaygroundTelemetry(
+                            ttftMs = currentElapsed,
+                            durationMs = currentElapsed,
+                            totalTokens = totalTokensAccum,
+                            tokPerSec = (totalTokensAccum.toDouble() * 1000.0) / currentElapsed,
+                            peakRssMb = sessionPeakRss,
+                            isRunning = chunkIdx < meta.chunkCount - 1,
+                        ),
+                    )
+                }
+            }
+
+            withContext(Dispatchers.Main) {
+                isTranscribing = false
+                currentChunkProgress = null
+                statusHint = "Complete (${meta.chunkCount} chunks)"
+            }
+        }
+    }
+
+    // Helper: Platform SpeechRecognizer streaming
+    fun startStreamingPlatformStt() {
+        if (!hasMicPermission) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        val recognizer = platformRecognizer
+        if (recognizer == null) {
+            errorMessage = "Platform SpeechRecognizer is not available on this device."
+            return
+        }
+        stopAll()
+        resetAudio()
+        errorMessage = null
+        isRecording = true
+        isTranscribing = true
+        statusHint = "Listening (Platform)…"
+        transcriptText = ""
+        partialToken = ""
+        val t0 = System.currentTimeMillis()
+        var firstTokenTime = 0L
+        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                statusHint = "Listening…"
+            }
+
+            override fun onBeginningOfSpeech() {
+                if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
+                statusHint = "Recognizing…"
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {
+                liveRmsLevel = (rmsdB / 10f).coerceIn(0f, 1f)
+            }
+
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                statusHint = "Processing…"
+            }
+
+            override fun onError(error: Int) {
+                val msg = when (error) {
+                    SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
+                    SpeechRecognizer.ERROR_CLIENT -> "Client side error"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Insufficient permissions"
+                    SpeechRecognizer.ERROR_NETWORK -> "Network error"
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RecognitionService busy"
+                    SpeechRecognizer.ERROR_SERVER -> "Server error"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected"
+                    else -> "Platform recognizer error $error"
+                }
+                errorMessage = msg
+                statusHint = "Error"
+                isRecording = false
+                isTranscribing = false
+                liveRmsLevel = 0f
+                onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+            }
+
+            override fun onResults(results: Bundle?) {
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull() ?: ""
+                val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                val ttft = if (firstTokenTime > 0L) firstTokenTime - t0 else elapsed
+                val words = text.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                val tokPerSec = (words.toDouble() * 1000.0) / elapsed
+                val currentRss = getProcessRssMb(context)
+                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+
+                transcriptText = text
+                statusHint = "Complete"
+                isRecording = false
+                isTranscribing = false
+                liveRmsLevel = 0f
+                onTelemetryUpdate(
+                    PlaygroundTelemetry(
+                        ttftMs = ttft,
+                        durationMs = elapsed,
+                        totalTokens = words,
+                        tokPerSec = tokPerSec,
+                        peakRssMb = sessionPeakRss,
+                        isRunning = false,
+                    ),
+                )
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                val text = matches?.firstOrNull() ?: ""
+                if (text.isNotBlank()) {
+                    if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
+                    val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+                    val ttft = firstTokenTime - t0
+                    val words = text.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                    val tokPerSec = (words.toDouble() * 1000.0) / elapsed
+                    val currentRss = getProcessRssMb(context)
+                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+
+                    transcriptText = text
+                    partialToken = text
+                    onTelemetryUpdate(
+                        PlaygroundTelemetry(
+                            ttftMs = ttft,
+                            durationMs = elapsed,
+                            totalTokens = words,
+                            tokPerSec = tokPerSec,
+                            peakRssMb = sessionPeakRss,
+                            isRunning = true,
+                        ),
+                    )
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        recognizer.startListening(intent)
+    }
+
     // Helper: Start Snippet Recording
     fun startSnippetRecording() {
         if (!hasMicPermission) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        if (selectedModel.id == "platform-speech-recognizer") {
+            startStreamingPlatformStt()
             return
         }
 
@@ -329,6 +633,10 @@ fun SttPlaygroundHarness(
     // Helper: Stop Snippet Recording
     fun stopSnippetRecording() {
         if (!isRecording) return
+        if (selectedModel.id == "platform-speech-recognizer") {
+            platformRecognizer?.stopListening()
+            return
+        }
         val wav = micRecorder.stopRecording()
         isRecording = false
         currentAudioBytes = wav
@@ -352,31 +660,43 @@ fun SttPlaygroundHarness(
         if (uri != null) {
             stopAll()
             resetAudio()
-            statusHint = "Decoding audio file…"
+            statusHint = "Analyzing audio file…"
             coroutineScope.launch(Dispatchers.IO) {
                 try {
-                    val decoded = AudioDecoder.decodeAudioUri(context, uri)
+                    val meta = AudioDecoder.extractMetadata(context, uri)
+                    val decoded = AudioDecoder.decodeAudioUri(context, uri, maxDurationMs = 30_000L)
                     if (decoded != null && decoded.wavBytes.isNotEmpty()) {
                         val cached = File(context.cacheDir, "stt_picked_${System.currentTimeMillis()}.wav")
                         cached.writeBytes(decoded.wavBytes)
 
                         withContext(Dispatchers.Main) {
+                            selectedFileUri = uri
+                            selectedFileMetadata = meta
                             currentAudioBytes = decoded.wavBytes
                             currentDecodedAudio = decoded
                             cachedAudioFile = cached
-                            selectedFileName = uri.lastPathSegment ?: "audio_file"
+                            val name = uri.lastPathSegment ?: "audio_file"
+                            selectedFileName = if (meta != null && meta.chunkCount > 1) {
+                                "$name (${meta.chunkCount} chunks • ${String.format(java.util.Locale.US, "%.1f", meta.durationSeconds)}s)"
+                            } else {
+                                name
+                            }
                             autoPlayKey++
-                            statusHint = "Loaded audio (${String.format(java.util.Locale.US, "%.1f", decoded.durationSeconds)}s)"
+                            statusHint = if (meta != null && meta.chunkCount > 1) {
+                                "Loaded ${meta.chunkCount} chunks (${String.format(java.util.Locale.US, "%.1f", meta.durationSeconds)}s)"
+                            } else {
+                                "Loaded audio (${String.format(java.util.Locale.US, "%.1f", decoded.durationSeconds)}s)"
+                            }
                         }
                     } else {
                         withContext(Dispatchers.Main) {
-                            errorMessage = "Unable to decode audio format. Please provide a valid 16-bit PCM .wav or .m4a file."
+                            errorMessage = "Unable to decode audio format. Please provide a valid .wav, .mp3, or .m4a file."
                             statusHint = "Decode failed"
                         }
                     }
-                } catch (e: Exception) {
+                } catch (t: Throwable) {
                     withContext(Dispatchers.Main) {
-                        errorMessage = "Audio import error: ${e.message}"
+                        errorMessage = "Audio import error: ${t.message}"
                         statusHint = "Error"
                     }
                 }
@@ -415,13 +735,18 @@ fun SttPlaygroundHarness(
 
     // Helper: Toggle Live Streaming Microphone
     fun toggleLiveStreaming() {
-        if (streamingJob != null) {
+        if (streamingJob != null || (selectedModel.id == "platform-speech-recognizer" && isRecording)) {
             stopAll()
             return
         }
 
         if (!hasMicPermission) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        if (selectedModel.id == "platform-speech-recognizer") {
+            startStreamingPlatformStt()
             return
         }
 
@@ -454,7 +779,8 @@ fun SttPlaygroundHarness(
         )
 
         streamingJob = coroutineScope.launch(Dispatchers.IO) {
-            val fullTranscript = StringBuilder()
+            var committedTranscript = ""
+            var currentPartial = ""
             val request = InferenceRequest(
                 requestId = UUID.randomUUID().toString(),
                 prompt = "",
@@ -475,23 +801,41 @@ fun SttPlaygroundHarness(
                         when (event) {
                             is AudioStreamEvent.PartialToken -> {
                                 if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
-                                tokenCount++
-                                fullTranscript.append(event.text)
+                                currentPartial = event.text.trim()
+                                val combined = if (committedTranscript.isBlank()) currentPartial else "$committedTranscript $currentPartial"
+                                val words = combined.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                                tokenCount = words
                                 withContext(Dispatchers.Main) {
-                                    partialToken = event.text
-                                    transcriptText = fullTranscript.toString()
+                                    partialToken = currentPartial
+                                    transcriptText = combined
+                                    statusHint = "Transcribing…"
                                 }
                             }
                             is AudioStreamEvent.FinalTranscript -> {
+                                val finalSeg = event.text.trim()
+                                if (finalSeg.isNotBlank()) {
+                                    committedTranscript = if (committedTranscript.isBlank()) finalSeg else "$committedTranscript $finalSeg"
+                                }
+                                currentPartial = ""
                                 withContext(Dispatchers.Main) {
-                                    transcriptText = event.text
+                                    transcriptText = committedTranscript
+                                    partialToken = ""
                                     statusHint = "Complete"
                                     stopAll()
                                 }
                             }
                             is AudioStreamEvent.StatusUpdate -> {
+                                val readable = when (event.statusCode) {
+                                    InferenceStatus.LOADING_WEIGHTS -> "Loading weights…"
+                                    InferenceStatus.COMPILING_SHADERS -> "Compiling shaders…"
+                                    InferenceStatus.WARMING_UP -> "Warming up…"
+                                    InferenceStatus.GENERATING -> "Transcribing…"
+                                    InferenceStatus.WORKER_ALIVE -> "Transcribing…"
+                                    InferenceStatus.IDLE -> "Ready"
+                                    else -> if (event.detailMessage.startsWith("v=")) "Transcribing…" else event.detailMessage.ifBlank { "Streaming audio…" }
+                                }
                                 withContext(Dispatchers.Main) {
-                                    statusHint = event.detailMessage.ifBlank { "Streaming audio…" }
+                                    statusHint = readable
                                 }
                             }
                             is AudioStreamEvent.Error -> {
@@ -791,33 +1135,86 @@ fun SttPlaygroundHarness(
                                 Text("Choose File", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
 
-                            if (currentAudioBytes != null) {
+                            if (isTranscribing) {
+                                Button(
+                                    onClick = { stopAll() },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFEF4444),
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Stop", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else if (currentAudioBytes != null) {
+                                if (selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1 && selectedFileUri != null) {
+                                    Button(
+                                        onClick = {
+                                            selectedFileUri?.let { uri ->
+                                                selectedFileMetadata?.let { meta ->
+                                                    transcribeAllChunks(uri, meta)
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF8B5CF6),
+                                            contentColor = Color.White,
+                                        ),
+                                        shape = RoundedCornerShape(8.dp),
+                                    ) {
+                                        Icon(Icons.Default.AutoMode, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("All Chunks (${selectedFileMetadata!!.chunkCount})", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 Button(
                                     onClick = {
                                         currentAudioBytes?.let {
                                             transcribeAudioWav(it, currentDecodedAudio?.durationSeconds ?: 1.0)
                                         }
                                     },
-                                    enabled = !isTranscribing,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF3B82F6),
                                         contentColor = Color.White,
                                     ),
                                     shape = RoundedCornerShape(8.dp),
                                 ) {
-                                    if (isTranscribing) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Transcribing…", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    } else {
-                                        Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Transcribe File", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
+                                    Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        if (selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1) "1st Chunk (30s)" else "Transcribe File",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (currentChunkProgress != null) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF8B5CF6).copy(alpha = 0.15f),
+                                border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.4f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = Color(0xFFA78BFA),
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = currentChunkProgress!!,
+                                        color = Color(0xFFA78BFA),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }
