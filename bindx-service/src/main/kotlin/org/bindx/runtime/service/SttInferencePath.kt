@@ -80,7 +80,7 @@ internal class SttInferencePath(
                 closeQuietly(largeRead)
             }
         }
-        val promptLarge = TextPipeHelper.shouldUsePipe(request.prompt)
+        val promptLarge = TextPipeHelper.shouldUsePipe(request.prompt) || request.prompt.length > 64 * 1024
         if (promptLarge && request.prompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
             closeEnds()
             callback.onError(BindXError.ERROR_INTERNAL, "Prompt is too large for the worker pipe.")
