@@ -1,15 +1,6 @@
 package org.bindx.manager.ui.components.playground
 
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import java.util.Base64
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class DecodedWav(
     val pcmData: ByteArray,
@@ -189,108 +180,5 @@ object TtsAudioHelper {
         header[43] = ((pcmSize shr 24) and 0xFF).toByte()
 
         return header
-    }
-}
-
-class AudioTrackPlayer {
-    private var audioTrack: AudioTrack? = null
-    private var playbackJob: Job? = null
-    @Volatile private var isPlayingState = false
-
-    fun isPlaying(): Boolean = isPlayingState
-
-    fun play(
-        decoded: DecodedWav,
-        scope: CoroutineScope,
-        onStateChanged: (isPlaying: Boolean) -> Unit,
-        onFinished: () -> Unit = {},
-    ) {
-        stop()
-        isPlayingState = true
-        onStateChanged(true)
-
-        playbackJob = scope.launch(Dispatchers.IO) {
-            var track: AudioTrack? = null
-            try {
-                val channelConfig = if (decoded.channels == 1) {
-                    AudioFormat.CHANNEL_OUT_MONO
-                } else {
-                    AudioFormat.CHANNEL_OUT_STEREO
-                }
-                val encoding = if (decoded.bitsPerSample == 8) {
-                    AudioFormat.ENCODING_PCM_8BIT
-                } else {
-                    AudioFormat.ENCODING_PCM_16BIT
-                }
-                val minBufferSize = AudioTrack.getMinBufferSize(
-                    decoded.sampleRate,
-                    channelConfig,
-                    encoding,
-                )
-                val bufferSize = maxOf(minBufferSize, decoded.pcmData.size)
-
-                val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-                val format = AudioFormat.Builder()
-                    .setSampleRate(decoded.sampleRate)
-                    .setChannelMask(channelConfig)
-                    .setEncoding(encoding)
-                    .build()
-
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(attributes)
-                    .setAudioFormat(format)
-                    .setBufferSizeInBytes(bufferSize)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-
-                audioTrack = track
-
-                if (track.state == AudioTrack.STATE_INITIALIZED) {
-                    track.play()
-                    val pcm = decoded.pcmData
-                    var offset = 0
-                    val chunkSize = 4096
-                    while (offset < pcm.size && isPlayingState) {
-                        val toWrite = minOf(chunkSize, pcm.size - offset)
-                        val written = track.write(pcm, offset, toWrite)
-                        if (written <= 0) break
-                        offset += written
-                    }
-                    val drainDelayMs = (minBufferSize.toDouble() / (decoded.sampleRate * decoded.channels * 2) * 1000)
-                        .toLong().coerceIn(100L, 500L)
-                    delay(drainDelayMs)
-                }
-            } catch (_: Exception) {
-            } finally {
-                try {
-                    track?.stop()
-                    track?.release()
-                } catch (_: Exception) {}
-                if (audioTrack === track) {
-                    audioTrack = null
-                }
-                isPlayingState = false
-                withContext(Dispatchers.Main) {
-                    onStateChanged(false)
-                    onFinished()
-                }
-            }
-        }
-    }
-
-    fun stop() {
-        isPlayingState = false
-        playbackJob?.cancel()
-        playbackJob = null
-        try {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.stop()
-            audioTrack?.release()
-        } catch (_: Exception) {}
-        audioTrack = null
     }
 }

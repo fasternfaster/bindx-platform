@@ -4,12 +4,24 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import org.bindx.runtime.common.ui.chat.FollowStream
+import org.bindx.runtime.common.ui.chat.isTranscriptGesture
+import org.bindx.runtime.common.ui.chat.pinFollowGrowth
+import org.bindx.manager.ModelManagerApp
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Stop
@@ -19,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,6 +46,8 @@ import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
+import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
 @Composable
 fun TextPlaygroundHarness(
@@ -42,21 +55,73 @@ fun TextPlaygroundHarness(
     bindxClient: BindXClient?,
     onTelemetryUpdate: (PlaygroundTelemetry) -> Unit,
     modifier: Modifier = Modifier,
+    app: ModelManagerApp = LocalContext.current.applicationContext as ModelManagerApp,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
+    val followingBottom = remember { mutableStateOf(true) }
+    val followMaxPx = remember { intArrayOf(-1) }
 
-    val messages = remember { mutableStateListOf<PlaygroundChatMessage>() }
+    val messages = app.playgroundChatMessages
+    var sessionPeakRss by remember { mutableLongStateOf(0L) }
     var inputText by remember { mutableStateOf("") }
     var isGenerating by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    fun scrollToBottom() {
-        if (messages.isNotEmpty()) {
-            coroutineScope.launch {
-                listState.animateScrollToItem(messages.size - 1)
+    val messageCount = messages.size
+    var seenMessageCount by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(messageCount) {
+        followingBottom.value = FollowStream.onMessageCount(
+            followingBottom.value,
+            seenMessageCount,
+            messageCount,
+        )
+        seenMessageCount = messageCount
+    }
+
+    val streamFollow = remember(scrollState, followingBottom) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                // Dragging toward older turns releases follow before pin runs
+                if (isTranscriptGesture(source) &&
+                    FollowStream.gestureLeavesBottom(
+                        scrollState.value,
+                        scrollState.maxValue,
+                        available.y,
+                    )
+                ) {
+                    followingBottom.value = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (isTranscriptGesture(source)) {
+                    followingBottom.value = FollowStream.afterGesture(
+                        following = followingBottom.value,
+                        deltaY = consumed.y,
+                        offsetPx = scrollState.value,
+                        maxOffsetPx = scrollState.maxValue,
+                    )
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(followingBottom.value, messageCount) {
+        if (!followingBottom.value || messageCount == 0) return@LaunchedEffect
+        snapshotFlow { scrollState.maxValue }.collect { max ->
+            if (!FollowStream.shouldPin(followingBottom.value, grew = true)) return@collect
+            if (scrollState.value != max) {
+                scrollState.scrollTo(max)
             }
         }
     }
@@ -97,6 +162,10 @@ fun TextPlaygroundHarness(
         )
         messages.add(assistantMessage)
         val assistantIdx = messages.size - 1
+        followingBottom.value = true
+        coroutineScope.launch {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
 
         val fullPrompt = buildMultiTurnPrompt(messages.dropLast(1), prompt)
 
@@ -145,26 +214,31 @@ fun TextPlaygroundHarness(
                                 val liveTps = if (tokenCount > 0 && now > firstTokenTime) {
                                     (tokenCount * 1000.0) / (now - firstTokenTime).coerceAtLeast(1L)
                                 } else 0.0
-                                val liveRss = getProcessRssMb(context)
+                                val currentRss = getProcessRssMb(context)
+                                if (currentRss > sessionPeakRss) {
+                                    sessionPeakRss = currentRss
+                                }
 
                                 val liveTelemetry = PlaygroundTelemetry(
                                     ttftMs = liveTtft,
                                     tokPerSec = liveTps,
                                     totalTokens = tokenCount,
                                     durationMs = liveDuration,
-                                    peakRssMb = liveRss,
+                                    peakRssMb = sessionPeakRss,
                                     isRunning = true,
                                 )
                                 onTelemetryUpdate(liveTelemetry)
 
+                                val parsed = parseThoughtTags(accumulated.toString(), isStreaming = true)
                                 if (assistantIdx in messages.indices) {
                                     messages[assistantIdx] = messages[assistantIdx].copy(
-                                        text = accumulated.toString(),
+                                        text = parsed.answer,
+                                        thinkingText = parsed.thinking,
+                                        isStillThinking = parsed.isStillThinking,
                                         isStreaming = true,
                                         telemetry = liveTelemetry,
                                     )
                                 }
-                                scrollToBottom()
                             }
                             is InferenceEvent.Complete -> {
                                 val stats = event.stats
@@ -174,21 +248,27 @@ fun TextPlaygroundHarness(
                                 val finalTps = if (finalTokens > 0 && finalDuration > 0) {
                                     (finalTokens * 1000.0) / finalDuration
                                 } else 0.0
-                                val finalRss = getProcessRssMb(context)
+                                val currentRss = getProcessRssMb(context)
+                                if (currentRss > sessionPeakRss) {
+                                    sessionPeakRss = currentRss
+                                }
 
                                 val finalTelemetry = PlaygroundTelemetry(
                                     ttftMs = finalTtft,
                                     tokPerSec = finalTps,
                                     totalTokens = finalTokens,
                                     durationMs = finalDuration,
-                                    peakRssMb = finalRss,
+                                    peakRssMb = sessionPeakRss,
                                     isRunning = false,
                                 )
                                 onTelemetryUpdate(finalTelemetry)
 
+                                val parsed = parseThoughtTags(accumulated.toString(), isStreaming = false)
                                 if (assistantIdx in messages.indices) {
                                     messages[assistantIdx] = messages[assistantIdx].copy(
-                                        text = accumulated.toString(),
+                                        text = parsed.answer,
+                                        thinkingText = parsed.thinking,
+                                        isStillThinking = false,
                                         isStreaming = false,
                                         telemetry = finalTelemetry,
                                     )
@@ -214,38 +294,36 @@ fun TextPlaygroundHarness(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF161616), RoundedCornerShape(12.dp))
-            .padding(12.dp),
+        modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Conversation History Header with Reset Action
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Isolated Multi-Turn Context (${messages.size / 2} turns)",
-                color = Color(0xFFAAAAAA),
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-            )
-            if (messages.isNotEmpty()) {
+        // Clear history header strip
+        if (messages.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${messages.size / 2} turns in session",
+                    color = Color(0xFF78909C),
+                    fontSize = 11.sp,
+                )
                 IconButton(
                     onClick = {
                         stopGeneration()
                         messages.clear()
                         onTelemetryUpdate(PlaygroundTelemetry())
                     },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(26.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteSweep,
                         contentDescription = "Clear History",
                         tint = Color(0xFFFF5252),
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -269,12 +347,12 @@ fun TextPlaygroundHarness(
             }
         }
 
-        // Messages List
+        // Messages List (reusing exact common bubble components from bindx-common)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
         ) {
             if (messages.isEmpty()) {
                 Column(
@@ -282,6 +360,13 @@ fun TextPlaygroundHarness(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Chat,
+                        contentDescription = null,
+                        tint = Color(0xFF444444),
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Ready to test ${selectedModel.displayName}",
                         color = Color(0xFF888888),
@@ -289,141 +374,168 @@ fun TextPlaygroundHarness(
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "Multi-turn context is preserved locally across questions without pipeline chaining.",
+                        text = "Type a prompt below to evaluate real-time on-device generation.",
                         color = Color(0xFF555555),
                         fontSize = 11.sp,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
                     )
                 }
             } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(streamFollow)
+                        .pinFollowGrowth(scrollState, followingBottom, followMaxPx)
+                        .verticalScroll(scrollState),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(messages, key = { it.id }) { msg ->
-                        ChatBubble(message = msg)
+                    for (msg in messages) {
+                        key(msg.id) {
+                            if (msg.role == ChatRole.USER) {
+                                UserMessageBubble(text = msg.text)
+                            } else {
+                                AssistantMessageBubble(
+                                    text = msg.text,
+                                    modelName = selectedModel.displayName,
+                                    thinkingText = msg.thinkingText,
+                                    isGenerating = msg.isStreaming,
+                                    isStillThinking = msg.isStillThinking,
+                                    ttftMs = msg.telemetry?.ttftMs ?: 0L,
+                                    tokensPerSec = msg.telemetry?.tokPerSec ?: 0.0,
+                                    totalTokens = msg.telemetry?.totalTokens ?: 0,
+                                    durationMs = msg.telemetry?.durationMs ?: 0L,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Composer Input Dock
-        Row(
+        // Footer Input Dock comfortably positioned above OSK
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = Color(0xFF1E1E1E),
+            border = BorderStroke(1.dp, Color(0xFF333333)),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 4.dp, vertical = 2.dp),
         ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = {
-                    Text(
-                        text = "Ask ${selectedModel.displayName}...",
-                        color = Color(0xFF666666),
-                        fontSize = 13.sp,
-                    )
-                },
-                maxLines = 4,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color(0xFF00E676),
-                    unfocusedBorderColor = Color(0xFF333333),
-                    focusedContainerColor = Color(0xFF1F1F1F),
-                    unfocusedContainerColor = Color(0xFF1F1F1F),
-                ),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.weight(1f),
-            )
+            Row(
+                modifier = Modifier
+                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    placeholder = {
+                        Text(
+                            text = if (isGenerating) "Generating response..." else "Ask ${selectedModel.displayName}...",
+                            fontSize = 14.sp,
+                            color = Color(0xFF757575),
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .widthIn(min = 0.dp)
+                        .padding(horizontal = 4.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Send,
+                        keyboardType = KeyboardType.Text,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSend = { sendMessage() },
+                    ),
+                )
 
-            if (isGenerating) {
-                IconButton(
-                    onClick = { stopGeneration() },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(Color(0xFFFF5252), CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = "Stop Generation",
-                        tint = Color.White,
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = { sendMessage() },
-                    enabled = inputText.isNotBlank(),
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            if (inputText.isNotBlank()) Color(0xFF00E676) else Color(0xFF2A2A2A),
-                            CircleShape,
-                        ),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = if (inputText.isNotBlank()) Color.Black else Color(0xFF666666),
-                    )
+                if (isGenerating) {
+                    IconButton(
+                        onClick = { stopGeneration() },
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(38.dp)
+                            .background(Color(0xFF422121), CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = "Stop",
+                            tint = Color(0xFFFF5252),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                } else {
+                    val canSend = inputText.isNotBlank()
+                    IconButton(
+                        onClick = { sendMessage() },
+                        enabled = canSend,
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(38.dp)
+                            .background(
+                                if (canSend) Color(0xFF00E676) else Color(0xFF2A2A2A),
+                                CircleShape,
+                            ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Send,
+                            contentDescription = "Send",
+                            tint = if (canSend) Color.Black else Color(0xFF616161),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-@Composable
-private fun ChatBubble(message: PlaygroundChatMessage) {
-    val isUser = message.role == ChatRole.USER
 
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
-    ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 14.dp,
-                topEnd = 14.dp,
-                bottomStart = if (isUser) 14.dp else 2.dp,
-                bottomEnd = if (isUser) 2.dp else 14.dp,
-            ),
-            color = if (isUser) Color(0xFF1E3A2B) else Color(0xFF242424),
-            border = BorderStroke(
-                1.dp,
-                if (isUser) Color(0xFF00E676).copy(alpha = 0.4f) else Color(0xFF333333),
-            ),
-            modifier = Modifier.widthIn(max = 300.dp),
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = if (message.isStreaming && message.text.isEmpty()) "Thinking..." else message.text,
-                    color = if (message.isStreaming && message.text.isEmpty()) Color(0xFF888888) else Color.White,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
+data class ParsedThought(
+    val thinking: String?,
+    val answer: String,
+    val isStillThinking: Boolean,
+)
 
-                // Turn performance metrics badge (once generated or streaming)
-                if (message.telemetry != null && (message.telemetry.tokPerSec > 0 || message.telemetry.ttftMs > 0)) {
-                    val t = message.telemetry
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = buildString {
-                            if (t.ttftMs > 0) append("${t.ttftMs}ms TTFT • ")
-                            if (t.tokPerSec > 0) append(String.format("%.1f t/s • ", t.tokPerSec))
-                            append("${t.totalTokens} tok • ")
-                            append(String.format("%.1fs", t.durationMs / 1000.0))
-                        },
-                        fontSize = 10.sp,
-                        color = Color(0xFF00E676),
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-        }
+fun parseThoughtTags(raw: String, isStreaming: Boolean): ParsedThought {
+    val openTag = "<think>"
+    val closeTag = "</think>"
+    val openIdx = raw.indexOf(openTag, ignoreCase = true)
+    if (openIdx < 0) {
+        return ParsedThought(thinking = null, answer = raw, isStillThinking = false)
+    }
+    val afterOpen = openIdx + openTag.length
+    val closeIdx = raw.indexOf(closeTag, afterOpen, ignoreCase = true)
+    if (closeIdx < 0) {
+        val thought = raw.substring(afterOpen).trim()
+        val pre = raw.substring(0, openIdx).trim()
+        return ParsedThought(
+            thinking = thought,
+            answer = pre,
+            isStillThinking = isStreaming,
+        )
+    } else {
+        val thought = raw.substring(afterOpen, closeIdx).trim()
+        val pre = raw.substring(0, openIdx).trim()
+        val post = raw.substring(closeIdx + closeTag.length).trim()
+        val answer = if (pre.isBlank()) post else "$pre\n\n$post"
+        return ParsedThought(
+            thinking = thought,
+            answer = answer,
+            isStillThinking = false,
+        )
     }
 }
 
@@ -445,6 +557,15 @@ fun buildMultiTurnPrompt(messages: List<PlaygroundChatMessage>, currentPrompt: S
 
 fun getProcessRssMb(context: Context): Long {
     return try {
+        val statusFile = java.io.File("/proc/self/status")
+        if (statusFile.exists()) {
+            val status = statusFile.readText()
+            val hwmLine = status.lines().firstOrNull { it.startsWith("VmHWM:") }
+            if (hwmLine != null) {
+                val kb = hwmLine.substringAfter(":").trim().substringBefore(" ").toLongOrNull() ?: 0L
+                if (kb > 0L) return (kb / 1024L).coerceAtLeast(1L)
+            }
+        }
         val memoryInfo = android.os.Debug.MemoryInfo()
         android.os.Debug.getMemoryInfo(memoryInfo)
         (memoryInfo.totalPss / 1024L).coerceAtLeast(1L)

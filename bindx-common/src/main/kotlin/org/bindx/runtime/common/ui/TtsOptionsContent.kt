@@ -62,11 +62,13 @@ data class TtsRuleOptions(
     val codeBlocks: Boolean = false,
     val acronyms: Boolean = false,
     val mathSymbols: Boolean = false,
-    val numbersDates: Boolean = true,
+    val currencies: Boolean = true,
+    val units: Boolean = true,
+    val numbersDates: Boolean = false,
     val emojiVerbalization: Boolean = true,
     val urlsPaths: Boolean = false,
     val homographs: Boolean = true,
-    val leetspeak: Boolean = true,
+    val leetspeak: Boolean = false,
 ) {
     companion object {
         fun fromPreset(preset: String, voicePrompt: String = "Default (US)"): TtsRuleOptions = when (preset) {
@@ -76,6 +78,8 @@ data class TtsRuleOptions(
                 codeBlocks = false,
                 acronyms = false,
                 mathSymbols = false,
+                currencies = false,
+                units = false,
                 numbersDates = false,
                 emojiVerbalization = false,
                 urlsPaths = false,
@@ -88,7 +92,9 @@ data class TtsRuleOptions(
                 codeBlocks = true,
                 acronyms = true,
                 mathSymbols = true,
-                numbersDates = true,
+                currencies = true,
+                units = true,
+                numbersDates = false,
                 emojiVerbalization = false,
                 urlsPaths = true,
                 homographs = true,
@@ -100,7 +106,9 @@ data class TtsRuleOptions(
                 codeBlocks = false,
                 acronyms = true,
                 mathSymbols = true,
-                numbersDates = true,
+                currencies = true,
+                units = true,
+                numbersDates = false,
                 emojiVerbalization = true,
                 urlsPaths = true,
                 homographs = true,
@@ -112,11 +120,13 @@ data class TtsRuleOptions(
                 codeBlocks = false,
                 acronyms = false,
                 mathSymbols = false,
-                numbersDates = true,
+                currencies = true,
+                units = true,
+                numbersDates = false,
                 emojiVerbalization = true,
                 urlsPaths = false,
                 homographs = true,
-                leetspeak = true,
+                leetspeak = false,
             )
         }
 
@@ -124,31 +134,36 @@ data class TtsRuleOptions(
             codeBlocks: Boolean,
             acronyms: Boolean,
             mathSymbols: Boolean,
-            numbersDates: Boolean,
+            currencies: Boolean = true,
+            units: Boolean = true,
+            numbersDates: Boolean = false,
             emojiVerbalization: Boolean,
             urlsPaths: Boolean,
             homographs: Boolean,
-            leetspeak: Boolean = true,
+            leetspeak: Boolean = false,
         ): String {
-            val allFalse = !codeBlocks && !acronyms && !mathSymbols && !numbersDates && !emojiVerbalization && !urlsPaths && !homographs && !leetspeak
+            val allFalse = !codeBlocks && !acronyms && !mathSymbols && !currencies && !units && !numbersDates && !emojiVerbalization && !urlsPaths && !homographs && !leetspeak
             if (allFalse) return "None"
 
             val casual = fromPreset("Casual")
             if (codeBlocks == casual.codeBlocks && acronyms == casual.acronyms && mathSymbols == casual.mathSymbols &&
-                numbersDates == casual.numbersDates && emojiVerbalization == casual.emojiVerbalization &&
-                urlsPaths == casual.urlsPaths && homographs == casual.homographs && leetspeak == casual.leetspeak
+                currencies == casual.currencies && units == casual.units && numbersDates == casual.numbersDates &&
+                emojiVerbalization == casual.emojiVerbalization && urlsPaths == casual.urlsPaths &&
+                homographs == casual.homographs && leetspeak == casual.leetspeak
             ) return "Casual"
 
             val dev = fromPreset("Developer")
             if (codeBlocks == dev.codeBlocks && acronyms == dev.acronyms && mathSymbols == dev.mathSymbols &&
-                numbersDates == dev.numbersDates && emojiVerbalization == dev.emojiVerbalization &&
-                urlsPaths == dev.urlsPaths && homographs == dev.homographs && leetspeak == dev.leetspeak
+                currencies == dev.currencies && units == dev.units && numbersDates == dev.numbersDates &&
+                emojiVerbalization == dev.emojiVerbalization && urlsPaths == dev.urlsPaths &&
+                homographs == dev.homographs && leetspeak == dev.leetspeak
             ) return "Developer"
 
             val acc = fromPreset("Accessibility")
             if (codeBlocks == acc.codeBlocks && acronyms == acc.acronyms && mathSymbols == acc.mathSymbols &&
-                numbersDates == acc.numbersDates && emojiVerbalization == acc.emojiVerbalization &&
-                urlsPaths == acc.urlsPaths && homographs == acc.homographs && leetspeak == acc.leetspeak
+                currencies == acc.currencies && units == acc.units && numbersDates == acc.numbersDates &&
+                emojiVerbalization == acc.emojiVerbalization && urlsPaths == acc.urlsPaths &&
+                homographs == acc.homographs && leetspeak == acc.leetspeak
             ) return "Accessibility"
 
             return "Custom"
@@ -182,7 +197,9 @@ object TtsOptionsPrefs {
             codeBlocks = sp.getBoolean("dial_code_$modelId", false),
             acronyms = sp.getBoolean("dial_acronym_$modelId", false),
             mathSymbols = sp.getBoolean("dial_math_$modelId", false),
-            numbersDates = sp.getBoolean("dial_numbers_$modelId", true),
+            currencies = sp.getBoolean("dial_currencies_$modelId", true),
+            units = sp.getBoolean("dial_units_$modelId", true),
+            numbersDates = sp.getBoolean("dial_numbers_$modelId", false),
             emojiVerbalization = sp.getBoolean("dial_emoji_$modelId", true),
             urlsPaths = sp.getBoolean("dial_urls_$modelId", false),
             homographs = sp.getBoolean("dial_homographs_$modelId", true),
@@ -198,6 +215,8 @@ object TtsOptionsPrefs {
             .putBoolean("dial_code_$modelId", options.codeBlocks)
             .putBoolean("dial_acronym_$modelId", options.acronyms)
             .putBoolean("dial_math_$modelId", options.mathSymbols)
+            .putBoolean("dial_currencies_$modelId", options.currencies)
+            .putBoolean("dial_units_$modelId", options.units)
             .putBoolean("dial_numbers_$modelId", options.numbersDates)
             .putBoolean("dial_emoji_$modelId", options.emojiVerbalization)
             .putBoolean("dial_urls_$modelId", options.urlsPaths)
@@ -420,6 +439,8 @@ fun TtsOptionsContent(
                             codeBlocks = checked,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
@@ -438,6 +459,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = checked,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
@@ -456,6 +479,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = checked,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
@@ -466,14 +491,56 @@ fun TtsOptionsContent(
                     },
                 )
                 RuleDialToggle(
-                    title = "Numbers & currencies",
-                    subtitle = "Expand decimals, trillions, and monetary units",
+                    title = "Currencies & monetary units",
+                    subtitle = "Expand $, €, £, ¥/Y, ₽, ₹, ₩, ₿, ¢ and world currencies into words",
+                    checked = options.currencies,
+                    onCheckedChange = { checked ->
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            currencies = checked,
+                            units = options.units,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                            leetspeak = options.leetspeak,
+                        )
+                        onOptionsChanged(options.copy(currencies = checked, preset = autoPreset))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Units & measurements",
+                    subtitle = "Expand SI, electrical, acoustic, temperature, and American ft/in units",
+                    checked = options.units,
+                    onCheckedChange = { checked ->
+                        val autoPreset = TtsRuleOptions.determinePreset(
+                            codeBlocks = options.codeBlocks,
+                            acronyms = options.acronyms,
+                            mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = checked,
+                            numbersDates = options.numbersDates,
+                            emojiVerbalization = options.emojiVerbalization,
+                            urlsPaths = options.urlsPaths,
+                            homographs = options.homographs,
+                            leetspeak = options.leetspeak,
+                        )
+                        onOptionsChanged(options.copy(units = checked, preset = autoPreset))
+                    },
+                )
+                RuleDialToggle(
+                    title = "Numbers & raw digits",
+                    subtitle = "Convert raw integers, decimals, and IP addresses to spoken words",
                     checked = options.numbersDates,
                     onCheckedChange = { checked ->
                         val autoPreset = TtsRuleOptions.determinePreset(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = checked,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
@@ -492,6 +559,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = checked,
                             urlsPaths = options.urlsPaths,
@@ -510,6 +579,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = checked,
@@ -528,6 +599,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,
@@ -546,6 +619,8 @@ fun TtsOptionsContent(
                             codeBlocks = options.codeBlocks,
                             acronyms = options.acronyms,
                             mathSymbols = options.mathSymbols,
+                            currencies = options.currencies,
+                            units = options.units,
                             numbersDates = options.numbersDates,
                             emojiVerbalization = options.emojiVerbalization,
                             urlsPaths = options.urlsPaths,

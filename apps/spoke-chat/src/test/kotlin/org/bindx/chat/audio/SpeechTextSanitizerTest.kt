@@ -1,5 +1,6 @@
 package org.bindx.chat.audio
 
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -65,7 +66,7 @@ class SpeechTextSanitizerTest {
     fun unwrapsLatexTextAndFormulas() {
         val raw = "The constant is \$c\$ and formula is \$\\text{energy} = mc^2\$."
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
-        assertEquals("The constant is c and formula is energy = mc squared.", clean)
+        assertEquals("The constant is c and formula is energy equals mc squared.", clean)
         assertFalse(clean.contains("\$"))
         assertFalse(clean.contains("\\text"))
     }
@@ -74,7 +75,7 @@ class SpeechTextSanitizerTest {
     fun unwrapsFractionsAndSquareRoots() {
         val raw = "Velocity is \$\\frac{d}{t}\$ and hypotenuse is \$\\sqrt{a^2 + b^2}\$."
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
-        assertEquals("Velocity is d over t and hypotenuse is square root of a squared + b squared.", clean)
+        assertEquals("Velocity is d over t and hypotenuse is square root of a squared plus b squared.", clean)
         assertFalse(clean.contains("\\frac"))
         assertFalse(clean.contains("\\sqrt"))
     }
@@ -137,7 +138,7 @@ class SpeechTextSanitizerTest {
     fun expandsKnownTechAcronymsAndUnits() {
         val raw = "LLM with 15dB isolation and 200ms latency on NPU using AI."
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
-        assertEquals("LLM with 15 decibels isolation and 200 milliseconds latency on NPU using AI.", clean)
+        assertEquals("LLM with 15 decibels isolation and 200 milli-seconds latency on NPU using AI.", clean)
     }
 
     @Test
@@ -498,5 +499,154 @@ class SpeechTextSanitizerTest {
         assertEquals("Wait. Really? Yes.", withEllipses)
         assertFalse(withEllipses.contains(".."))
     }
-}
 
+
+    @Test
+    fun testCurrencyExpansionWhenRuleApplied() {
+        val casual = TtsRuleOptions.fromPreset("Casual")
+        assertEquals("five dollars", SpeechTextSanitizer.sanitizeForSpeech("$5.00", casual))
+        assertEquals("five dollars", SpeechTextSanitizer.sanitizeForSpeech("$5", casual))
+        assertEquals("five yen and five sen", SpeechTextSanitizer.sanitizeForSpeech("Y5.05", casual))
+        assertEquals("five yen and five sen", SpeechTextSanitizer.sanitizeForSpeech("¥5.05", casual))
+        assertEquals("five hundred yen", SpeechTextSanitizer.sanitizeForSpeech("¥500", casual))
+        assertEquals("one hundred fifty rubles and fifty kopecks", SpeechTextSanitizer.sanitizeForSpeech("₽150.50", casual))
+        assertEquals("five hundred rupees and twenty-five paise", SpeechTextSanitizer.sanitizeForSpeech("₹500.25", casual))
+        assertEquals("one thousand won", SpeechTextSanitizer.sanitizeForSpeech("₩1000", casual))
+        assertEquals("one point five zero bitcoins", SpeechTextSanitizer.sanitizeForSpeech("₿1.50", casual))
+        assertEquals("twenty euros and fifty cents", SpeechTextSanitizer.sanitizeForSpeech("€20.50", casual))
+        assertEquals("one pound and one penny", SpeechTextSanitizer.sanitizeForSpeech("£1.01", casual))
+        assertEquals("negative ten dollars", SpeechTextSanitizer.sanitizeForSpeech("-$10.00", casual))
+        assertEquals("fifty cents", SpeechTextSanitizer.sanitizeForSpeech("¢50", casual))
+        assertEquals(
+            "one thousand five hundred dollars and fifty cents",
+            SpeechTextSanitizer.sanitizeForSpeech("$1,500.50", casual)
+        )
+        assertEquals(
+            "The price is five dollars and ten dollars.",
+            SpeechTextSanitizer.sanitizeForSpeech("The price is $5.00 and $10.00.", casual)
+        )
+    }
+
+    @Test
+    fun testDeterministicMathVsCurrencyDisambiguation() {
+        val casual = TtsRuleOptions.fromPreset("Casual")
+        // Math block starting with a digit: $5 - 2 = 3$ must NOT be eaten as $5 dollar currency!
+        val mathResult = SpeechTextSanitizer.sanitizeForSpeech("Equation $5 - 2 = 3$ is simple.", casual)
+        assertFalse(mathResult.contains("five dollars"))
+        assertTrue(mathResult.contains("5 minus 2 equals 3"))
+
+        // Both in same sentence
+        val mixedResult = SpeechTextSanitizer.sanitizeForSpeech("Solve $5 - 2 = 3$, it costs $5.00.", casual)
+        assertFalse(mixedResult.contains("Solve five dollars"))
+        assertTrue(mixedResult.contains("it costs five dollars"))
+    }
+
+    @Test
+    fun testComprehensiveUnitsAndMeasurements() {
+        val casual = TtsRuleOptions.fromPreset("Casual")
+        // Feet and inches
+        assertEquals("He is 6 feet 2 inches tall.", SpeechTextSanitizer.sanitizeForSpeech("He is 6'2\" tall.", casual))
+        assertEquals("The room is 12 feet wide.", SpeechTextSanitizer.sanitizeForSpeech("The room is 12' wide.", casual))
+        assertEquals("A 10 inches tablet.", SpeechTextSanitizer.sanitizeForSpeech("A 10\" tablet.", casual))
+
+        // Temperature & angles
+        assertEquals(
+            "Temperature is 25 degrees Celsius or 77 degrees Fahrenheit.",
+            SpeechTextSanitizer.sanitizeForSpeech("Temperature is 25°C or 77°F.", casual)
+        )
+        assertEquals("Angle is 90 degrees.", SpeechTextSanitizer.sanitizeForSpeech("Angle is 90°.", casual))
+
+        // Electrical & SI
+        assertEquals(
+            "Supply 12 volts at 5 amps with 100 ohms resistor.",
+            SpeechTextSanitizer.sanitizeForSpeech("Supply 12V at 5A with 100Ω resistor.", casual)
+        )
+        assertEquals(
+            "Capacitance is 10 micro-farads and inductance is 100 milli-henries.",
+            SpeechTextSanitizer.sanitizeForSpeech("Capacitance is 10μF and inductance is 100mH.", casual)
+        )
+        assertEquals(
+            "Engine power is 150 kilo-watts. 200 horsepower.",
+            SpeechTextSanitizer.sanitizeForSpeech("Engine power is 150kW (200hp).", casual)
+        )
+        assertEquals(
+            "Clock speed is 2.4 giga-hertz with 85 decibels SNR.",
+            SpeechTextSanitizer.sanitizeForSpeech("Clock speed is 2.4GHz with 85dB SNR.", casual)
+        )
+        assertEquals(
+            "Pressure is 101.3 kilo-pascals or 32 psi.",
+            SpeechTextSanitizer.sanitizeForSpeech("Pressure is 101.3kPa or 32psi.", casual)
+        )
+        assertEquals(
+            "Car moves at 100 kilo-meters per hour.",
+            SpeechTextSanitizer.sanitizeForSpeech("Car moves at 100km/h.", casual)
+        )
+        assertEquals(
+            "Memory: 16 gigabytes RAM, speed: 50 tokens per second.",
+            SpeechTextSanitizer.sanitizeForSpeech("Memory: 16GB RAM, speed: 50t/s.", casual)
+        )
+        assertEquals(
+            "Volume: 2 liters water.",
+            SpeechTextSanitizer.sanitizeForSpeech("Volume: 2L water.", casual)
+        )
+        // Centi- and Deci- metric units
+        assertEquals("Distance: 5 deci-meters and 25 centi-meters.", SpeechTextSanitizer.sanitizeForSpeech("Distance: 5dm and 25cm.", casual))
+        assertEquals("Volume: 2 deci-liters milk and 75 centi-liters wine.", SpeechTextSanitizer.sanitizeForSpeech("Volume: 2dL milk and 75cl wine.", casual))
+        assertEquals("Mass: 10 deci-grams and 50 centi-grams.", SpeechTextSanitizer.sanitizeForSpeech("Mass: 10dg and 50cg.", casual))
+        assertEquals("Glucose level: 95 milli-grams per deci-liter.", SpeechTextSanitizer.sanitizeForSpeech("Glucose level: 95 mg/dL.", casual))
+        assertEquals("Radiation dose: 200 centi-grays.", SpeechTextSanitizer.sanitizeForSpeech("Radiation dose: 200 cGy.", casual))
+        // Bitcoin fractional and crypto decimal expansion
+        assertEquals("Digital assets traded at zero point zero zero five bitcoins.", SpeechTextSanitizer.sanitizeForSpeech("Digital assets traded at ₿0.005.", casual))
+        assertEquals("Price: one point five bitcoins.", SpeechTextSanitizer.sanitizeForSpeech("Price: ₿1.5.", casual))
+
+        // Chemical formulas and subscripts
+        assertEquals("Water is H2O, carbon dioxide is CO2, and sulfuric acid is H2SO4.", SpeechTextSanitizer.sanitizeForSpeech("Water is H₂O, carbon dioxide is CO₂, and sulfuric acid is H₂SO₄.", casual))
+
+        // Mathematical formulas with operators and superscripts
+        assertEquals("The formula is x squared plus y squared equals z squared.", SpeechTextSanitizer.sanitizeForSpeech("The formula is x² + y² = z².", casual))
+        // Raw prose SI prefix hyphenation
+        assertEquals("Components include milli-henries and micro-farads.", SpeechTextSanitizer.sanitizeForSpeech("Components include millihenries and microfarads.", casual))
+    }
+
+    @Test
+    fun testAmbiguousUnitsNotExpanded() {
+        val casual = TtsRuleOptions.fromPreset("Casual")
+        assertEquals("Rendering at 60 fps smoothly.", SpeechTextSanitizer.sanitizeForSpeech("Rendering at 60 fps smoothly.", casual))
+        assertEquals("Use a 12 pt font size.", SpeechTextSanitizer.sanitizeForSpeech("Use a 12 pt font size.", casual))
+        assertEquals("Only 1 in 5 participants finished.", SpeechTextSanitizer.sanitizeForSpeech("Only 1 in 5 participants finished.", casual))
+        assertEquals("Fired a 50 cal round.", SpeechTextSanitizer.sanitizeForSpeech("Fired a 50 cal round.", casual))
+    }
+
+    @Test
+    fun testCurrencyBypassedWhenPresetNone() {
+        val none = TtsRuleOptions.fromPreset("None")
+        val result = SpeechTextSanitizer.sanitizeForSpeech("$5.00", none)
+        assertFalse(result.contains("five dollars"))
+        assertTrue(result.contains("$5.00"))
+    }
+
+    @Test
+    fun testCurrencyBypassedWhenCurrenciesDisabled() {
+        val custom = TtsRuleOptions(preset = "Custom", currencies = false)
+        val result = SpeechTextSanitizer.sanitizeForSpeech("$5.00", custom)
+        assertFalse(result.contains("five dollars"))
+    }
+
+    @Test
+    fun testUnitsBypassedWhenUnitsDisabled() {
+        val custom = TtsRuleOptions(preset = "Custom", units = false)
+        val result = SpeechTextSanitizer.sanitizeForSpeech("Supply 12V at 5A", custom)
+        assertFalse(result.contains("volts"))
+        assertFalse(result.contains("amps"))
+    }
+
+    @Test
+    fun testNumberExpansionOffByDefault() {
+        val casual = TtsRuleOptions.fromPreset("Casual")
+        // numbersDates is false by default so raw integers are not converted to words
+        assertFalse(casual.numbersDates)
+        val result = SpeechTextSanitizer.sanitizeForSpeech("The answer is 42.", casual)
+        assertTrue(result.contains("42"))
+        assertFalse(result.contains("forty-two"))
+    }
+}

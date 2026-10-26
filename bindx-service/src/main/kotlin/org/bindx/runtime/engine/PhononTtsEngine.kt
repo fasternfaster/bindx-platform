@@ -200,8 +200,7 @@ class PhononTtsEngine(
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         val tokenizer = getOrLoadTokenizer(config)
-        val leetDecoded = EnglishG2P.decodeLeetspeakInText(text, context)
-        val trimmed = leetDecoded.trim()
+        val trimmed = text.trim()
         val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
             "$trimmed."
         } else {

@@ -278,36 +278,12 @@ fun ManagerDashboard(
 
     Scaffold(
         topBar = {
-            DashboardTopBar(
+            DashboardHeaderTabs(
                 currentTab = currentTab,
-                onHelp = { showLegend = !showLegend },
-                onSettingsToggle = {
-                    currentTab = if (currentTab == ManagerTab.SETTINGS) ManagerTab.CATALOG else ManagerTab.SETTINGS
-                },
+                onTabSelected = { currentTab = it },
             )
         },
-        bottomBar = {
-            NavigationBar(
-                containerColor = Color(0xFF1E1E1E),
-                contentColor = Color.White,
-            ) {
-                ManagerTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = currentTab == tab,
-                        onClick = { currentTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.title) },
-                        label = { Text(tab.title) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color(0xFF00E676),
-                            selectedTextColor = Color(0xFF00E676),
-                            unselectedIconColor = Color(0xFF888888),
-                            unselectedTextColor = Color(0xFF888888),
-                            indicatorColor = Color(0xFF2E3B33),
-                        ),
-                    )
-                }
-            }
-        },
+        contentWindowInsets = WindowInsets.navigationBars,
     ) { innerPadding ->
         when (currentTab) {
             ManagerTab.CATALOG -> {
@@ -390,7 +366,12 @@ fun ManagerDashboard(
                 }
             }
             ManagerTab.TEST_WORKSPACE -> {
-                Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = innerPadding.calculateTopPadding())
+                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                ) {
                     TestWorkspaceSection(
                         models = playgroundModels,
                         selectedModel = selectedPlaygroundModel,
@@ -403,6 +384,7 @@ fun ManagerDashboard(
                                     selectedModel = selectedPlaygroundModel!!,
                                     bindxClient = bindxClient,
                                     onTelemetryUpdate = { playgroundTelemetry = it },
+                                    app = app,
                                 )
                             }
                         },

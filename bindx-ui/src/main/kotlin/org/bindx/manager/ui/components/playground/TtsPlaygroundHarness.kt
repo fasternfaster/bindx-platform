@@ -1,33 +1,41 @@
 package org.bindx.manager.ui.components.playground
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.util.Locale
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import org.bindx.runtime.common.audio.SpeechTextSanitizer
+import org.bindx.runtime.common.ui.TtsOptionsContent
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
@@ -37,7 +45,7 @@ import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TtsPlaygroundHarness(
     selectedModel: PlaygroundModel,
@@ -49,49 +57,74 @@ fun TtsPlaygroundHarness(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    val defaultSamplePhrase = "The quick brown fox jumps over the lazy dog."
-    var promptText by remember { mutableStateOf(defaultSamplePhrase) }
+    val samplePhrases = remember {
+        mutableStateListOf(
+            "This sample showcases world currency normalization. The item costs $24.99 in the United States, €15.50 across Europe, and £8.75 in London. In Tokyo, street food was Y5.05 for a small treat and ¥1,250 for a full dinner. Digital assets traded at ₿0.005, alongside ₹1,200 in Mumbai and ₽500 in Moscow.",
+            "This sample demonstrates comprehensive measurement units. The athlete is 6'2\" tall and carries a 10\" tablet. Outside, the weather is 25°C, which equals 77°F, while the wind blows at 90°. For nutrition, prepare 2dL of milk, 75cl of water, and 10kg of grain. Laboratory diagnostics recorded a healthy blood glucose of 95 mg/dL.",
+            "This sample showcases technical electrical, acoustic, and computing units. The power supply delivers 12V at 5A across a 100Ω precision resistor. In the filter circuit, capacitance is 10μF with 100mH inductance. Engine output measures 150kW (200hp), operating quietly with 85dB noise isolation. The local neural accelerator runs at 50t/s with 200ms initial token latency.",
+            "This sample demonstrates mathematical formulas, chemical formulas, and subscript or superscript notation. Solving basic arithmetic yields $5 - 2 = 3$. Water is H₂O, carbon dioxide is CO₂, and sulfuric acid is H₂SO₄. In mathematics and physics, x² + y² = z² governs distance, while x₁ + x₂ = x₃ relates the sequence terms. The speed of light is approximately 3 × 10^8 meters per second, with tolerance of ±0.05%.",
+            "This sample highlights developer code normalization. In our codebase, org.bindx.runtime.audio.SpeechTextSanitizer handles incoming text streams. When calling process_audio_stream(), ensure validateModelParameters() passes before invoking executeInferenceRequest(). Notice how snake_case and camelCase identifiers are split into natural, articulate spoken words.",
+            "### Markdown Structure Test\n\nThis sample showcases natural spoken prosody for markdown structure. Key observations are highlighted in **bold emphasis** and *subtle italics* without audible punctuation artifacts.\n\n1. First, tables and lists are spoken row by row.\n2. Second, markdown headers introduce natural conversational section pauses.\n\n| Feature | Status |\n| Normalization | Active |\n| Privacy | 100% |",
+            "This sample demonstrates acronym and initialism processing. The BindX SDK provides an open-source AIDL API for local AI inference. Hardware acceleration leverages the CPU, GPU, and Qualcomm Hexagon NPU. When running an on-device LLM with TTS audio feedback, VAD detection ensures real-time duplex conversational responsiveness across the USA.",
+            "This sample showcases conversational pause prosody. Parenthetical clarifications (such as this helpful explanatory aside) are converted into clean pauses rather than being dropped. When technical acronyms (NPU) appear inside parentheses, they remain intact. Linebreaks flow as natural rhythmic breaths so ideas never collide into run-on sentences.",
+            "This sample demonstrates raw verbatim mode. When the None preset is selected, zero text sanitizing is applied. The exact characters $5.00, 12V, 6'2\", and raw symbols are delivered straight to the neural speech synthesis engine. This allows developers to directly inspect how Phonon or Piper natively interprets raw input text.",
+        )
+    }
+
     var selectedVoice by remember(selectedModel) {
         mutableStateOf(selectedModel.voices.firstOrNull() ?: "")
     }
 
-    var isSynthesizing by remember { mutableStateOf(false) }
-    var isPlayingAudio by remember { mutableStateOf(false) }
-    var activeJob by remember { mutableStateOf<Job?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var decodedWav by remember { mutableStateOf<DecodedWav?>(null) }
+    var selectedPhraseIndex by remember { mutableIntStateOf(0) }
+    var promptText by remember { mutableStateOf(samplePhrases[0]) }
 
-    val audioPlayer = remember { AudioTrackPlayer() }
+    var sessionPeakRss by remember { mutableLongStateOf(0L) }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            audioPlayer.stop()
-            activeJob?.cancel()
+    var ttsOptions by remember(selectedModel.id) {
+        mutableStateOf(TtsRuleOptions.fromPreset("Casual"))
+    }
+
+    val hasActiveRules = remember(ttsOptions) {
+        ttsOptions.preset != "None" && (
+            ttsOptions.codeBlocks ||
+            ttsOptions.acronyms ||
+            ttsOptions.mathSymbols ||
+            ttsOptions.currencies ||
+            ttsOptions.units ||
+            ttsOptions.numbersDates ||
+            ttsOptions.emojiVerbalization ||
+            ttsOptions.urlsPaths ||
+            ttsOptions.homographs ||
+            ttsOptions.leetspeak
+        )
+    }
+
+    val textToSend = remember(promptText, ttsOptions, hasActiveRules) {
+        val raw = promptText.trim()
+        if (!hasActiveRules) {
+            raw
+        } else {
+            SpeechTextSanitizer.sanitizeForSpeech(raw, ttsOptions)
         }
     }
 
-    val samplePhrases = listOf(
-        "The quick brown fox jumps over the lazy dog.",
-        "BindX on-device neural text to speech is running locally on Android edge hardware.",
-        "All systems nominal. Neural acoustic speech generation active.",
-        "Welcome to the BindX Model Manager interactive playground.",
-    )
+    var isSynthesizing by remember { mutableStateOf(false) }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var audioFile by remember { mutableStateOf<File?>(null) }
+    var decodedWav by remember { mutableStateOf<DecodedWav?>(null) }
+    var autoPlayKey by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            activeJob?.cancel()
+        }
+    }
 
     fun stopAll() {
         activeJob?.cancel()
         activeJob = null
         isSynthesizing = false
-        audioPlayer.stop()
-        isPlayingAudio = false
-    }
-
-    fun playDecodedAudio(wav: DecodedWav) {
-        audioPlayer.play(
-            decoded = wav,
-            scope = coroutineScope,
-            onStateChanged = { playing -> isPlayingAudio = playing },
-            onFinished = { isPlayingAudio = false },
-        )
     }
 
     fun synthesizeAndPlay() {
@@ -112,9 +145,12 @@ fun TtsPlaygroundHarness(
             var firstTokenTime = 0L
             val accumulatedAudio = StringBuilder()
 
+            val textToSynth = textToSend.ifBlank { text }
+
             val request = InferenceRequest(
                 requestId = UUID.randomUUID().toString(),
-                prompt = text,
+                prompt = textToSynth,
+                systemPrompt = ttsOptions.voicePrompt.takeIf { it.isNotBlank() && !it.equals("Default (US)", ignoreCase = true) } ?: selectedVoice.takeIf { it.isNotBlank() },
                 modality = Modality.TTS,
                 preferredModelId = selectedVoice.ifBlank { selectedModel.id },
                 executionMode = ExecutionMode.INTERACTIVE,
@@ -138,11 +174,15 @@ fun TtsPlaygroundHarness(
                                 accumulatedAudio.append(event.text)
                                 val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
                                 val ttft = if (firstTokenTime > 0L) firstTokenTime - startTime else 0L
+                                val currentRss = getProcessRssMb(context)
+                                if (currentRss > sessionPeakRss) {
+                                    sessionPeakRss = currentRss
+                                }
                                 onTelemetryUpdate(
                                     PlaygroundTelemetry(
                                         ttftMs = ttft,
                                         durationMs = elapsedMs,
-                                        peakRssMb = getProcessRssMb(context),
+                                        peakRssMb = sessionPeakRss,
                                         isRunning = true,
                                     ),
                                 )
@@ -155,28 +195,54 @@ fun TtsPlaygroundHarness(
                                 val audioBytes = TtsAudioHelper.parseTtsPayload(rawPayload)
 
                                 if (audioBytes != null && audioBytes.isNotEmpty()) {
-                                    val decoded = TtsAudioHelper.decodeWav(audioBytes)
-                                    if (decoded != null) {
-                                        decodedWav = decoded
-                                        val audioDurationSec = decoded.durationSeconds
-                                        val rtf = if (audioDurationSec > 0) (elapsedMs / 1000.0) / audioDurationSec else 0.0
-
-                                        onTelemetryUpdate(
-                                            PlaygroundTelemetry(
-                                                ttftMs = ttft,
-                                                tokPerSec = if (rtf > 0.0) 1.0 / rtf else 0.0,
-                                                totalTokens = (audioBytes.size / 1024).coerceAtLeast(1),
-                                                durationMs = elapsedMs,
-                                                peakRssMb = getProcessRssMb(context),
-                                                isRunning = false,
-                                            ),
-                                        )
-
-                                        // Immediate AudioTrack playback
-                                        playDecodedAudio(decoded)
+                                    // Ensure audio bytes have a valid WAV header
+                                    val finalWavBytes = if (
+                                        audioBytes.size >= 44 &&
+                                        audioBytes[0] == 'R'.code.toByte() &&
+                                        audioBytes[1] == 'I'.code.toByte() &&
+                                        audioBytes[2] == 'F'.code.toByte() &&
+                                        audioBytes[3] == 'F'.code.toByte()
+                                    ) {
+                                        audioBytes
                                     } else {
-                                        errorMessage = "Synthesized audio returned invalid WAV header (${audioBytes.size} bytes)."
+                                        val header = TtsAudioHelper.createWavHeader(
+                                            pcmSize = audioBytes.size,
+                                            sampleRate = 22050,
+                                            channels = 1,
+                                            bitsPerSample = 16,
+                                        )
+                                        header + audioBytes
                                     }
+
+                                    val decoded = TtsAudioHelper.decodeWav(finalWavBytes)
+                                    decodedWav = decoded
+
+                                    val file = File(context.cacheDir, "tts_playground_${System.currentTimeMillis()}.wav")
+                                    try {
+                                        file.writeBytes(finalWavBytes)
+                                        audioFile = file
+                                        autoPlayKey++
+                                    } catch (e: Exception) {
+                                        errorMessage = "Failed to cache synthesized audio: ${e.message}"
+                                    }
+
+                                    val audioDurationSec = decoded?.durationSeconds ?: 1.0
+                                    val rtf = if (audioDurationSec > 0) (elapsedMs / 1000.0) / audioDurationSec else 0.0
+
+                                    val currentRss = getProcessRssMb(context)
+                                    if (currentRss > sessionPeakRss) {
+                                        sessionPeakRss = currentRss
+                                    }
+                                    onTelemetryUpdate(
+                                        PlaygroundTelemetry(
+                                            ttftMs = ttft,
+                                            tokPerSec = if (rtf > 0.0) 1.0 / rtf else 0.0,
+                                            totalTokens = (finalWavBytes.size / 1024).coerceAtLeast(1),
+                                            durationMs = elapsedMs,
+                                            peakRssMb = sessionPeakRss,
+                                            isRunning = false,
+                                        ),
+                                    )
                                 } else {
                                     errorMessage = "No audio payload received from daemon synthesis."
                                 }
@@ -198,132 +264,161 @@ fun TtsPlaygroundHarness(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF161616), RoundedCornerShape(12.dp))
-            .padding(14.dp)
             .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Section Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color(0xFF10B981).copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-                ) {
-                    Text(
-                        text = "NEURAL TTS",
-                        color = Color(0xFF10B981),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
-                Text(
-                    text = selectedModel.displayName,
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            if (promptText.isNotBlank()) {
-                IconButton(
-                    onClick = {
-                        stopAll()
-                        promptText = ""
-                        decodedWav = null
-                        errorMessage = null
-                        onTelemetryUpdate(PlaygroundTelemetry())
-                    },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = "Clear",
-                        tint = Color(0xFFAAAAAA),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
+        val isPhonon = remember(selectedModel) {
+            selectedModel.id.contains("phonon", ignoreCase = true) || selectedModel.displayName.contains("phonon", ignoreCase = true)
+        }
+        val availableVoices = remember(selectedModel) {
+            val list = selectedModel.voices.ifEmpty { listOf("Default (US)") }
+            list
         }
 
-        // Voice Selector (if voices are declared)
-        if (selectedModel.voices.isNotEmpty()) {
-            var voiceMenuExpanded by remember { mutableStateOf(false) }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Standard Common TTS Rules & Options Component
+        TtsOptionsContent(
+            options = ttsOptions,
+            onOptionsChanged = { updated ->
+                ttsOptions = updated
+            },
+            availableVoicePrompts = availableVoices,
+            isPhononModel = isPhonon || selectedModel.voices.size > 1,
+        )
+
+        // Sample Phrases: Single row of numbered editable chips (1-9) with manual long-press save
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "Acoustic Voice",
+                    text = "Sample Phrases (1-9)",
                     color = Color(0xFFAAAAAA),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
-                Box {
+                Text(
+                    text = "Tap to load • Press & hold to save",
+                    color = Color(0xFF777777),
+                    fontSize = 10.sp,
+                )
+            }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(samplePhrases.size) { idx ->
+                    val isSelected = selectedPhraseIndex == idx
                     Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { voiceMenuExpanded = true },
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF222222),
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = selectedVoice.ifBlank { "Default Speaker" },
-                                color = Color.White,
-                                fontSize = 13.sp,
-                            )
-                            Icon(
-                                imageVector = Icons.Default.ArrowDropDown,
-                                contentDescription = null,
-                                tint = Color(0xFFAAAAAA),
-                            )
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = voiceMenuExpanded,
-                        onDismissRequest = { voiceMenuExpanded = false },
-                        modifier = Modifier.background(Color(0xFF222222)),
-                    ) {
-                        selectedModel.voices.forEach { voice ->
-                            DropdownMenuItem(
-                                text = { Text(voice, color = Color.White) },
+                            .clip(RoundedCornerShape(12.dp))
+                            .combinedClickable(
                                 onClick = {
-                                    selectedVoice = voice
-                                    voiceMenuExpanded = false
+                                    selectedPhraseIndex = idx
+                                    promptText = samplePhrases[idx]
                                 },
-                            )
-                        }
+                                onLongClick = {
+                                    selectedPhraseIndex = idx
+                                    samplePhrases[idx] = promptText
+                                    Toast.makeText(context, "Saved phrase ${idx + 1}", Toast.LENGTH_SHORT).show()
+                                },
+                            ),
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) Color(0xFF10B981).copy(alpha = 0.25f) else Color(0xFF222222),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) Color(0xFF10B981) else Color(0xFF333333),
+                        ),
+                    ) {
+                        Text(
+                            text = "${idx + 1}",
+                            color = if (isSelected) Color(0xFF10B981) else Color(0xFFCCCCCC),
+                            fontSize = 12.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        )
                     }
                 }
             }
         }
 
-        // Text Prompt Composer
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "Text Prompt",
-                color = Color(0xFFAAAAAA),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
+        // Text Prompt Composer with Inline Quick-Play
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Prompt Text",
+                    color = Color(0xFFAAAAAA),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (promptText.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                stopAll()
+                                promptText = ""
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        ) {
+                            Text(
+                                text = "Clear",
+                                color = Color(0xFF00E676),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (isSynthesizing) stopAll() else synthesizeAndPlay()
+                        },
+                        enabled = isSynthesizing || promptText.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isSynthesizing) Color(0xFFEF4444) else Color(0xFF10B981),
+                            contentColor = Color.Black,
+                            disabledContainerColor = Color(0xFF2A2A2A),
+                            disabledContentColor = Color(0xFF555555),
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    ) {
+                        if (isSynthesizing) {
+                            CircularProgressIndicator(
+                                color = Color.Black,
+                                modifier = Modifier.size(12.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(text = "Stop", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Play",
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(text = "Play", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = promptText,
-                onValueChange = { promptText = it },
+                onValueChange = {
+                    promptText = it
+                },
                 modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
-                maxLines = 5,
+                minLines = 2,
+                maxLines = 4,
                 placeholder = {
                     Text(
                         text = "Enter text to synthesize into neural speech...",
@@ -341,54 +436,43 @@ fun TtsPlaygroundHarness(
                 ),
                 shape = RoundedCornerShape(8.dp),
             )
-            Text(
-                text = "${promptText.length} characters",
-                color = Color(0xFF666666),
-                fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.End),
-            )
         }
 
-        // Quick Preset Sample Chips
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Non-Editable Text Block: Always displays the exact text sent directly to the TTS model
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val label = if (!hasActiveRules) {
+                "Text Sent to TTS Engine (Raw Prompt • Zero Sanitizing)"
+            } else {
+                "Text Sent to TTS Engine (${ttsOptions.preset} Rules Applied)"
+            }
             Text(
-                text = "Sample Phrases",
-                color = Color(0xFFAAAAAA),
+                text = label,
+                color = if (!hasActiveRules) Color(0xFF64B5F6) else Color(0xFF10B981),
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                fontWeight = FontWeight.SemiBold,
             )
-            FlowRow(
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color(0xFF161616),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                samplePhrases.forEach { phrase ->
-                    Surface(
-                        modifier = Modifier.clickable {
-                            promptText = phrase
-                        },
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (promptText == phrase) Color(0xFF10B981).copy(alpha = 0.2f) else Color(0xFF222222),
-                        border = BorderStroke(
-                            1.dp,
-                            if (promptText == phrase) Color(0xFF10B981) else Color(0xFF333333),
-                        ),
-                    ) {
-                        Text(
-                            text = phrase.take(36) + if (phrase.length > 36) "…" else "",
-                            color = if (promptText == phrase) Color(0xFF10B981) else Color(0xFFCCCCCC),
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = textToSend.ifBlank { "(empty prompt)" },
+                    color = Color(0xFFDDDDDD),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    modifier = Modifier.padding(12.dp),
+                )
             }
         }
 
-        // Action Buttons Row
+
+
+        // Action Buttons Row (Synthesize & Play + Cancel)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
@@ -422,38 +506,7 @@ fun TtsPlaygroundHarness(
                 }
             }
 
-            if (decodedWav != null && !isSynthesizing) {
-                FilledTonalButton(
-                    onClick = {
-                        if (isPlayingAudio) {
-                            audioPlayer.stop()
-                            isPlayingAudio = false
-                        } else {
-                            playDecodedAudio(decodedWav!!)
-                        }
-                    },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color(0xFF222222),
-                        contentColor = Color(0xFF10B981),
-                    ),
-                    border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f)),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isPlayingAudio) Icons.Default.Stop else Icons.Default.Replay,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isPlayingAudio) "Stop Audio" else "Replay",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-
-            if (isSynthesizing || isPlayingAudio) {
+            if (isSynthesizing) {
                 OutlinedButton(
                     onClick = { stopAll() },
                     colors = ButtonDefaults.outlinedButtonColors(
@@ -469,93 +522,14 @@ fun TtsPlaygroundHarness(
             }
         }
 
-        // Synthesized Audio Player Card
-        if (decodedWav != null) {
-            val wav = decodedWav!!
-            Card(
-                shape = RoundedCornerShape(10.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
-                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.3f)),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isPlayingAudio) Color(0xFF10B981) else Color(0xFF333333),
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        if (isPlayingAudio) {
-                                            audioPlayer.stop()
-                                            isPlayingAudio = false
-                                        } else {
-                                            playDecodedAudio(wav)
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = if (isPlayingAudio) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                        contentDescription = if (isPlayingAudio) "Pause" else "Play",
-                                        tint = if (isPlayingAudio) Color.Black else Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-
-                            Column {
-                                Text(
-                                    text = if (isPlayingAudio) "Playing AudioTrack PCM" else "Synthesized Speech Ready",
-                                    color = if (isPlayingAudio) Color(0xFF10B981) else Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "16-bit PCM • ${if (wav.channels == 1) "Mono" else "Stereo"} • ${wav.sampleRate} Hz",
-                                    color = Color(0xFFAAAAAA),
-                                    fontSize = 11.sp,
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = String.format(Locale.US, "%.2fs", wav.durationSeconds),
-                            color = Color(0xFF10B981),
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                        )
-                    }
-
-                    // Equalizer Bar Animation
-                    TtsWaveformAnimation(isPlaying = isPlayingAudio)
-
-                    // Audio Specs Strip
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF161616), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        TtsAudioMetaItem("PCM Size", "${wav.pcmData.size / 1024} KB")
-                        TtsAudioMetaItem("Sample Rate", "${wav.sampleRate} Hz")
-                        TtsAudioMetaItem("Duration", String.format(Locale.US, "%.2fs", wav.durationSeconds))
-                        TtsAudioMetaItem("Playback", "AudioTrack")
-                    }
-                }
+        // Synthesized Audio Player Card (Reusing BindX Inspector MediaPlayer Component)
+        if (audioFile != null && audioFile!!.exists()) {
+            key(autoPlayKey) {
+                PlaygroundAudioPlayerCard(
+                    audioFile = audioFile,
+                    decodedWav = decodedWav,
+                    autoPlay = true,
+                )
             }
         }
 
@@ -568,7 +542,7 @@ fun TtsPlaygroundHarness(
                 border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -576,7 +550,7 @@ fun TtsPlaygroundHarness(
                         imageVector = Icons.Default.ErrorOutline,
                         contentDescription = null,
                         tint = Color(0xFFEF4444),
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     Text(
                         text = errorMessage ?: "",
@@ -586,65 +560,6 @@ fun TtsPlaygroundHarness(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun TtsAudioMetaItem(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = label, color = Color(0xFF666666), fontSize = 10.sp)
-        Text(
-            text = value,
-            color = Color(0xFFCCCCCC),
-            fontSize = 11.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.Medium,
-        )
-    }
-}
-
-@Composable
-private fun TtsWaveformAnimation(isPlaying: Boolean) {
-    val barCount = 28
-    val infiniteTransition = rememberInfiniteTransition(label = "waveform")
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(28.dp)
-            .background(Color(0xFF121212), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (i in 0 until barCount) {
-            val animatedFraction = if (isPlaying) {
-                val duration = 300 + ((i * 73) % 400)
-                val delay = (i * 47) % 300
-                val anim by infiniteTransition.animateFloat(
-                    initialValue = 0.15f,
-                    targetValue = 1.0f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(duration, delayMillis = delay, easing = FastOutSlowInEasing),
-                        repeatMode = RepeatMode.Reverse,
-                    ),
-                    label = "bar_$i",
-                )
-                anim
-            } else {
-                0.2f
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight(fraction = animatedFraction.coerceIn(0.15f, 1.0f))
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        if (isPlaying) Color(0xFF10B981) else Color(0xFF333333),
-                    ),
-            )
         }
     }
 }

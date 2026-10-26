@@ -1,10 +1,17 @@
 package org.bindx.manager
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateListOf
 import org.bindx.manager.cloud.KeyStoreVault
+import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 
 class ModelManagerApp : Application() {
     val vault by lazy { KeyStoreVault(this) }
+    val playgroundChatMessages = mutableStateListOf<PlaygroundChatMessage>()
+
+    fun clearPlaygroundChat() {
+        playgroundChatMessages.clear()
+    }
 
     override fun onCreate() {
         super.onCreate()

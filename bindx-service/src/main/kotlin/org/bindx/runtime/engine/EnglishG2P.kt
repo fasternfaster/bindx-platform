@@ -152,6 +152,7 @@ object EnglishG2P {
         if (word.startsWith("#") || word.startsWith("0x", ignoreCase = true)) return null
         if (word.contains("://") || word.contains("@") || word.contains("/") || word.contains("\\")) return null
         if (word.none { it in LEET_DIGITS }) return null
+        if (word.none { it.isLetter() } && word != "1337") return null
 
         val lower = word.lowercase()
         var candidates = listOf("")
@@ -271,7 +272,7 @@ object EnglishG2P {
         val padId = idMap["_"]?.firstOrNull() ?: 0L
         val spaceId = idMap[" "]?.firstOrNull() ?: 3L
 
-        val ipaString = textToIpa(text)
+        val ipaString = textToIpa(text, context = context)
         val tokens = mutableListOf<Long>()
         tokens.add(bosId)
         tokens.add(padId)
@@ -341,8 +342,8 @@ object EnglishG2P {
     /**
      * Converts input English sentence into IPA phoneme string.
      */
-    fun textToIpa(text: String, context: Context? = null): String {
-        val leetDecoded = decodeLeetspeakInText(text, context)
+    fun textToIpa(text: String, context: Context? = null, enableLeetspeak: Boolean = false): String {
+        val leetDecoded = if (enableLeetspeak) decodeLeetspeakInText(text, context) else text
         val normalized = normalizeNumbers(leetDecoded)
         val tokens = tokenize(normalized)
         val result = StringBuilder()
@@ -358,7 +359,7 @@ object EnglishG2P {
             if (isPunctuation(token)) {
                 result.append(token)
             } else {
-                val ipa = wordToIpa(token)
+                val ipa = wordToIpa(token, enableLeetspeak = enableLeetspeak)
                 result.append(ipa)
             }
         }
@@ -366,7 +367,7 @@ object EnglishG2P {
         return result.toString()
     }
 
-    internal fun wordToIpa(word: String): String {
+    internal fun wordToIpa(word: String, enableLeetspeak: Boolean = false): String {
         val trimmed = word.trim()
         val lower = trimmed.lowercase()
         if (lower.isEmpty()) return ""
@@ -378,7 +379,7 @@ object EnglishG2P {
         dictionary[lower]?.let { return it }
 
         // 2b. Leetspeak decode check against dictionary & ACRONYMS
-        decodeLeetWord(lower)?.let { decoded ->
+        if (enableLeetspeak) decodeLeetWord(lower)?.let { decoded ->
             dictionary[decoded]?.let { return it }
             ACRONYMS[decoded]?.let { return it }
         }
@@ -867,6 +868,7 @@ object EnglishG2P {
             val uncomma = m.value.replace(",", "")
             digitStringToWords(uncomma)
         }
+
 
         // 5. Decimals: 5.3 -> "five point three", -5.3 -> "negative five point three"
         s = decimalNumber.replace(s) { m ->

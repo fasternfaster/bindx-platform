@@ -1,59 +1,82 @@
 package org.bindx.manager.ui.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.manager.ui.model.ManagerTab
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DashboardTopBar(
-    currentTab: ManagerTab = ManagerTab.CATALOG,
-    onHelp: () -> Unit,
-    onSettingsToggle: () -> Unit,
+fun DashboardHeaderTabs(
+    currentTab: ManagerTab,
+    onTabSelected: (ManagerTab) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    TopAppBar(
-        title = {
-            androidx.compose.foundation.layout.Column {
-                Text(
-                    text = when (currentTab) {
-                        ManagerTab.CATALOG -> "BindX Manager"
-                        ManagerTab.TEST_WORKSPACE -> "Model Playground"
-                        ManagerTab.SETTINGS -> "Settings & Storage"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                )
-                Text(
-                    text = currentTab.subtitle,
-                    fontSize = 11.sp,
-                    color = Color(0xFF00E676),
-                )
+    val isImeVisible = WindowInsets.isImeVisible
+
+    Surface(
+        color = Color(0xFF1E1E1E),
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 8.dp, vertical = if (isImeVisible) 0.dp else 4.dp),
+        ) {
+            TabRow(
+                selectedTabIndex = currentTab.ordinal,
+                containerColor = Color(0xFF1E1E1E),
+                contentColor = Color.White,
+                indicator = { tabPositions ->
+                    if (currentTab.ordinal < tabPositions.size) {
+                        TabRowDefaults.SecondaryIndicator(
+                            Modifier.tabIndicatorOffset(tabPositions[currentTab.ordinal]),
+                            color = Color(0xFF00E676),
+                        )
+                    }
+                },
+                divider = {
+                    HorizontalDivider(color = Color(0xFF2C2C2C), thickness = 1.dp)
+                },
+            ) {
+                ManagerTab.entries.forEach { tab ->
+                    val selected = currentTab == tab
+                    Tab(
+                        selected = selected,
+                        onClick = { onTabSelected(tab) },
+                        icon = {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.title,
+                                tint = if (selected) Color(0xFF00E676) else Color(0xFF888888),
+                                modifier = Modifier.size(if (isImeVisible) 18.dp else 20.dp),
+                            )
+                        },
+                        text = if (!isImeVisible) {
+                            {
+                                Text(
+                                    text = tab.title,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) Color(0xFF00E676) else Color(0xFF888888),
+                                )
+                            }
+                        } else null,
+                        modifier = if (isImeVisible) Modifier.height(34.dp) else Modifier,
+                    )
+                }
             }
-        },
-        actions = {
-            IconButton(onClick = onHelp) {
-                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "Help Guide", tint = Color(0xFF00B0FF))
-            }
-            IconButton(onClick = onSettingsToggle) {
-                Icon(
-                    Icons.Default.Tune,
-                    contentDescription = "Settings",
-                    tint = if (currentTab == ManagerTab.SETTINGS) Color(0xFF00E676) else Color.White,
-                )
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF1E1E1E)),
-    )
+        }
+    }
 }

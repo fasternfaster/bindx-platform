@@ -1,10 +1,14 @@
 package org.bindx.manager.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -17,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
@@ -32,7 +38,6 @@ data class PlaygroundTelemetry(
     val isRunning: Boolean = false,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TestWorkspaceSection(
     models: List<PlaygroundModel>,
@@ -41,7 +46,6 @@ fun TestWorkspaceSection(
     telemetry: PlaygroundTelemetry,
     onNavigateToCatalog: () -> Unit,
     modifier: Modifier = Modifier,
-    // Slot content for modality harnesses (Tasks 2-6)
     textPlaygroundContent: (@Composable () -> Unit)? = null,
     ttsPlaygroundContent: (@Composable () -> Unit)? = null,
     sttPlaygroundContent: (@Composable () -> Unit)? = null,
@@ -49,36 +53,15 @@ fun TestWorkspaceSection(
     visionPlaygroundContent: (@Composable () -> Unit)? = null,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
+    var isTelemetryExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Workspace Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    text = "Model Playground",
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                )
-                Text(
-                    text = "Interactive Single-Model Validation & Live Telemetry",
-                    color = Color(0xFFAAAAAA),
-                    fontSize = 12.sp,
-                )
-            }
-        }
-
         if (models.isEmpty()) {
-            // Empty State Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
                 shape = RoundedCornerShape(12.dp),
@@ -120,199 +103,197 @@ fun TestWorkspaceSection(
             return
         }
 
-        // Model Selector Dropdown
-        ExposedDropdownMenuBox(
-            expanded = expandedDropdown,
-            onExpandedChange = { expandedDropdown = !expandedDropdown },
+        // Top Control Row: Small Model Selector on Left + Metrics Toggle on Right (SAME ROW)
+        Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            OutlinedTextField(
-                value = selectedModel?.displayName ?: "Select an installed model to test...",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Active Test Model", color = Color(0xFF888888)) },
-                leadingIcon = {
-                    val icon = getModalityIcon(selectedModel?.modality)
-                    val tint = getModalityColor(selectedModel?.modality)
-                    Icon(imageVector = icon, contentDescription = null, tint = tint)
-                },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expandedDropdown) },
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedBorderColor = Color(0xFF00E676),
-                    unfocusedBorderColor = Color(0xFF444444),
-                    focusedContainerColor = Color(0xFF1E1E1E),
-                    unfocusedContainerColor = Color(0xFF1E1E1E),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                shape = RoundedCornerShape(10.dp),
-            )
+            // Model Selector Button
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF212121),
+                    border = BorderStroke(1.dp, Color(0xFF333333)),
+                    modifier = Modifier
+                        .widthIn(max = 240.dp)
+                        .clickable { expandedDropdown = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = getModalityIcon(selectedModel?.modality),
+                            contentDescription = null,
+                            tint = getModalityColor(selectedModel?.modality),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = selectedModel?.displayName ?: "Select Model",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            tint = Color.Gray,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
 
-            ExposedDropdownMenu(
-                expanded = expandedDropdown,
-                onDismissRequest = { expandedDropdown = false },
-                modifier = Modifier.background(Color(0xFF242424)),
-            ) {
-                models.forEach { model ->
-                    DropdownMenuItem(
-                        text = {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                DropdownMenu(
+                    expanded = expandedDropdown,
+                    onDismissRequest = { expandedDropdown = false },
+                    modifier = Modifier
+                        .fillMaxWidth(0.96f)
+                        .heightIn(max = 520.dp)
+                        .background(Color(0xFF242424)),
+                ) {
+                    models.forEach { model ->
+                        DropdownMenuItem(
+                            text = {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(
-                                        imageVector = getModalityIcon(model.modality),
-                                        contentDescription = null,
-                                        tint = getModalityColor(model.modality),
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Column {
-                                        Text(
-                                            text = model.displayName,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp,
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Icon(
+                                            imageVector = getModalityIcon(model.modality),
+                                            contentDescription = null,
+                                            tint = getModalityColor(model.modality),
+                                            modifier = Modifier.size(16.dp),
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Column {
+                                            Text(
+                                                text = model.displayName,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.sp,
+                                            )
+                                            Text(
+                                                text = "${model.tier} • ${model.sizeMb} MB",
+                                                color = Color(0xFFAAAAAA),
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = getModalityColor(model.modality).copy(alpha = 0.2f),
+                                        border = BorderStroke(1.dp, getModalityColor(model.modality).copy(alpha = 0.5f)),
+                                    ) {
                                         Text(
-                                            text = "${model.tier} • ${model.sizeMb} MB",
-                                            color = Color(0xFFAAAAAA),
-                                            fontSize = 11.sp,
+                                            text = getModalityLabel(model.modality),
+                                            color = getModalityColor(model.modality),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = getModalityColor(model.modality).copy(alpha = 0.2f),
-                                    border = BorderStroke(1.dp, getModalityColor(model.modality).copy(alpha = 0.5f)),
-                                ) {
-                                    Text(
-                                        text = getModalityLabel(model.modality),
-                                        color = getModalityColor(model.modality),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        },
-                        onClick = {
-                            onSelectModel(model)
-                            expandedDropdown = false
-                        },
+                            },
+                            onClick = {
+                                onSelectModel(model)
+                                expandedDropdown = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Right-aligned Collapsible Performance Metrics Drawer Button
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (isTelemetryExpanded) Color(0xFF1B3828) else Color(0xFF212121),
+                border = BorderStroke(1.dp, if (isTelemetryExpanded) Color(0xFF00E676) else Color(0xFF333333)),
+                modifier = Modifier.clickable { isTelemetryExpanded = !isTelemetryExpanded },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = "Telemetry",
+                        tint = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFF888888),
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "Metrics",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFFCCCCCC),
+                    )
+                    Icon(
+                        imageVector = if (isTelemetryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = null,
+                        tint = Color(0xFF888888),
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }
         }
 
-        // Model Info & Modality Badge Strip
-        if (selectedModel != null) {
+        // Collapsible Performance Metrics Row (2 Lines: Label above Value)
+        AnimatedVisibility(
+            visible = isTelemetryExpanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
                 shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, Color(0xFF333333)),
+                border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = getModalityColor(selectedModel.modality).copy(alpha = 0.2f),
-                            border = BorderStroke(1.dp, getModalityColor(selectedModel.modality).copy(alpha = 0.6f)),
-                        ) {
-                            Text(
-                                text = getModalityLabel(selectedModel.modality),
-                                color = getModalityColor(selectedModel.modality),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                        Text(
-                            text = "${selectedModel.tier} Tier",
-                            color = Color(0xFFCCCCCC),
-                            fontSize = 12.sp,
-                        )
-                        Text(
-                            text = "•",
-                            color = Color(0xFF555555),
-                            fontSize = 12.sp,
-                        )
-                        Text(
-                            text = "${selectedModel.sizeMb} MB",
-                            color = Color(0xFF00E676),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-
-                    if (selectedModel.contextWindow > 0) {
-                        Text(
-                            text = "${selectedModel.contextWindow} ctx",
-                            color = Color(0xFF888888),
-                            fontSize = 11.sp,
-                        )
-                    }
+                    TelemetryMetricItem(
+                        label = "TTFT",
+                        value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
+                        highlightColor = Color(0xFF00B0FF),
+                    )
+                    TelemetryMetricItem(
+                        label = "Throughput",
+                        value = if (telemetry.tokPerSec > 0.0) String.format(java.util.Locale.US, "%.1f t/s", telemetry.tokPerSec) else "---",
+                        highlightColor = Color(0xFF00E676),
+                    )
+                    TelemetryMetricItem(
+                        label = "Tokens",
+                        value = if (telemetry.totalTokens > 0) "${telemetry.totalTokens}" else "---",
+                        highlightColor = Color(0xFFF59E0B),
+                    )
+                    TelemetryMetricItem(
+                        label = "Duration",
+                        value = if (telemetry.durationMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.durationMs / 1000.0) else "---",
+                        highlightColor = Color(0xFFEC4899),
+                    )
+                    TelemetryMetricItem(
+                        label = "Peak RSS",
+                        value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
+                        highlightColor = Color(0xFF8B5CF6),
+                    )
                 }
-            }
-        }
-
-        // Real-Time Performance Telemetry Pill / Strip
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF181818)),
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TelemetryMetricItem(
-                    label = "TTFT",
-                    value = if (telemetry.ttftMs > 0) "${telemetry.ttftMs} ms" else "---",
-                    highlightColor = Color(0xFF00B0FF),
-                )
-                TelemetryMetricItem(
-                    label = "Throughput",
-                    value = if (telemetry.tokPerSec > 0.0) String.format("%.1f t/s", telemetry.tokPerSec) else "---",
-                    highlightColor = Color(0xFF00E676),
-                )
-                TelemetryMetricItem(
-                    label = "Tokens",
-                    value = if (telemetry.totalTokens > 0) "${telemetry.totalTokens}" else "---",
-                    highlightColor = Color(0xFFF59E0B),
-                )
-                TelemetryMetricItem(
-                    label = "Duration",
-                    value = if (telemetry.durationMs > 0) "${telemetry.durationMs} ms" else "---",
-                    highlightColor = Color(0xFFEC4899),
-                )
-                TelemetryMetricItem(
-                    label = "Peak RSS",
-                    value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
-                    highlightColor = Color(0xFF8B5CF6),
-                )
             }
         }
 
@@ -342,7 +323,7 @@ fun TestWorkspaceSection(
                         } else {
                             DefaultModalityPlaceholder(
                                 title = "Text-to-Speech (TTS) Test Harness",
-                                description = "Direct neural speech synthesis execution with instant AudioTrack audio playback.",
+                                description = "Direct neural speech synthesis execution with instant MediaPlayer audio playback.",
                                 icon = Icons.AutoMirrored.Filled.VolumeUp,
                                 tint = Color(0xFF10B981),
                             )
@@ -415,10 +396,12 @@ private fun TelemetryMetricItem(
             text = value,
             fontSize = 12.sp,
             color = highlightColor,
+            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
         )
     }
 }
+
 
 @Composable
 fun DefaultModalityPlaceholder(

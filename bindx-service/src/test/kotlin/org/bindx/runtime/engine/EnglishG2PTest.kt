@@ -2,6 +2,7 @@ package org.bindx.runtime.engine
 
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
@@ -228,8 +229,12 @@ class EnglishG2PTest {
         EnglishG2P.setWordForTesting("hacker", "hˈækɚ")
         EnglishG2P.setWordForTesting("is", "ˈɪz")
 
-        val ipa = EnglishG2P.textToIpa("1337 h4ck3r is")
+        val ipa = EnglishG2P.textToIpa("1337 h4ck3r is", enableLeetspeak = true)
         assertEquals("lˈiːt hˈækɚ ˈɪz", ipa)
+
+        // Verify that by default (enableLeetspeak = false), 100 or numbers are NEVER decoded as leetspeak
+        val defaultIpa = EnglishG2P.textToIpa("100")
+        assertFalse(defaultIpa.contains("lˈuː"))
     }
 }
 
