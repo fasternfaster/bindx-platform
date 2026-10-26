@@ -86,6 +86,11 @@ fun SttPlaygroundHarness(
     val scrollState = rememberScrollState()
 
     var inputMode by remember { mutableStateOf(SttInputMode.SNIPPET) }
+    val isStreamingStt = remember(selectedModel.id) {
+        selectedModel.id.contains("zipformer", ignoreCase = true) ||
+        selectedModel.id.contains("streaming", ignoreCase = true) ||
+        selectedModel.id.contains("speech-recognizer", ignoreCase = true)
+    }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -149,6 +154,17 @@ fun SttPlaygroundHarness(
     var transcriptionJob by remember { mutableStateOf<Job?>(null) }
     var autoTranscribeSnippet by remember { mutableStateOf(true) }
 
+    // Telemetry tracking & live stream timer states
+    var activeStreamT0 by remember { mutableLongStateOf(0L) }
+    var activeStreamFirstTokenTime by remember { mutableLongStateOf(0L) }
+    var activeStreamTokens by remember { mutableIntStateOf(0) }
+    var lastTelemetry by remember { mutableStateOf(PlaygroundTelemetry()) }
+
+    fun updateTelemetry(telemetry: PlaygroundTelemetry) {
+        lastTelemetry = telemetry
+        onTelemetryUpdate(telemetry)
+    }
+
     // Streaming STT channel
     var streamingJob by remember { mutableStateOf<Job?>(null) }
     val audioChunksFlow = remember {
@@ -171,14 +187,11 @@ fun SttPlaygroundHarness(
     }
 
     // Helper: Stop in-flight recording or transcribing
-    fun stopAll() {
-        if (isRecording) {
-            micRecorder.stopRecording()
-            isRecording = false
-        }
+    fun stopAll(keepTelemetry: Boolean = false) {
+        isRecording = false
+        micRecorder.stopRecording()
         try {
             platformRecognizer?.stopListening()
-            platformRecognizer?.cancel()
         } catch (_: Exception) {}
         streamingJob?.cancel()
         streamingJob = null
@@ -187,7 +200,11 @@ fun SttPlaygroundHarness(
         isTranscribing = false
         liveRmsLevel = 0f
         statusHint = "Stopped"
-        onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+        if (keepTelemetry) {
+            updateTelemetry(lastTelemetry.copy(isRunning = false))
+        } else {
+            updateTelemetry(PlaygroundTelemetry(isRunning = false))
+        }
     }
 
     fun formatTimestamp(ms: Long): String {
@@ -213,7 +230,8 @@ fun SttPlaygroundHarness(
         isTranscribing = true
         statusHint = "Submitting audio to daemon…"
         partialToken = ""
-        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+        transcriptText = ""
+        updateTelemetry(PlaygroundTelemetry(isRunning = true))
 
         transcriptionJob = coroutineScope.launch(Dispatchers.IO) {
             val t0 = System.currentTimeMillis()
@@ -241,7 +259,7 @@ fun SttPlaygroundHarness(
                             errorMessage = "STT stream error: ${e.message}"
                             isTranscribing = false
                             statusHint = "Failed"
-                            onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+                            updateTelemetry(PlaygroundTelemetry(isRunning = false))
                         }
                     }
                     .collect { event ->
@@ -284,7 +302,7 @@ fun SttPlaygroundHarness(
                                 }
 
                                 withContext(Dispatchers.Main) {
-                                    onTelemetryUpdate(
+                                    updateTelemetry(
                                         PlaygroundTelemetry(
                                             ttftMs = ttft,
                                             tokPerSec = if (elapsedMs > 0) (tokenCount.toDouble() * 1000.0) / elapsedMs else 0.0,
@@ -302,7 +320,7 @@ fun SttPlaygroundHarness(
                                     errorMessage = "STT error: ${event.message}"
                                     isTranscribing = false
                                     statusHint = "Error"
-                                    onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+                                    updateTelemetry(PlaygroundTelemetry(isRunning = false))
                                 }
                             }
                             else -> Unit
@@ -337,7 +355,7 @@ fun SttPlaygroundHarness(
         transcriptText = ""
         partialToken = ""
         statusHint = "Starting chunked transcription (0/${meta.chunkCount})…"
-        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+        updateTelemetry(PlaygroundTelemetry(isRunning = true))
 
         transcriptionJob = coroutineScope.launch(Dispatchers.IO) {
             val totalStart = System.currentTimeMillis()
@@ -421,7 +439,7 @@ fun SttPlaygroundHarness(
                 val currentRss = getProcessRssMb(context)
                 if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
                 withContext(Dispatchers.Main) {
-                    onTelemetryUpdate(
+                    updateTelemetry(
                         PlaygroundTelemetry(
                             ttftMs = currentElapsed,
                             durationMs = currentElapsed,
@@ -443,6 +461,7 @@ fun SttPlaygroundHarness(
     }
 
     // Helper: Platform SpeechRecognizer streaming
+    // Helper: Platform SpeechRecognizer streaming
     fun startStreamingPlatformStt() {
         if (!hasMicPermission) {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -458,50 +477,98 @@ fun SttPlaygroundHarness(
         errorMessage = null
         isRecording = true
         isTranscribing = true
+        recordingDurationSec = 0
         statusHint = "Listening (Platform)…"
         transcriptText = ""
         partialToken = ""
         val t0 = System.currentTimeMillis()
         var firstTokenTime = 0L
-        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+        val accumulatedTranscript = StringBuilder()
+        updateTelemetry(PlaygroundTelemetry(isRunning = true))
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+        }
+
+        // Live timer coroutine (capped at 30s in snippet mode)
+        coroutineScope.launch {
+            val startMs = System.currentTimeMillis()
+            while (isRecording) {
+                kotlinx.coroutines.delay(200)
+                recordingDurationSec = ((System.currentTimeMillis() - startMs) / 1000).toInt()
+                if (inputMode == SttInputMode.SNIPPET && recordingDurationSec >= 30) {
+                    isRecording = false
+                    isTranscribing = false
+                    liveRmsLevel = 0f
+                    statusHint = "Complete"
+                    updateTelemetry(lastTelemetry.copy(isRunning = false))
+                    try {
+                        recognizer.stopListening()
+                    } catch (_: Exception) {}
+                    break
+                }
+            }
         }
 
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                statusHint = "Listening…"
+                if (isRecording) statusHint = "Listening…"
             }
 
             override fun onBeginningOfSpeech() {
                 if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
-                statusHint = "Recognizing…"
+                if (isRecording) statusHint = "Recognizing…"
             }
 
             override fun onRmsChanged(rmsdB: Float) {
-                liveRmsLevel = (rmsdB / 10f).coerceIn(0f, 1f)
+                if (isRecording) {
+                    // Android rmsdB is typically -2.0 to 10.0 dB.
+                    // Map to 0.0 .. 10.0 scale for AudioWaveformVisualizer
+                    val normalized = if (rmsdB > -2f) ((rmsdB + 2f) / 12f * 10f) else 0f
+                    liveRmsLevel = normalized.coerceIn(0f, 10f)
+                }
             }
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
             override fun onEndOfSpeech() {
-                statusHint = "Processing…"
+                if (isRecording) statusHint = "Processing…"
             }
 
             override fun onError(error: Int) {
+                // If stopped by user, ignore error
+                if (!isRecording) return
+
+                // Silence timeout or no match: continue listening until user taps Stop
+                if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    if (isRecording) {
+                        try {
+                            recognizer.startListening(intent)
+                        } catch (_: Exception) {}
+                    }
+                    return
+                }
+
+                if (error == SpeechRecognizer.ERROR_CLIENT) {
+                    if (isRecording) {
+                        try {
+                            recognizer.startListening(intent)
+                        } catch (_: Exception) {}
+                    }
+                    return
+                }
+
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
-                    SpeechRecognizer.ERROR_CLIENT -> "Client side error"
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Insufficient permissions"
                     SpeechRecognizer.ERROR_NETWORK -> "Network error"
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout"
-                    SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "RecognitionService busy"
                     SpeechRecognizer.ERROR_SERVER -> "Server error"
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected"
                     else -> "Platform recognizer error $error"
                 }
                 errorMessage = msg
@@ -509,34 +576,47 @@ fun SttPlaygroundHarness(
                 isRecording = false
                 isTranscribing = false
                 liveRmsLevel = 0f
-                onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
+                updateTelemetry(lastTelemetry.copy(isRunning = false))
             }
 
             override fun onResults(results: Bundle?) {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val text = matches?.firstOrNull() ?: ""
+                if (text.isNotBlank()) {
+                    if (accumulatedTranscript.isNotEmpty()) accumulatedTranscript.append(" ")
+                    accumulatedTranscript.append(text)
+                    transcriptText = accumulatedTranscript.toString()
+                }
+
                 val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 val ttft = if (firstTokenTime > 0L) firstTokenTime - t0 else elapsed
-                val words = text.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                val words = transcriptText.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
                 val tokPerSec = (words.toDouble() * 1000.0) / elapsed
                 val currentRss = getProcessRssMb(context)
                 if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
 
-                transcriptText = text
-                statusHint = "Complete"
-                isRecording = false
-                isTranscribing = false
-                liveRmsLevel = 0f
-                onTelemetryUpdate(
+                updateTelemetry(
                     PlaygroundTelemetry(
                         ttftMs = ttft,
                         durationMs = elapsed,
                         totalTokens = words,
                         tokPerSec = tokPerSec,
                         peakRssMb = sessionPeakRss,
-                        isRunning = false,
+                        isRunning = isRecording,
                     ),
                 )
+
+                if (isRecording) {
+                    statusHint = "Listening…"
+                    try {
+                        recognizer.startListening(intent)
+                    } catch (_: Exception) {}
+                } else {
+                    statusHint = "Complete"
+                    isRecording = false
+                    isTranscribing = false
+                    liveRmsLevel = 0f
+                }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -544,16 +624,18 @@ fun SttPlaygroundHarness(
                 val text = matches?.firstOrNull() ?: ""
                 if (text.isNotBlank()) {
                     if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
+                    val currentCombined = if (accumulatedTranscript.isEmpty()) text else "${accumulatedTranscript} $text"
+                    transcriptText = currentCombined
+                    partialToken = text
+
                     val elapsed = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                     val ttft = firstTokenTime - t0
-                    val words = text.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                    val words = currentCombined.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
                     val tokPerSec = (words.toDouble() * 1000.0) / elapsed
                     val currentRss = getProcessRssMb(context)
                     if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
 
-                    transcriptText = text
-                    partialToken = text
-                    onTelemetryUpdate(
+                    updateTelemetry(
                         PlaygroundTelemetry(
                             ttftMs = ttft,
                             durationMs = elapsed,
@@ -570,6 +652,7 @@ fun SttPlaygroundHarness(
         })
         recognizer.startListening(intent)
     }
+
 
     // Helper: Start Snippet Recording
     fun startSnippetRecording() {
@@ -634,7 +717,14 @@ fun SttPlaygroundHarness(
     fun stopSnippetRecording() {
         if (!isRecording) return
         if (selectedModel.id == "platform-speech-recognizer") {
-            platformRecognizer?.stopListening()
+            isRecording = false
+            isTranscribing = false
+            liveRmsLevel = 0f
+            statusHint = "Complete"
+            updateTelemetry(lastTelemetry.copy(isRunning = false))
+            try {
+                platformRecognizer?.stopListening()
+            } catch (_: Exception) {}
             return
         }
         val wav = micRecorder.stopRecording()
@@ -736,7 +826,27 @@ fun SttPlaygroundHarness(
     // Helper: Toggle Live Streaming Microphone
     fun toggleLiveStreaming() {
         if (streamingJob != null || (selectedModel.id == "platform-speech-recognizer" && isRecording)) {
-            stopAll()
+            if (selectedModel.id == "platform-speech-recognizer") {
+                stopSnippetRecording()
+            } else {
+                val now = System.currentTimeMillis()
+                val elapsed = (now - activeStreamT0).coerceAtLeast(1L)
+                val ttft = if (activeStreamFirstTokenTime > 0L) activeStreamFirstTokenTime - activeStreamT0 else elapsed
+                val words = transcriptText.split("\\s+".toRegex()).filter { it.isNotBlank() }.size.coerceAtLeast(activeStreamTokens)
+                val currentRss = getProcessRssMb(context)
+                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                updateTelemetry(
+                    PlaygroundTelemetry(
+                        ttftMs = ttft,
+                        durationMs = elapsed,
+                        totalTokens = words,
+                        tokPerSec = if (elapsed > 0 && words > 0) (words.toDouble() * 1000.0) / elapsed else 0.0,
+                        peakRssMb = sessionPeakRss,
+                        isRunning = false,
+                    ),
+                )
+                stopAll(keepTelemetry = true)
+            }
             return
         }
 
@@ -756,12 +866,38 @@ fun SttPlaygroundHarness(
         isTranscribing = true
         isRecording = true
         statusHint = "Streaming microphone to STT engine…"
-        onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
+        activeStreamT0 = System.currentTimeMillis()
+        activeStreamFirstTokenTime = 0L
+        activeStreamTokens = 0
+        updateTelemetry(PlaygroundTelemetry(isRunning = true))
 
         var seq = 0L
-        val t0 = System.currentTimeMillis()
-        var firstTokenTime = 0L
-        var tokenCount = 0
+
+        // Live duration ticker coroutine for telemetry drawer
+        coroutineScope.launch {
+            while (isRecording && isTranscribing) {
+                delay(500)
+                if (isRecording && isTranscribing) {
+                    val now = System.currentTimeMillis()
+                    val elapsed = (now - activeStreamT0).coerceAtLeast(1L)
+                    val ttft = if (activeStreamFirstTokenTime > 0L) activeStreamFirstTokenTime - activeStreamT0 else 0L
+                    val words = activeStreamTokens
+                    val liveTps = if (elapsed > 0 && words > 0) (words.toDouble() * 1000.0) / elapsed else 0.0
+                    val currentRss = getProcessRssMb(context)
+                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                    updateTelemetry(
+                        PlaygroundTelemetry(
+                            ttftMs = ttft,
+                            durationMs = elapsed,
+                            totalTokens = words,
+                            tokPerSec = liveTps,
+                            peakRssMb = sessionPeakRss,
+                            isRunning = true,
+                        ),
+                    )
+                }
+            }
+        }
 
         // Start mic recording pushing chunks into flow
         micRecorder.startRecording(
@@ -800,12 +936,31 @@ fun SttPlaygroundHarness(
                     ?.collect { event ->
                         when (event) {
                             is AudioStreamEvent.PartialToken -> {
-                                if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
+                                val now = System.currentTimeMillis()
+                                if (activeStreamFirstTokenTime == 0L) {
+                                    activeStreamFirstTokenTime = now
+                                }
                                 currentPartial = event.text.trim()
                                 val combined = if (committedTranscript.isBlank()) currentPartial else "$committedTranscript $currentPartial"
                                 val words = combined.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
-                                tokenCount = words
+                                activeStreamTokens = words
+                                val elapsed = (now - activeStreamT0).coerceAtLeast(1L)
+                                val ttft = activeStreamFirstTokenTime - activeStreamT0
+                                val currentRss = getProcessRssMb(context)
+                                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                                val liveTps = if (elapsed > 0) (words.toDouble() * 1000.0) / elapsed else 0.0
+
+                                val telem = PlaygroundTelemetry(
+                                    ttftMs = ttft,
+                                    durationMs = elapsed,
+                                    totalTokens = words,
+                                    tokPerSec = liveTps,
+                                    peakRssMb = sessionPeakRss,
+                                    isRunning = true,
+                                )
+
                                 withContext(Dispatchers.Main) {
+                                    updateTelemetry(telem)
                                     partialToken = currentPartial
                                     transcriptText = combined
                                     statusHint = "Transcribing…"
@@ -817,11 +972,29 @@ fun SttPlaygroundHarness(
                                     committedTranscript = if (committedTranscript.isBlank()) finalSeg else "$committedTranscript $finalSeg"
                                 }
                                 currentPartial = ""
+                                val words = committedTranscript.split("\\s+".toRegex()).filter { it.isNotBlank() }.size
+                                activeStreamTokens = words
+                                val now = System.currentTimeMillis()
+                                val elapsed = (now - activeStreamT0).coerceAtLeast(1L)
+                                val ttft = if (activeStreamFirstTokenTime > 0L) activeStreamFirstTokenTime - activeStreamT0 else elapsed
+                                val currentRss = getProcessRssMb(context)
+                                if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+
+                                val telem = PlaygroundTelemetry(
+                                    ttftMs = ttft,
+                                    durationMs = elapsed,
+                                    totalTokens = words,
+                                    tokPerSec = if (elapsed > 0) (words.toDouble() * 1000.0) / elapsed else 0.0,
+                                    peakRssMb = sessionPeakRss,
+                                    isRunning = false,
+                                )
+
                                 withContext(Dispatchers.Main) {
+                                    updateTelemetry(telem)
                                     transcriptText = committedTranscript
                                     partialToken = ""
                                     statusHint = "Complete"
-                                    stopAll()
+                                    stopAll(keepTelemetry = true)
                                 }
                             }
                             is AudioStreamEvent.StatusUpdate -> {
@@ -978,27 +1151,46 @@ fun SttPlaygroundHarness(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Snippet Capture (16 kHz Mono)",
+                                text = if (selectedModel.id == "platform-speech-recognizer") "Platform Voice Recognizer" else "Snippet Capture (16 kHz Mono)",
                                 color = Color(0xFFAAAAAA),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "Auto-transcribe",
-                                    color = Color(0xFF888888),
-                                    fontSize = 11.sp,
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Switch(
-                                    checked = autoTranscribeSnippet,
-                                    onCheckedChange = { autoTranscribeSnippet = it },
-                                    modifier = Modifier.scale(0.7f),
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = Color(0xFF00E676),
-                                        checkedTrackColor = Color(0xFF1B3828),
-                                    ),
-                                )
+                            if (selectedModel.id != "platform-speech-recognizer") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Auto-transcribe",
+                                        color = Color(0xFF888888),
+                                        fontSize = 11.sp,
+                                    )
+                                    Switch(
+                                        checked = autoTranscribeSnippet,
+                                        onCheckedChange = { autoTranscribeSnippet = it },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color(0xFF00E676),
+                                            checkedTrackColor = Color(0xFF1B3828),
+                                        ),
+                                    )
+                                }
+                            } else {
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF00E676).copy(alpha = 0.15f),
+                                ) {
+                                    Text(
+                                        text = "Live Stream",
+                                        color = Color(0xFF00E676),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
                             }
                         }
 
@@ -1081,6 +1273,34 @@ fun SttPlaygroundHarness(
                                 }
                             }
                         }
+
+                        if (selectedModel.id == "platform-speech-recognizer") {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF00E676).copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Info,
+                                        contentDescription = null,
+                                        tint = Color(0xFF00E676),
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text(
+                                        text = "Processes in real-time (~1.0× RTF): captures live speech audio stream with silence detection.",
+                                        color = Color(0xFFB0B0B0),
+                                        fontSize = 10.sp,
+                                        lineHeight = 13.sp,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1149,7 +1369,8 @@ fun SttPlaygroundHarness(
                                     Text("Stop", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             } else if (currentAudioBytes != null) {
-                                if (selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1 && selectedFileUri != null) {
+                                val isLongAudio = selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1
+                                if (isLongAudio && selectedFileUri != null && isStreamingStt) {
                                     Button(
                                         onClick = {
                                             selectedFileUri?.let { uri ->
@@ -1184,9 +1405,53 @@ fun SttPlaygroundHarness(
                                     Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        if (selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1) "1st Chunk (30s)" else "Transcribe File",
+                                        if (isLongAudio) "1st Chunk (30s)" else "Transcribe File",
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isStreamingStt && selectedFileMetadata != null && selectedFileMetadata!!.chunkCount > 1) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        "Non-streaming STT (Whisper) is limited to 30s. Use a Streaming STT model for files longer than 30s.",
+                                        color = Color(0xFFF59E0B),
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (selectedModel.id == "platform-speech-recognizer") {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF00E676).copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color(0xFF00E676).copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        "File submission routes to local STT engine to evaluate transcription accuracy against the audio.",
+                                        color = Color(0xFFB0B0B0),
+                                        fontSize = 11.sp,
                                     )
                                 }
                             }

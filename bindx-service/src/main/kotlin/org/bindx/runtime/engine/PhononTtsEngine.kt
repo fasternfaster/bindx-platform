@@ -199,8 +199,24 @@ class PhononTtsEngine(
         isCancelled: (() -> Boolean)? = null,
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
-        val tokenizer = getOrLoadTokenizer(config)
         val trimmed = text.trim()
+        if (trimmed.isEmpty()) return ByteArray(0)
+
+        // Chunk large texts to prevent quadratic scaling and hitting the 300-frame (~24s) ceiling
+        val textChunks = org.bindx.runtime.common.audio.SpeechTextSanitizer.chunkTextForTts(trimmed, maxChars = 160)
+        if (textChunks.size > 1) {
+            val totalBaos = ByteArrayOutputStream()
+            for (chunk in textChunks) {
+                if (isCancelled?.invoke() == true) break
+                val chunkPcm = synthesizePcm(chunk, config, voiceName, steps, isCancelled, onPcmChunk)
+                if (chunkPcm.isNotEmpty()) {
+                    totalBaos.write(chunkPcm)
+                }
+            }
+            return totalBaos.toByteArray()
+        }
+
+        val tokenizer = getOrLoadTokenizer(config)
         val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
             "$trimmed."
         } else {

@@ -238,9 +238,16 @@ Java_org_bindx_runtime_engine_SherpaSttEngine_nativeReset(
     jlong ctx_ptr
 ) {
     auto* ctx = reinterpret_cast<SherpaSttContext*>(ctx_ptr);
-    if (!ctx || !ctx->recognizer || !ctx->stream) return;
+    if (!ctx || !ctx->recognizer) return;
 
-    SherpaOnnxOnlineStreamReset(ctx->recognizer, ctx->stream);
+    if (ctx->stream) {
+        SherpaOnnxDestroyOnlineStream(ctx->stream);
+        ctx->stream = nullptr;
+    }
+    ctx->stream = SherpaOnnxCreateOnlineStream(ctx->recognizer);
+    if (!ctx->stream) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "nativeReset: failed to recreate online stream");
+    }
 }
 
 extern "C" JNIEXPORT void JNICALL

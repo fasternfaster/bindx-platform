@@ -168,37 +168,43 @@ fun TtsPlaygroundHarness(
             var firstAudioTime = 0L
             val utteranceId = UUID.randomUUID().toString()
             val textToSynth = textToSend.ifBlank { text }
+            val textChunks = SpeechTextSanitizer.chunkTextForTts(textToSynth, maxChars = 200)
+            val finalUtteranceId = "${utteranceId}_${textChunks.size - 1}"
             onTelemetryUpdate(PlaygroundTelemetry(isRunning = true))
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {
-                    firstAudioTime = System.currentTimeMillis()
-                    val ttft = firstAudioTime - startTime
-                    val currentRss = getProcessRssMb(context)
-                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
-                    coroutineScope.launch(Dispatchers.Main) {
-                        onTelemetryUpdate(PlaygroundTelemetry(ttftMs = ttft, isRunning = true, peakRssMb = sessionPeakRss))
+                    if (firstAudioTime == 0L) {
+                        firstAudioTime = System.currentTimeMillis()
+                        val ttft = firstAudioTime - startTime
+                        val currentRss = getProcessRssMb(context)
+                        if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                        coroutineScope.launch(Dispatchers.Main) {
+                            onTelemetryUpdate(PlaygroundTelemetry(ttftMs = ttft, isRunning = true, peakRssMb = sessionPeakRss))
+                        }
                     }
                 }
 
                 override fun onDone(id: String?) {
-                    val totalMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                    val ttft = if (firstAudioTime > 0L) firstAudioTime - startTime else totalMs
-                    val words = textToSynth.split("\\s+".toRegex()).size
-                    val tokPerSec = (words.toDouble() * 1000.0) / totalMs
-                    val currentRss = getProcessRssMb(context)
-                    if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
-                    coroutineScope.launch(Dispatchers.Main) {
-                        isSynthesizing = false
-                        onTelemetryUpdate(
-                            PlaygroundTelemetry(
-                                ttftMs = ttft,
-                                durationMs = totalMs,
-                                totalTokens = words,
-                                tokPerSec = tokPerSec,
-                                peakRssMb = sessionPeakRss,
-                                isRunning = false,
-                            ),
-                        )
+                    if (id == finalUtteranceId || textChunks.size <= 1) {
+                        val totalMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
+                        val ttft = if (firstAudioTime > 0L) firstAudioTime - startTime else totalMs
+                        val words = textToSynth.split("\\s+".toRegex()).size
+                        val tokPerSec = (words.toDouble() * 1000.0) / totalMs
+                        val currentRss = getProcessRssMb(context)
+                        if (currentRss > sessionPeakRss) sessionPeakRss = currentRss
+                        coroutineScope.launch(Dispatchers.Main) {
+                            isSynthesizing = false
+                            onTelemetryUpdate(
+                                PlaygroundTelemetry(
+                                    ttftMs = ttft,
+                                    durationMs = totalMs,
+                                    totalTokens = words,
+                                    tokPerSec = tokPerSec,
+                                    peakRssMb = sessionPeakRss,
+                                    isRunning = false,
+                                ),
+                            )
+                        }
                     }
                 }
 
@@ -210,10 +216,14 @@ fun TtsPlaygroundHarness(
                     }
                 }
             })
-            val result = tts.speak(textToSynth, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
-            if (result != TextToSpeech.SUCCESS) {
-                isSynthesizing = false
-                errorMessage = "Failed to start platform speech synthesis ($result)"
+            textChunks.forEachIndexed { index, chunk ->
+                val chunkUttId = "${utteranceId}_$index"
+                val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val result = tts.speak(chunk, queueMode, null, chunkUttId)
+                if (result != TextToSpeech.SUCCESS && index == 0) {
+                    isSynthesizing = false
+                    errorMessage = "Failed to start platform speech synthesis ($result)"
+                }
             }
             return
         }

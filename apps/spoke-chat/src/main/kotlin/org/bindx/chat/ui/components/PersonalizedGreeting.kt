@@ -15,7 +15,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.*
@@ -133,7 +133,7 @@ fun PersonalizedGreeting(
     val suggestions = listOf(
         SuggestionChipItem(Icons.Default.Lightbulb, "Brainstorm ideas", "Give me 3 creative concepts for an on-device AI app."),
         SuggestionChipItem(Icons.Default.Code, "Write code", "Write a Python script that calculates Fibonacci numbers using memoization."),
-        SuggestionChipItem(Icons.Default.Notes, "Summarize notes", "How can I organize my daily task notes efficiently?"),
+        SuggestionChipItem(Icons.AutoMirrored.Filled.Notes, "Summarize notes", "How can I organize my daily task notes efficiently?"),
         SuggestionChipItem(Icons.Default.RecordVoiceOver, "Tell a joke", "Tell me a funny, original one-liner joke about artificial intelligence."),
     )
 

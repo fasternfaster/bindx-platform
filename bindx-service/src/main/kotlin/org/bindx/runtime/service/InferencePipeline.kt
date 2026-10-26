@@ -206,11 +206,7 @@ class InferencePipeline(
                 } else if (request.modality == Modality.STT) {
                     // Batch Whisper must never load a multimodal TEXT_LLM (e.g. Gemma) that only
                     // advertises STT via modalitiesCsv — that yields "Failed to load Whisper model gemma…".
-                    fun isWhisperLike(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean {
-                        val key = "${m.modelId} ${m.displayName} ${m.fileUriString}".lowercase()
-                        if ("sherpa" in key || "zipformer" in key || "transducer" in key) return false
-                        return "whisper" in key || ".ggml" in key || key.substringAfterLast('/').endsWith(".bin")
-                    }
+                    fun isWhisperLike(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean = SttEngineResolver.resolve(m, context) == SttEngineType.WHISPER
                     fun isPrimaryStt(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean =
                         m.modality.equals(Modality.STT, ignoreCase = true)
                     val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }

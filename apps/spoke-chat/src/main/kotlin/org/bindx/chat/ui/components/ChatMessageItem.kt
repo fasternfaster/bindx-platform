@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -496,7 +497,7 @@ fun ChatMessageItem(
                                         )
 
                                         else -> Icon(
-                                            Icons.Default.VolumeUp,
+                                            Icons.AutoMirrored.Filled.VolumeUp,
                                             contentDescription = "Read aloud",
                                             tint = speakTint,
                                             modifier = Modifier.size(16.dp),

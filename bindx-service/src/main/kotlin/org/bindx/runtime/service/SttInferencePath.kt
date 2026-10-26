@@ -47,11 +47,13 @@ internal class SttInferencePath(
         tokenWriteEnd: ParcelFileDescriptor?,
     ) {
         val modelName = selectedModel?.displayName ?: "Whisper Tiny"
-        val route = "$modelName (whisper.cpp)"
+        val engineType = SttEngineResolver.resolve(selectedModel, context)
+        val isSherpa = engineType == SttEngineType.SHERPA
+        val route = if (isSherpa) "$modelName (Sherpa-ONNX)" else "$modelName (whisper.cpp)"
         callback.onRoutingDecided(route)
         if (selectedModel == null) {
             closeQuietly(tokenWriteEnd)
-            callback.onError(BindXError.ERROR_NOT_FOUND, "No Whisper STT model is installed.")
+            callback.onError(BindXError.ERROR_NOT_FOUND, "No STT model is installed.")
             return
         }
         if (tokenWriteEnd == null) {
@@ -94,7 +96,7 @@ internal class SttInferencePath(
         val spec = WorkerLoadSpec(
             modelUri = selectedModel.fileUriString,
             sizeBytes = selectedModel.sizeBytes,
-            format = "WHISPER",
+            format = if (isSherpa) "SHERPA" else "WHISPER",
             nCtx = 0,
             nThreads = ModelTuningPrefs.resolveThreads(prefs, selectedModel.modelId),
             temperature = 0f,

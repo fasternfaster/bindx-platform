@@ -12,21 +12,25 @@ import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.engine.SherpaSttEngine
 import org.bindx.runtime.engine.WhisperEngine
 import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.storage.SafModelLoader
 import org.json.JSONObject
 
 /**
- * One-shot Whisper transcription inside `:inference_worker`.
- * Lane 4 streaming stays on Sherpa and does not call this turn.
+ * Batch STT transcription inside `:inference_worker`.
+ * Handles both Whisper (whisper.cpp) and Sherpa-ONNX streaming/batch models for audio file and snippet turns.
+ * Lane 4 continuous streaming stays on WorkerAudioHub.
  */
 internal class WorkerBatchSttTurn(
     private val context: android.content.Context,
     private val whisper: () -> WhisperEngine,
+    private val sherpa: () -> SherpaSttEngine = { SherpaSttEngine() },
 ) {
     private val tag = "InferenceWorker"
     private var opened = false
+    private var residentSherpaDir: String? = null
 
     fun unload() {
         if (!opened) return
@@ -34,6 +38,12 @@ internal class WorkerBatchSttTurn(
             whisper().unload()
         } catch (e: Exception) {
             Log.w(tag, "whisper unload skipped: ${e.message}")
+        }
+        try {
+            sherpa().unload()
+            residentSherpaDir = null
+        } catch (e: Exception) {
+            Log.w(tag, "sherpa unload skipped: ${e.message}")
         }
     }
 
@@ -62,42 +72,92 @@ internal class WorkerBatchSttTurn(
                 writer = null
                 return
             }
-            val cold = !whisper().isResident(spec.modelId)
-            if (cold) {
-                emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started)
-            }
-            emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
-            val uri = Uri.parse(spec.modelUri)
-            val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
-            val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
-            if (filePath == null) {
-                fd = try {
-                    SafModelLoader(context).openNativeFd(uri)
-                } catch (e: Exception) {
-                    Log.e(tag, "STT openNativeFd failed: ${e.message}")
-                    -1
+
+            val isSherpa = spec.format.equals("SHERPA", ignoreCase = true) ||
+                spec.modelId.contains("sherpa", ignoreCase = true) ||
+                spec.modelId.contains("zipformer", ignoreCase = true) ||
+                spec.modelId.contains("nemo-streaming", ignoreCase = true) ||
+                spec.modelId.contains("transducer", ignoreCase = true)
+
+            val transcript: String
+            val cold: Boolean
+            var loadDurationMs = 0L
+
+            if (isSherpa) {
+                val dir = resolveSherpaDir(spec)
+                if (dir == null) {
+                    fail(writer, events, BindXError.ERROR_NOT_FOUND, "No valid Sherpa-ONNX STT model directory found for ${spec.modelId}.")
+                    writer = null
+                    return
                 }
-            }
-            val loaded = whisper().load(filePath, fd, spec.modelId)
-            if (fd >= 0) {
-                try {
-                    ParcelFileDescriptor.adoptFd(fd).close()
-                } catch (_: Exception) {
+                cold = !sherpa().isResident() || residentSherpaDir != dir.absolutePath
+                if (cold) {
+                    emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started)
+                    val loadStart = System.currentTimeMillis()
+                    val loaded = sherpa().loadFromDir(dir.absolutePath, numThreads = spec.nThreads.coerceAtLeast(1))
+                    loadDurationMs = System.currentTimeMillis() - loadStart
+                    if (!loaded) {
+                        fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load Sherpa-ONNX model ${spec.modelId} from ${dir.absolutePath}.")
+                        writer = null
+                        return
+                    }
+                    residentSherpaDir = dir.absolutePath
+                    emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
                 }
-                fd = -1
+                sherpa().reset()
+                emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+                sherpa().feedPcm(pcm.samples)
+                sherpa().inputFinished()
+                val result = sherpa().getPartial().trim()
+                sherpa().reset()
+                if (result.isBlank()) {
+                    fail(writer, events, BindXError.ERROR_INTERNAL, "Sherpa-ONNX produced an empty transcript.")
+                    writer = null
+                    return
+                }
+                transcript = result
+            } else {
+                cold = !whisper().isResident(spec.modelId)
+                if (cold) {
+                    emit(events, InferenceStatus.LOADING_WEIGHTS, spec, spec.swapFrom, spec.swapTo, started)
+                    val uri = Uri.parse(spec.modelUri)
+                    val rawFile = if (uri.scheme == "file") File(uri.path ?: "") else null
+                    val filePath = if (rawFile != null && rawFile.exists() && rawFile.canRead()) rawFile.absolutePath else null
+                    if (filePath == null) {
+                        fd = try {
+                            SafModelLoader(context).openNativeFd(uri)
+                        } catch (e: Exception) {
+                            Log.e(tag, "STT openNativeFd failed: ${e.message}")
+                            -1
+                        }
+                    }
+                    val loadStart = System.currentTimeMillis()
+                    val loaded = whisper().load(filePath, fd, spec.modelId)
+                    loadDurationMs = System.currentTimeMillis() - loadStart
+                    if (fd >= 0) {
+                        try {
+                            ParcelFileDescriptor.adoptFd(fd).close()
+                        } catch (_: Exception) {
+                        }
+                        fd = -1
+                    }
+                    if (!loaded) {
+                        fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load Whisper model ${spec.modelId}.")
+                        writer = null
+                        return
+                    }
+                    emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
+                }
+                emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+                val result = whisper().transcribe(pcm.samples, spec.nThreads)
+                if (result.isNullOrBlank()) {
+                    fail(writer, events, BindXError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
+                    writer = null
+                    return
+                }
+                transcript = result
             }
-            if (!loaded) {
-                fail(writer, events, BindXError.ERROR_INTERNAL, "Failed to load Whisper model ${spec.modelId}.")
-                writer = null
-                return
-            }
-            val transcript = whisper().transcribe(pcm.samples, spec.nThreads)
-            if (transcript.isNullOrBlank()) {
-                fail(writer, events, BindXError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
-                writer = null
-                return
-            }
-            emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+
             writer.writeLane2(transcript)
             val chunksWritten = 1
             val promptTokens = (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1)
@@ -115,6 +175,8 @@ internal class WorkerBatchSttTurn(
                 .put("promptTokens", promptTokens)
                 .put("completionTokens", completionTokens)
                 .put("route", spec.displayName)
+                .put("coldLoad", cold)
+                .put("loadDurationMs", loadDurationMs)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: Lane2WriteTimeoutException) {
@@ -125,7 +187,7 @@ internal class WorkerBatchSttTurn(
             fail(writer, events, BindXError.ERROR_PIPE_TRUNCATED, e.message ?: LANE2_EPIPE_MESSAGE)
         } catch (e: Exception) {
             Log.e(tag, "batch stt failed: ${e.message}", e)
-            fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "Whisper worker failed")
+            fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "STT worker failed")
         } finally {
             try {
                 largePromptPipe?.close()
@@ -138,6 +200,33 @@ internal class WorkerBatchSttTurn(
                 }
             }
         }
+    }
+
+    private fun resolveSherpaDir(spec: WorkerLoadSpec): File? {
+        val candidates = mutableListOf<File>()
+        val uri = try { Uri.parse(spec.modelUri) } catch (_: Exception) { null }
+        val path = if (uri?.scheme == "file") uri.path else spec.modelUri
+        if (!path.isNullOrBlank()) {
+            val f = File(path)
+            candidates.add(if (f.isFile) f.parentFile ?: f else f)
+        }
+        if (spec.modelId.isNotBlank()) {
+            val f = File(spec.modelId)
+            candidates.add(if (f.isFile) f.parentFile ?: f else f)
+            candidates.add(File("/sdcard/Documents/LLM Models/${spec.modelId}"))
+        }
+        candidates.addAll(
+            listOf(
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-80ms-int8"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-2023-06-26-mobile"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06"),
+                File("/sdcard/Documents/LLM Models/sherpa-onnx-x-asr-160ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05"),
+                File(context.filesDir, "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+                File(context.getExternalFilesDir(null), "models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile"),
+            ),
+        )
+        return candidates.firstOrNull { it.isDirectory && File(it, "tokens.txt").exists() }
     }
 
     private fun emit(

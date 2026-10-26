@@ -874,13 +874,13 @@ internal class TtsPlayback(
                     onDone.invoke()
                     if (host.isContinuousMode) host.startListeningAfterDelay()
                 }
-                if (cont.isActive) cont.resume(Unit) { _ -> }
+                if (cont.isActive) cont.resume(Unit)
             }
             player.setOnErrorListener { _, what, extra ->
                 if (generation != ttsGeneration) return@setOnErrorListener true
                 Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
                 finishPlayback(onDone)
-                if (cont.isActive) cont.resume(Unit) { _ -> }
+                if (cont.isActive) cont.resume(Unit)
                 true
             }
             cont.invokeOnCancellation {

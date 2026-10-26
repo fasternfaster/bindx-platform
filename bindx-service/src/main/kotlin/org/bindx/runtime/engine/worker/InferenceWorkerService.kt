@@ -94,7 +94,7 @@ class InferenceWorkerService : Service() {
     private fun tts(): WorkerTtsTurn = ttsTurn ?: WorkerTtsTurn(piper = { piper() }, phonon = { phonon() }, onnx = { onnx() }).also { ttsTurn = it }
 
     @Synchronized
-    private fun batch(): WorkerBatchSttTurn = batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }).also { batchStt = it }
+    private fun batch(): WorkerBatchSttTurn = batchStt ?: WorkerBatchSttTurn(applicationContext, whisper = { whisper() }, sherpa = { sherpa() }).also { batchStt = it }
 
     @Synchronized
     private fun image(): WorkerImageTurn = imageTurn ?: WorkerImageTurn(
