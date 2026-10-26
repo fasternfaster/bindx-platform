@@ -14,6 +14,7 @@ import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -74,10 +75,16 @@ internal class TtsInferencePath(
         ttsJobs[request.requestId] = coroutineContext[Job]!!
         coroutineContext.ensureActive()
         val modelId = selectedModel?.modelId ?: "piper_tts"
+        val effectiveRequest = if (request.systemPrompt.isNullOrBlank() && modelId.contains("phonon", ignoreCase = true)) {
+            val savedVoice = runCatching { TtsOptionsPrefs.load(app, modelId).voicePrompt }.getOrNull()
+            if (!savedVoice.isNullOrBlank()) request.copy(systemPrompt = savedVoice) else request
+        } else {
+            request
+        }
         Log.i(
             tag,
-            "TTS start requestId=${request.requestId} modelId=$modelId " +
-                "promptChars=${request.prompt.length} preferred=${request.preferredModelId}",
+            "TTS start requestId=${effectiveRequest.requestId} modelId=$modelId " +
+                "promptChars=${effectiveRequest.prompt.length} preferred=${effectiveRequest.preferredModelId} voice=${effectiveRequest.systemPrompt ?: "default"}",
         )
         if (tokenWriteEnd == null) {
             callback.onError(BindXError.ERROR_INTERNAL, "Token pipe was not created for this turn.")
@@ -182,7 +189,7 @@ internal class TtsInferencePath(
                 val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
                 pipeSupervisor.start(scope)
                 app.workerProcessManager.attachTurnPipe(pipeSupervisor.asDaemonWriteEnd())
-                worker.executeInference(request, pipeSupervisor.workerWriteEnd, null, workerCallback, spec.toJson())
+                worker.executeInference(effectiveRequest, pipeSupervisor.workerWriteEnd, null, workerCallback, spec.toJson())
                 handedOff = true
             } catch (e: CancellationException) {
                 callback.workerOwnsPipe = false

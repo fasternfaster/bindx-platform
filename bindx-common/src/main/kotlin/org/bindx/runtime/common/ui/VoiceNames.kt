@@ -86,10 +86,14 @@ object VoiceNames {
 
         if (clean.contains("(") && clean.contains(")")) {
             val baseName = clean.substringBefore("(").trim()
+            val lowerBase = baseName.lowercase(Locale.US)
             candidates.add(baseName)
+            candidates.add(lowerBase)
             val tag = clean.substringAfter("(").substringBefore(")").trim().lowercase(Locale.US)
             candidates.add("$baseName-$tag")
+            candidates.add("$lowerBase-$tag")
             candidates.add("${baseName}_$tag")
+            candidates.add("${lowerBase}_$tag")
         }
 
         candidates.add(clean.lowercase(Locale.US))

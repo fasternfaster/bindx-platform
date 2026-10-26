@@ -49,7 +49,19 @@ internal object ManifestPackGrouper {
             } catch (_: Exception) {
                 rawPath
             }
-            val dir = java.io.File(decodedPath).let { if (it.isDirectory) it else it.parentFile }
+            var dir = java.io.File(decodedPath).let { if (it.isDirectory) it else it.parentFile }
+            if (dir == null || !dir.exists()) {
+                val canon = ModelFolderUris.getCanonicalPath(fileUriString)
+                if (canon.isNotBlank()) {
+                    for (prefix in listOf("/sdcard", "/storage/emulated/0")) {
+                        val candidate = java.io.File("$prefix/$canon").let { if (it.isDirectory) it else it.parentFile }
+                        if (candidate != null && candidate.exists()) {
+                            dir = candidate
+                            break
+                        }
+                    }
+                }
+            }
             if (dir != null && dir.exists()) {
                 val manifestFile = java.io.File(dir, MANIFEST_FILE)
                 val voicesSubdir = if (manifestFile.exists()) {

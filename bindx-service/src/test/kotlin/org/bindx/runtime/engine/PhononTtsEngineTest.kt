@@ -218,4 +218,55 @@ class PhononTtsEngineTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun phononEngine_resolvesDifferentVoicePromptsAcrossCaseAndFormats() {
+        val context = mockk<Context>(relaxed = true)
+        val onnx = mockk<OnnxEngine>(relaxed = true)
+        val engine = PhononTtsEngine(context, onnx)
+
+        val tempDir = File.createTempFile("phonon_voices_test", "dir")
+        tempDir.delete()
+        tempDir.mkdirs()
+
+        try {
+            val voicesDir = File(tempDir, "voices").apply { mkdirs() }
+            fun writeVoiceBin(file: File, fillVal: Float) {
+                val buf = ByteBuffer.allocate(512 * 125 * 4).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until 512 * 125) buf.putFloat(fillVal)
+                file.writeBytes(buf.array())
+            }
+            writeVoiceBin(File(voicesDir, "aria.safetensors"), 0.25f)
+            writeVoiceBin(File(voicesDir, "Delia (US).bin"), 0.75f)
+            writeVoiceBin(File(voicesDir, "default-voice.safetensors"), -0.5f)
+
+            val config = PhononTtsEngine.ManifestConfig(
+                id = "phonon-31m-en",
+                displayName = "Phonon 31M English",
+                sampleRate = 24000,
+                flowLmRelPath = "flow_lm.onnx",
+                mimiDecoderRelPath = "mimi_decoder.onnx",
+                tokenizerRelPath = "tokenizer.json",
+                defaultVoiceRelPath = "voices/default-voice.safetensors",
+                voicesDirRelPath = "voices",
+                modelDir = tempDir,
+            )
+
+            val getVoiceMethod = PhononTtsEngine::class.java.getDeclaredMethod(
+                "getOrLoadVoicePrompt",
+                PhononTtsEngine.ManifestConfig::class.java,
+                String::class.java,
+            ).apply { isAccessible = true }
+
+            val ariaPrompt = getVoiceMethod.invoke(engine, config, "Aria (US)") as FloatArray
+            val deliaPrompt = getVoiceMethod.invoke(engine, config, "Delia (US)") as FloatArray
+            val defaultPrompt = getVoiceMethod.invoke(engine, config, "Default (US)") as FloatArray
+
+            assertEquals(0.25f, ariaPrompt[0], 1e-4f)
+            assertEquals(0.75f, deliaPrompt[0], 1e-4f)
+            assertEquals(-0.5f, defaultPrompt[0], 1e-4f)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

@@ -39,7 +39,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.bindx.runtime.common.audio.SpeechTextSanitizer
 import org.bindx.runtime.common.ui.TtsOptionsContent
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
+import org.bindx.runtime.common.ui.VoiceNames
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
@@ -75,17 +77,28 @@ fun TtsPlaygroundHarness(
         )
     }
 
-    var selectedVoice by remember(selectedModel) {
-        mutableStateOf(selectedModel.voices.firstOrNull() ?: "")
-    }
-
     var selectedPhraseIndex by remember { mutableIntStateOf(0) }
     var promptText by remember { mutableStateOf(samplePhrases[0]) }
 
     var sessionPeakRss by remember { mutableLongStateOf(0L) }
 
-    var ttsOptions by remember(selectedModel.id) {
-        mutableStateOf(TtsRuleOptions.fromPreset("Casual"))
+    val availableVoices = remember(selectedModel) {
+        val raw = if (selectedModel.voices.isEmpty() || (selectedModel.voices.size == 1 && selectedModel.voices[0].equals("Default (US)", ignoreCase = true))) {
+            VoiceNames.findLocalVoices(selectedModel.id).ifEmpty { selectedModel.voices.ifEmpty { listOf("Default (US)") } }
+        } else {
+            selectedModel.voices
+        }
+        VoiceNames.normalizeAndGroup(raw.ifEmpty { listOf("Default (US)") })
+    }
+
+    var ttsOptions by remember(selectedModel.id, availableVoices) {
+        val loaded = TtsOptionsPrefs.load(context, selectedModel.id)
+        val validVoice = if (loaded.voicePrompt.isNotBlank() && availableVoices.any { it.equals(loaded.voicePrompt, ignoreCase = true) }) {
+            availableVoices.first { it.equals(loaded.voicePrompt, ignoreCase = true) }
+        } else {
+            availableVoices.firstOrNull() ?: "Default (US)"
+        }
+        mutableStateOf(loaded.copy(voicePrompt = validVoice))
     }
 
     val hasActiveRules = remember(ttsOptions) {
@@ -247,9 +260,9 @@ fun TtsPlaygroundHarness(
             val request = InferenceRequest(
                 requestId = UUID.randomUUID().toString(),
                 prompt = textToSynth,
-                systemPrompt = ttsOptions.voicePrompt.takeIf { it.isNotBlank() && !it.equals("Default (US)", ignoreCase = true) } ?: selectedVoice.takeIf { it.isNotBlank() },
+                systemPrompt = ttsOptions.voicePrompt.takeIf { it.isNotBlank() },
                 modality = Modality.TTS,
-                preferredModelId = selectedVoice.ifBlank { selectedModel.id },
+                preferredModelId = selectedModel.id,
                 executionMode = ExecutionMode.INTERACTIVE,
                 allowCloudFallback = false,
                 textParams = TextGenerationParams(maxTokens = 2048),
@@ -367,19 +380,16 @@ fun TtsPlaygroundHarness(
         val isPhonon = remember(selectedModel) {
             selectedModel.id.contains("phonon", ignoreCase = true) || selectedModel.displayName.contains("phonon", ignoreCase = true)
         }
-        val availableVoices = remember(selectedModel) {
-            val list = selectedModel.voices.ifEmpty { listOf("Default (US)") }
-            list
-        }
 
         // Standard Common TTS Rules & Options Component
         TtsOptionsContent(
             options = ttsOptions,
             onOptionsChanged = { updated ->
                 ttsOptions = updated
+                TtsOptionsPrefs.save(context, selectedModel.id, updated)
             },
             availableVoicePrompts = availableVoices,
-            isPhononModel = isPhonon || selectedModel.voices.size > 1,
+            isPhononModel = isPhonon || availableVoices.size > 1,
         )
 
         // Sample Phrases: Single row of numbered editable chips (1-9) with manual long-press save
