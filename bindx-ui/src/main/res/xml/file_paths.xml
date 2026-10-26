@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="shared_images" path="images/" />
+    <cache-path name="diffusion_previews" path="diffusion_previews/" />
+    <files-path name="generated_images" path="generated_images/" />
+</paths>

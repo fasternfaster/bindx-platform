@@ -109,7 +109,7 @@ internal class ImageInferencePath(
         val resolvedSeed = ModelTuningPrefs.resolveDiffusionSeedDetailed(
             prefs,
             selectedModel.modelId,
-            askedImage?.seed ?: 0L,
+            if (askedImage?.seedRandom == true) -1L else (askedImage?.seed ?: 0L),
         )
         val steps = resolvedSteps.value
         val cfgScale = resolvedCfg.value

@@ -28,9 +28,10 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.marketplace.HuggingFaceMarketplace
 import org.bindx.manager.marketplace.MarketplaceModel
 import org.bindx.manager.ui.components.*
+import org.bindx.manager.ui.components.playground.ImagePlaygroundHarness
+import org.bindx.manager.ui.components.playground.SttPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TextPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TtsPlaygroundHarness
-import org.bindx.manager.ui.components.playground.SttPlaygroundHarness
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
@@ -420,6 +421,15 @@ fun ManagerDashboard(
                         sttPlaygroundContent = {
                             if (selectedPlaygroundModel != null) {
                                 SttPlaygroundHarness(
+                                    selectedModel = selectedPlaygroundModel!!,
+                                    bindxClient = bindxClient,
+                                    onTelemetryUpdate = { playgroundTelemetry = it },
+                                )
+                            }
+                        },
+                        imagePlaygroundContent = {
+                            if (selectedPlaygroundModel != null) {
+                                ImagePlaygroundHarness(
                                     selectedModel = selectedPlaygroundModel!!,
                                     bindxClient = bindxClient,
                                     onTelemetryUpdate = { playgroundTelemetry = it },
