@@ -192,6 +192,7 @@ internal object TestControlInferenceProbe {
                         val modality = org.bindx.core.InferenceStatusDetail.decode(detailMessage.orEmpty())?.modality.orEmpty()
                         Log.i(TAG, "TEST_IPC_01_2_STATUS code=$statusCode modality=$modality elapsed=$elapsedMillis")
                     }
+
                     // Typed TEXT_TO_IMAGE events (Lane 2 stays empty).
                     override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {
                         Log.i(TAG, "TEST_IMG_01_2_1_PROGRESS step=${progress?.step} total=${progress?.totalSteps} pct=${progress?.percent}")
@@ -201,7 +202,9 @@ internal object TestControlInferenceProbe {
                     }
                     override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
                         Log.i(TAG, "TEST_IMG_01_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
-                        try { image?.imageFd?.close() } catch (_: Exception) {}
+                        try {
+                            image?.imageFd?.close()
+                        } catch (_: Exception) {}
                     }
                     override fun onContextTokens(contextTokens: Int) {
                         Log.i(TAG, "TEST_INFERENCE_CONTEXT: contextTokens=$contextTokens")

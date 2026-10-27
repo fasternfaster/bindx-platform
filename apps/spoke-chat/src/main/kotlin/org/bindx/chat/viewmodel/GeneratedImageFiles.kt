@@ -27,13 +27,11 @@ internal object GeneratedImageFiles {
     const val IMAGE_DIR = "generated_images"
 
     /** Bubble label for one denoising step, e.g. `Generating… 40% (step 2/5)`. */
-    fun progressLabel(progress: DiffusionProgress): String =
-        "Generating\u2026 ${progress.percent}% (step ${progress.step}/${progress.totalSteps})"
+    fun progressLabel(progress: DiffusionProgress): String = "Generating\u2026 ${progress.percent}% (step ${progress.step}/${progress.totalSteps})"
 
     /** Keeps alt text safe for MarkdownParser's single-line `![alt](url)` image rule. */
-    fun sanitizeAlt(alt: String): String =
-        alt.replace(Regex("""[\[\]()\r\n]+"""), " ").replace(Regex("""\s+"""), " ").trim()
-            .ifBlank { "image" }
+    fun sanitizeAlt(alt: String): String = alt.replace(Regex("""[\[\]()\r\n]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+        .ifBlank { "image" }
 
     fun imageMarkdown(alt: String, file: File): String = "![${sanitizeAlt(alt)}](${fileUri(file)})"
 

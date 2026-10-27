@@ -124,7 +124,7 @@ android {
 }
 
 tasks.named("preBuild") { dependsOn(extractOnnxRuntime) }
-tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") || it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }
+tasks.matching { it.name.startsWith("configureCMake") || it.name.startsWith("buildCMake") || (it.name.startsWith("merge") && it.name.endsWith("JniLibFolders")) }
     .configureEach { dependsOn(extractOnnxRuntime) }
 
 // The QNN build of ONNX Runtime replaces the CPU-only artifact that dependencies pull in transitively.

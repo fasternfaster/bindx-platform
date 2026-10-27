@@ -122,6 +122,7 @@ class AudioStreamHandler(
                 val authResult = app.appAuthenticator.authenticateCaller(callingUid, requiredModality = Modality.STT)
                 val appInfo = when (authResult) {
                     is AppAuthenticator.AuthResult.Approved -> authResult.app
+
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
                         consentManager.triggerConsentFlow(authResult, listOf(Modality.STT))
                         val approved = consentManager.awaitUserConsent(
@@ -141,6 +142,7 @@ class AudioStreamHandler(
                         }
                         approved
                     }
+
                     is AppAuthenticator.AuthResult.Denied -> {
                         callback.onError(authResult.errorCode, authResult.reason)
                         cancelAudioStream(request.requestId)
@@ -338,6 +340,7 @@ class AudioStreamHandler(
                     }
                     app.recycleOnHardwareFault(end.code, end.message)
                 }
+
                 is WorkerTurnEnd.Finished -> {
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val transcript = audit?.optString("responseText").orEmpty()
@@ -453,11 +456,9 @@ class AudioStreamHandler(
         )
     }
 
-    private fun sessionRoute(session: ActiveAudioSession): String {
-        return if (session.bargeConfirm) {
-            "Sherpa-ONNX Streaming STT [barge-confirm]"
-        } else {
-            "Sherpa-ONNX Streaming STT"
-        }
+    private fun sessionRoute(session: ActiveAudioSession): String = if (session.bargeConfirm) {
+        "Sherpa-ONNX Streaming STT [barge-confirm]"
+    } else {
+        "Sherpa-ONNX Streaming STT"
     }
 }

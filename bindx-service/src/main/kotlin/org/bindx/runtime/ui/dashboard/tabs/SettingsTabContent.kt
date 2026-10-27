@@ -293,7 +293,7 @@ fun SettingsTabContent(
                                 onClick = { onGpuMarginMbChange(mb) },
                                 label = {
                                     Text(
-                                        if (mb == 0) "0 MB (Direct)" else "${mb} MB",
+                                        if (mb == 0) "0 MB (Direct)" else "$mb MB",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )

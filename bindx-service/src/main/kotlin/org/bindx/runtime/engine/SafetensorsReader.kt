@@ -1,10 +1,10 @@
 package org.bindx.runtime.engine
 
-import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import org.json.JSONObject
 
 /**
  * Lightweight, zero-dependency parser for Hugging Face Safetensors format.
@@ -36,13 +36,11 @@ object SafetensorsReader {
     /**
      * Reads a named tensor from an InputStream.
      */
-    fun readFloatTensor(inputStream: InputStream, tensorName: String? = null): FloatArray? {
-        return try {
-            val bytes = inputStream.readBytes()
-            readFloatTensorFromBytes(bytes, tensorName)
-        } catch (_: Exception) {
-            null
-        }
+    fun readFloatTensor(inputStream: InputStream, tensorName: String? = null): FloatArray? = try {
+        val bytes = inputStream.readBytes()
+        readFloatTensorFromBytes(bytes, tensorName)
+    } catch (_: Exception) {
+        null
     }
 
     /**

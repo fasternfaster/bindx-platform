@@ -9,9 +9,9 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -21,20 +21,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
-import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.SessionSummary
+import org.bindx.chat.engine.ConversationEngine
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
-import org.bindx.core.InferenceStatus
-import org.bindx.core.InferenceStatusDetail
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
-import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.client.HubSttMode
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 
 class ChatViewModel(application: Application) : AndroidViewModel(application) {
@@ -235,6 +235,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Composer draft (Gboard-style dictation stages here; Send posts the turn). */
     var composerField by mutableStateOf(TextFieldValue(""))
     val composerText: String get() = composerField.text
+
     /** Snapshot of composer text when the current dictation press started (for live partials). */
     private var dictationBaseText: String? = null
         private set
@@ -242,7 +243,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     /** Include dictation audio with Send when the center model reports audio support. */
     var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
         private set
-
 
     // Voice state pass-through - getters, safe
     val showVoiceOverlay: Boolean get() = voiceCoordinator.showVoiceOverlay
@@ -271,6 +271,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return SpeechInCatalog.hubModeForSelection(selectedSttModel)
         }
     val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
+
     /** Local speech-in: Hub STT pack OR linked multimodal (Gemma) audio tensor path — not Sys/platform. */
     val hasLocalStt: Boolean get() = usesHubStt || hubCoordinator.sttLinked
     val hubHasSttCapability: Boolean get() = hubCoordinator.hubClient?.hasCapability(Modality.STT) == true
@@ -290,8 +291,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
             preferredSttModelId = {
-                if (hubCoordinator.sttLinked) selectedTextModel?.id ?: selectedSttModelId
-                else selectedSttModelId
+                if (hubCoordinator.sttLinked) {
+                    selectedTextModel?.id ?: selectedSttModelId
+                } else {
+                    selectedSttModelId
+                }
             },
             preferCaptureOnly = { hubCoordinator.sttLinked },
         ) { capturedText: String ->
@@ -324,8 +328,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             hubSttEnabled = { usesHubStt },
             hubSttMode = { hubSttMode },
             preferredSttModelId = {
-                if (hubCoordinator.sttLinked) selectedTextModel?.id ?: selectedSttModelId
-                else selectedSttModelId
+                if (hubCoordinator.sttLinked) {
+                    selectedTextModel?.id ?: selectedSttModelId
+                } else {
+                    selectedSttModelId
+                }
             },
             preferCaptureOnly = { hubCoordinator.sttLinked },
         ) { capturedText: String ->
@@ -504,7 +511,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-
     private fun wireDictationStaging() {
         voiceCoordinator.onDictationStaged = { staged, wav ->
             // Uses dictationBaseText so live partials are replaced (not double-appended).
@@ -560,8 +566,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val base = dictationBaseText ?: composerText
         dictationBaseText = null
         val merged = mergeDictation(base, text)
-        if (merged != composerText) setComposerAtEnd(merged)
-        else setComposerAtEnd(composerText) // still move cursor to end of transcribed region
+        if (merged != composerText) {
+            setComposerAtEnd(merged)
+        } else {
+            setComposerAtEnd(composerText) // still move cursor to end of transcribed region
+        }
     }
 
     fun updateComposerText(value: String) {

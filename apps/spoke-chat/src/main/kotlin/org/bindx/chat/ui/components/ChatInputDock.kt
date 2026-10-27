@@ -1,7 +1,10 @@
 package org.bindx.chat.ui.components
 
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,46 +22,25 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.chat.data.AttachmentItem
+import org.bindx.runtime.common.ui.chat.rememberAttachmentThumbnail
 
 @Composable
-private fun rememberDraftThumbnail(item: AttachmentItem): androidx.compose.ui.graphics.ImageBitmap? {
-    val uriString = item.uriString
-    var thumb by remember(item.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    if (item.mimeType.startsWith("image/") && !uriString.isNullOrBlank()) {
-        LaunchedEffect(item.id) {
-            thumb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    val path = uriString.removePrefix("file://")
-                    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeFile(path, opts)
-                    var sample = 1
-                    while (opts.outWidth / (sample * 2) >= 128 && opts.outHeight / (sample * 2) >= 128) sample *= 2
-                    android.graphics.BitmapFactory.decodeFile(
-                        path,
-                        android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
-                    )?.asImageBitmap()
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        }
-    }
-    return thumb
-}
+private fun rememberDraftThumbnail(item: AttachmentItem): androidx.compose.ui.graphics.ImageBitmap? = rememberAttachmentThumbnail(
+    id = item.id,
+    mimeType = item.mimeType,
+    uriString = item.uriString,
+)
 
 @Composable
 fun ChatInputDock(
@@ -125,7 +107,9 @@ fun ChatInputDock(
                                 var player by remember(item.id) { mutableStateOf<MediaPlayer?>(null) }
                                 DisposableEffect(item.id) {
                                     onDispose {
-                                        try { player?.release() } catch (_: Exception) {}
+                                        try {
+                                            player?.release()
+                                        } catch (_: Exception) {}
                                         player = null
                                     }
                                 }
@@ -137,8 +121,12 @@ fun ChatInputDock(
                                         .size(18.dp)
                                         .clickable {
                                             if (playing) {
-                                                try { player?.stop() } catch (_: Exception) {}
-                                                try { player?.release() } catch (_: Exception) {}
+                                                try {
+                                                    player?.stop()
+                                                } catch (_: Exception) {}
+                                                try {
+                                                    player?.release()
+                                                } catch (_: Exception) {}
                                                 player = null
                                                 playing = false
                                             } else {
@@ -154,7 +142,9 @@ fun ChatInputDock(
                                                         setDataSource(path)
                                                         setOnCompletionListener {
                                                             playing = false
-                                                            try { release() } catch (_: Exception) {}
+                                                            try {
+                                                                release()
+                                                            } catch (_: Exception) {}
                                                             player = null
                                                         }
                                                         prepare()
@@ -176,15 +166,17 @@ fun ChatInputDock(
                                     modifier = Modifier.size(16.dp),
                                 )
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = item.name,
-                                fontSize = 12.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 140.dp),
-                            )
+                            if (!item.mimeType.startsWith("image/")) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = item.name,
+                                    fontSize = 12.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 140.dp),
+                                )
+                            }
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 Icons.Default.Close,
@@ -199,7 +191,6 @@ fun ChatInputDock(
                 }
             }
         }
-
 
         if (showBatchScrubber && (isDictating || isListening) && dictationElapsedMs != null) {
             val elapsed = dictationElapsedMs.coerceIn(0L, 30_000L)
@@ -338,76 +329,76 @@ fun ChatInputDock(
                     TextField(
                         value = inputField,
                         onValueChange = onInputFieldChange,
-                    placeholder = {
-                        val hint = when {
-                            isTranscribing -> "Transcribing..."
-                            isDictating || isListening -> "Recording..."
-                            else -> "Ask anything..."
-                        }
-                        val tint = when {
-                            isTranscribing -> Color(0xFF64B5F6)
-                            isDictating || isListening -> Color(0xFF81C784)
-                            else -> Color(0xFF757575)
-                        }
-                        Text(hint, fontSize = 14.sp, color = tint)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(min = 0.dp)
-                        .padding(horizontal = 4.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(
-                        imeAction = ImeAction.Send,
-                        keyboardType = KeyboardType.Text,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { onSendClick() },
-                    ),
-                )
+                        placeholder = {
+                            val hint = when {
+                                isTranscribing -> "Transcribing..."
+                                isDictating || isListening -> "Recording..."
+                                else -> "Ask anything..."
+                            }
+                            val tint = when {
+                                isTranscribing -> Color(0xFF64B5F6)
+                                isDictating || isListening -> Color(0xFF81C784)
+                                else -> Color(0xFF757575)
+                            }
+                            Text(hint, fontSize = 14.sp, color = tint)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 0.dp)
+                            .padding(horizontal = 4.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Send,
+                            keyboardType = KeyboardType.Text,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = { onSendClick() },
+                        ),
+                    )
                 } else {
-                TextField(
-                    value = inputText,
-                    onValueChange = onInputChange,
-                    placeholder = {
-                        val hint = when {
-                            isTranscribing -> "Transcribing..."
-                            isDictating || isListening -> "Recording..."
-                            else -> "Ask anything..."
-                        }
-                        val tint = when {
-                            isTranscribing -> Color(0xFF64B5F6)
-                            isDictating || isListening -> Color(0xFF81C784)
-                            else -> Color(0xFF757575)
-                        }
-                        Text(hint, fontSize = 14.sp, color = tint)
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(min = 0.dp)
-                        .padding(horizontal = 4.dp),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
-                        disabledContainerColor = Color.Transparent,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(
-                        imeAction = ImeAction.Send,
-                        keyboardType = KeyboardType.Text,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onSend = { onSendClick() },
-                    ),
-                )
+                    TextField(
+                        value = inputText,
+                        onValueChange = onInputChange,
+                        placeholder = {
+                            val hint = when {
+                                isTranscribing -> "Transcribing..."
+                                isDictating || isListening -> "Recording..."
+                                else -> "Ask anything..."
+                            }
+                            val tint = when {
+                                isTranscribing -> Color(0xFF64B5F6)
+                                isDictating || isListening -> Color(0xFF81C784)
+                                else -> Color(0xFF757575)
+                            }
+                            Text(hint, fontSize = 14.sp, color = tint)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 0.dp)
+                            .padding(horizontal = 4.dp),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                        ),
+                        maxLines = 5,
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Send,
+                            keyboardType = KeyboardType.Text,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onSend = { onSendClick() },
+                        ),
+                    )
                 }
 
                 // Trailing actions: fixed-size slots so mic / recording / transcribing never overlap send.

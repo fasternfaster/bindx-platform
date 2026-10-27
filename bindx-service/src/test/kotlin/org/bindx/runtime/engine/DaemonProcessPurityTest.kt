@@ -69,6 +69,7 @@ class DaemonProcessPurityTest {
                     ?.map { it.name to it.readBytes() }
                     .orEmpty()
             }
+
             "jar" -> {
                 val jarPath = url.path.substringAfter("file:").substringBefore("!")
                 val prefix = resource.removeSuffix(".class") + "$"
@@ -79,6 +80,7 @@ class DaemonProcessPurityTest {
                         .toList()
                 }
             }
+
             else -> emptyList()
         }
         return listOf(type.name to own) + siblings

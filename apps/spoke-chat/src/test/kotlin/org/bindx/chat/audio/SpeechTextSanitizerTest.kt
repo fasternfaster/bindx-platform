@@ -464,16 +464,17 @@ class SpeechTextSanitizerTest {
         // Package + Class pure regex splitting
         assertEquals(
             "org dot bindx dot chat dot Tts Playback",
-            SpeechTextSanitizer.sanitizeForSpeech("org.bindx.chat.TtsPlayback")
+            SpeechTextSanitizer.sanitizeForSpeech("org.bindx.chat.TtsPlayback"),
         )
 
         // Multiple acronyms in prose
         assertEquals(
             "Use AIDL and IPC for communication.",
-            SpeechTextSanitizer.sanitizeForSpeech("Use AIDL and IPC for communication.")
+            SpeechTextSanitizer.sanitizeForSpeech("Use AIDL and IPC for communication."),
         )
     }
-@Test
+
+    @Test
     fun parenthesesConvertToPeriodsWithoutDoubleDots() {
         val midSentence = SpeechTextSanitizer.sanitizeForSpeech("The model (especially the 40m version) sounds great.")
         assertEquals("The model. Especially the 40m version. Sounds great.", midSentence)
@@ -500,7 +501,6 @@ class SpeechTextSanitizerTest {
         assertFalse(withEllipses.contains(".."))
     }
 
-
     @Test
     fun testCurrencyExpansionWhenRuleApplied() {
         val casual = TtsRuleOptions.fromPreset("Casual")
@@ -519,11 +519,11 @@ class SpeechTextSanitizerTest {
         assertEquals("fifty cents", SpeechTextSanitizer.sanitizeForSpeech("¢50", casual))
         assertEquals(
             "one thousand five hundred dollars and fifty cents",
-            SpeechTextSanitizer.sanitizeForSpeech("$1,500.50", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("$1,500.50", casual),
         )
         assertEquals(
             "The price is five dollars and ten dollars.",
-            SpeechTextSanitizer.sanitizeForSpeech("The price is $5.00 and $10.00.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("The price is $5.00 and $10.00.", casual),
         )
     }
 
@@ -552,42 +552,42 @@ class SpeechTextSanitizerTest {
         // Temperature & angles
         assertEquals(
             "Temperature is 25 degrees Celsius or 77 degrees Fahrenheit.",
-            SpeechTextSanitizer.sanitizeForSpeech("Temperature is 25°C or 77°F.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Temperature is 25°C or 77°F.", casual),
         )
         assertEquals("Angle is 90 degrees.", SpeechTextSanitizer.sanitizeForSpeech("Angle is 90°.", casual))
 
         // Electrical & SI
         assertEquals(
             "Supply 12 volts at 5 amps with 100 ohms resistor.",
-            SpeechTextSanitizer.sanitizeForSpeech("Supply 12V at 5A with 100Ω resistor.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Supply 12V at 5A with 100Ω resistor.", casual),
         )
         assertEquals(
             "Capacitance is 10 micro-farads and inductance is 100 milli-henries.",
-            SpeechTextSanitizer.sanitizeForSpeech("Capacitance is 10μF and inductance is 100mH.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Capacitance is 10μF and inductance is 100mH.", casual),
         )
         assertEquals(
             "Engine power is 150 kilo-watts. 200 horsepower.",
-            SpeechTextSanitizer.sanitizeForSpeech("Engine power is 150kW (200hp).", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Engine power is 150kW (200hp).", casual),
         )
         assertEquals(
             "Clock speed is 2.4 giga-hertz with 85 decibels SNR.",
-            SpeechTextSanitizer.sanitizeForSpeech("Clock speed is 2.4GHz with 85dB SNR.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Clock speed is 2.4GHz with 85dB SNR.", casual),
         )
         assertEquals(
             "Pressure is 101.3 kilo-pascals or 32 psi.",
-            SpeechTextSanitizer.sanitizeForSpeech("Pressure is 101.3kPa or 32psi.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Pressure is 101.3kPa or 32psi.", casual),
         )
         assertEquals(
             "Car moves at 100 kilo-meters per hour.",
-            SpeechTextSanitizer.sanitizeForSpeech("Car moves at 100km/h.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Car moves at 100km/h.", casual),
         )
         assertEquals(
             "Memory: 16 gigabytes RAM, speed: 50 tokens per second.",
-            SpeechTextSanitizer.sanitizeForSpeech("Memory: 16GB RAM, speed: 50t/s.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Memory: 16GB RAM, speed: 50t/s.", casual),
         )
         assertEquals(
             "Volume: 2 liters water.",
-            SpeechTextSanitizer.sanitizeForSpeech("Volume: 2L water.", casual)
+            SpeechTextSanitizer.sanitizeForSpeech("Volume: 2L water.", casual),
         )
         // Centi- and Deci- metric units
         assertEquals("Distance: 5 deci-meters and 25 centi-meters.", SpeechTextSanitizer.sanitizeForSpeech("Distance: 5dm and 25cm.", casual))

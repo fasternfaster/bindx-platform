@@ -20,8 +20,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.core.content.ContextCompat
 import kotlin.math.PI
 import kotlin.math.cos
@@ -41,8 +41,10 @@ import kotlin.random.Random
 enum class DisintegrationMode {
     /** Inward column sweep: peel from inner edge first. */
     COLUMN,
+
     /** Shuffle rank delays. */
     RANDOM,
+
     /** Radial / center-out with random arrive. */
     ALL,
 }
@@ -57,6 +59,7 @@ enum class SwapLayout {
 enum class FlightColorMode {
     /** Lerp source tint -> target tint (or flight cyan -> base for single). */
     MORPH,
+
     /** Use [VoxelMorphKnobs.flightStaticColor] while flying. */
     STATIC,
 }
@@ -326,51 +329,71 @@ private fun parseSimpleSvgPath(data: String, path: android.graphics.Path) {
         }
         when (cmd) {
             'M' -> {
-                cx = nextNum(); cy = nextNum()
+                cx = nextNum()
+                cy = nextNum()
                 path.moveTo(cx, cy)
                 cmd = 'L'
             }
+
             'm' -> {
-                cx += nextNum(); cy += nextNum()
+                cx += nextNum()
+                cy += nextNum()
                 path.moveTo(cx, cy)
                 cmd = 'l'
             }
+
             'L' -> {
-                cx = nextNum(); cy = nextNum()
+                cx = nextNum()
+                cy = nextNum()
                 path.lineTo(cx, cy)
             }
+
             'l' -> {
-                cx += nextNum(); cy += nextNum()
+                cx += nextNum()
+                cy += nextNum()
                 path.lineTo(cx, cy)
             }
+
             'H' -> {
                 cx = nextNum()
                 path.lineTo(cx, cy)
             }
+
             'h' -> {
                 cx += nextNum()
                 path.lineTo(cx, cy)
             }
+
             'V' -> {
                 cy = nextNum()
                 path.lineTo(cx, cy)
             }
+
             'v' -> {
                 cy += nextNum()
                 path.lineTo(cx, cy)
             }
+
             'C' -> {
-                val x1 = nextNum(); val y1 = nextNum()
-                val x2 = nextNum(); val y2 = nextNum()
-                cx = nextNum(); cy = nextNum()
+                val x1 = nextNum()
+                val y1 = nextNum()
+                val x2 = nextNum()
+                val y2 = nextNum()
+                cx = nextNum()
+                cy = nextNum()
                 path.cubicTo(x1, y1, x2, y2, cx, cy)
             }
+
             'c' -> {
-                val x1 = cx + nextNum(); val y1 = cy + nextNum()
-                val x2 = cx + nextNum(); val y2 = cy + nextNum()
-                cx += nextNum(); cy += nextNum()
+                val x1 = cx + nextNum()
+                val y1 = cy + nextNum()
+                val x2 = cx + nextNum()
+                val y2 = cy + nextNum()
+                cx += nextNum()
+                cy += nextNum()
                 path.cubicTo(x1, y1, x2, y2, cx, cy)
             }
+
             else -> i++ // skip unknown
         }
     }
@@ -401,12 +424,14 @@ fun buildParticleSystem(
                 val tgtInnerProximity = 1f - tgt.nx
                 arriveDelay = (1f - tgtInnerProximity) * 0.55f + rng.nextFloat() * 0.08f
             }
+
             DisintegrationMode.RANDOM -> {
                 val srcRank = randomOrderSrc[i % randomOrderSrc.size].toFloat() / sourcePixels.size
                 val tgtRank = randomOrderTgt[i % randomOrderTgt.size].toFloat() / targetPixels.size
                 departDelay = srcRank * 0.65f
                 arriveDelay = (1f - tgtRank) * 0.65f
             }
+
             DisintegrationMode.ALL -> {
                 val centerDist = hypot((src.nx - 0.5f).toDouble(), (src.ny - 0.5f).toDouble()).toFloat()
                 departDelay = centerDist * 0.4f + rng.nextFloat() * 0.25f
@@ -437,13 +462,12 @@ fun buildParticleSystem(
     return particles
 }
 
-fun resolveLaserColor(knobs: VoxelMorphKnobs, modalityTint: Color): Color =
-    when (knobs.laserColorMode) {
-        LaserColorMode.MATCH_MODALITY -> modalityTint
-        LaserColorMode.WHITE -> Color.White
-        LaserColorMode.RED -> Color(0xFFFF1744)
-        LaserColorMode.CUSTOM -> knobs.laserCustomColor
-    }
+fun resolveLaserColor(knobs: VoxelMorphKnobs, modalityTint: Color): Color = when (knobs.laserColorMode) {
+    LaserColorMode.MATCH_MODALITY -> modalityTint
+    LaserColorMode.WHITE -> Color.White
+    LaserColorMode.RED -> Color(0xFFFF1744)
+    LaserColorMode.CUSTOM -> knobs.laserCustomColor
+}
 
 /**
  * Draw the full voxel stage for [status] into this [DrawScope].
@@ -506,25 +530,48 @@ fun DrawScope.drawVoxelMorphStage(
 
     when (status) {
         ModelChromeStatus.IDLE -> drawIdle(activePixels, singleBox, pixelSize, baseColor)
+
         ModelChromeStatus.LOADING_WEIGHTS ->
             drawLoading(
-                knobs, particles, singleBox, spacing, t, grid,
-                activeIsSource, baseColor,
+                knobs,
+                particles,
+                singleBox,
+                spacing,
+                t,
+                grid,
+                activeIsSource,
+                baseColor,
             )
+
         ModelChromeStatus.COMPILING_SHADERS ->
             drawCompiling(activePixels, singleBox, pixelSize, baseColor, knobs.chaos, nowMs)
+
         ModelChromeStatus.WARMING_UP ->
             drawWarming(
-                activePixels, singleBox, pixelSize, baseColor, t,
-                resolveLaserColor(knobs, baseColor), knobs.trails,
+                activePixels,
+                singleBox,
+                pixelSize,
+                baseColor,
+                t,
+                resolveLaserColor(knobs, baseColor),
+                knobs.trails,
             )
+
         ModelChromeStatus.GENERATING ->
             drawGenerating(activePixels, singleBox, pixelSize, baseColor, knobs, nowMs)
+
         ModelChromeStatus.UNLOADING ->
             drawUnloading(
-                knobs, particles, singleBox, spacing, t, grid,
-                activeIsSource, baseColor,
+                knobs,
+                particles,
+                singleBox,
+                spacing,
+                t,
+                grid,
+                activeIsSource,
+                baseColor,
             )
+
         ModelChromeStatus.SWAPPING ->
             drawSwapping(knobs, particles, srcBox, tgtBox, t, grid, sourceTint, targetTint)
     }
@@ -710,12 +757,13 @@ private fun DrawScope.drawWarming(
                 }
                 drawVoxelRect(x, y, pW, c, bloom = false)
             }
+
             passed -> drawVoxelRect(x, y, pixelSize, baseColor, bloom = false)
+
             else -> drawVoxelRect(x, y, pixelSize, baseColor.copy(alpha = 0.28f), bloom = false)
         }
     }
 }
-
 
 /**
  * Orbital GENERATING ring only — no StageBg, no icon redraw.
@@ -880,11 +928,13 @@ private fun DrawScope.renderSwapVoxel(
             drawVoxelRect(x, y, pSize, src, bloom = false)
             if (pSize >= 4f) drawVoxelRect(x, y, pSize - 2f, Color.White.copy(alpha = 0.45f), bloom = false)
         }
+
         flightStatus == 1f -> {
             if (knobs.trails) drawVoxelRect(x, y, pSize * 1.8f, tgt.copy(alpha = 0.18f), bloom = false)
             drawVoxelRect(x, y, pSize, tgt, bloom = false)
             if (pSize >= 4f) drawVoxelRect(x, y, pSize - 2f, Color.White.copy(alpha = 0.45f), bloom = false)
         }
+
         else -> {
             val arcIntensity = sin(flightStatus * PI).toFloat()
             val voxelColor =

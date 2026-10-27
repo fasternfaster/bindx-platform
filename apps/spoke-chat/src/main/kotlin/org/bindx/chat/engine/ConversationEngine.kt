@@ -78,8 +78,7 @@ object ConversationEngine {
         return if (trimmed.isEmpty()) DESCRIBE_IMAGE_IN_THINKING else "$trimmed\n\n$DESCRIBE_IMAGE_IN_THINKING"
     }
 
-    fun withPictureDescriptions(prompt: String, descriptions: String): String =
-        "Picture descriptions:\n$descriptions\n\n$prompt"
+    fun withPictureDescriptions(prompt: String, descriptions: String): String = "Picture descriptions:\n$descriptions\n\n$prompt"
 
     fun plainDescription(raw: String): String {
         val stripped = raw
@@ -100,8 +99,7 @@ object ConversationEngine {
         return "Assistant: $spoken\n\n"
     }
 
-    private fun tags(model: ModelOption): Set<String> =
-        model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
+    private fun tags(model: ModelOption): Set<String> = model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }.filter { it.isNotEmpty() }.toSet()
 
     private fun hasText(model: ModelOption): Boolean {
         val tags = tags(model)

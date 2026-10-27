@@ -2,14 +2,12 @@ package org.bindx.manager.ui.components.playground
 
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clip
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
@@ -17,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
@@ -25,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -37,11 +37,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
-import org.bindx.runtime.common.audio.SpeechTextSanitizer
-import org.bindx.runtime.common.ui.TtsOptionsContent
-import org.bindx.runtime.common.ui.TtsOptionsPrefs
-import org.bindx.runtime.common.ui.TtsRuleOptions
-import org.bindx.runtime.common.ui.VoiceNames
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
@@ -50,6 +45,11 @@ import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.audio.SpeechTextSanitizer
+import org.bindx.runtime.common.ui.TtsOptionsContent
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
+import org.bindx.runtime.common.ui.VoiceNames
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -104,16 +104,16 @@ fun TtsPlaygroundHarness(
     val hasActiveRules = remember(ttsOptions) {
         ttsOptions.preset != "None" && (
             ttsOptions.codeBlocks ||
-            ttsOptions.acronyms ||
-            ttsOptions.mathSymbols ||
-            ttsOptions.currencies ||
-            ttsOptions.units ||
-            ttsOptions.numbersDates ||
-            ttsOptions.emojiVerbalization ||
-            ttsOptions.urlsPaths ||
-            ttsOptions.homographs ||
-            ttsOptions.leetspeak
-        )
+                ttsOptions.acronyms ||
+                ttsOptions.mathSymbols ||
+                ttsOptions.currencies ||
+                ttsOptions.units ||
+                ttsOptions.numbersDates ||
+                ttsOptions.emojiVerbalization ||
+                ttsOptions.urlsPaths ||
+                ttsOptions.homographs ||
+                ttsOptions.leetspeak
+            )
     }
 
     val textToSend = remember(promptText, ttsOptions, hasActiveRules) {
@@ -297,6 +297,7 @@ fun TtsPlaygroundHarness(
                                     ),
                                 )
                             }
+
                             is InferenceEvent.Complete -> {
                                 isSynthesizing = false
                                 val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
@@ -357,11 +358,13 @@ fun TtsPlaygroundHarness(
                                     errorMessage = "No audio payload received from daemon synthesis."
                                 }
                             }
+
                             is InferenceEvent.Error -> {
                                 isSynthesizing = false
                                 errorMessage = "Daemon synthesis error: ${event.message}"
                                 onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
                             }
+
                             else -> Unit
                         }
                     }
@@ -573,8 +576,6 @@ fun TtsPlaygroundHarness(
                 )
             }
         }
-
-
 
         // Action Buttons Row (Synthesize & Play + Cancel)
         Row(

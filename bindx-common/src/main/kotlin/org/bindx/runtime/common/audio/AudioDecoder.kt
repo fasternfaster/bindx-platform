@@ -65,7 +65,9 @@ object AudioDecoder {
     fun extractMetadata(context: Context, uri: Uri): AudioMetadata? {
         val sizeBytes = try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
-        } catch (_: Throwable) { -1L }
+        } catch (_: Throwable) {
+            -1L
+        }
 
         val mmr = android.media.MediaMetadataRetriever()
         return try {
@@ -90,7 +92,9 @@ object AudioDecoder {
             Log.w(TAG, "extractMetadata failed: ${t.message}")
             null
         } finally {
-            try { mmr.release() } catch (_: Throwable) {}
+            try {
+                mmr.release()
+            } catch (_: Throwable) {}
         }
     }
 
@@ -103,7 +107,9 @@ object AudioDecoder {
     fun decodeAudioUri(context: Context, uri: Uri, maxDurationMs: Long = 30_000L): DecodedAudio? {
         val sizeBytes = try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
-        } catch (_: Throwable) { -1L }
+        } catch (_: Throwable) {
+            -1L
+        }
 
         // Fast-path: If it's a RIFF WAV under 25MB, parse directly
         if (sizeBytes in 1..25_000_000L) {
@@ -113,12 +119,16 @@ object AudioDecoder {
                     val read = stream.read(header)
                     read >= 12 && isRiffWav(header)
                 } ?: false
-            } catch (_: Throwable) { false }
+            } catch (_: Throwable) {
+                false
+            }
 
             if (isWav) {
                 val bytes = try {
                     context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } catch (_: Throwable) { null }
+                } catch (_: Throwable) {
+                    null
+                }
 
                 if (bytes != null) {
                     val direct = decodeWav(bytes)
@@ -151,13 +161,11 @@ object AudioDecoder {
         uri: Uri,
         startOffsetMs: Long,
         chunkDurationMs: Long = 30_000L,
-    ): DecodedAudio? {
-        return try {
-            decodeWithMediaCodec(context, uri, startOffsetMs = startOffsetMs, maxDurationMs = chunkDurationMs)
-        } catch (t: Throwable) {
-            Log.e(TAG, "decodeAudioChunk failed at $startOffsetMs ms: ${t.message}", t)
-            null
-        }
+    ): DecodedAudio? = try {
+        decodeWithMediaCodec(context, uri, startOffsetMs = startOffsetMs, maxDurationMs = chunkDurationMs)
+    } catch (t: Throwable) {
+        Log.e(TAG, "decodeAudioChunk failed at $startOffsetMs ms: ${t.message}", t)
+        null
     }
 
     fun slicePcm16Mono(audio: DecodedAudio, startMs: Long, durationMs: Long): DecodedAudio {
@@ -177,17 +185,15 @@ object AudioDecoder {
         )
     }
 
-    fun isRiffWav(bytes: ByteArray): Boolean {
-        return bytes.size >= 12 &&
-            bytes[0] == 'R'.code.toByte() &&
-            bytes[1] == 'I'.code.toByte() &&
-            bytes[2] == 'F'.code.toByte() &&
-            bytes[3] == 'F'.code.toByte() &&
-            bytes[8] == 'W'.code.toByte() &&
-            bytes[9] == 'A'.code.toByte() &&
-            bytes[10] == 'V'.code.toByte() &&
-            bytes[11] == 'E'.code.toByte()
-    }
+    fun isRiffWav(bytes: ByteArray): Boolean = bytes.size >= 12 &&
+        bytes[0] == 'R'.code.toByte() &&
+        bytes[1] == 'I'.code.toByte() &&
+        bytes[2] == 'F'.code.toByte() &&
+        bytes[3] == 'F'.code.toByte() &&
+        bytes[8] == 'W'.code.toByte() &&
+        bytes[9] == 'A'.code.toByte() &&
+        bytes[10] == 'V'.code.toByte() &&
+        bytes[11] == 'E'.code.toByte()
 
     fun decodeWav(wav: ByteArray): DecodedAudio? {
         if (!isRiffWav(wav)) return null
@@ -220,6 +226,7 @@ object AudioDecoder {
                             ((wav[offset + 15].toInt() and 0xFF) shl 8)
                     }
                 }
+
                 "data" -> {
                     dataOffset = offset
                     dataSize = chunkSize.coerceAtMost(wav.size - offset)
@@ -280,7 +287,9 @@ object AudioDecoder {
         try {
             extractor.setDataSource(context, uri, null)
         } catch (t: Throwable) {
-            try { extractor.release() } catch (_: Throwable) {}
+            try {
+                extractor.release()
+            } catch (_: Throwable) {}
             return null
         }
 
@@ -318,8 +327,12 @@ object AudioDecoder {
             codec.configure(format, null, null, 0)
             codec.start()
         } catch (t: Throwable) {
-            try { codec.release() } catch (_: Throwable) {}
-            try { extractor.release() } catch (_: Throwable) {}
+            try {
+                codec.release()
+            } catch (_: Throwable) {}
+            try {
+                extractor.release()
+            } catch (_: Throwable) {}
             return null
         }
 
@@ -383,9 +396,15 @@ object AudioDecoder {
         } catch (t: Throwable) {
             Log.e(TAG, "MediaCodec decode iteration failed: ${t.message}", t)
         } finally {
-            try { codec.stop() } catch (_: Throwable) {}
-            try { codec.release() } catch (_: Throwable) {}
-            try { extractor.release() } catch (_: Throwable) {}
+            try {
+                codec.stop()
+            } catch (_: Throwable) {}
+            try {
+                codec.release()
+            } catch (_: Throwable) {}
+            try {
+                extractor.release()
+            } catch (_: Throwable) {}
         }
 
         val rawPcm = try {

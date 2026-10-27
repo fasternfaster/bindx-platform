@@ -3,14 +3,14 @@ package org.bindx.runtime.engine
 import android.content.Context
 import io.mockk.every
 import io.mockk.mockk
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class PhononTtsEngineTest {
 
@@ -188,7 +188,7 @@ class PhononTtsEngineTest {
                         "merges": []
                     }
                 }
-                """.trimIndent()
+                """.trimIndent(),
             )
 
             val config = PhononTtsEngine.ManifestConfig(

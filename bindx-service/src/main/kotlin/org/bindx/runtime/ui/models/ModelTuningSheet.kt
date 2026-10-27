@@ -56,10 +56,10 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
+import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.common.ui.TtsOptionsContent
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
-import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
@@ -144,12 +144,12 @@ fun ModelTuningSheet(
 
     var visionMaxEdge by remember {
         mutableIntStateOf(
-            prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE)
+            prefs.getInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), ModelTuningPrefs.DEFAULT_VISION_MAX_EDGE),
         )
     }
     var visionMaxEdgeImportant by remember {
         mutableStateOf(
-            prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), false)
+            prefs.getBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), false),
         )
     }
 

@@ -2,10 +2,11 @@ package org.bindx.chat.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -20,11 +21,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -35,13 +38,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Tune
-import org.bindx.core.Modality
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.BindXModelCard
 
 enum class PipelineSlot { TEXT, VISION, STT, TTS, IMAGE_GEN }
@@ -197,7 +197,9 @@ fun PipelinePanel(
                         }
                     }
                 }
-            } else null,
+            } else {
+                null
+            },
         )
         Spacer(Modifier.height(12.dp))
         SlotCard(
@@ -392,13 +394,14 @@ fun PipelinePickList(
                             }
                         }
                     }
-                } else null,
+                } else {
+                    null
+                },
                 onClick = { onSelect(model) },
             )
         }
     }
 }
-
 
 @Composable
 fun SpeechInPickList(

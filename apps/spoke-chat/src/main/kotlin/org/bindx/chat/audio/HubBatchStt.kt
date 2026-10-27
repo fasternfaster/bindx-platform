@@ -5,6 +5,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Base64
 import android.util.Log
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,12 +18,11 @@ import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
-import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
-import java.util.UUID
 
 /**
  * Batch Hub STT: record one utterance, then Whisper via `streamEvents(STT)`.
@@ -56,8 +56,10 @@ internal class HubBatchStt(
         fun finalizeSttCaptureWav(): ByteArray?
         fun captureHasPcm(): Boolean
         fun preferredSttModelId(): String? = null
+
         /** When false, keep recording until user stop or max duration (dictation). */
         fun autoEndpointOnSilence(): Boolean = true
+
         /** IPC-01.2 Hub InferenceStatus for parking chrome (LOADING/WARMING/GENERATING/IDLE). */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
@@ -74,6 +76,7 @@ internal class HubBatchStt(
      * Record a full utterance on a private AudioRecord, then transcribe it.
      * [HubStreamingStt.start] is the live Sherpa path; this is the Whisper fallback.
      */
+
     /**
      * Hold-for-review / linked multimodal speech-in: continuous PCM until user stop.
      * No Whisper — stages dictation.wav for Gemma (or Inspector) without platform STT.
@@ -310,6 +313,7 @@ internal class HubBatchStt(
                             host.onHubStatusUpdate(event.statusCode, event.detailMessage)
                         }
                     }
+
                     is InferenceEvent.Token -> {
                         buf.append(event.text)
                         if (!sawToken && event.text.isNotBlank()) {
@@ -323,7 +327,9 @@ internal class HubBatchStt(
                             }
                         }
                     }
+
                     is InferenceEvent.Error -> failed = event.message
+
                     else -> Unit
                 }
             }
@@ -378,7 +384,6 @@ internal class HubBatchStt(
             host.onSpeechResult(transcript)
         }
     }
-
 
     private suspend fun submitCaptureOnlyAudit(wav: ByteArray?, ok: Boolean, durationMs: Long) {
         val client = hubClientProvider?.invoke() ?: return

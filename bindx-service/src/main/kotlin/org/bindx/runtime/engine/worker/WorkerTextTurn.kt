@@ -537,7 +537,9 @@ internal class WorkerTextTurn(
                     slots.clearActiveTurns()
                 }
             }
+
             SessionSlotMemory.Switch.Fresh -> llama?.clearKv()
+
             SessionSlotMemory.Switch.Stay -> Unit
         }
     }

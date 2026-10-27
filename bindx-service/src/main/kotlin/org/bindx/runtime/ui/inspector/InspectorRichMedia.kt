@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
-import org.bindx.runtime.common.ui.MathSymbolFormatter
-import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -47,6 +45,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlinx.coroutines.delay
+import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
 
 /** True when the Inspector `Images` filter chip is off: images render as compact thumbnail bars (INSP-01.2.2). */
 val LocalInspectorImagesCollapsed = compositionLocalOf { false }
@@ -121,37 +121,43 @@ fun InspectorRichMediaContent(
             LaunchedEffect(imageUrl, durationMs) {
                 // Decode on a worker thread: a full-size PNG (file or inline data URI) is ~0.7 MB.
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                if (imageUrl.startsWith("data:image/")) {
-                    try {
-                        val base64Content = imageUrl.substringAfter("base64,")
-                        val bytes = android.util.Base64.decode(base64Content, android.util.Base64.DEFAULT)
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        bitmap = bmp
-                        val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
-                        val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
-                        imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • $sizeKb KB"
-                    } catch (_: Exception) {}
-                } else {
-                    try {
-                        val pathStr = imageUrl.removePrefix("file://")
-                        val cleanPath = if (pathStr.startsWith("/") && pathStr.length > 2 && pathStr[2] == ':') pathStr.substring(1) else pathStr
-                        var file = File(cleanPath)
-                        if (!file.exists() && !file.isAbsolute) {
-                            val inCache = File(File(context.cacheDir, org.bindx.runtime.privacy.AuditRetention.ATTACHMENT_CACHE_DIR), cleanPath)
-                            if (inCache.exists()) file = inCache
-                        }
-                        if (file.exists()) {
-                            val bmp = BitmapFactory.decodeFile(file.absolutePath)
-                            if (bmp != null) {
-                                bitmap = bmp
-                                val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
-                                val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
-                                val ext = if (file.extension.equals("jpg", ignoreCase = true) || file.extension.equals("jpeg", ignoreCase = true)) "JPEG" else if (file.extension.equals("png", ignoreCase = true)) "PNG" else file.extension.uppercase().ifBlank { "IMAGE" }
-                                imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px $ext • $sizeKb KB"
+                    if (imageUrl.startsWith("data:image/")) {
+                        try {
+                            val base64Content = imageUrl.substringAfter("base64,")
+                            val bytes = android.util.Base64.decode(base64Content, android.util.Base64.DEFAULT)
+                            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                            bitmap = bmp
+                            val sizeKb = (bytes.size / 1024).coerceAtLeast(1)
+                            val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
+                            imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px PNG • $sizeKb KB"
+                        } catch (_: Exception) {}
+                    } else {
+                        try {
+                            val pathStr = imageUrl.removePrefix("file://")
+                            val cleanPath = if (pathStr.startsWith("/") && pathStr.length > 2 && pathStr[2] == ':') pathStr.substring(1) else pathStr
+                            var file = File(cleanPath)
+                            if (!file.exists() && !file.isAbsolute) {
+                                val inCache = File(File(context.cacheDir, org.bindx.runtime.privacy.AuditRetention.ATTACHMENT_CACHE_DIR), cleanPath)
+                                if (inCache.exists()) file = inCache
                             }
-                        }
-                    } catch (_: Exception) {}
-                }
+                            if (file.exists()) {
+                                val bmp = BitmapFactory.decodeFile(file.absolutePath)
+                                if (bmp != null) {
+                                    bitmap = bmp
+                                    val sizeKb = (file.length() / 1024).toInt().coerceAtLeast(1)
+                                    val durStr = if (durationMs > 0L) "⏱️ %.1fs • ".format(Locale.US, durationMs / 1000.0) else ""
+                                    val ext = if (file.extension.equals("jpg", ignoreCase = true) || file.extension.equals("jpeg", ignoreCase = true)) {
+                                        "JPEG"
+                                    } else if (file.extension.equals("png", ignoreCase = true)) {
+                                        "PNG"
+                                    } else {
+                                        file.extension.uppercase().ifBlank { "IMAGE" }
+                                    }
+                                    imageSpecs = "${durStr}${bmp.width} × ${bmp.height} px $ext • $sizeKb KB"
+                                }
+                            }
+                        } catch (_: Exception) {}
+                    }
                 }
                 decodeDone = true
             }
@@ -210,135 +216,139 @@ fun InspectorRichMediaContent(
                         }
                     }
                 }
-            } else DisableSelection {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1B232D))
-                        .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(8.dp))
-                        .padding(6.dp),
-                ) {
-                    if (editSourceUri != null) {
-                        InspectorEditThumbnails(
-                            sourceUri = editSourceUri,
-                            maskUri = editMaskUri,
-                            generated = bitmap,
-                            generatedMissing = decodeDone && bitmap == null,
-                            onOpenGenerated = { openFullscreen() },
-                        )
-                    } else Box(
+            } else {
+                DisableSelection {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (imageCollapsed) 56.dp else 240.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF151B22))
-                            .clickable(enabled = bitmap != null) { openFullscreen() },
-                        contentAlignment = Alignment.Center,
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1B232D))
+                            .border(BorderStroke(1.dp, Color(0xFF2C3949)), RoundedCornerShape(8.dp))
+                            .padding(6.dp),
                     ) {
-                        if (bitmap != null) {
-                            Image(
-                                bitmap = bitmap!!.asImageBitmap(),
-                                contentDescription = altText.ifBlank { "Generated Image" },
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Fit,
+                        if (editSourceUri != null) {
+                            InspectorEditThumbnails(
+                                sourceUri = editSourceUri,
+                                maskUri = editMaskUri,
+                                generated = bitmap,
+                                generatedMissing = decodeDone && bitmap == null,
+                                onOpenGenerated = { openFullscreen() },
                             )
                         } else {
-                            Text(if (decodeDone) "image file missing" else "loading…", fontSize = 12.sp, color = Color(0xFF90A4AE))
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f, fill = false),
-                        ) {
-                            Text(
-                                text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFFB0BEC5),
-                            )
-                        }
-
-                        // INSP-06.1 parity with Spoke Chat: Info + copy + download.
-                        // Collapse keeps the chevron (Inspector-only). No eye/fullscreen icon ?
-                        // tapping the picture already opens fullscreen (same as Spoke).
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            IconButton(
-                                onClick = { imageCollapsed = !imageCollapsed },
-                                modifier = Modifier.size(26.dp),
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(if (imageCollapsed) 56.dp else 240.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF151B22))
+                                    .clickable(enabled = bitmap != null) { openFullscreen() },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(
-                                    if (imageCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                                    contentDescription = if (imageCollapsed) "Expand image" else "Collapse image",
-                                    tint = Color(0xFFB0BEC5),
-                                    modifier = Modifier.size(16.dp),
+                                if (bitmap != null) {
+                                    Image(
+                                        bitmap = bitmap!!.asImageBitmap(),
+                                        contentDescription = altText.ifBlank { "Generated Image" },
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit,
+                                    )
+                                } else {
+                                    Text(if (decodeDone) "image file missing" else "loading…", fontSize = 12.sp, color = Color(0xFF90A4AE))
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f, fill = false),
+                            ) {
+                                Text(
+                                    text = imageSpecs.ifBlank { "Image Attachment (${altText.ifBlank { "Generated" }})" },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFFB0BEC5),
                                 )
                             }
-                            if (effectiveDetailLines.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { detailsExpanded = !detailsExpanded },
-                                    modifier = Modifier.size(26.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.Info,
-                                        contentDescription = "Image details",
-                                        tint = Color(0xFF80D8FF),
-                                        modifier = Modifier.size(15.dp),
-                                    )
-                                }
-                            }
-                            if (bitmap != null) {
-                                IconButton(
-                                    onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
-                                    modifier = Modifier.size(26.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = "Copy Image",
-                                        tint = Color(0xFFB0BEC5),
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
 
+                            // INSP-06.1 parity with Spoke Chat: Info + copy + download.
+                            // Collapse keeps the chevron (Inspector-only). No eye/fullscreen icon ?
+                            // tapping the picture already opens fullscreen (same as Spoke).
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 IconButton(
-                                    onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
+                                    onClick = { imageCollapsed = !imageCollapsed },
                                     modifier = Modifier.size(26.dp),
                                 ) {
                                     Icon(
-                                        Icons.Default.Download,
-                                        contentDescription = "Save to Gallery",
-                                        tint = Color(0xFF00E676),
-                                        modifier = Modifier.size(15.dp),
+                                        if (imageCollapsed) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                                        contentDescription = if (imageCollapsed) "Expand image" else "Collapse image",
+                                        tint = Color(0xFFB0BEC5),
+                                        modifier = Modifier.size(16.dp),
                                     )
+                                }
+                                if (effectiveDetailLines.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = { detailsExpanded = !detailsExpanded },
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Info,
+                                            contentDescription = "Image details",
+                                            tint = Color(0xFF80D8FF),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                                if (bitmap != null) {
+                                    IconButton(
+                                        onClick = { copyInspectorBitmapToClipboard(context, bitmap!!) },
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.ContentCopy,
+                                            contentDescription = "Copy Image",
+                                            tint = Color(0xFFB0BEC5),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { saveInspectorBitmapToGallery(context, bitmap!!, altText) },
+                                        modifier = Modifier.size(26.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Download,
+                                            contentDescription = "Save to Gallery",
+                                            tint = Color(0xFF00E676),
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    AnimatedVisibility(visible = detailsExpanded && effectiveDetailLines.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                "Image settings",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFCE93D8),
-                            )
-                            for (line in effectiveDetailLines) {
-                                Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                        AnimatedVisibility(visible = detailsExpanded && effectiveDetailLines.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    "Image settings",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFCE93D8),
+                                )
+                                for (line in effectiveDetailLines) {
+                                    Text(line, fontSize = 11.sp, color = Color(0xFFB0BEC5))
+                                }
                             }
                         }
                     }
@@ -372,7 +382,6 @@ fun InspectorRichMediaContent(
         tagText = ::tagContent,
     )
 }
-
 
 /** Original | mask | generated strip for image-edit turns; each thumbnail opens fullscreen on tap. */
 @Composable

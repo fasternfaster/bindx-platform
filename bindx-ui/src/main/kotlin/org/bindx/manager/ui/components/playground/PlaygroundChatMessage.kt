@@ -2,6 +2,7 @@ package org.bindx.manager.ui.components.playground
 
 import java.util.UUID
 import org.bindx.manager.ui.components.PlaygroundTelemetry
+import org.bindx.runtime.common.attachment.ImageAttachmentMeta
 
 enum class ChatRole {
     USER,
@@ -17,5 +18,6 @@ data class PlaygroundChatMessage(
     val isStreaming: Boolean = false,
     val isStillThinking: Boolean = false,
     val telemetry: PlaygroundTelemetry? = null,
+    val attachments: List<ImageAttachmentMeta> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
 )

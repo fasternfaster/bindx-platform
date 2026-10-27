@@ -207,8 +207,7 @@ class InferencePipeline(
                     // Batch Whisper must never load a multimodal TEXT_LLM (e.g. Gemma) that only
                     // advertises STT via modalitiesCsv — that yields "Failed to load Whisper model gemma…".
                     fun isWhisperLike(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean = SttEngineResolver.resolve(m, context) == SttEngineType.WHISPER
-                    fun isPrimaryStt(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean =
-                        m.modality.equals(Modality.STT, ignoreCase = true)
+                    fun isPrimaryStt(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean = m.modality.equals(Modality.STT, ignoreCase = true)
                     val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
                         ?.let { id -> availableModels.find { it.modelId == id && isPrimaryStt(it) } }
                     preferred
@@ -244,38 +243,40 @@ class InferencePipeline(
                 if (!completedNormally) {
                     // Top-level abort logging safety net - ensures Inspector sees aborted prompt + partial tokens
                     Log.i(TAG, "Inference job cancelled requestId=${request.requestId} session=${request.sessionId} - logging with NonCancellable")
-                    if (!request.silent) try {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                            val cachedAttachment = request.frameMemory?.let {
-                                org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
+                    if (!request.silent) {
+                        try {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                                val cachedAttachment = request.frameMemory?.let {
+                                    org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
+                                }
+                                val finalPrompt = if (cachedAttachment != null && !request.prompt.contains("![")) {
+                                    if (request.prompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n${request.prompt}"
+                                } else {
+                                    request.prompt
+                                }
+                                app.database.inferenceAuditDao().insertLog(
+                                    InferenceAuditLog(
+                                        requestId = request.requestId,
+                                        sessionId = request.sessionId ?: "",
+                                        packageName = appInfo.packageName,
+                                        appName = appInfo.appName,
+                                        modality = request.modality,
+                                        promptText = finalPrompt,
+                                        responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
+                                        systemPrompt = request.systemPrompt,
+                                        promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
+                                        completionTokens = 0,
+                                        routeUsed = "ABORTED [user stop]",
+                                        durationMs = System.currentTimeMillis() - startTime,
+                                        attachmentUri = cachedAttachment,
+                                        parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
+                                        branchId = CanonicalSessionId.storedBranch(request.branchId),
+                                    ),
+                                )
                             }
-                            val finalPrompt = if (cachedAttachment != null && !request.prompt.contains("![")) {
-                                if (request.prompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n${request.prompt}"
-                            } else {
-                                request.prompt
-                            }
-                            app.database.inferenceAuditDao().insertLog(
-                                InferenceAuditLog(
-                                    requestId = request.requestId,
-                                    sessionId = request.sessionId ?: "",
-                                    packageName = appInfo.packageName,
-                                    appName = appInfo.appName,
-                                    modality = request.modality,
-                                    promptText = finalPrompt,
-                                    responseText = "[ABORTED: user cancelled - job terminated before execute* could log partial]\n\nRequestId: ${request.requestId}",
-                                    systemPrompt = request.systemPrompt,
-                                    promptTokens = (request.prompt.length / 4).coerceAtLeast(1),
-                                    completionTokens = 0,
-                                    routeUsed = "ABORTED [user stop]",
-                                    durationMs = System.currentTimeMillis() - startTime,
-                                    attachmentUri = cachedAttachment,
-                                    parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
-                                    branchId = CanonicalSessionId.storedBranch(request.branchId),
-                                ),
-                            )
+                        } catch (_: Exception) {
+                            Log.e(TAG, "Failed to log outer abort")
                         }
-                    } catch (_: Exception) {
-                        Log.e(TAG, "Failed to log outer abort")
                     }
                     try {
                         piped.onError(BindXError.ERROR_CANCELLED, "Inference cancelled by user")

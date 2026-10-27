@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 
 data class PlaygroundTelemetry(
     val ttftMs: Long = 0L,
@@ -36,6 +37,7 @@ data class PlaygroundTelemetry(
     val durationMs: Long = 0L,
     val peakRssMb: Long = 0L,
     val isRunning: Boolean = false,
+    val contextTokens: Int = 0,
 )
 
 @Composable
@@ -46,6 +48,7 @@ fun TestWorkspaceSection(
     telemetry: PlaygroundTelemetry,
     onNavigateToCatalog: () -> Unit,
     modifier: Modifier = Modifier,
+    onClearContext: (() -> Unit)? = null,
     textPlaygroundContent: (@Composable () -> Unit)? = null,
     ttsPlaygroundContent: (@Composable () -> Unit)? = null,
     sttPlaygroundContent: (@Composable () -> Unit)? = null,
@@ -103,7 +106,7 @@ fun TestWorkspaceSection(
             return
         }
 
-        // Top Control Row: Small Model Selector on Left + Metrics Toggle on Right (SAME ROW)
+        // Top Control Row: Small Model Selector on Left + Context Speedometer & Metrics Toggle on Right
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,7 +119,7 @@ fun TestWorkspaceSection(
                     color = Color(0xFF212121),
                     border = BorderStroke(1.dp, Color(0xFF333333)),
                     modifier = Modifier
-                        .widthIn(max = 240.dp)
+                        .widthIn(max = 225.dp)
                         .clickable { expandedDropdown = true },
                 ) {
                     Row(
@@ -215,36 +218,52 @@ fun TestWorkspaceSection(
                 }
             }
 
-            // Right-aligned Collapsible Performance Metrics Drawer Button
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (isTelemetryExpanded) Color(0xFF1B3828) else Color(0xFF212121),
-                border = BorderStroke(1.dp, if (isTelemetryExpanded) Color(0xFF00E676) else Color(0xFF333333)),
-                modifier = Modifier.clickable { isTelemetryExpanded = !isTelemetryExpanded },
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                if (selectedModel?.modality == Modality.TEXT_LLM || selectedModel?.modality == Modality.VISION) {
+                    ContextSpeedometerGauge(
+                        usedTokens = telemetry.contextTokens,
+                        maxContextTokens = selectedModel.contextWindow.takeIf { it > 0 } ?: 2048,
+                        modelName = selectedModel.displayName,
+                        onCompressContext = onClearContext,
+                        actionLabel = "Clear Conversation Context",
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+
+                // Right-aligned Collapsible Performance Metrics Drawer Button
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isTelemetryExpanded) Color(0xFF1B3828) else Color(0xFF212121),
+                    border = BorderStroke(1.dp, if (isTelemetryExpanded) Color(0xFF00E676) else Color(0xFF333333)),
+                    modifier = Modifier.clickable { isTelemetryExpanded = !isTelemetryExpanded },
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Speed,
-                        contentDescription = "Telemetry",
-                        tint = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFF888888),
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "Metrics",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFFCCCCCC),
-                    )
-                    Icon(
-                        imageVector = if (isTelemetryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = null,
-                        tint = Color(0xFF888888),
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Speed,
+                            contentDescription = "Telemetry",
+                            tint = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFF888888),
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Metrics",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (telemetry.isRunning) Color(0xFF00E676) else Color(0xFFCCCCCC),
+                        )
+                        Icon(
+                            imageVector = if (isTelemetryExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = Color(0xFF888888),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -317,6 +336,7 @@ fun TestWorkspaceSection(
                             )
                         }
                     }
+
                     Modality.TTS -> {
                         if (ttsPlaygroundContent != null) {
                             ttsPlaygroundContent()
@@ -329,6 +349,7 @@ fun TestWorkspaceSection(
                             )
                         }
                     }
+
                     Modality.STT -> {
                         if (sttPlaygroundContent != null) {
                             sttPlaygroundContent()
@@ -341,6 +362,7 @@ fun TestWorkspaceSection(
                             )
                         }
                     }
+
                     Modality.TEXT_TO_IMAGE -> {
                         if (imagePlaygroundContent != null) {
                             imagePlaygroundContent()
@@ -353,6 +375,7 @@ fun TestWorkspaceSection(
                             )
                         }
                     }
+
                     Modality.VISION -> {
                         if (visionPlaygroundContent != null) {
                             visionPlaygroundContent()
@@ -365,6 +388,7 @@ fun TestWorkspaceSection(
                             )
                         }
                     }
+
                     else -> {
                         DefaultModalityPlaceholder(
                             title = "Unclassified Modality Playground",
@@ -401,7 +425,6 @@ private fun TelemetryMetricItem(
         )
     }
 }
-
 
 @Composable
 fun DefaultModalityPlaceholder(
@@ -447,35 +470,39 @@ fun DefaultModalityPlaceholder(
     }
 }
 
-fun getModalityIcon(modality: String?): ImageVector {
-    return when (modality) {
-        Modality.TEXT_LLM -> Icons.AutoMirrored.Filled.Chat
-        Modality.TTS -> Icons.AutoMirrored.Filled.VolumeUp
-        Modality.STT -> Icons.Default.Mic
-        Modality.TEXT_TO_IMAGE -> Icons.Default.Image
-        Modality.VISION -> Icons.Default.Visibility
-        else -> Icons.Default.Psychology
-    }
+fun getModalityIcon(modality: String?): ImageVector = when (modality) {
+    Modality.TEXT_LLM -> Icons.AutoMirrored.Filled.Chat
+    Modality.TTS -> Icons.AutoMirrored.Filled.VolumeUp
+    Modality.STT -> Icons.Default.Mic
+    Modality.TEXT_TO_IMAGE -> Icons.Default.Image
+    Modality.VISION -> Icons.Default.Visibility
+    else -> Icons.Default.Psychology
 }
 
-fun getModalityColor(modality: String?): Color {
-    return when (modality) {
-        Modality.TEXT_LLM -> Color(0xFFF59E0B) // Amber
-        Modality.TTS -> Color(0xFF10B981) // Emerald
-        Modality.STT -> Color(0xFF3B82F6) // Blue
-        Modality.TEXT_TO_IMAGE -> Color(0xFFEC4899) // Pink
-        Modality.VISION -> Color(0xFF8B5CF6) // Purple
-        else -> Color(0xFF00E676)
-    }
+fun getModalityColor(modality: String?): Color = when (modality) {
+    Modality.TEXT_LLM -> Color(0xFFF59E0B)
+
+    // Amber
+    Modality.TTS -> Color(0xFF10B981)
+
+    // Emerald
+    Modality.STT -> Color(0xFF3B82F6)
+
+    // Blue
+    Modality.TEXT_TO_IMAGE -> Color(0xFFEC4899)
+
+    // Pink
+    Modality.VISION -> Color(0xFF8B5CF6)
+
+    // Purple
+    else -> Color(0xFF00E676)
 }
 
-fun getModalityLabel(modality: String?): String {
-    return when (modality) {
-        Modality.TEXT_LLM -> "TEXT LLM"
-        Modality.TTS -> "TTS"
-        Modality.STT -> "STT"
-        Modality.TEXT_TO_IMAGE -> "IMAGE GEN"
-        Modality.VISION -> "VISION"
-        else -> "UNKNOWN"
-    }
+fun getModalityLabel(modality: String?): String = when (modality) {
+    Modality.TEXT_LLM -> "TEXT LLM"
+    Modality.TTS -> "TTS"
+    Modality.STT -> "STT"
+    Modality.TEXT_TO_IMAGE -> "IMAGE GEN"
+    Modality.VISION -> "VISION"
+    else -> "UNKNOWN"
 }

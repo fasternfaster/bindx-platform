@@ -54,8 +54,7 @@ fun CommonMarkdownRenderer(
     val context = LocalContext.current
     val blocks = remember(markdown) { MarkdownParser.parseMarkdownBlocks(markdown) }
 
-    fun tag(annotated: AnnotatedString): AnnotatedString =
-        tagText?.invoke(annotated) ?: annotated
+    fun tag(annotated: AnnotatedString): AnnotatedString = tagText?.invoke(annotated) ?: annotated
 
     Column(
         modifier = modifier,

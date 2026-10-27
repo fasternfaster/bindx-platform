@@ -236,16 +236,16 @@ fun ConversationInspectorTreeCard(
                             val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
                             val sessions = targetApp?.sessions ?: emptyList()
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            ConversationInspectorSessionsPane(
-                                context = context,
-                                packageName = nav.packageName,
-                                appName = nav.appName,
-                                sessions = sessions,
-                                onOpenTranscript = { sessionId ->
-                                    navState = InspectorNav.Transcript(nav.packageName, nav.appName, sessionId)
-                                },
-                                onBackToApps = { navState = InspectorNav.Apps },
-                            )
+                                ConversationInspectorSessionsPane(
+                                    context = context,
+                                    packageName = nav.packageName,
+                                    appName = nav.appName,
+                                    sessions = sessions,
+                                    onOpenTranscript = { sessionId ->
+                                        navState = InspectorNav.Transcript(nav.packageName, nav.appName, sessionId)
+                                    },
+                                    onBackToApps = { navState = InspectorNav.Apps },
+                                )
                             }
                         }
 
@@ -253,33 +253,33 @@ fun ConversationInspectorTreeCard(
                             val targetApp = sortedAppRollups.firstOrNull { it.packageName == nav.packageName }
                             val session = targetApp?.sessions?.firstOrNull { it.sessionId == nav.sessionId }
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            if (session == null) {
-                                Text(
-                                    text = "Session no longer available.",
-                                    fontSize = 12.sp,
-                                    color = Color.Gray,
-                                )
-                            } else {
-                                ConversationInspectorTranscriptPane(
-                                    context = context,
-                                    session = session,
-                                    hideThinkingTraces = hideThinkingTraces,
-                                    onHideThinkingTracesChange = { hideThinkingTraces = it },
-                                    hideSystemPrompts = hideSystemPrompts,
-                                    onHideSystemPromptsChange = { hideSystemPrompts = it },
-                                    hideVoiceModalities = hideVoiceModalities,
-                                    onHideVoiceModalitiesChange = { hideVoiceModalities = it },
-                                    hideNonTurnStt = hideNonTurnStt,
-                                    onHideNonTurnSttChange = { hideNonTurnStt = it },
-                                    showRawTokens = showRawTokens,
-                                    onShowRawTokensChange = { showRawTokens = it },
-                                    showImages = showImages,
-                                    onShowImagesChange = { showImages = it },
-                                    onBackToSessions = {
-                                        navState = InspectorNav.Sessions(nav.packageName, nav.appName)
-                                    },
-                                )
-                            }
+                                if (session == null) {
+                                    Text(
+                                        text = "Session no longer available.",
+                                        fontSize = 12.sp,
+                                        color = Color.Gray,
+                                    )
+                                } else {
+                                    ConversationInspectorTranscriptPane(
+                                        context = context,
+                                        session = session,
+                                        hideThinkingTraces = hideThinkingTraces,
+                                        onHideThinkingTracesChange = { hideThinkingTraces = it },
+                                        hideSystemPrompts = hideSystemPrompts,
+                                        onHideSystemPromptsChange = { hideSystemPrompts = it },
+                                        hideVoiceModalities = hideVoiceModalities,
+                                        onHideVoiceModalitiesChange = { hideVoiceModalities = it },
+                                        hideNonTurnStt = hideNonTurnStt,
+                                        onHideNonTurnSttChange = { hideNonTurnStt = it },
+                                        showRawTokens = showRawTokens,
+                                        onShowRawTokensChange = { showRawTokens = it },
+                                        showImages = showImages,
+                                        onShowImagesChange = { showImages = it },
+                                        onBackToSessions = {
+                                            navState = InspectorNav.Sessions(nav.packageName, nav.appName)
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -322,22 +322,19 @@ private val AppSessionsSort.label: String
             AppSessionsSort.TokenCount -> "# tokens"
         }
 
-
 /** One step up the Inspector drill: Transcript -> Sessions -> Apps. Null on Apps (caller disables BackHandler). */
-internal fun inspectorNavBackStep(nav: InspectorNav): InspectorNav? =
-    when (nav) {
-        is InspectorNav.Transcript -> InspectorNav.Sessions(nav.packageName, nav.appName)
-        is InspectorNav.Sessions -> InspectorNav.Apps
-        is InspectorNav.Apps -> null
-    }
+internal fun inspectorNavBackStep(nav: InspectorNav): InspectorNav? = when (nav) {
+    is InspectorNav.Transcript -> InspectorNav.Sessions(nav.packageName, nav.appName)
+    is InspectorNav.Sessions -> InspectorNav.Apps
+    is InspectorNav.Apps -> null
+}
 
 internal fun sortAppRollups(
     rollups: List<AppAuditRollup>,
     sort: AppSessionsSort,
-): List<AppAuditRollup> =
-    when (sort) {
-        AppSessionsSort.Latest -> rollups.sortedByDescending { it.lastUsedTimestamp }
-        AppSessionsSort.Alphabetic -> rollups.sortedBy { it.appName.lowercase() }
-        AppSessionsSort.MessageCount -> rollups.sortedByDescending { it.messageCount }
-        AppSessionsSort.TokenCount -> rollups.sortedByDescending { it.totalTokens }
-    }
+): List<AppAuditRollup> = when (sort) {
+    AppSessionsSort.Latest -> rollups.sortedByDescending { it.lastUsedTimestamp }
+    AppSessionsSort.Alphabetic -> rollups.sortedBy { it.appName.lowercase() }
+    AppSessionsSort.MessageCount -> rollups.sortedByDescending { it.messageCount }
+    AppSessionsSort.TokenCount -> rollups.sortedByDescending { it.totalTokens }
+}

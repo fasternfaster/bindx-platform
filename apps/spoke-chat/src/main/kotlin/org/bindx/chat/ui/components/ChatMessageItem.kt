@@ -97,7 +97,7 @@ fun ChatMessageItem(
                                     }
                                     if (isImage && isAvailable) {
                                         ImagePreviewCard(
-                                            alt = att.name,
+                                            alt = "",
                                             url = att.uriString!!,
                                             detailLines = ImagePanelDetails.linesForUpload(
                                                 att.sourceKind,
@@ -630,7 +630,6 @@ private fun BranchSwitcher(
     }
 }
 
-
 /** Modality icon for an assistant bubble heading (SPOKE-07.1 chrome alignment). */
 internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality {
     if (node.generatedImageUri != null) return ParkingModality.IMAGE
@@ -646,12 +645,16 @@ internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality 
     return when {
         "image" in lower || "diffusion" in lower || "sdm" in lower || "stable diffusion" in lower ->
             ParkingModality.IMAGE
+
         "vision" in lower || "multimodal" in lower || "mmproj" in lower ->
             ParkingModality.VISION
+
         "whisper" in lower || lower.contains("(stt") ->
             ParkingModality.STT
+
         "tts" in lower || "piper" in lower || "vits" in lower ->
             ParkingModality.TTS
+
         else -> ParkingModality.TEXT
     }
 }

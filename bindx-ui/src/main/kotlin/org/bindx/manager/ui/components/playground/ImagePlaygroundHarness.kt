@@ -92,8 +92,7 @@ object ImagePlaygroundDefaults {
         return lower.contains("sdxs") || lower.contains("turbo")
     }
 
-    fun isLcmModel(modelId: String, displayName: String = ""): Boolean =
-        "${modelId.lowercase(Locale.US)} ${displayName.lowercase(Locale.US)}".contains("lcm")
+    fun isLcmModel(modelId: String, displayName: String = ""): Boolean = "${modelId.lowercase(Locale.US)} ${displayName.lowercase(Locale.US)}".contains("lcm")
 
     fun defaultStepsForModel(modelId: String, displayName: String = ""): Int = when {
         isSingleStepModel(modelId, displayName) -> SINGLE_STEP
@@ -158,7 +157,15 @@ object ImagePlaygroundDefaults {
 
         add("Steps: $steps")
         add(String.format(Locale.US, "CFG Scale: %.1f", cfg))
-        add(if (seed <= 0L) "Seed: Random (-1)" else if (isRandom) "Seed: $seed (random)" else "Seed: $seed")
+        add(
+            if (seed <= 0L) {
+                "Seed: Random (-1)"
+            } else if (isRandom) {
+                "Seed: $seed (random)"
+            } else {
+                "Seed: $seed"
+            },
+        )
         add("Dimensions: $width × $height")
         add("Negative Prompt: ${neg?.ifBlank { "(none)" } ?: "(none)"}")
         if (applied?.inspectAllSteps == true) {
@@ -397,7 +404,7 @@ fun ImagePlaygroundHarness(
                                     finalDurationMs = elapsed
                                     finalMimeType = loaded.third
                                     appliedParams = image.appliedParams
-                                    statusHint = "Image generated (${finalImageWidth}×${finalImageHeight})"
+                                    statusHint = "Image generated ($finalImageWidth×$finalImageHeight)"
                                 } else {
                                     errorMessage = "Generated image payload could not be decoded."
                                 }
@@ -426,7 +433,9 @@ fun ImagePlaygroundHarness(
                                     ?: steps.toInt()
                                 val stepsPerSec = if (finalElapsed > 0L) {
                                     (totalStepsDone * 1000.0) / finalElapsed
-                                } else 0.0
+                                } else {
+                                    0.0
+                                }
 
                                 val currentRss = getProcessRssMb(context)
                                 if (currentRss > sessionPeakRss) {

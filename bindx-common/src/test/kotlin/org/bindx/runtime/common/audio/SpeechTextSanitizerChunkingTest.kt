@@ -45,7 +45,7 @@ class SpeechTextSanitizerChunkingTest {
 
         assertTrue(chunks.size > 1)
         for (chunk in chunks) {
-            assertTrue("Chunk '${chunk}' exceeds maxChars 60", chunk.length <= 60)
+            assertTrue("Chunk '$chunk' exceeds maxChars 60", chunk.length <= 60)
             // Assert no word is cut off in weird ways (chunks should start and end cleanly)
             assertTrue("Chunk should not start with space", !chunk.startsWith(" "))
             assertTrue("Chunk should not end with space", !chunk.endsWith(" "))

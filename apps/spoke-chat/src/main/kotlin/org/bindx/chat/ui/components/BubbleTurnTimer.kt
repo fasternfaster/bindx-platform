@@ -33,8 +33,7 @@ data class FinishedTurnClock(
 )
 
 object BubbleTurnTimer {
-    fun beginLoad(nowMs: Long): BubbleTimerMarks =
-        BubbleTimerMarks(waitStartedAtMs = nowMs, generateStartedAtMs = 0L, hadLoad = false)
+    fun beginLoad(nowMs: Long): BubbleTimerMarks = BubbleTimerMarks(waitStartedAtMs = nowMs, generateStartedAtMs = 0L, hadLoad = false)
 
     /**
      * Weights, shaders, and warmup mark this turn as having a load time.
@@ -59,8 +58,7 @@ object BubbleTurnTimer {
         return waiting.copy(generateStartedAtMs = nowMs)
     }
 
-    fun phase(marks: BubbleTimerMarks): BubbleTimerPhase =
-        if (marks.generateStartedAtMs > 0L) BubbleTimerPhase.GENERATE else BubbleTimerPhase.LOAD
+    fun phase(marks: BubbleTimerMarks): BubbleTimerPhase = if (marks.generateStartedAtMs > 0L) BubbleTimerPhase.GENERATE else BubbleTimerPhase.LOAD
 
     /**
      * Keeps the previous sample while [nowMs] is still in the same tenth.
@@ -149,10 +147,9 @@ object BubbleTurnTimer {
         return parts.joinToString(" • ")
     }
 
-    private fun isLoadPhase(statusCode: Int): Boolean =
-        statusCode == InferenceStatus.LOADING_WEIGHTS ||
-            statusCode == InferenceStatus.COMPILING_SHADERS ||
-            statusCode == InferenceStatus.WARMING_UP
+    private fun isLoadPhase(statusCode: Int): Boolean = statusCode == InferenceStatus.LOADING_WEIGHTS ||
+        statusCode == InferenceStatus.COMPILING_SHADERS ||
+        statusCode == InferenceStatus.WARMING_UP
 
     /** Hundredths, matching the finished `Load:` / `Gen:` line. */
     private fun stage(title: String, elapsedMs: Long): String {
@@ -163,8 +160,7 @@ object BubbleTurnTimer {
     }
 
     /** One decimal, half up, with the finished-line bolt. [elapsedMs] must be positive. */
-    private fun formatTps(tokens: Int, elapsedMs: Long): String =
-        formatTenths(tpsTenths(tokens, elapsedMs))
+    private fun formatTps(tokens: Int, elapsedMs: Long): String = formatTenths(tpsTenths(tokens, elapsedMs))
 
     /** Rate stored on the node so a later pill redraw matches [formatTps]. */
     private fun displayedTps(tokens: Int, elapsedMs: Long): Float {
@@ -173,23 +169,19 @@ object BubbleTurnTimer {
         return (tenths / 10).toFloat() + (tenths % 10).toFloat() / 10f
     }
 
-    private fun tpsTenths(tokens: Int, elapsedMs: Long): Long =
-        (tokens.toLong() * 10_000L + elapsedMs / 2) / elapsedMs
+    private fun tpsTenths(tokens: Int, elapsedMs: Long): Long = (tokens.toLong() * 10_000L + elapsedMs / 2) / elapsedMs
 
-    private fun formatTenths(tenths: Long): String =
-        "⚡ ${tenths / 10}.${tenths % 10} t/s"
+    private fun formatTenths(tenths: Long): String = "⚡ ${tenths / 10}.${tenths % 10} t/s"
 
     private fun formatStoredTps(rate: Float): String {
         val tenths = kotlin.math.round(rate.toDouble() * 10.0).toLong().coerceAtLeast(0L)
         return formatTenths(tenths)
     }
 
-    private fun BubbleTimerMarks.ensureWaiting(nowMs: Long): BubbleTimerMarks =
-        if (waitStartedAtMs > 0L) this else copy(waitStartedAtMs = nowMs)
+    private fun BubbleTimerMarks.ensureWaiting(nowMs: Long): BubbleTimerMarks = if (waitStartedAtMs > 0L) this else copy(waitStartedAtMs = nowMs)
 }
 
-fun MessageNode.bubbleTimerMarks(): BubbleTimerMarks =
-    BubbleTimerMarks(bubbleWaitStartedAtMs, bubbleGenerateStartedAtMs, bubbleHadLoad)
+fun MessageNode.bubbleTimerMarks(): BubbleTimerMarks = BubbleTimerMarks(bubbleWaitStartedAtMs, bubbleGenerateStartedAtMs, bubbleHadLoad)
 
 fun MessageNode.shiftBubbleTimer(marks: BubbleTimerMarks): Boolean {
     if (
@@ -230,6 +222,7 @@ fun MessageNode.freezeBubbleClock(nowMs: Long, tokensSent: Int): Boolean {
 }
 
 /** New wait. Drops the previous attempt's tokens and finished timings. */
+
 /**
  * Tokens read, the time spent reading them, and tok/s from those two.
  * Null when the engine published neither number.

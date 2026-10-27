@@ -72,7 +72,6 @@ object ModelPerfLog {
         // TODO(Room time-series): inferencePerfDao().insert(sample) once ModelPerfSample lands.
     }
 
-
     /** JSON bag for InferenceAuditLog.appliedParamsJson (Inspector can show Load separately). */
     fun appliedParamsJson(
         loadDurationMs: Long,

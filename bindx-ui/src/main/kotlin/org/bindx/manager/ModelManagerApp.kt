@@ -8,9 +8,11 @@ import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 class ModelManagerApp : Application() {
     val vault by lazy { KeyStoreVault(this) }
     val playgroundChatMessages = mutableStateListOf<PlaygroundChatMessage>()
+    val playgroundVisionMessages = mutableStateListOf<PlaygroundChatMessage>()
 
     fun clearPlaygroundChat() {
         playgroundChatMessages.clear()
+        playgroundVisionMessages.clear()
     }
 
     override fun onCreate() {

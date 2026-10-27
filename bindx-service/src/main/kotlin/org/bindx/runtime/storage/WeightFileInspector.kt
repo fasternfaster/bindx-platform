@@ -597,9 +597,13 @@ internal object WeightFileInspector {
                     if (count < 0 || count > MAX_ARRAY_COUNT) return false
                     when (elemType) {
                         0, 1, 7 -> skip(count)
+
                         2, 3 -> skip(count * 2L)
+
                         4, 5, 6 -> skip(count * 4L)
+
                         10, 11, 12 -> skip(count * 8L)
+
                         GGUF_TYPE_STRING -> {
                             var i = 0L
                             while (i < count) {
@@ -610,6 +614,7 @@ internal object WeightFileInspector {
                             }
                             true
                         }
+
                         else -> {
                             var i = 0L
                             while (i < count) {

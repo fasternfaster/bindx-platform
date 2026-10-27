@@ -18,10 +18,9 @@ class EpContextFolderCatalogTest {
         openStream = { text?.byteInputStream() },
     )
 
-    private fun folder(kind: String = "inpaint\n", graphs: List<String> = listOf("text_encoder_npu", "vae_encoder_npu", "unet", "vae_decoder_npu")) =
-        listOf(f(root, "kind.txt", 8, kind), f(root, "README.md", 100)) +
-            graphs.flatMap { listOf(f("$root/$it", "model.onnx", 1_000), f("$root/$it", "model.bin", 100_000)) } +
-            f("$root/tokenizer", "vocab.json", 50)
+    private fun folder(kind: String = "inpaint\n", graphs: List<String> = listOf("text_encoder_npu", "vae_encoder_npu", "unet", "vae_decoder_npu")) = listOf(f(root, "kind.txt", 8, kind), f(root, "README.md", 100)) +
+        graphs.flatMap { listOf(f("$root/$it", "model.onnx", 1_000), f("$root/$it", "model.bin", 100_000)) } +
+        f("$root/tokenizer", "vocab.json", 50)
 
     @Test
     fun inpaintFolderIsOneImageModel() {

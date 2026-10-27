@@ -284,6 +284,7 @@ internal class ImageInferencePath(
                     callback.onError(end.code, end.message)
                     app.recycleOnHardwareFault(end.code, end.message)
                 }
+
                 is WorkerTurnEnd.Finished -> {
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
                     val promptTokens = audit?.optInt("promptTokens")

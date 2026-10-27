@@ -21,8 +21,7 @@ object MarkdownParser {
 
     private const val DATA_MARK = "](data:image/"
 
-    fun splitTableRow(line: String): List<String> =
-        line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
+    fun splitTableRow(line: String): List<String> = line.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
 
     fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
         val blocks = mutableListOf<MarkdownBlock>()
@@ -46,11 +45,13 @@ object MarkdownParser {
                     i++
                     continue
                 }
+
                 is ImageLineResult.Collapsed -> {
                     blocks.add(MarkdownBlock.Paragraph(COLLAPSED_IMAGE_PLACEHOLDER))
                     i++
                     continue
                 }
+
                 null -> Unit
             }
 
@@ -117,7 +118,8 @@ object MarkdownParser {
 
             if (trimmed.startsWith("\\begin{equation}") || trimmed.startsWith("\\begin{equation*}") ||
                 trimmed.startsWith("\\begin{align}") || trimmed.startsWith("\\begin{align*}") ||
-                trimmed.startsWith("\\begin{gather}") || trimmed.startsWith("\\begin{gather*}")) {
+                trimmed.startsWith("\\begin{gather}") || trimmed.startsWith("\\begin{gather*}")
+            ) {
                 val endTag = "\\end{" + trimmed.substringAfter("\\begin{").substringBefore("}") + "}"
                 val mathBuilder = StringBuilder()
                 while (i < lines.size && !lines[i].contains(endTag)) {
@@ -259,15 +261,17 @@ object MarkdownParser {
             // Truncated or malformed URI — strip from data:image/ to end (or to whitespace).
             val idx = text.indexOf("data:image/")
             val prefix = text.substring(0, idx).trimEnd()
-            return if (prefix.isBlank()) COLLAPSED_IMAGE_PLACEHOLDER
-            else "$prefix $COLLAPSED_IMAGE_PLACEHOLDER"
+            return if (prefix.isBlank()) {
+                COLLAPSED_IMAGE_PLACEHOLDER
+            } else {
+                "$prefix $COLLAPSED_IMAGE_PLACEHOLDER"
+            }
         }
         return COLLAPSED_IMAGE_PLACEHOLDER
     }
 
-    private fun sanitizeAlt(alt: String): String =
-        alt.replace(Regex("""[\[\]()\r\n]+"""), " ").replace(Regex("""\s+"""), " ").trim()
-            .ifBlank { "image" }
+    private fun sanitizeAlt(alt: String): String = alt.replace(Regex("""[\[\]()\r\n]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+        .ifBlank { "image" }
 
     /**
      * Rewrite polluted history markdown for safe display/storage.
@@ -300,6 +304,7 @@ object MarkdownParser {
                         prose.add("![${block.alt}](${block.url})")
                     }
                 }
+
                 is MarkdownBlock.Paragraph -> {
                     if (block.text == COLLAPSED_IMAGE_PLACEHOLDER) {
                         sawCollapsed = true
@@ -307,13 +312,17 @@ object MarkdownParser {
                         prose.add(block.text)
                     }
                 }
+
                 is MarkdownBlock.Header -> prose.add("#".repeat(block.level) + " " + block.text)
+
                 is MarkdownBlock.BulletItem -> prose.add("${block.bullet} ${block.text}")
+
                 is MarkdownBlock.CodeBlock -> {
                     prose.add("```${block.language}")
                     prose.add(block.code)
                     prose.add("```")
                 }
+
                 is MarkdownBlock.Table -> {
                     prose.add("| " + block.header.joinToString(" | ") + " |")
                     prose.add("| " + block.header.joinToString(" | ") { "---" } + " |")
@@ -321,6 +330,7 @@ object MarkdownParser {
                         prose.add("| " + row.joinToString(" | ") + " |")
                     }
                 }
+
                 is MarkdownBlock.MathBlock -> {
                     prose.add("$$")
                     prose.add(block.formula)

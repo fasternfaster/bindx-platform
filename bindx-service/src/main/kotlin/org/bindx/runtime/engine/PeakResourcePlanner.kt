@@ -31,9 +31,8 @@ data class PeakEstimate(
 ) {
     val totalBytes: Long get() = weightBytes + kvBytes + workspaceBytes + projectorBytes + cachedBinaryBytes
 
-    fun describe(): String =
-        "peak=${mb(totalBytes)}MB (weights=${mb(weightBytes)} kv=${mb(kvBytes)} workspace=${mb(workspaceBytes)} " +
-            "projector=${mb(projectorBytes)} caches=${mb(cachedBinaryBytes)})"
+    fun describe(): String = "peak=${mb(totalBytes)}MB (weights=${mb(weightBytes)} kv=${mb(kvBytes)} workspace=${mb(workspaceBytes)} " +
+        "projector=${mb(projectorBytes)} caches=${mb(cachedBinaryBytes)})"
 }
 
 object PeakResourcePredictor {
@@ -216,11 +215,13 @@ object LoadPlanner {
 /** Accelerator a text or vision load will actually run, for the peak estimate. */
 fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference): LoadAccelerator = when (format) {
     ModelFormat.QNN_SERIALIZED_BIN -> LoadAccelerator.NPU
+
     ModelFormat.LITERT_BUNDLE -> when (preference) {
         AccelerationPreference.CPU_ONLY -> LoadAccelerator.CPU
         AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
         else -> LoadAccelerator.GPU
     }
+
     else -> LoadAccelerator.CPU
 }
 

@@ -10,12 +10,12 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.os.SharedMemory
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
@@ -80,9 +80,11 @@ class BindXService : Service() {
                             consentManager.triggerConsentFlow(requiresConsent, missingModalities)
                         }
                     }
+
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
                         consentManager.triggerConsentFlow(auth, cleanedModalities)
                     }
+
                     is AppAuthenticator.AuthResult.Denied -> {
                         Log.w(TAG, "registerSession denied for caller UID $callingUid: ${auth.reason}")
                     }

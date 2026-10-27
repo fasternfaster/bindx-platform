@@ -4,9 +4,9 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
-import android.os.SharedMemory
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback

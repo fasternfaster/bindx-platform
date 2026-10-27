@@ -4,13 +4,13 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MicAudioRecorder(
     val sampleRate: Int = AudioDecoder.TARGET_SAMPLE_RATE,
@@ -67,7 +67,9 @@ class MicAudioRecorder(
 
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             Log.e(TAG, "AudioRecord failed to initialize")
-            try { record.release() } catch (_: Exception) {}
+            try {
+                record.release()
+            } catch (_: Exception) {}
             return false
         }
 

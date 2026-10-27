@@ -39,6 +39,7 @@ class VoiceCoordinator(private val context: Context) {
         private set
 
     var onDictationStaged: ((text: String, wavBytes: ByteArray?) -> Unit)? = null
+
     /** Live partial while dictating (composer preview). */
     var onDictationPartial: ((text: String) -> Unit)? = null
 
@@ -167,7 +168,6 @@ class VoiceCoordinator(private val context: Context) {
     /** Optional host hook (e.g. clear message-level TTS playing id). */
     var onBargeIn: (() -> Unit)? = null
 
-    
     fun toggleDictation(
         isHubInstalled: Boolean,
         hasMicPermission: Boolean,
@@ -197,10 +197,12 @@ class VoiceCoordinator(private val context: Context) {
                 isTranscribingDictation = true
                 stopDictationTicker()
             }
+
             isTranscribingDictation || audioAssistant?.isHubSttBusy == true -> {
                 // Already finishing — wait.
                 isTranscribingDictation = true
             }
+
             else -> startDictation()
         }
     }
@@ -245,7 +247,7 @@ class VoiceCoordinator(private val context: Context) {
         dictationTicker = null
     }
 
-fun toggleVoiceListening(
+    fun toggleVoiceListening(
         isHubInstalled: Boolean,
         hasMicPermission: Boolean,
         requestPermission: () -> Unit,

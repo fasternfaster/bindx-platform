@@ -18,10 +18,10 @@ import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AuditReplayRow
 import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.ModelFormat
-import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.ModelPerfLog
-import org.bindx.runtime.engine.worker.WorkerLoadSpec
+import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.WorkerTurnListener
+import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.storage.LiteRtModelCache
@@ -91,7 +91,9 @@ internal class TextInferencePath(
                 org.bindx.runtime.engine.AccelerationPreference.PREFER_NPU -> "Qualcomm Hexagon NPU"
                 else -> "Qualcomm Adreno GPU"
             }
+
             ModelFormat.QNN_SERIALIZED_BIN -> "QNN HTP NPU"
+
             else -> "CPU"
         }
         val route = try {
@@ -457,90 +459,92 @@ internal class TextInferencePath(
                 }
             }
             when (val outcome = end) {
-            is WorkerTurnEnd.Failed -> {
-                writeAudit(
-                    request = request,
-                    appInfo = appInfo,
-                    prompt = request.prompt,
-                    system = auditSystem,
-                    response = "[ERROR] ${outcome.message}",
-                    promptTokens = (workerPrompt.length / 4).coerceAtLeast(1),
-                    completionTokens = 0,
-                    route = route,
-                    durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
-                    appliedParamsJson = null,
-                    attachmentUri = cachedAttachmentUri,
-                )
-                callback.onError(outcome.code, outcome.message)
-                app.recycleOnHardwareFault(outcome.code, outcome.message)
-            }
-            is WorkerTurnEnd.Finished -> {
-                lmkdRejected?.let { rejected ->
-                    ModelTuningPrefs.recordLmkdBackoff(prefs, modelId, loaded = nCtx, rejected = rejected)
+                is WorkerTurnEnd.Failed -> {
+                    writeAudit(
+                        request = request,
+                        appInfo = appInfo,
+                        prompt = request.prompt,
+                        system = auditSystem,
+                        response = "[ERROR] ${outcome.message}",
+                        promptTokens = (workerPrompt.length / 4).coerceAtLeast(1),
+                        completionTokens = 0,
+                        route = route,
+                        durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
+                        appliedParamsJson = null,
+                        attachmentUri = cachedAttachmentUri,
+                    )
+                    callback.onError(outcome.code, outcome.message)
+                    app.recycleOnHardwareFault(outcome.code, outcome.message)
                 }
-                val bridgeResult = supervisor?.finish() ?: KernelPipeSupervisor.BridgeResult(0L, isCleanEof = true)
-                val audit = outcome.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
-                val response = audit?.optString("responseText").orEmpty()
-                val responseBytes = response.toByteArray(Charsets.UTF_8).size.toLong()
-                if (bridgeResult.totalBytes > 0 && responseBytes > 0 && bridgeResult.totalBytes != responseBytes) {
-                    Log.w(tag, "Pipe verification: spliced=${bridgeResult.totalBytes} reported=$responseBytes")
-                }
-                val completionTokens = audit?.optInt("completionTokens", outcome.chunksWritten) ?: outcome.chunksWritten
-                val contextTokens = audit?.optInt("contextTokens") ?: 0
-                val prefillMs = audit?.optLong("prefillMs") ?: 0L
-                val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
-                val ttftMs = audit?.optLong("ttftMs") ?: 0L
-                val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
-                writeAudit(
-                    request = request,
-                    appInfo = appInfo,
-                    prompt = request.prompt,
-                    system = auditSystem,
-                    response = InferenceAckSupport.formatAuditResponseText(response),
-                    promptTokens = outcome.promptTokens,
-                    completionTokens = completionTokens,
-                    route = route,
-                    durationMs = outcome.durationMs,
-                    appliedParamsJson = ModelPerfLog.appliedParamsJson(
-                        loadDurationMs = loadDurationMs,
-                        ttftMs = ttftMs,
-                        genDurationMs = outcome.durationMs,
-                        coldLoad = coldLoad,
-                        splicedBytes = bridgeResult.totalBytes,
-                    ),
-                    attachmentUri = cachedAttachmentUri,
-                )
-                try {
-                    val tokens = (outcome.promptTokens + completionTokens).toLong()
-                    if (recordAppTokens != null) {
-                        recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
-                    } else {
-                        app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
+
+                is WorkerTurnEnd.Finished -> {
+                    lmkdRejected?.let { rejected ->
+                        ModelTuningPrefs.recordLmkdBackoff(prefs, modelId, loaded = nCtx, rejected = rejected)
                     }
-                } catch (e: Exception) {
-                    Log.e(tag, "token counter update failed: ${e.message}")
+                    val bridgeResult = supervisor?.finish() ?: KernelPipeSupervisor.BridgeResult(0L, isCleanEof = true)
+                    val audit = outcome.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val response = audit?.optString("responseText").orEmpty()
+                    val responseBytes = response.toByteArray(Charsets.UTF_8).size.toLong()
+                    if (bridgeResult.totalBytes > 0 && responseBytes > 0 && bridgeResult.totalBytes != responseBytes) {
+                        Log.w(tag, "Pipe verification: spliced=${bridgeResult.totalBytes} reported=$responseBytes")
+                    }
+                    val completionTokens = audit?.optInt("completionTokens", outcome.chunksWritten) ?: outcome.chunksWritten
+                    val contextTokens = audit?.optInt("contextTokens") ?: 0
+                    val prefillMs = audit?.optLong("prefillMs") ?: 0L
+                    val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
+                    val ttftMs = audit?.optLong("ttftMs") ?: 0L
+                    val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
+                    writeAudit(
+                        request = request,
+                        appInfo = appInfo,
+                        prompt = request.prompt,
+                        system = auditSystem,
+                        response = InferenceAckSupport.formatAuditResponseText(response),
+                        promptTokens = outcome.promptTokens,
+                        completionTokens = completionTokens,
+                        route = route,
+                        durationMs = outcome.durationMs,
+                        appliedParamsJson = ModelPerfLog.appliedParamsJson(
+                            loadDurationMs = loadDurationMs,
+                            ttftMs = ttftMs,
+                            genDurationMs = outcome.durationMs,
+                            coldLoad = coldLoad,
+                            splicedBytes = bridgeResult.totalBytes,
+                        ),
+                        attachmentUri = cachedAttachmentUri,
+                    )
+                    try {
+                        val tokens = (outcome.promptTokens + completionTokens).toLong()
+                        if (recordAppTokens != null) {
+                            recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
+                        } else {
+                            app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(tag, "token counter update failed: ${e.message}")
+                    }
+                    app.lifecycleManager.setModelLoaded(
+                        selectedModel.modelId,
+                        selectedModel.modality,
+                        selectedModel.tier,
+                        accelPref,
+                        sizeBytes = selectedModel.sizeBytes,
+                    )
+                    activeJobs.remove(request.requestId)
+                    callback.onComplete(
+                        finishReason = "STOP",
+                        promptTokens = outcome.promptTokens,
+                        completionTokens = completionTokens,
+                        durationMs = outcome.durationMs,
+                        loadMs = loadDurationMs,
+                        ttftMs = ttftMs,
+                        isColdLoad = coldLoad,
+                        contextTokens = contextTokens,
+                        prefillMs = prefillMs,
+                    )
                 }
-                app.lifecycleManager.setModelLoaded(
-                    selectedModel.modelId,
-                    selectedModel.modality,
-                    selectedModel.tier,
-                    accelPref,
-                    sizeBytes = selectedModel.sizeBytes,
-                )
-                activeJobs.remove(request.requestId)
-                callback.onComplete(
-                    finishReason = "STOP",
-                    promptTokens = outcome.promptTokens,
-                    completionTokens = completionTokens,
-                    durationMs = outcome.durationMs,
-                    loadMs = loadDurationMs,
-                    ttftMs = ttftMs,
-                    isColdLoad = coldLoad,
-                    contextTokens = contextTokens,
-                    prefillMs = prefillMs,
-                )
-            }
-            null -> Unit
+
+                null -> Unit
             }
         } finally {
             closeQuietly(largeRead)
@@ -570,15 +574,13 @@ internal class TextInferencePath(
         return built
     }
 
-    private suspend fun loadReplayRows(sessionId: String): List<AuditReplayRow> {
-        return try {
-            app.database.inferenceAuditDao().textTurnsForSession(sessionId).map { row ->
-                AuditReplayRow(promptText = row.promptText, responseText = row.responseText)
-            }
-        } catch (e: Exception) {
-            Log.w(tag, "session replay skipped: ${e.message}")
-            emptyList()
+    private suspend fun loadReplayRows(sessionId: String): List<AuditReplayRow> = try {
+        app.database.inferenceAuditDao().textTurnsForSession(sessionId).map { row ->
+            AuditReplayRow(promptText = row.promptText, responseText = row.responseText)
         }
+    } catch (e: Exception) {
+        Log.w(tag, "session replay skipped: ${e.message}")
+        emptyList()
     }
 
     private suspend fun writeAudit(
@@ -677,8 +679,10 @@ internal class TextInferencePath(
     private fun modelFormat(uri: String): ModelFormat = when {
         uri.endsWith(".litertlm", ignoreCase = true) || uri.endsWith(".tflite", ignoreCase = true) ->
             ModelFormat.LITERT_BUNDLE
+
         uri.endsWith(".bin", ignoreCase = true) || uri.endsWith(".serialized.bin", ignoreCase = true) ->
             ModelFormat.QNN_SERIALIZED_BIN
+
         else -> ModelFormat.GGUF
     }
 }
@@ -691,8 +695,7 @@ internal fun routeLabel(modelName: String, badge: String): String = "$modelName 
  * allocations. Closing the engine in-process does not give those pages back. Killing the
  * process does. The same model keeps the worker.
  */
-internal fun killsWorkerOnModelSwap(residentModelId: String?, nextModelId: String): Boolean =
-    !residentModelId.isNullOrBlank() && residentModelId != nextModelId
+internal fun killsWorkerOnModelSwap(residentModelId: String?, nextModelId: String): Boolean = !residentModelId.isNullOrBlank() && residentModelId != nextModelId
 
 internal class TurnEndSlot {
     var done: CompletableDeferred<WorkerTurnEnd> = CompletableDeferred()
@@ -716,19 +719,18 @@ internal fun crashListener(
 internal fun crashListener(
     slot: TurnEndSlot,
     onIdle: () -> Unit = {},
-): WorkerTurnListener =
-    object : WorkerTurnListener {
-        override fun onWorkerCrashed(errorCode: Int, message: String) {
-            slot.done.complete(WorkerTurnEnd.Failed(errorCode, message))
-        }
+): WorkerTurnListener = object : WorkerTurnListener {
+    override fun onWorkerCrashed(errorCode: Int, message: String) {
+        slot.done.complete(WorkerTurnEnd.Failed(errorCode, message))
+    }
 
-        override fun onStatusIdle() {
-            try {
-                onIdle()
-            } catch (_: Exception) {
-            }
+    override fun onStatusIdle() {
+        try {
+            onIdle()
+        } catch (_: Exception) {
         }
     }
+}
 
 internal sealed class WorkerTurnEnd {
     data class Finished(

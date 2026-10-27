@@ -214,7 +214,7 @@ object AuditRetention {
     ): String? {
         val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "frame" }
         val dir = File(context.cacheDir, ATTACHMENT_CACHE_DIR).also { if (!it.exists()) it.mkdirs() }
-        val targetFile = File(dir, "req_${safeId}.jpg")
+        val targetFile = File(dir, "req_$safeId.jpg")
         if (targetFile.exists() && targetFile.length() > 0) {
             return "file://${targetFile.absolutePath}"
         }

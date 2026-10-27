@@ -204,7 +204,11 @@ internal class WorkerBatchSttTurn(
 
     private fun resolveSherpaDir(spec: WorkerLoadSpec): File? {
         val candidates = mutableListOf<File>()
-        val uri = try { Uri.parse(spec.modelUri) } catch (_: Exception) { null }
+        val uri = try {
+            Uri.parse(spec.modelUri)
+        } catch (_: Exception) {
+            null
+        }
         val path = if (uri?.scheme == "file") uri.path else spec.modelUri
         if (!path.isNullOrBlank()) {
             val f = File(path)

@@ -11,7 +11,9 @@ data class DecodedWav(
     val durationMs: Long
         get() = if (sampleRate > 0 && channels > 0 && bitsPerSample > 0) {
             ((pcmData.size.toDouble() / (sampleRate * channels * (bitsPerSample / 8))) * 1000).toLong()
-        } else 0L
+        } else {
+            0L
+        }
 
     val durationSeconds: Double
         get() = durationMs / 1000.0
@@ -102,6 +104,7 @@ object TtsAudioHelper {
                             ((wav[offset + 15].toInt() and 0xFF) shl 8)
                     }
                 }
+
                 "data" -> {
                     dataOffset = offset
                     dataSize = chunkSize.coerceAtMost(wav.size - offset)

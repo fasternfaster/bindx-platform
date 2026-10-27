@@ -6,12 +6,16 @@ import android.content.ServiceConnection
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -32,6 +36,7 @@ import org.bindx.manager.ui.components.playground.ImagePlaygroundHarness
 import org.bindx.manager.ui.components.playground.SttPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TextPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TtsPlaygroundHarness
+import org.bindx.manager.ui.components.playground.VisionPlaygroundHarness
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
@@ -55,6 +60,7 @@ fun ManagerDashboard(
     val coroutineScope = rememberCoroutineScope()
 
     var currentTab by remember { mutableStateOf(ManagerTab.CATALOG) }
+    var isTabsCompact by remember { mutableStateOf(false) }
 
     val prefs = remember { context.getSharedPreferences("model_manager_prefs", Context.MODE_PRIVATE) }
     var selectedTreeUri by remember {
@@ -113,7 +119,9 @@ fun ManagerDashboard(
         }
         onDispose {
             serviceConnection?.let {
-                try { context.unbindService(it) } catch (_: Exception) {}
+                try {
+                    context.unbindService(it)
+                } catch (_: Exception) {}
             }
         }
     }
@@ -197,34 +205,66 @@ fun ManagerDashboard(
         val result = mutableListOf<PlaygroundModel>()
         daemonModels.forEach { dm ->
             val detected = ModalityClassifier.detectModality(dm.id, dm.modality)
+            val baseName = dm.displayName.ifBlank { dm.id }
             result.add(
                 PlaygroundModel(
                     id = dm.id,
-                    displayName = dm.displayName.ifBlank { dm.id },
+                    displayName = baseName,
                     modality = detected,
                     tier = dm.tier.ifBlank { "STANDARD" },
                     sizeBytes = dm.sizeBytes,
                     contextWindow = dm.contextWindow,
                     format = dm.format.ifBlank { "GGUF" },
                     voices = dm.voices,
+                    modalitiesCsv = dm.modalitiesCsv,
+                    maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
                 ),
             )
+            // Expose a Vision Playground entry for multimodal models whose primary modality is TEXT_LLM
+            if (detected != Modality.VISION && ModalityClassifier.supportsVision(dm.id, dm.modality, dm.modalitiesCsv)) {
+                result.add(
+                    PlaygroundModel(
+                        id = dm.id,
+                        displayName = "$baseName (Vision)",
+                        modality = Modality.VISION,
+                        tier = dm.tier.ifBlank { "STANDARD" },
+                        sizeBytes = dm.sizeBytes,
+                        contextWindow = dm.contextWindow,
+                        format = dm.format.ifBlank { "GGUF" },
+                        modalitiesCsv = dm.modalitiesCsv,
+                        maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
+                    ),
+                )
+            }
         }
         installedFiles.forEach { file ->
             val baseName = file.name.substringBeforeLast(".")
             if (result.none { it.id.equals(baseName, ignoreCase = true) || it.displayName.equals(file.name, ignoreCase = true) }) {
                 val matchedCatalog = catalog.find { it.id.equals(baseName, ignoreCase = true) || it.name.equals(baseName, ignoreCase = true) }
                 val detected = ModalityClassifier.detectModality(file.name, matchedCatalog?.modalityCode)
+                val displayName = matchedCatalog?.name ?: file.name
                 result.add(
                     PlaygroundModel(
                         id = baseName,
-                        displayName = matchedCatalog?.name ?: file.name,
+                        displayName = displayName,
                         modality = detected,
                         tier = matchedCatalog?.tier ?: "STANDARD",
                         sizeBytes = file.sizeBytes,
                         contextWindow = if (detected == Modality.TEXT_TO_IMAGE) 77 else 2048,
                     ),
                 )
+                if (detected != Modality.VISION && ModalityClassifier.supportsVision(file.name, matchedCatalog?.modalityCode)) {
+                    result.add(
+                        PlaygroundModel(
+                            id = baseName,
+                            displayName = "$displayName (Vision)",
+                            modality = Modality.VISION,
+                            tier = matchedCatalog?.tier ?: "STANDARD",
+                            sizeBytes = file.sizeBytes,
+                            contextWindow = 2048,
+                        ),
+                    )
+                }
             }
         }
         // Built-in Android Platform Options
@@ -253,7 +293,11 @@ fun ManagerDashboard(
     LaunchedEffect(playgroundModels) {
         if (selectedPlaygroundModel == null && playgroundModels.isNotEmpty()) {
             selectedPlaygroundModel = playgroundModels.first()
-        } else if (selectedPlaygroundModel != null && playgroundModels.none { it.id == selectedPlaygroundModel?.id }) {
+        } else if (selectedPlaygroundModel != null &&
+            playgroundModels.none {
+                it.id == selectedPlaygroundModel?.id && it.modality == selectedPlaygroundModel?.modality
+            }
+        ) {
             selectedPlaygroundModel = playgroundModels.firstOrNull()
         }
     }
@@ -301,157 +345,194 @@ fun ManagerDashboard(
         topBar = {
             DashboardHeaderTabs(
                 currentTab = currentTab,
-                onTabSelected = { currentTab = it },
+                onTabSelected = { tab ->
+                    if (currentTab == tab && isTabsCompact) {
+                        isTabsCompact = false
+                    } else {
+                        currentTab = tab
+                    }
+                },
+                isCompact = isTabsCompact,
             )
         },
         contentWindowInsets = WindowInsets.navigationBars,
     ) { innerPadding ->
-        when (currentTab) {
-            ManagerTab.CATALOG -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    if (showLegend) {
-                        item { TaxonomyLegendCard() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(pass = PointerEventPass.Initial, requireUnconsumed = false)
+                        isTabsCompact = true
                     }
+                },
+        ) {
+            when (currentTab) {
+                ManagerTab.CATALOG -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        if (showLegend) {
+                            item { TaxonomyLegendCard() }
+                        }
 
-                    item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
+                        item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
 
-                    item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
+                        item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
 
-                    item {
-                        QuickStarterCard(
-                            onDownloadStarter = {
-                                val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
-                                requireFolderAndDownload { uri -> onDownload(starter, uri) }
+                        item {
+                            QuickStarterCard(
+                                onDownloadStarter = {
+                                    val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
+                                    requireFolderAndDownload { uri -> onDownload(starter, uri) }
+                                },
+                            )
+                        }
+
+                        item {
+                            SuiteCard(catalog = catalog, onDownload = { model ->
+                                requireFolderAndDownload { uri -> onDownload(model, uri) }
+                            })
+                        }
+
+                        item {
+                            InstalledModelsSection(
+                                installedFiles = installedFiles,
+                                onDelete = { fileToDelete = it },
+                            )
+                        }
+
+                        // Catalog items
+                        val filtered = catalog.filter { true }
+                        items(filtered.size) { idx ->
+                            val model = filtered[idx]
+                            ModelCatalogCard(
+                                model = model,
+                                isFolderSelected = selectedTreeUri != null,
+                                onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
+                            )
+                        }
+
+                        item {
+                            MarketplaceSearchSection(
+                                query = liveSearchQuery,
+                                onQueryChange = { liveSearchQuery = it },
+                                isSearching = isSearchingLive,
+                                results = liveMarketplaceResults,
+                                onSearch = {
+                                    coroutineScope.launch {
+                                        isSearchingLive = true
+                                        liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
+                                        isSearchingLive = false
+                                    }
+                                },
+                                onDownloadLiveModel = { liveModel ->
+                                    val converted = CatalogModel(
+                                        id = liveModel.id.replace("/", "-"),
+                                        name = liveModel.name,
+                                        taskTag = "Text Generation",
+                                        taskColor = Color(0xFFF59E0B),
+                                        modalityCode = "TEXT_LLM",
+                                        tier = "SMALL",
+                                        sizeText = liveModel.estimatedSizeText,
+                                        compatibilityBadge = "Live from Hugging Face",
+                                        isFeatured = false,
+                                        description = "Downloaded from Hugging Face marketplace",
+                                        downloadUrl = liveModel.downloadUrl ?: "",
+                                    )
+                                    requireFolderAndDownload { uri -> onDownload(converted, uri) }
+                                },
+                            )
+                        }
+                    }
+                }
+
+                ManagerTab.TEST_WORKSPACE -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                    ) {
+                        TestWorkspaceSection(
+                            models = playgroundModels,
+                            selectedModel = selectedPlaygroundModel,
+                            onSelectModel = { selectedPlaygroundModel = it },
+                            telemetry = playgroundTelemetry,
+                            onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
+                            onClearContext = {
+                                when (selectedPlaygroundModel?.modality) {
+                                    Modality.VISION -> app.playgroundVisionMessages.clear()
+                                    else -> app.playgroundChatMessages.clear()
+                                }
+                                playgroundTelemetry = PlaygroundTelemetry()
                             },
-                        )
-                    }
-
-                    item {
-                        SuiteCard(catalog = catalog, onDownload = { model ->
-                            requireFolderAndDownload { uri -> onDownload(model, uri) }
-                        })
-                    }
-
-                    item {
-                        InstalledModelsSection(
-                            installedFiles = installedFiles,
-                            onDelete = { fileToDelete = it },
-                        )
-                    }
-
-                    // Catalog items
-                    val filtered = catalog.filter { true }
-                    items(filtered.size) { idx ->
-                        val model = filtered[idx]
-                        ModelCatalogCard(
-                            model = model,
-                            isFolderSelected = selectedTreeUri != null,
-                            onDownload = { requireFolderAndDownload { uri -> onDownload(model, uri) } },
-                        )
-                    }
-
-                    item {
-                        MarketplaceSearchSection(
-                            query = liveSearchQuery,
-                            onQueryChange = { liveSearchQuery = it },
-                            isSearching = isSearchingLive,
-                            results = liveMarketplaceResults,
-                            onSearch = {
-                                coroutineScope.launch {
-                                    isSearchingLive = true
-                                    liveMarketplaceResults = HuggingFaceMarketplace.searchModels(liveSearchQuery)
-                                    isSearchingLive = false
+                            textPlaygroundContent = {
+                                if (selectedPlaygroundModel != null) {
+                                    TextPlaygroundHarness(
+                                        selectedModel = selectedPlaygroundModel!!,
+                                        bindxClient = bindxClient,
+                                        onTelemetryUpdate = { playgroundTelemetry = it },
+                                        app = app,
+                                    )
                                 }
                             },
-                            onDownloadLiveModel = { liveModel ->
-                                val converted = CatalogModel(
-                                    id = liveModel.id.replace("/", "-"),
-                                    name = liveModel.name,
-                                    taskTag = "Text Generation",
-                                    taskColor = Color(0xFFF59E0B),
-                                    modalityCode = "TEXT_LLM",
-                                    tier = "SMALL",
-                                    sizeText = liveModel.estimatedSizeText,
-                                    compatibilityBadge = "Live from Hugging Face",
-                                    isFeatured = false,
-                                    description = "Downloaded from Hugging Face marketplace",
-                                    downloadUrl = liveModel.downloadUrl ?: "",
-                                )
-                                requireFolderAndDownload { uri -> onDownload(converted, uri) }
+                            ttsPlaygroundContent = {
+                                if (selectedPlaygroundModel != null) {
+                                    TtsPlaygroundHarness(
+                                        selectedModel = selectedPlaygroundModel!!,
+                                        bindxClient = bindxClient,
+                                        onTelemetryUpdate = { playgroundTelemetry = it },
+                                    )
+                                }
+                            },
+                            sttPlaygroundContent = {
+                                if (selectedPlaygroundModel != null) {
+                                    SttPlaygroundHarness(
+                                        selectedModel = selectedPlaygroundModel!!,
+                                        bindxClient = bindxClient,
+                                        onTelemetryUpdate = { playgroundTelemetry = it },
+                                    )
+                                }
+                            },
+                            imagePlaygroundContent = {
+                                if (selectedPlaygroundModel != null) {
+                                    ImagePlaygroundHarness(
+                                        selectedModel = selectedPlaygroundModel!!,
+                                        bindxClient = bindxClient,
+                                        onTelemetryUpdate = { playgroundTelemetry = it },
+                                    )
+                                }
+                            },
+                            visionPlaygroundContent = {
+                                if (selectedPlaygroundModel != null) {
+                                    VisionPlaygroundHarness(
+                                        selectedModel = selectedPlaygroundModel!!,
+                                        bindxClient = bindxClient,
+                                        onTelemetryUpdate = { playgroundTelemetry = it },
+                                        app = app,
+                                    )
+                                }
                             },
                         )
                     }
                 }
-            }
-            ManagerTab.TEST_WORKSPACE -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
-                        .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
-                ) {
-                    TestWorkspaceSection(
-                        models = playgroundModels,
-                        selectedModel = selectedPlaygroundModel,
-                        onSelectModel = { selectedPlaygroundModel = it },
-                        telemetry = playgroundTelemetry,
-                        onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
-                        textPlaygroundContent = {
-                            if (selectedPlaygroundModel != null) {
-                                TextPlaygroundHarness(
-                                    selectedModel = selectedPlaygroundModel!!,
-                                    bindxClient = bindxClient,
-                                    onTelemetryUpdate = { playgroundTelemetry = it },
-                                    app = app,
-                                )
-                            }
-                        },
-                        ttsPlaygroundContent = {
-                            if (selectedPlaygroundModel != null) {
-                                TtsPlaygroundHarness(
-                                    selectedModel = selectedPlaygroundModel!!,
-                                    bindxClient = bindxClient,
-                                    onTelemetryUpdate = { playgroundTelemetry = it },
-                                )
-                            }
-                        },
-                        sttPlaygroundContent = {
-                            if (selectedPlaygroundModel != null) {
-                                SttPlaygroundHarness(
-                                    selectedModel = selectedPlaygroundModel!!,
-                                    bindxClient = bindxClient,
-                                    onTelemetryUpdate = { playgroundTelemetry = it },
-                                )
-                            }
-                        },
-                        imagePlaygroundContent = {
-                            if (selectedPlaygroundModel != null) {
-                                ImagePlaygroundHarness(
-                                    selectedModel = selectedPlaygroundModel!!,
-                                    bindxClient = bindxClient,
-                                    onTelemetryUpdate = { playgroundTelemetry = it },
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-            ManagerTab.SETTINGS -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item {
-                        StorageFolderCard(
-                            selectedTreeUri = selectedTreeUri,
-                            onSelectFolder = { folderLauncher.launch(null) },
-                        )
+
+                ManagerTab.SETTINGS -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        item {
+                            StorageFolderCard(
+                                selectedTreeUri = selectedTreeUri,
+                                onSelectFolder = { folderLauncher.launch(null) },
+                            )
+                        }
+                        item { TaxonomyLegendCard() }
+                        item { SettingsSection(app = app) }
                     }
-                    item { TaxonomyLegendCard() }
-                    item { SettingsSection(app = app) }
                 }
             }
         }

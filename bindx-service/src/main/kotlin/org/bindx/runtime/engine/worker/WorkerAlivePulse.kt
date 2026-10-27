@@ -90,7 +90,8 @@ internal class WorkerAliveGate(
     intervalMs: Long = WorkerAlivePulse.INTERVAL_MS,
     clock: () -> Long = System::currentTimeMillis,
     startPulse: Boolean = true,
-) : WorkerTurnEvents by downstream, AutoCloseable {
+) : WorkerTurnEvents by downstream,
+    AutoCloseable {
     private val lock = Any()
     private var open = true
     private val pulse: WorkerAlivePulse? = if (startPulse) {

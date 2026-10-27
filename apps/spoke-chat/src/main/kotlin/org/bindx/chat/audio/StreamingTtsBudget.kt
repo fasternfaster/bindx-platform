@@ -43,13 +43,9 @@ object StreamingTtsBudget {
     /** Piper ONNX + ORT workspace heuristic. */
     const val PIPER_FOOTPRINT_BYTES: Long = 80L * 1024 * 1024
 
-    fun targetHeadroom(totalMemBytes: Long): Long {
-        return maxOf((totalMemBytes * TARGET_HEADROOM_RATIO).toLong(), MIN_TARGET_HEADROOM_BYTES)
-    }
+    fun targetHeadroom(totalMemBytes: Long): Long = maxOf((totalMemBytes * TARGET_HEADROOM_RATIO).toLong(), MIN_TARGET_HEADROOM_BYTES)
 
-    fun permissibleFootprint(availMemBytes: Long, totalMemBytes: Long): Long {
-        return availMemBytes - targetHeadroom(totalMemBytes)
-    }
+    fun permissibleFootprint(availMemBytes: Long, totalMemBytes: Long): Long = availMemBytes - targetHeadroom(totalMemBytes)
 
     fun decide(snap: StreamingTtsSnapshot): StreamingTtsDecision {
         when (snap.override?.trim()?.lowercase()) {

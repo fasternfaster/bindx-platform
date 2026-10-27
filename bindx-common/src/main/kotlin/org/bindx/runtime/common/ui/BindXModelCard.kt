@@ -48,7 +48,7 @@ fun modalityOutlineColor(primary: String, modalitiesCsv: String = ""): Color {
         .toSet()
     val vision = tags.any { it == "VISION" || it == "IMAGE_TEXT_TO_TEXT" || it == "IMAGE_TO_TEXT" }
     val text = tags.any { it == "TEXT_LLM" || it == "TEXT" || it == "LLM" || it == "TEXT_GENERATION" }
-    if (vision && text || "MULTIMODAL" in tags) return Color(0xFFB39DDB)
+    if ((vision && text) || "MULTIMODAL" in tags) return Color(0xFFB39DDB)
     return when (primary.trim().uppercase().replace('-', '_').replace(' ', '_')) {
         "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> Color(0xFFFFB74D)
         "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT" -> Color(0xFFB39DDB)
@@ -250,4 +250,3 @@ fun ModelTierBars(
         }
     }
 }
-

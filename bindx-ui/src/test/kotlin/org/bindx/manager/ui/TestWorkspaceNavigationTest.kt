@@ -60,15 +60,15 @@ class TestWorkspaceNavigationTest {
         // Declared modality should take precedence over filename heuristics if valid
         assertEquals(
             Modality.TTS,
-            ModalityClassifier.detectModality("custom-model-weights.bin", Modality.TTS)
+            ModalityClassifier.detectModality("custom-model-weights.bin", Modality.TTS),
         )
         assertEquals(
             Modality.TEXT_TO_IMAGE,
-            ModalityClassifier.detectModality("image-model.onnx", Modality.TEXT_TO_IMAGE)
+            ModalityClassifier.detectModality("image-model.onnx", Modality.TEXT_TO_IMAGE),
         )
         assertEquals(
             Modality.VISION,
-            ModalityClassifier.detectModality("omni-agent.gguf", Modality.VISION)
+            ModalityClassifier.detectModality("omni-agent.gguf", Modality.VISION),
         )
     }
 

@@ -164,7 +164,6 @@ class HubParkingStatusTest {
         assertEquals(ModelChromeStatus.IDLE, target?.status)
     }
 
-
     @Test
     fun listeningWithoutHubStatus_keepsSttIdleNotGenerating() {
         val target = resolveSpokeParkingTarget(

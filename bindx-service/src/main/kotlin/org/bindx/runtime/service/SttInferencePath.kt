@@ -201,13 +201,19 @@ internal class SttInferencePath(
                 is WorkerTurnEnd.Failed -> {
                     app.workerResidency.clearKind("STT")
                     writeAudit(
-                        request, appInfo, auditInput, "[ERROR] ${end.message}",
-                        (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1), 0, route,
+                        request,
+                        appInfo,
+                        auditInput,
+                        "[ERROR] ${end.message}",
+                        (pcm.samples.size / WavPcm.WHISPER_RATE).coerceAtLeast(1),
+                        0,
+                        route,
                         (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                     )
                     callback.onError(end.code, end.message)
                     app.recycleOnHardwareFault(end.code, end.message)
                 }
+
                 is WorkerTurnEnd.Finished -> {
                     val bridgeResult = supervisor?.finish()
                     val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -223,7 +229,14 @@ internal class SttInferencePath(
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: false
                     writeAudit(
-                        request, appInfo, auditInput, response, promptTokens, completionTokens, route, end.durationMs,
+                        request,
+                        appInfo,
+                        auditInput,
+                        response,
+                        promptTokens,
+                        completionTokens,
+                        route,
+                        end.durationMs,
                     )
                     try {
                         val tokens = (promptTokens + completionTokens).toLong()

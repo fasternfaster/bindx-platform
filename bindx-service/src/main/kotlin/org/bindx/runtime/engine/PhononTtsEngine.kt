@@ -5,8 +5,6 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import org.bindx.runtime.audio.WavPcm
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -15,6 +13,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
+import org.bindx.runtime.audio.WavPcm
+import org.json.JSONObject
 
 /**
  * Phonon / Pocket-TTS Flow-Matching Neural Speech Synthesis Engine (TTS-06).
@@ -71,7 +71,9 @@ class PhononTtsEngine(
             return if (!path.isNullOrBlank()) {
                 val f = File(path)
                 if (f.isDirectory) f else f.parentFile
-            } else null
+            } else {
+                null
+            }
         }
     }
 
@@ -647,14 +649,12 @@ class PhononTtsEngine(
         return pcm
     }
 
-    private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer {
-        return tokenizerCache.getOrPut(config.id) {
-            val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
-            if (tokenizerFile.exists()) {
-                PhononBpeTokenizer.fromFile(tokenizerFile)
-            } else {
-                PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
-            }
+    private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer = tokenizerCache.getOrPut(config.id) {
+        val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
+        if (tokenizerFile.exists()) {
+            PhononBpeTokenizer.fromFile(tokenizerFile)
+        } else {
+            PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
         }
     }
 

@@ -480,113 +480,112 @@ fun NormalChatTurnItem(
                 }
 
                 if (!dockedChrome) {
-                // Footer metrics: duration, speed, token counts
-                Spacer(modifier = Modifier.height(8.dp))
-                HorizontalDivider(color = Color(0xFF1E3024))
-                Spacer(modifier = Modifier.height(6.dp))
+                    // Footer metrics: duration, speed, token counts
+                    Spacer(modifier = Modifier.height(8.dp))
+                    HorizontalDivider(color = Color(0xFF1E3024))
+                    Spacer(modifier = Modifier.height(6.dp))
 
-                // durationMs is generation-only (excludes model load). tok/s must use gen time.
-                val loadMs = try {
-                    log.appliedParamsJson
-                        ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
-                        ?: 0L
-                } catch (_: Exception) {
-                    0L
-                }
-                val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
-                    String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
-                } else {
-                    null
-                }
-                val timingLabel = buildString {
-                    if (loadMs > 0L) {
-                        append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
-                    } else {
-                        append("⏱️ ${log.durationMs}ms")
+                    // durationMs is generation-only (excludes model load). tok/s must use gen time.
+                    val loadMs = try {
+                        log.appliedParamsJson
+                            ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
+                            ?: 0L
+                    } catch (_: Exception) {
+                        0L
                     }
-                    if (tokensPerSec != null) append(" • ⚡ $tokensPerSec")
-                }
-
-                DisableSelection {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = timingLabel,
-                                fontSize = 10.sp,
-                                color = Color(0xFF81C784),
-                            )
-                            if (isImageTurn) {
-                                Text(
-                                    text = "Image Generation",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF78909C),
-                                )
-                            }
+                    val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
+                        String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
+                    } else {
+                        null
+                    }
+                    val timingLabel = buildString {
+                        if (loadMs > 0L) {
+                            append("Load: ${loadMs}ms • Gen: ${log.durationMs}ms")
+                        } else {
+                            append("⏱️ ${log.durationMs}ms")
                         }
-                        Row(
+                        if (tokensPerSec != null) append(" • ⚡ $tokensPerSec")
+                    }
+
+                    DisableSelection {
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            if (!isImageTurn) {
-                                Text(
-                                    text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF78909C),
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                            val auditActions = LocalInspectorAuditActions.current
-                            if (auditActions != null) {
-                                InspectorDeleteButton(
-                                    contentDescription = "Delete this message from Inspector",
-                                    confirmTitle = "Delete message?",
-                                    confirmText = "Removes this turn (prompt, response and attached voice/image files) from BindX Inspector history. Spoke apps keep their own copies.",
-                                    onConfirm = {
-                                        auditActions.deleteLogs(listOf(log) + ttsChunks + listOfNotNull(precedingStt))
-                                    },
-                                    buttonSize = 22.dp,
-                                    iconSize = 13.dp,
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (isRawMode) Color(0xFF2A2012) else Color(0xFF1B2836),
-                                border = BorderStroke(1.dp, if (isRawMode) Color(0xFFFFB74D) else Color(0xFF2E4357)),
-                                modifier = Modifier.clickable { isRawMode = !isRawMode },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Code,
-                                        contentDescription = if (isRawMode) "Switch to formatted markdown" else "Switch to raw unformatted tokens",
-                                        tint = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
-                                        modifier = Modifier.size(11.dp),
-                                    )
+                                Text(
+                                    text = timingLabel,
+                                    fontSize = 10.sp,
+                                    color = Color(0xFF81C784),
+                                )
+                                if (isImageTurn) {
                                     Text(
-                                        text = if (isRawMode) "Raw" else "Fmt",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                        text = "Image Generation",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF78909C),
                                     )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!isImageTurn) {
+                                    Text(
+                                        text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF78909C),
+                                    )
+                                } else {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                                val auditActions = LocalInspectorAuditActions.current
+                                if (auditActions != null) {
+                                    InspectorDeleteButton(
+                                        contentDescription = "Delete this message from Inspector",
+                                        confirmTitle = "Delete message?",
+                                        confirmText = "Removes this turn (prompt, response and attached voice/image files) from BindX Inspector history. Spoke apps keep their own copies.",
+                                        onConfirm = {
+                                            auditActions.deleteLogs(listOf(log) + ttsChunks + listOfNotNull(precedingStt))
+                                        },
+                                        buttonSize = 22.dp,
+                                        iconSize = 13.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (isRawMode) Color(0xFF2A2012) else Color(0xFF1B2836),
+                                    border = BorderStroke(1.dp, if (isRawMode) Color(0xFFFFB74D) else Color(0xFF2E4357)),
+                                    modifier = Modifier.clickable { isRawMode = !isRawMode },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Code,
+                                            contentDescription = if (isRawMode) "Switch to formatted markdown" else "Switch to raw unformatted tokens",
+                                            tint = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                        Text(
+                                            text = if (isRawMode) "Raw" else "Fmt",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isRawMode) Color(0xFFFFB74D) else Color(0xFF80D8FF),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-
                 }
 
                 // INSP-06 / INSP-06.1: applied settings live on the image-panel details chevron

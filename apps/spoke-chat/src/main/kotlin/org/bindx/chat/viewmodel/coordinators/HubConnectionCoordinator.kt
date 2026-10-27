@@ -16,9 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
-import org.bindx.client.HubSttMode
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
+import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
 
 class HubConnectionCoordinator(
@@ -253,11 +253,13 @@ class HubConnectionCoordinator(
                     SpeechInCatalog.isPlatformTts(preferredTtsVoice) -> {
                         // keep platform voice
                     }
+
                     ttsModels.isNotEmpty() -> {
                         val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
                         preferredTtsVoice =
                             matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
                     }
+
                     else -> {
                         preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID
                     }
@@ -268,10 +270,12 @@ class HubConnectionCoordinator(
                     selectedSttModelId == SpeechInCatalog.PLATFORM_STT_ID -> {
                         // keep platform
                     }
+
                     sttModels.isNotEmpty() -> {
                         val matching = sttModels.find { it.id == selectedSttModelId }
                         selectedSttModelId = matching?.id ?: sttModels.first().id
                     }
+
                     else -> {
                         selectedSttModelId = SpeechInCatalog.PLATFORM_STT_ID
                     }

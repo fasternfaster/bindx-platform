@@ -18,8 +18,9 @@ fun DashboardHeaderTabs(
     currentTab: ManagerTab,
     onTabSelected: (ManagerTab) -> Unit,
     modifier: Modifier = Modifier,
+    isCompact: Boolean = false,
 ) {
-    val isImeVisible = WindowInsets.isImeVisible
+    val compact = isCompact || WindowInsets.isImeVisible
 
     Surface(
         color = Color(0xFF1E1E1E),
@@ -32,7 +33,7 @@ fun DashboardHeaderTabs(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .displayCutoutPadding()
-                .padding(horizontal = 8.dp, vertical = if (isImeVisible) 0.dp else 4.dp),
+                .padding(horizontal = 8.dp, vertical = if (compact) 0.dp else 4.dp),
         ) {
             TabRow(
                 selectedTabIndex = currentTab.ordinal,
@@ -60,10 +61,10 @@ fun DashboardHeaderTabs(
                                 imageVector = tab.icon,
                                 contentDescription = tab.title,
                                 tint = if (selected) Color(0xFF00E676) else Color(0xFF888888),
-                                modifier = Modifier.size(if (isImeVisible) 18.dp else 20.dp),
+                                modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                             )
                         },
-                        text = if (!isImeVisible) {
+                        text = if (!compact) {
                             {
                                 Text(
                                     text = tab.title,
@@ -72,8 +73,10 @@ fun DashboardHeaderTabs(
                                     color = if (selected) Color(0xFF00E676) else Color(0xFF888888),
                                 )
                             }
-                        } else null,
-                        modifier = if (isImeVisible) Modifier.height(34.dp) else Modifier,
+                        } else {
+                            null
+                        },
+                        modifier = if (compact) Modifier.height(34.dp) else Modifier,
                     )
                 }
             }

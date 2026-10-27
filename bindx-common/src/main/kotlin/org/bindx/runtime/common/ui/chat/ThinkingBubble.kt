@@ -93,7 +93,13 @@ fun hideRepeatedDisclosureHeading(body: String, heading: String): String {
     while (rem.startsWith(':') || rem.startsWith('-') || rem.startsWith('*') || rem.startsWith('—')) {
         rem = rem.substring(1).trim()
     }
-    return if (rem.isEmpty()) rest.trimStart('\n') else if (rest.isEmpty()) rem else "$rem\n$rest"
+    return if (rem.isEmpty()) {
+        rest.trimStart('\n')
+    } else if (rest.isEmpty()) {
+        rem
+    } else {
+        "$rem\n$rest"
+    }
 }
 
 @Composable

@@ -63,11 +63,10 @@ private val ALL_ACCEL_PREFERENCES: Set<AccelerationPreference> =
  * GGUF / llama.cpp is CPU-only -> AUTO + CPU_ONLY.
  * LiteRT (and other formats) keep the full card set.
  */
-internal fun allowedAccelerationPreferences(format: String): Set<AccelerationPreference> =
-    when (format.uppercase()) {
-        "GGUF" -> setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
-        else -> ALL_ACCEL_PREFERENCES
-    }
+internal fun allowedAccelerationPreferences(format: String): Set<AccelerationPreference> = when (format.uppercase()) {
+    "GGUF" -> setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
+    else -> ALL_ACCEL_PREFERENCES
+}
 
 /** Clamp an invalid stored preference (e.g. NPU on GGUF) to AUTO. */
 internal fun clampAccelerationForFormat(

@@ -1,8 +1,18 @@
 package org.bindx.runtime.common.ui.chat
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
 
@@ -104,5 +114,71 @@ fun Modifier.pinFollowGrowth(
     }
 }
 
-fun isTranscriptGesture(source: NestedScrollSource): Boolean =
-    source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
+fun isTranscriptGesture(source: NestedScrollSource): Boolean = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
+
+/**
+ * Remembers a [NestedScrollConnection] and launched effects that pin [scrollState] to the bottom
+ * while [followingBottom] is true and release follow when the user drags up.
+ */
+@Composable
+fun rememberFollowStreamConnection(
+    scrollState: ScrollState,
+    followingBottom: MutableState<Boolean>,
+    messageCount: Int,
+): NestedScrollConnection {
+    var seenMessageCount by remember { mutableIntStateOf(-1) }
+
+    LaunchedEffect(messageCount) {
+        followingBottom.value = FollowStream.onMessageCount(
+            followingBottom.value,
+            seenMessageCount,
+            messageCount,
+        )
+        seenMessageCount = messageCount
+    }
+
+    val connection = remember(scrollState, followingBottom) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (isTranscriptGesture(source) &&
+                    FollowStream.gestureLeavesBottom(
+                        scrollState.value,
+                        scrollState.maxValue,
+                        available.y,
+                    )
+                ) {
+                    followingBottom.value = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (isTranscriptGesture(source)) {
+                    followingBottom.value = FollowStream.afterGesture(
+                        following = followingBottom.value,
+                        deltaY = consumed.y,
+                        offsetPx = scrollState.value,
+                        maxOffsetPx = scrollState.maxValue,
+                    )
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(followingBottom.value, messageCount) {
+        if (!followingBottom.value || messageCount == 0) return@LaunchedEffect
+        snapshotFlow { scrollState.maxValue }.collect { max ->
+            if (!FollowStream.shouldPin(followingBottom.value, grew = true)) return@collect
+            if (scrollState.value != max) {
+                scrollState.scrollTo(max)
+            }
+        }
+    }
+
+    return connection
+}

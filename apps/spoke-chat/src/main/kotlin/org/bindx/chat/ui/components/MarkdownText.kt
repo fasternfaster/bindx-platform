@@ -19,12 +19,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +36,8 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
@@ -45,8 +45,7 @@ import org.bindx.runtime.common.ui.markdown.MarkdownParser
 
 typealias MarkdownBlock = org.bindx.runtime.common.ui.markdown.MarkdownBlock
 
-fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> =
-    org.bindx.runtime.common.ui.markdown.getHeaderStyle(level, onSurface)
+fun getHeaderStyle(level: Int, onSurface: Color): Pair<androidx.compose.ui.unit.TextUnit, Color> = org.bindx.runtime.common.ui.markdown.getHeaderStyle(level, onSurface)
 
 @Composable
 fun MarkdownText(
@@ -93,7 +92,6 @@ fun MarkdownText(
         },
     )
 }
-
 
 @Composable
 fun CodeBlockCard(
@@ -390,13 +388,9 @@ fun ImagePreviewCard(
     }
 }
 
-fun parseMarkdownBlocks(input: String): List<MarkdownBlock> =
-    MarkdownParser.parseMarkdownBlocks(input)
+fun parseMarkdownBlocks(input: String): List<MarkdownBlock> = MarkdownParser.parseMarkdownBlocks(input)
 
 /**
  * Parses inline markdown: math symbols, exponents, $...$, **bold**, *italic*, and `inline code`.
  */
-fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString =
-    MathSymbolFormatter.parseInlineMarkdownWithMath(text, defaultColor)
-
-
+fun parseInlineMarkdown(text: String, defaultColor: Color): AnnotatedString = MathSymbolFormatter.parseInlineMarkdownWithMath(text, defaultColor)

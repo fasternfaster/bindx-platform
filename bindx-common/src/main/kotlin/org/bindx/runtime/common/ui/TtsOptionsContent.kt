@@ -2,10 +2,10 @@ package org.bindx.runtime.common.ui
 
 import android.content.Context
 import android.os.Environment
-import java.io.File
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import java.io.File
 
 /**
  * Text-to-Speech Pre-processing & Normalization Rule Options (TTS-02, TTS-02.8).
@@ -86,6 +86,7 @@ data class TtsRuleOptions(
                 homographs = false,
                 leetspeak = false,
             )
+
             "Developer" -> TtsRuleOptions(
                 preset = "Developer",
                 voicePrompt = voicePrompt,
@@ -100,6 +101,7 @@ data class TtsRuleOptions(
                 homographs = true,
                 leetspeak = false,
             )
+
             "Accessibility" -> TtsRuleOptions(
                 preset = "Accessibility",
                 voicePrompt = voicePrompt,
@@ -114,6 +116,7 @@ data class TtsRuleOptions(
                 homographs = true,
                 leetspeak = false,
             )
+
             else -> TtsRuleOptions(
                 preset = "Casual",
                 voicePrompt = voicePrompt,
@@ -150,21 +153,27 @@ data class TtsRuleOptions(
                 currencies == casual.currencies && units == casual.units && numbersDates == casual.numbersDates &&
                 emojiVerbalization == casual.emojiVerbalization && urlsPaths == casual.urlsPaths &&
                 homographs == casual.homographs && leetspeak == casual.leetspeak
-            ) return "Casual"
+            ) {
+                return "Casual"
+            }
 
             val dev = fromPreset("Developer")
             if (codeBlocks == dev.codeBlocks && acronyms == dev.acronyms && mathSymbols == dev.mathSymbols &&
                 currencies == dev.currencies && units == dev.units && numbersDates == dev.numbersDates &&
                 emojiVerbalization == dev.emojiVerbalization && urlsPaths == dev.urlsPaths &&
                 homographs == dev.homographs && leetspeak == dev.leetspeak
-            ) return "Developer"
+            ) {
+                return "Developer"
+            }
 
             val acc = fromPreset("Accessibility")
             if (codeBlocks == acc.codeBlocks && acronyms == acc.acronyms && mathSymbols == acc.mathSymbols &&
                 currencies == acc.currencies && units == acc.units && numbersDates == acc.numbersDates &&
                 emojiVerbalization == acc.emojiVerbalization && urlsPaths == acc.urlsPaths &&
                 homographs == acc.homographs && leetspeak == acc.leetspeak
-            ) return "Accessibility"
+            ) {
+                return "Accessibility"
+            }
 
             return "Custom"
         }
@@ -224,9 +233,7 @@ object TtsOptionsPrefs {
             .putBoolean("dial_leetspeak_$modelId", options.leetspeak)
             .apply()
     }
-
 }
-
 
 /**
  * Shared TTS Options Component for ModelTuningSheet (:bindx-service) and ModelSelectorSheet (Spoke Chat).

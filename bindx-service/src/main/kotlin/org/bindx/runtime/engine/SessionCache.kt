@@ -80,9 +80,7 @@ object SessionCache {
         return SlotDecision.WarmSuffix(added.text)
     }
 
-    fun committedTurns(prompt: String, assistantRaw: String): List<SessionTurn> {
-        return parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
-    }
+    fun committedTurns(prompt: String, assistantRaw: String): List<SessionTurn> = parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
 
     /**
      * Prompt the worker should prefill.
@@ -105,14 +103,10 @@ object SessionCache {
         return built.toString()
     }
 
-    fun keepParkedCopy(stateBytes: Long, permissibleBytes: Long): Boolean {
-        return stateBytes > 0L && stateBytes <= permissibleBytes
-    }
+    fun keepParkedCopy(stateBytes: Long, permissibleBytes: Long): Boolean = stateBytes > 0L && stateBytes <= permissibleBytes
 
     /** Rough RAM for a second LiteRT conversation. Two kilobytes per context token. */
-    fun litertSlotBytes(contextTokens: Int): Long {
-        return contextTokens.coerceAtLeast(512).toLong() * 2048L
-    }
+    fun litertSlotBytes(contextTokens: Int): Long = contextTokens.coerceAtLeast(512).toLong() * 2048L
 
     fun suffixText(userText: String): String = "\n\nUser: $userText"
 }

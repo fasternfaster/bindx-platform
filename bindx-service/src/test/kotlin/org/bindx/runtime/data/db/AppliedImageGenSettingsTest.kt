@@ -77,8 +77,14 @@ class AppliedImageGenSettingsTest {
     @Test
     fun `edit turn keeps source, mask and strength for the Inspector`() {
         val edit = AppliedImageGenSettings(
-            steps = 28, cfgScale = 7.5f, seed = 42L, negativePrompt = null, inspectAllSteps = false,
-            strength = 0.5f, sourceFile = "/x/img_1_source.png", maskFile = "/x/img_1_mask.png",
+            steps = 28,
+            cfgScale = 7.5f,
+            seed = 42L,
+            negativePrompt = null,
+            inspectAllSteps = false,
+            strength = 0.5f,
+            sourceFile = "/x/img_1_source.png",
+            maskFile = "/x/img_1_mask.png",
         )
         val parsed = requireNotNull(AppliedImageGenSettings.fromJson(edit.toJson()))
         assertEquals("/x/img_1_source.png", parsed.sourceFile)

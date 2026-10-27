@@ -283,7 +283,9 @@ internal object TestControlAudioProbes {
                     val ready = readyLatch.await(20, java.util.concurrent.TimeUnit.SECONDS)
                     if (!ready) {
                         Log.e(TAG, "TEST_AUDIO_STREAM_FAILED: Timeout waiting for STT onReady (model load)")
-                        try { app.unbindService(conn) } catch (_: Exception) {}
+                        try {
+                            app.unbindService(conn)
+                        } catch (_: Exception) {}
                         return@launch
                     }
                     val chunkSize = 3200
@@ -310,7 +312,9 @@ internal object TestControlAudioProbes {
 
                     service.endAudioStream(requestId)
                 } finally {
-                    try { mapped.close() } catch (_: Exception) {}
+                    try {
+                        mapped.close()
+                    } catch (_: Exception) {}
                     org.bindx.core.AudioRingMemoryHelper.discard(memory)
                 }
 

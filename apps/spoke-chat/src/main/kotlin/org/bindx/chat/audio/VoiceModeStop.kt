@@ -7,7 +7,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-
 import org.bindx.audio.duplex.BargeInCoordinator
 
 /**
@@ -42,6 +41,7 @@ internal class VoiceModeStop(
         fun clearNomination()
         fun onPartial(text: String)
         fun onResult(text: String)
+
         /** Snapshot buffered PCM into lastCaptureWav for dictation clip staging. */
         fun finalizeCapture(): ByteArray? = null
     }

@@ -85,8 +85,10 @@ fun overlayHubParking(
     return when (hub.code) {
         InferenceStatus.GENERATING ->
             listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.GENERATING))
+
         InferenceStatus.WARMING_UP ->
             listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.WARMING_UP))
+
         InferenceStatus.COMPILING_SHADERS ->
             listOf(
                 ResidentModalitySlot(
@@ -95,6 +97,7 @@ fun overlayHubParking(
                     status = ModelChromeStatus.COMPILING_SHADERS,
                 ),
             )
+
         InferenceStatus.LOADING_WEIGHTS -> {
             if (!hub.isCrossModalitySwap) {
                 val phase = progress
@@ -149,6 +152,7 @@ fun overlayHubParking(
                 }
             }
         }
+
         else -> clientSlots
     }
 }

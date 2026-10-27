@@ -213,13 +213,19 @@ internal class TtsInferencePath(
                         ttsWarm.modelId = null
                         app.workerResidency.clearKind("TTS")
                         writeAudit(
-                            request, appInfo, "[ERROR] ${end.message}", null,
-                            (request.prompt.length / 4).coerceAtLeast(1), 0, route,
+                            request,
+                            appInfo,
+                            "[ERROR] ${end.message}",
+                            null,
+                            (request.prompt.length / 4).coerceAtLeast(1),
+                            0,
+                            route,
                             (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         )
                         callback.onError(end.code, end.message)
                         app.recycleOnHardwareFault(end.code, end.message)
                     }
+
                     is WorkerTurnEnd.Finished -> {
                         val bridgeResult = supervisor?.finish()
                         val audit = end.auditJson?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -235,7 +241,14 @@ internal class TtsInferencePath(
                         val coldLoad = audit?.optBoolean("coldLoad") ?: false
                         ttsWarm.modelId = audit?.optString("modelId").orEmpty().ifBlank { modelId }
                         writeAudit(
-                            request, appInfo, null, audio, promptTokens, completionTokens, route, end.durationMs,
+                            request,
+                            appInfo,
+                            null,
+                            audio,
+                            promptTokens,
+                            completionTokens,
+                            route,
+                            end.durationMs,
                         )
                         try {
                             val tokens = (promptTokens + completionTokens).toLong()

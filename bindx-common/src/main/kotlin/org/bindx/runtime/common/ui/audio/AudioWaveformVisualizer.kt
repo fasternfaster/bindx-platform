@@ -15,9 +15,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.pow
+import kotlinx.coroutines.delay
 
 /**
  * Fixed-size circular buffer for waveform amplitude history.

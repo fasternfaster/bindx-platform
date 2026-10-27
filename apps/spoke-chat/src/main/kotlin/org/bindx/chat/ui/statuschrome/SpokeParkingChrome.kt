@@ -64,13 +64,16 @@ fun resolveSpokeParkingTarget(
                 modelName = textName.takeIf { mod == ParkingModality.TEXT },
             )
         }
+
         // Mic arm alone is presence - keep STT IDLE until Hub InferenceStatus arrives.
         isListening -> SpokeParkingTarget(ParkingModality.STT, ModelChromeStatus.IDLE)
+
         // TTS playback state is local UX; parking phases come only from Hub InferenceStatus.
         ttsPlaybackState == TtsPlaybackState.LOADING ||
             ttsPlaybackState == TtsPlaybackState.PLAYING ||
             ttsPlaybackState == TtsPlaybackState.PAUSED ->
             SpokeParkingTarget(ParkingModality.TTS, ModelChromeStatus.IDLE)
+
         // Model-list refresh is not Hub InferenceStatus - park TEXT IDLE until Hub drives phases.
         isLoadingModels ->
             SpokeParkingTarget(
@@ -79,6 +82,7 @@ fun resolveSpokeParkingTarget(
                 selectedTextModel?.id,
                 textName,
             )
+
         else -> {
             if (textName != null || selectedTextModel != null) {
                 SpokeParkingTarget(
@@ -221,6 +225,7 @@ fun rememberSpokeParkingSlots(
                 swapTo = null
                 swapProgress.snapTo(1f)
             }
+
             current != desired -> {
                 swapFrom = current
                 swapTo = desired
@@ -233,6 +238,7 @@ fun rememberSpokeParkingSlots(
                 swapFrom = null
                 swapTo = null
             }
+
             else -> {
                 // Desired matches settled (incl. cancelled mid-swap back to resident).
                 swapFrom = null
@@ -373,4 +379,3 @@ internal fun ensureTextIdleBesideStt(
     }
     return out.take(ParkingModality.MAX_RESIDENT)
 }
-

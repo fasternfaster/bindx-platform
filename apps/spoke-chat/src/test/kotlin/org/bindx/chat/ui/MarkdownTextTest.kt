@@ -2,9 +2,9 @@ package org.bindx.chat.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.common.ui.markdown.MarkdownBlock
 import org.bindx.chat.ui.components.getHeaderStyle
 import org.bindx.chat.ui.components.parseMarkdownBlocks
+import org.bindx.runtime.common.ui.markdown.MarkdownBlock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -207,7 +207,7 @@ class MarkdownTextTest {
             3 & 4
             \end{pmatrix}
             """.trimIndent(),
-            math = true
+            math = true,
         )
         assertTrue(pmatrix.contains("( 1  2 )"))
         assertTrue(pmatrix.contains("( 3  4 )"))
@@ -219,7 +219,7 @@ class MarkdownTextTest {
             c & d
             \end{bmatrix}
             """.trimIndent(),
-            math = true
+            math = true,
         )
         assertTrue(bmatrix.contains("[ a  b ]"))
         assertTrue(bmatrix.contains("[ c  d ]"))
@@ -231,7 +231,7 @@ class MarkdownTextTest {
             -x & \text{otherwise}
             \end{cases}
             """.trimIndent(),
-            math = true
+            math = true,
         )
         assertTrue(cases.contains("{ x, if x ≥ 0"))
         assertTrue(cases.contains("{ -x, otherwise"))

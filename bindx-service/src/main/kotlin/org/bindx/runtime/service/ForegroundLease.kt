@@ -50,8 +50,7 @@ class ForegroundLease(
         else -> lastBeat + idleLingerMs
     }
 
-    @Synchronized fun expired(now: Long, modelResident: Boolean = false): Boolean =
-        deadline(modelResident)?.let { now >= it } ?: false
+    @Synchronized fun expired(now: Long, modelResident: Boolean = false): Boolean = deadline(modelResident)?.let { now >= it } ?: false
 
     /** An outside drop request: allowed only with no active turn. */
     @Synchronized fun dropAllowed(): Boolean = active == 0

@@ -4,15 +4,15 @@ import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
 import org.bindx.runtime.BindXApplication
-import org.bindx.runtime.engine.ModalityResidencyPolicy
-import org.bindx.runtime.engine.ModalityResidencySnapshot
-import org.bindx.runtime.engine.LoadPlan
-import org.bindx.runtime.engine.MemoryBudget
 import org.bindx.runtime.engine.ContextFitPlan
 import org.bindx.runtime.engine.ContextFitPlanner
+import org.bindx.runtime.engine.LoadPlan
+import org.bindx.runtime.engine.MemoryBudget
+import org.bindx.runtime.engine.ModalityResidencyPolicy
+import org.bindx.runtime.engine.ModalityResidencySnapshot
 import org.bindx.runtime.engine.PeakResourceInput
-import org.bindx.runtime.engine.parseSwapBytes
 import org.bindx.runtime.engine.ResidentModel
+import org.bindx.runtime.engine.parseSwapBytes
 
 /**
  * ENG-07.2 sequential staging: snapshot RAM and unload diffusion/LLM when needed.

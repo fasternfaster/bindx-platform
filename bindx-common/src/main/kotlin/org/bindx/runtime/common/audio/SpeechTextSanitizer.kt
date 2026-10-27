@@ -62,7 +62,7 @@ object SpeechTextSanitizer {
     private val unicodeSuperscriptMap = mapOf(
         '⁰' to '0', '¹' to '1', '²' to '2', '³' to '3', '⁴' to '4',
         '⁵' to '5', '⁶' to '6', '⁷' to '7', '⁸' to '8', '⁹' to '9',
-        '⁺' to '+', '⁻' to '-', '⁽' to '(', '⁾' to ')', 'ⁿ' to 'n', 'ⁱ' to 'i'
+        '⁺' to '+', '⁻' to '-', '⁽' to '(', '⁾' to ')', 'ⁿ' to 'n', 'ⁱ' to 'i',
     )
     private val unicodeSuperscripts = Regex("""[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾ⁿⁱ]+""")
 
@@ -70,7 +70,7 @@ object SpeechTextSanitizer {
     private val unicodeSubscriptMap = mapOf(
         '₀' to '0', '₁' to '1', '₂' to '2', '₃' to '3', '₄' to '4',
         '₅' to '5', '₆' to '6', '₇' to '7', '₈' to '8', '₉' to '9',
-        '₊' to '+', '₋' to '-', '₍' to '(', '₎' to ')'
+        '₊' to '+', '₋' to '-', '₍' to '(', '₎' to ')',
     )
     private val unicodeSubscripts = Regex("""[₀₁₂₃₄₅₆₇₈₉₊₋₍₎]+""")
 
@@ -91,7 +91,7 @@ object SpeechTextSanitizer {
     private val multiDotSequence =
         Regex("""\b\d+(?:\.\d+){2,}\b""")
     private val commaNumber = Regex("""\b\d{1,3}(?:,\d{3})+\b""")
-    
+
     data class CurrencyInfo(
         val singMaj: String,
         val plurMaj: String,
@@ -165,7 +165,7 @@ object SpeechTextSanitizer {
     private val decimalNumber = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""")
     private val largeInteger = Regex("""\b\d{7,}\b""")
     private val decimalDigitWords = arrayOf(
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     )
 
     // Greek letters
@@ -239,7 +239,6 @@ object SpeechTextSanitizer {
         s = s.replace(Regex("""(?<=\d)\s*['′](?!\w)"""), " feet")
         s = s.replace(Regex("""(?<=\d)\s*ft\b"""), " feet")
         s = s.replace(Regex("""(?<=\d)\s*["″](?!\w)"""), " inches")
-
 
         // 2. Temperature & Angles
         s = s.replace(Regex("""(?<=\d)\s*°\s*[cC]\b"""), " degrees Celsius")
@@ -372,7 +371,6 @@ object SpeechTextSanitizer {
         s = s.replace(Regex("""(?<=\d)\s*ns\b"""), " nano-seconds")
         s = s.replace(Regex("""(?<=\d)\s*ps\b"""), " pico-seconds")
 
-
         // 9. Volume
         s = s.replace(Regex("""(?<=\d)\s*(?:mL|ml)\b"""), " milli-liters")
         s = s.replace(Regex("""(?<=\d)\s*(?:μL|uL)\b"""), " micro-liters")
@@ -427,7 +425,7 @@ object SpeechTextSanitizer {
         // 14. Universal Hyphenation for SI and Scientific prefixes (milli, micro, nano, pico, centi, deci, kilo, mega, giga, tera, hecto)
         val prefixHyphenator = Regex(
             """\b(milli|micro|nano|pico|centi|deci|kilo|mega|giga|tera|hecto)(henries|henry|farads|farad|volts|volt|amps|amp|ohms|ohm|teslas|tesla|watts|watt|joules|joule|meters|meter|grams|gram|seconds|second|liters|liter|moles|mole|sieverts|sievert|bars|bar|pascals|pascal|grays|gray|radians|radian|newtons|newton|calories|calorie|hertz|electron-volts)\b""",
-            RegexOption.IGNORE_CASE
+            RegexOption.IGNORE_CASE,
         )
         s = prefixHyphenator.replace(s) { m ->
             "${m.groupValues[1]}-${m.groupValues[2]}"
@@ -533,192 +531,189 @@ object SpeechTextSanitizer {
 
         // When "None" preset is selected, bypass phonetic and linguistic expansion but keep clean prose
         if (options == null || options.preset != "None") {
-        // Stage 1b: Normalize Unicode superscripts to caret notation and subscripts to digits
-        s = unicodeSuperscripts.replace(s) { m ->
-            val converted = m.value.map { unicodeSuperscriptMap[it] ?: it }.joinToString("")
-            "^{$converted}"
-        }
-        s = unicodeSubscripts.replace(s) { m ->
-            val converted = m.value.map { unicodeSubscriptMap[it] ?: it }.joinToString("")
-            converted
-        }
+            // Stage 1b: Normalize Unicode superscripts to caret notation and subscripts to digits
+            s = unicodeSuperscripts.replace(s) { m ->
+                val converted = m.value.map { unicodeSuperscriptMap[it] ?: it }.joinToString("")
+                "^{$converted}"
+            }
+            s = unicodeSubscripts.replace(s) { m ->
+                val converted = m.value.map { unicodeSubscriptMap[it] ?: it }.joinToString("")
+                converted
+            }
 
-        // Stage 2: Semantic LaTeX unwrapping (Blocks & Paired Math first for deterministic isolation)
-        s = mathBlockDelim.replace(s, " ")
-        s = mathInlineDelim.replace(s) { m ->
-            " " + sanitizeMathContent(m.groupValues[1]) + " "
-        }
-        var prev: String
-        do {
-            prev = s
-            s = latexTextWrappers.replace(s, " $1 ")
-            s = latexFrac.replace(s, " $1 over $2 ")
-            s = latexSqrt.replace(s, " square root of $1 ")
-        } while (s != prev)
+            // Stage 2: Semantic LaTeX unwrapping (Blocks & Paired Math first for deterministic isolation)
+            s = mathBlockDelim.replace(s, " ")
+            s = mathInlineDelim.replace(s) { m ->
+                " " + sanitizeMathContent(m.groupValues[1]) + " "
+            }
+            var prev: String
+            do {
+                prev = s
+                s = latexTextWrappers.replace(s, " $1 ")
+                s = latexFrac.replace(s, " $1 over $2 ")
+                s = latexSqrt.replace(s, " square root of $1 ")
+            } while (s != prev)
 
-        // Stage 3: Comprehensive World Currency Expansion
-        if (options == null || options.currencies) {
-            s = currencyPattern.replace(s) { m ->
-                val sign = m.groupValues[1].ifEmpty { m.groupValues[3] }
-                val sym = m.groupValues[2]
-                val valStr = m.groupValues[4].replace(",", "")
-                val info = currencyMap[sym] ?: CurrencyInfo("dollar", "dollars", "cent", "cents")
-                val (dollars, cents) = if (valStr.contains('.')) {
-                    val parts = valStr.split('.')
-                    val d = parts[0].toLongOrNull() ?: 0L
-                    val fracStr = parts.getOrElse(1) { "" }
-                    if (sym in setOf("₿", "BTC") || fracStr.length > 2) {
-                        val intWords = numberToWords(d)
-                        val fracWords = fracStr.map { ch ->
-                            if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
-                        }.joinToString(" ")
-                        val unit = if (d == 1L && fracStr.all { it == '0' }) info.singMaj else info.plurMaj
-                        val formatted = if (fracWords.isNotEmpty()) "$intWords point $fracWords $unit" else "$intWords $unit"
-                        return@replace if (sign.isNotEmpty()) "negative $formatted" else formatted
-                    }
-                    val cRaw = (fracStr + "0").take(2)
-                    val c = cRaw.toLongOrNull() ?: 0L
-                    Pair(d, c)
-                } else {
-                    Pair(valStr.toLongOrNull() ?: 0L, 0L)
-                }
-                val partsList = mutableListOf<String>()
-                if (dollars > 0L) {
-                    val unit = if (dollars == 1L) info.singMaj else info.plurMaj
-                    partsList.add("${numberToWords(dollars)} $unit")
-                }
-                if (cents > 0L) {
-                    if (info.singMin.isNotEmpty()) {
-                        val unit = if (cents == 1L) info.singMin else info.plurMin
-                        partsList.add("${numberToWords(cents)} $unit")
+            // Stage 3: Comprehensive World Currency Expansion
+            if (options == null || options.currencies) {
+                s = currencyPattern.replace(s) { m ->
+                    val sign = m.groupValues[1].ifEmpty { m.groupValues[3] }
+                    val sym = m.groupValues[2]
+                    val valStr = m.groupValues[4].replace(",", "")
+                    val info = currencyMap[sym] ?: CurrencyInfo("dollar", "dollars", "cent", "cents")
+                    val (dollars, cents) = if (valStr.contains('.')) {
+                        val parts = valStr.split('.')
+                        val d = parts[0].toLongOrNull() ?: 0L
+                        val fracStr = parts.getOrElse(1) { "" }
+                        if (sym in setOf("₿", "BTC") || fracStr.length > 2) {
+                            val intWords = numberToWords(d)
+                            val fracWords = fracStr.map { ch ->
+                                if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
+                            }.joinToString(" ")
+                            val unit = if (d == 1L && fracStr.all { it == '0' }) info.singMaj else info.plurMaj
+                            val formatted = if (fracWords.isNotEmpty()) "$intWords point $fracWords $unit" else "$intWords $unit"
+                            return@replace if (sign.isNotEmpty()) "negative $formatted" else formatted
+                        }
+                        val cRaw = (fracStr + "0").take(2)
+                        val c = cRaw.toLongOrNull() ?: 0L
+                        Pair(d, c)
                     } else {
-                        partsList.add("point ${numberToWords(cents)} ${info.plurMaj}")
+                        Pair(valStr.toLongOrNull() ?: 0L, 0L)
                     }
+                    val partsList = mutableListOf<String>()
+                    if (dollars > 0L) {
+                        val unit = if (dollars == 1L) info.singMaj else info.plurMaj
+                        partsList.add("${numberToWords(dollars)} $unit")
+                    }
+                    if (cents > 0L) {
+                        if (info.singMin.isNotEmpty()) {
+                            val unit = if (cents == 1L) info.singMin else info.plurMin
+                            partsList.add("${numberToWords(cents)} $unit")
+                        } else {
+                            partsList.add("point ${numberToWords(cents)} ${info.plurMaj}")
+                        }
+                    }
+                    val res = if (partsList.isEmpty()) "zero ${info.plurMaj}" else partsList.joinToString(" and ")
+                    if (sign.isNotEmpty()) "negative $res" else res
                 }
-                val res = if (partsList.isEmpty()) "zero ${info.plurMaj}" else partsList.joinToString(" and ")
-                if (sign.isNotEmpty()) "negative $res" else res
             }
-        }
 
-        // Stage 4: Comprehensive SI, Scientific & American Measurement Units
-        if (options == null || options.units) {
-            s = expandMeasurementUnits(s)
-        }
-
-        // Stage 3: Operators & Symbols to Words
-        s = s.replace(Regex("""(?<=[a-zA-Z\d²³⁾\)\]\}]|\bsquared|\bcubed)\s*=\s*(?=[a-zA-Z\d²³⁽\(\[\{])"""), " equals ")
-        s = s.replace(Regex("""(?<=[a-zA-Z\d²³⁾\)\]\}]|\bsquared|\bcubed)\s*\+\s*(?=[a-zA-Z\d²³⁽\(\[\{])"""), " plus ")
-        s = approx.replace(s, " approximately ")
-        s = notEqual.replace(s, " is not equal to ")
-        s = lessOrEqual.replace(s, " is less than or equal to ")
-        s = greaterOrEqual.replace(s, " is greater than or equal to ")
-        s = plusMinus.replace(s, " plus or minus ")
-        s = timesBeforePower.replace(s, " times ")
-        s = times.replace(s, " times ")
-        s = degree.replace(s, " degrees ")
-        s = percent.replace(s, " percent")
-        s = ampersand.replace(s, " and ")
-
-        // Base-10 scientific notation powers: 10^{22} -> "ten to the twenty-two", 10^{-35} -> "ten to the negative thirty-five"
-        s = scientificNotationPower.replace(s) { m ->
-            val exp = m.groupValues[1].toLongOrNull()
-            if (exp == null) {
-                m.value
-            } else when {
-                exp < 0 -> " ten to the negative ${numberToWords(-exp)} "
-                exp == 2L -> " ten squared "
-                exp == 3L -> " ten cubed "
-                else -> " ten to the ${numberToWords(exp)} "
+            // Stage 4: Comprehensive SI, Scientific & American Measurement Units
+            if (options == null || options.units) {
+                s = expandMeasurementUnits(s)
             }
-        }
-        // General negative powers: x^{-2} -> "x to the power of negative two"
-        s = exponentNegative.replace(s) { m ->
-            val exp = m.groupValues[1].toLongOrNull()
-            if (exp != null) " to the power of negative ${numberToWords(exp)} " else m.value
-        }
-        s = exponentSquared.replace(s, " squared")
-        s = exponentCubed.replace(s, " cubed")
-        s = exponentN.replace(s) { m ->
-            val exp = m.groupValues[1].toLongOrNull()
-            if (exp != null) " to the power of ${numberToWords(exp)}" else " to the power of ${m.groupValues[1]}"
-        }
-        s = greekLetters.replace(s, " $1 ")
 
-        // Stage 3a: Phone numbers, IP addresses, Dotted sequences, Decimals, & Integers to Spoken Words
-        if (options == null || options.numbersDates) {
-            s = phoneTenDigit.replace(s) { m ->
-                val g1 = m.groupValues[1].ifEmpty { m.groupValues[2] }
-                val g2 = m.groupValues[3]
-                val g3 = m.groupValues[4]
-                val hasOne = m.value.startsWith("+1") || m.value.startsWith("1-") || m.value.startsWith("1.") || m.value.startsWith("1 ")
-                val prefix = if (hasOne) "one, " else ""
-                val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                val g3Words = g3.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                "${prefix}${g1Words}, ${g2Words}, ${g3Words}"
-            }
-            s = phoneSevenDigit.replace(s) { m ->
-                val g1 = m.groupValues[1]
-                val g2 = m.groupValues[2]
-                val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                "${g1Words}, ${g2Words}"
-            }
-            s = ipv4Address.replace(s) { m ->
-                val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
-                if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
-                    // No comma: Ryan spoke "1 9 2 point 1 6 8 point 1 point 1" fast and smooth.
-                    // "dot" (dˈɑːt) after a comma collapses that voice.
-                    octets.joinToString(" point ") { octet ->
-                        octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                    }
-                } else {
+            // Stage 3: Operators & Symbols to Words
+            s = s.replace(Regex("""(?<=[a-zA-Z\d²³⁾\)\]\}]|\bsquared|\bcubed)\s*=\s*(?=[a-zA-Z\d²³⁽\(\[\{])"""), " equals ")
+            s = s.replace(Regex("""(?<=[a-zA-Z\d²³⁾\)\]\}]|\bsquared|\bcubed)\s*\+\s*(?=[a-zA-Z\d²³⁽\(\[\{])"""), " plus ")
+            s = approx.replace(s, " approximately ")
+            s = notEqual.replace(s, " is not equal to ")
+            s = lessOrEqual.replace(s, " is less than or equal to ")
+            s = greaterOrEqual.replace(s, " is greater than or equal to ")
+            s = plusMinus.replace(s, " plus or minus ")
+            s = timesBeforePower.replace(s, " times ")
+            s = times.replace(s, " times ")
+            s = degree.replace(s, " degrees ")
+            s = percent.replace(s, " percent")
+            s = ampersand.replace(s, " and ")
+
+            // Base-10 scientific notation powers: 10^{22} -> "ten to the twenty-two", 10^{-35} -> "ten to the negative thirty-five"
+            s = scientificNotationPower.replace(s) { m ->
+                val exp = m.groupValues[1].toLongOrNull()
+                if (exp == null) {
                     m.value
-                }
-            }
-            s = multiDotSequence.replace(s) { m ->
-                m.value.split('.').joinToString(" dot ") { segment ->
-                    if (segment.length < 10) digitStringToWords(segment) else segment.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-                }
-            }
-            s = commaNumber.replace(s) { m ->
-                val uncomma = m.value.replace(",", "")
-                digitStringToWords(uncomma)
-            }
-            s = decimalNumber.replace(s) { m ->
-                val isNegative = m.value.startsWith("-") || m.value.startsWith("−")
-                val cleanVal = m.value.removePrefix("-").removePrefix("−")
-                val parts = cleanVal.split('.')
-                if (parts.size != 2) return@replace m.value
-                val intPart = digitStringToWords(parts[0])
-                val fracPart = parts[1]
-                val fracWords = fracPart.map { ch ->
-                    if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
-                }.joinToString(" ")
-                val prefix = if (isNegative) "negative " else ""
-                "${prefix}${intPart} point $fracWords"
-            }
-            s = largeInteger.replace(s) { m ->
-                if (m.value.length < 10) {
-                    digitStringToWords(m.value)
                 } else {
-                    m.value.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    when {
+                        exp < 0 -> " ten to the negative ${numberToWords(-exp)} "
+                        exp == 2L -> " ten squared "
+                        exp == 3L -> " ten cubed "
+                        else -> " ten to the ${numberToWords(exp)} "
+                    }
                 }
             }
-        }
+            // General negative powers: x^{-2} -> "x to the power of negative two"
+            s = exponentNegative.replace(s) { m ->
+                val exp = m.groupValues[1].toLongOrNull()
+                if (exp != null) " to the power of negative ${numberToWords(exp)} " else m.value
+            }
+            s = exponentSquared.replace(s, " squared")
+            s = exponentCubed.replace(s, " cubed")
+            s = exponentN.replace(s) { m ->
+                val exp = m.groupValues[1].toLongOrNull()
+                if (exp != null) " to the power of ${numberToWords(exp)}" else " to the power of ${m.groupValues[1]}"
+            }
+            s = greekLetters.replace(s, " $1 ")
 
+            // Stage 3a: Phone numbers, IP addresses, Dotted sequences, Decimals, & Integers to Spoken Words
+            if (options == null || options.numbersDates) {
+                s = phoneTenDigit.replace(s) { m ->
+                    val g1 = m.groupValues[1].ifEmpty { m.groupValues[2] }
+                    val g2 = m.groupValues[3]
+                    val g3 = m.groupValues[4]
+                    val hasOne = m.value.startsWith("+1") || m.value.startsWith("1-") || m.value.startsWith("1.") || m.value.startsWith("1 ")
+                    val prefix = if (hasOne) "one, " else ""
+                    val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    val g3Words = g3.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    "${prefix}$g1Words, $g2Words, $g3Words"
+                }
+                s = phoneSevenDigit.replace(s) { m ->
+                    val g1 = m.groupValues[1]
+                    val g2 = m.groupValues[2]
+                    val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    "$g1Words, $g2Words"
+                }
+                s = ipv4Address.replace(s) { m ->
+                    val octets = listOf(m.groupValues[1], m.groupValues[2], m.groupValues[3], m.groupValues[4])
+                    if (octets.all { (it.toIntOrNull() ?: 999) in 0..255 }) {
+                        // No comma: Ryan spoke "1 9 2 point 1 6 8 point 1 point 1" fast and smooth.
+                        // "dot" (dˈɑːt) after a comma collapses that voice.
+                        octets.joinToString(" point ") { octet ->
+                            octet.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                        }
+                    } else {
+                        m.value
+                    }
+                }
+                s = multiDotSequence.replace(s) { m ->
+                    m.value.split('.').joinToString(" dot ") { segment ->
+                        if (segment.length < 10) digitStringToWords(segment) else segment.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    }
+                }
+                s = commaNumber.replace(s) { m ->
+                    val uncomma = m.value.replace(",", "")
+                    digitStringToWords(uncomma)
+                }
+                s = decimalNumber.replace(s) { m ->
+                    val isNegative = m.value.startsWith("-") || m.value.startsWith("−")
+                    val cleanVal = m.value.removePrefix("-").removePrefix("−")
+                    val parts = cleanVal.split('.')
+                    if (parts.size != 2) return@replace m.value
+                    val intPart = digitStringToWords(parts[0])
+                    val fracPart = parts[1]
+                    val fracWords = fracPart.map { ch ->
+                        if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
+                    }.joinToString(" ")
+                    val prefix = if (isNegative) "negative " else ""
+                    "${prefix}$intPart point $fracWords"
+                }
+                s = largeInteger.replace(s) { m ->
+                    if (m.value.length < 10) {
+                        digitStringToWords(m.value)
+                    } else {
+                        m.value.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+                    }
+                }
+            }
 
-
-
-
-        // Stage 4: Flow arrows
-        s = arrowEquivalent.replace(s, " is equivalent to ")
-        s = arrowImplies.replace(s, " implies ")
-        s = arrowTo.replace(s, " to ")
-        s = arrowFrom.replace(s, " from ")
-        s = egAbbrev.replace(s, "for example")
-        s = ieAbbrev.replace(s, "that is")
-
+            // Stage 4: Flow arrows
+            s = arrowEquivalent.replace(s, " is equivalent to ")
+            s = arrowImplies.replace(s, " implies ")
+            s = arrowTo.replace(s, " to ")
+            s = arrowFrom.replace(s, " from ")
+            s = egAbbrev.replace(s, "for example")
+            s = ieAbbrev.replace(s, "that is")
         }
 
         // Stage 5: Markdown formatting prose preservation
@@ -816,12 +811,17 @@ object SpeechTextSanitizer {
         if (!Character.isLetter(cp)) return ScriptGroup.COMMON
         return when (Character.UnicodeScript.of(cp)) {
             Character.UnicodeScript.LATIN -> ScriptGroup.LATIN
+
             Character.UnicodeScript.CYRILLIC -> ScriptGroup.CYRILLIC
+
             Character.UnicodeScript.HAN,
             Character.UnicodeScript.HIRAGANA,
             Character.UnicodeScript.KATAKANA,
-            Character.UnicodeScript.HANGUL -> ScriptGroup.CJK
+            Character.UnicodeScript.HANGUL,
+            -> ScriptGroup.CJK
+
             Character.UnicodeScript.ARABIC -> ScriptGroup.ARABIC
+
             else -> ScriptGroup.OTHER
         }
     }
@@ -957,11 +957,17 @@ object SpeechTextSanitizer {
             if (Character.isLetter(cp)) {
                 when (Character.UnicodeScript.of(cp)) {
                     Character.UnicodeScript.CYRILLIC -> cyrillic++
+
                     Character.UnicodeScript.HAN -> han++
+
                     Character.UnicodeScript.HIRAGANA,
-                    Character.UnicodeScript.KATAKANA -> kana++
+                    Character.UnicodeScript.KATAKANA,
+                    -> kana++
+
                     Character.UnicodeScript.HANGUL -> hangul++
+
                     Character.UnicodeScript.ARABIC -> arabic++
+
                     else -> Unit
                 }
             }
@@ -1005,11 +1011,11 @@ object SpeechTextSanitizer {
     private val UNITS = arrayOf(
         "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
-        "seventeen", "eighteen", "nineteen"
+        "seventeen", "eighteen", "nineteen",
     )
 
     private val TENS = arrayOf(
-        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
     )
 
     private fun triadToWords(n: Int): String {

@@ -7,10 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import org.bindx.audio.duplex.BargeInCoordinator
-import org.bindx.audio.duplex.VoipSessionManager
-import org.bindx.audio.duplex.pcmRms
-import org.bindx.audio.duplex.shortsToLeBytes
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -27,6 +23,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import org.bindx.audio.duplex.BargeInCoordinator
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.pcmRms
+import org.bindx.audio.duplex.shortsToLeBytes
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode

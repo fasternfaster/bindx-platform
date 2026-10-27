@@ -1,20 +1,20 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +61,7 @@ fun SpokeModelCard(
     }
     val effectiveLine2Note: (@Composable () -> Unit)? = when {
         line2Note != null -> line2Note
+
         platform && platformInfoText != null -> {
             {
                 IconButton(
@@ -76,6 +77,7 @@ fun SpokeModelCard(
                 }
             }
         }
+
         else -> null
     }
     BindXModelCard(
@@ -207,5 +209,3 @@ internal fun mapFormatToIcon(format: String): Int = when (format.uppercase()) {
 }
 
 internal fun resolveTierLevel(tier: String): Int = modelTierLevel(tier)
-
-

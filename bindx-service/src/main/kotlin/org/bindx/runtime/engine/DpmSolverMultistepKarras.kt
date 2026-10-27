@@ -48,6 +48,7 @@ class DpmSolverMultistepKarras(val numSteps: Int) {
 
     /** Karras sigmas, then 0. Size numSteps + 1. */
     val sigmas: DoubleArray
+
     /** Integer timesteps fed to the UNet, high to low. Size numSteps. */
     val timesteps: IntArray
 
@@ -61,7 +62,9 @@ class DpmSolverMultistepKarras(val numSteps: Int) {
         val minInv = sMin.pow(1 / RHO)
         val maxInv = sMax.pow(1 / RHO)
         sigmas = DoubleArray(numSteps + 1) { i ->
-            if (i == numSteps) 0.0 else {
+            if (i == numSteps) {
+                0.0
+            } else {
                 val ramp = if (numSteps == 1) 0.0 else i.toDouble() / (numSteps - 1)
                 (maxInv + ramp * (minInv - maxInv)).pow(RHO)
             }

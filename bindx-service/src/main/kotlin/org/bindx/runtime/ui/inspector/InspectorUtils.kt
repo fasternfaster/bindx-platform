@@ -302,8 +302,7 @@ fun coalesceSessionLogsForChat(
 
 private val attachedImageMarkdown = Regex("""!\[[^\]]*]\([^)]*\)""")
 
-internal fun stripAttachedImageMarkdown(text: String): String =
-    attachedImageMarkdown.replace(text, "").trim()
+internal fun stripAttachedImageMarkdown(text: String): String = attachedImageMarkdown.replace(text, "").trim()
 
 internal fun firstSentence(text: String): String {
     val m = Regex("""^.*?[.!?](?=\s|$)""").find(text)
@@ -545,4 +544,3 @@ fun stripLeadingThinkingHeader(text: String): String {
     }
     return text
 }
-

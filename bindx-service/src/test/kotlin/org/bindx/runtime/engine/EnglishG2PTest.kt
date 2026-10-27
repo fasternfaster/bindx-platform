@@ -188,7 +188,8 @@ class EnglishG2PTest {
         val commaCount = tokens.count { it == 18L }
         assertEquals("IPv4 point cadence has no comma pause", 0, commaCount)
     }
-@Test
+
+    @Test
     fun decodesLeetspeakAgainstDictionary() {
         EnglishG2P.setWordForTesting("leet", "lˈiːt")
         EnglishG2P.setWordForTesting("hacker", "hˈækɚ")
@@ -237,4 +238,3 @@ class EnglishG2PTest {
         assertFalse(defaultIpa.contains("lˈuː"))
     }
 }
-

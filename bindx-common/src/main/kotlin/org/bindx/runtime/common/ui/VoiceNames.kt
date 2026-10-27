@@ -34,6 +34,7 @@ object VoiceNames {
                 clean.equals("default", ignoreCase = true) ||
                     clean.equals("default-voice", ignoreCase = true) ||
                     clean.equals("default (us)", ignoreCase = true) -> "Default (US)"
+
                 clean.contains("(") && clean.contains(")") -> {
                     // Already has locale suffix like "Delia (US)" or "Alfie (UK)"
                     val prefix = clean.substringBefore("(").trim()
@@ -43,6 +44,7 @@ object VoiceNames {
                     }
                     "$capPrefix ($tag)"
                 }
+
                 else -> {
                     // Plain name like "aria", "zoey" -> "Aria (US)"
                     val cap = clean.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }

@@ -16,8 +16,10 @@ class ConversationTree(
 ) {
     /** Inference session id. Equals [sessionId] on a trunk and a new UUID after [recordBranch]. */
     var auditSessionId: String = sessionId
+
     /** Chat-file id this path forked from. Null on a trunk. */
     var parentSessionId: String? = null
+
     /** User node id created by [recordBranch]. Null on a trunk. */
     var branchId: String? = null
 

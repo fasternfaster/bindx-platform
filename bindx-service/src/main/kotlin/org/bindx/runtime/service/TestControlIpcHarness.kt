@@ -170,7 +170,9 @@ internal object TestControlIpcHarness {
                                 override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
                                 override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
                                 override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
-                                    try { image?.imageFd?.close() } catch (_: Exception) {}
+                                    try {
+                                        image?.imageFd?.close()
+                                    } catch (_: Exception) {}
                                 }
                                 override fun onContextTokens(contextTokens: Int) {}
                                 override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
@@ -327,7 +329,9 @@ internal object TestControlIpcHarness {
                             override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
                             override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
                             override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
-                                try { image?.imageFd?.close() } catch (_: Exception) {}
+                                try {
+                                    image?.imageFd?.close()
+                                } catch (_: Exception) {}
                             }
                             override fun onContextTokens(contextTokens: Int) {}
                             override fun onPrefill(promptTokens: Int, prefillMs: Long) {}

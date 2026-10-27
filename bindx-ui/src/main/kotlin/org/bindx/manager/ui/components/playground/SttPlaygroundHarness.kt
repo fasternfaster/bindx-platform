@@ -88,8 +88,8 @@ fun SttPlaygroundHarness(
     var inputMode by remember { mutableStateOf(SttInputMode.SNIPPET) }
     val isStreamingStt = remember(selectedModel.id) {
         selectedModel.id.contains("zipformer", ignoreCase = true) ||
-        selectedModel.id.contains("streaming", ignoreCase = true) ||
-        selectedModel.id.contains("speech-recognizer", ignoreCase = true)
+            selectedModel.id.contains("streaming", ignoreCase = true) ||
+            selectedModel.id.contains("speech-recognizer", ignoreCase = true)
     }
     var hasMicPermission by remember {
         mutableStateOf(
@@ -278,6 +278,7 @@ fun SttPlaygroundHarness(
                                     statusHint = readable
                                 }
                             }
+
                             is InferenceEvent.Token -> {
                                 val now = System.currentTimeMillis()
                                 if (firstTokenTime == 0L) {
@@ -291,6 +292,7 @@ fun SttPlaygroundHarness(
                                     statusHint = "Transcribing…"
                                 }
                             }
+
                             is InferenceEvent.Complete -> {
                                 val now = System.currentTimeMillis()
                                 val elapsedMs = now - t0
@@ -315,6 +317,7 @@ fun SttPlaygroundHarness(
                                     statusHint = "Complete"
                                 }
                             }
+
                             is InferenceEvent.Error -> {
                                 withContext(Dispatchers.Main) {
                                     errorMessage = "STT error: ${event.message}"
@@ -323,6 +326,7 @@ fun SttPlaygroundHarness(
                                     updateTelemetry(PlaygroundTelemetry(isRunning = false))
                                 }
                             }
+
                             else -> Unit
                         }
                     }
@@ -412,11 +416,13 @@ fun SttPlaygroundHarness(
                                         partialToken = event.text
                                     }
                                 }
+
                                 is InferenceEvent.Error -> {
                                     withContext(Dispatchers.Main) {
                                         errorMessage = "Chunk error: ${event.message}"
                                     }
                                 }
+
                                 else -> Unit
                             }
                         }
@@ -624,7 +630,7 @@ fun SttPlaygroundHarness(
                 val text = matches?.firstOrNull() ?: ""
                 if (text.isNotBlank()) {
                     if (firstTokenTime == 0L) firstTokenTime = System.currentTimeMillis()
-                    val currentCombined = if (accumulatedTranscript.isEmpty()) text else "${accumulatedTranscript} $text"
+                    val currentCombined = if (accumulatedTranscript.isEmpty()) text else "$accumulatedTranscript $text"
                     transcriptText = currentCombined
                     partialToken = text
 
@@ -652,7 +658,6 @@ fun SttPlaygroundHarness(
         })
         recognizer.startListening(intent)
     }
-
 
     // Helper: Start Snippet Recording
     fun startSnippetRecording() {
@@ -966,6 +971,7 @@ fun SttPlaygroundHarness(
                                     statusHint = "Transcribing…"
                                 }
                             }
+
                             is AudioStreamEvent.FinalTranscript -> {
                                 val finalSeg = event.text.trim()
                                 if (finalSeg.isNotBlank()) {
@@ -997,6 +1003,7 @@ fun SttPlaygroundHarness(
                                     stopAll(keepTelemetry = true)
                                 }
                             }
+
                             is AudioStreamEvent.StatusUpdate -> {
                                 val readable = when (event.statusCode) {
                                     InferenceStatus.LOADING_WEIGHTS -> "Loading weights…"
@@ -1011,12 +1018,14 @@ fun SttPlaygroundHarness(
                                     statusHint = readable
                                 }
                             }
+
                             is AudioStreamEvent.Error -> {
                                 withContext(Dispatchers.Main) {
                                     errorMessage = "Streaming error: ${event.message}"
                                     stopAll()
                                 }
                             }
+
                             else -> Unit
                         }
                     }
