@@ -29,6 +29,7 @@ import org.bindx.chat.routing.ModalityIntentRouter
 import org.bindx.chat.ui.components.BubbleTurnTimer
 import org.bindx.chat.ui.components.ImagePanelDetails
 import org.bindx.chat.ui.components.ModelOption
+import org.bindx.chat.ui.components.applyRuntimeClock
 import org.bindx.chat.ui.components.beginBubbleLoad
 import org.bindx.chat.ui.components.bubbleTimerMarks
 import org.bindx.chat.ui.components.freezeBubbleClock
@@ -289,6 +290,7 @@ class InferenceCoordinator(private val context: Context) {
                     val textBuffer = StringBuilder()
                     var pieces = 0
                     var tokenCount = 0
+                    var contextGenerated = 0
                     var sawContext = false
                     var contextBaseline = -1
                     var thinkingNotified = false
@@ -456,9 +458,9 @@ class InferenceCoordinator(private val context: Context) {
                                         if (effectiveModality != Modality.TEXT_TO_IMAGE) {
                                             sawContext = true
                                             if (contextBaseline < 0) contextBaseline = event.contextTokens
-                                            val generated = (event.contextTokens - contextBaseline).coerceAtLeast(0)
-                                            tokenCount = generated
-                                            aiNode.bubbleTokensSent = generated
+                                            contextGenerated = (event.contextTokens - contextBaseline).coerceAtLeast(0)
+                                            tokenCount = VocabCounts.liveRateTokens(pieces, contextGenerated)
+                                            aiNode.bubbleTokensSent = tokenCount
                                             onContextTokens?.invoke(event.contextTokens)
                                             onDisplayRefresh()
                                         }
@@ -483,10 +485,8 @@ class InferenceCoordinator(private val context: Context) {
                                         )
                                         if (aiNode.shiftBubbleTimer(marks)) onDisplayRefresh()
                                         pieces++
-                                        if (!sawContext) {
-                                            tokenCount = pieces
-                                            aiNode.bubbleTokensSent = pieces
-                                        }
+                                        tokenCount = VocabCounts.liveRateTokens(pieces, contextGenerated)
+                                        aiNode.bubbleTokensSent = tokenCount
                                             if (effectiveModality == Modality.TEXT_TO_IMAGE) {
                                                 // Image turns leave Lane 2 empty; ignore stray bytes.
                                                 Log.w("SpokeChat", "Unexpected Lane 2 bytes on TEXT_TO_IMAGE turn (${token.length} chars)")
@@ -604,12 +604,28 @@ class InferenceCoordinator(private val context: Context) {
                                             )
                                             aiNode.bubbleTokensSent = tokenCount
                                         }
-                                        // Keep the clocks the live line was already showing. Image turns
+                                        aiNode.completionTokens = if (enginePublished) {
+                                            tokenCount
+                                        } else if (pieces > 0) {
+                                            pieces
+                                        } else {
+                                            stats?.completionTokens ?: event.completionTokens
+                                        }
+                                        // The running line stays Spoke's estimate. On complete, a text
+                                        // turn copies the runtime Load, Gen, and tok/s. Image turns
                                         // keep the worker clocks; their card is one duration, not Load/Gen.
-                                        val frozeLiveClock = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                                        val appliedRuntimeClock = effectiveModality != Modality.TEXT_TO_IMAGE &&
+                                            stats != null &&
+                                            aiNode.applyRuntimeClock(
+                                                stats.loadMs,
+                                                stats.durationMs,
+                                                aiNode.completionTokens,
+                                            )
+                                        val frozeLiveClock = !appliedRuntimeClock &&
+                                            effectiveModality != Modality.TEXT_TO_IMAGE &&
                                             aiNode.freezeBubbleClock(nowMs, tokenCount)
                                         var fallbackGenMs = 0L
-                                        if (!frozeLiveClock) {
+                                        if (!appliedRuntimeClock && !frozeLiveClock) {
                                             // Prefer Hub generation-only duration (excludes load). Fall back to event.durationMs or wall - load.
                                             fallbackGenMs = when {
                                                 stats != null && stats.durationMs > 0L -> stats.durationMs
@@ -622,19 +638,14 @@ class InferenceCoordinator(private val context: Context) {
                                             // Total latency shown to user includes load when present.
                                             aiNode.latencyMs = if (loadMs > 0L) (loadMs + fallbackGenMs) else wallMs
                                         }
-                                        aiNode.completionTokens = if (enginePublished) {
-                                            tokenCount
-                                        } else if (pieces > 0) {
-                                            pieces
-                                        } else {
-                                            stats?.completionTokens ?: event.completionTokens
-                                        }
                                         aiNode.promptTokens = if (enginePublished) {
                                             VocabCounts.promptTokens(
                                                 enginePublished = true,
                                                 vocabulary = stats?.promptTokens ?: event.promptTokens,
                                                 textLength = prompt.length,
                                             )
+                                        } else if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                            0
                                         } else {
                                             (stats?.promptTokens ?: event.promptTokens).takeIf { it > 0 }
                                                 ?: VocabCounts.promptTokens(false, 0, prompt.length)
@@ -648,8 +659,14 @@ class InferenceCoordinator(private val context: Context) {
                                             }
                                             val finalContext = stats?.contextTokens ?: 0
                                             if (finalContext > 0) onContextTokens?.invoke(finalContext)
+                                        } else if (effectiveModality == Modality.TEXT_TO_IMAGE) {
+                                            val parent = aiNode.parentId?.let { conversationTree.nodes[it] }
+                                            if (parent != null && parent.sender == "USER") {
+                                                parent.promptTokens = 0
+                                                parent.prefillMs = 0L
+                                            }
                                         }
-                                        if (!frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
+                                        if (!appliedRuntimeClock && !frozeLiveClock && aiNode.completionTokens > 0 && fallbackGenMs > 0L) {
                                             aiNode.tokensPerSec = (aiNode.completionTokens * 1000f) / fallbackGenMs
                                         }
                                         aiNode.route = if (stampVisionHeading && visionHeadingName != null) {

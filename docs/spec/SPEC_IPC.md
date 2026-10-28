@@ -270,7 +270,7 @@ To maximize throughput without causing UI stutter, generated `TEXT_LLM` tokens p
 ###### req-ipc-02-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-IPC-002`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Pure payload streaming terminated by POSIX EOF. InferenceStats token fields are the runtime vocabulary counts ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Verified pipe behavior in TC-S5-01..03.
+**Notes:** Pure payload streaming terminated by POSIX EOF. InferenceStats token fields are the runtime vocabulary counts ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Verified pipe behavior in TC-S5-01..03.
 Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXService.streamInference()` returns a read-end `ParcelFileDescriptor` for outbound token generation, and `onToken()` is stripped from `IInferenceCallback`. Outbound tokens stream over the POSIX pipe as **pure, unframed payload bytes**:
 
 *   **Pure Data Payload:** The pipe carries solely generated UTF-8 text bytes. No in-band tag headers (`0x01`–`0x04`), trailers, `<!--bindx:…-->` wire tags, or Base64 images are multiplexed into the byte stream. TEXT_TO_IMAGE turns carry zero bytes; their output is typed Lane 1 events (§ 2.3.1).

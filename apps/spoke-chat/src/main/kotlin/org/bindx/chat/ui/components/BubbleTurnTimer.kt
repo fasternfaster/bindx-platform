@@ -94,6 +94,24 @@ object BubbleTurnTimer {
     }
 
     /**
+     * Inspector clocks for the finished pill. [loadMs] is the weight-load call.
+     * [durationMs] is generation from `generate()` start, including prefill.
+     * Tok/s is [completionTokens] over that generation window.
+     * Null when the runtime published neither window.
+     */
+    fun runtimeClock(loadMs: Long, durationMs: Long, completionTokens: Int): FinishedTurnClock? {
+        val load = loadMs.coerceAtLeast(0L)
+        val gen = durationMs.coerceAtLeast(0L)
+        if (load == 0L && gen == 0L) return null
+        val latency = if (load > 0L) load + gen else gen
+        return FinishedTurnClock(
+            loadDurationMs = load,
+            latencyMs = if (latency > 0L) latency else 1L,
+            tokensPerSec = displayedTps(completionTokens, gen),
+        )
+    }
+
+    /**
      * Freezes [label] at the end of the turn.
      * Null when the live line never showed Load or Gen, so the caller keeps the worker clocks.
      */
@@ -184,6 +202,18 @@ fun MessageNode.shiftBubbleTimer(marks: BubbleTimerMarks): Boolean {
     bubbleWaitStartedAtMs = marks.waitStartedAtMs
     bubbleGenerateStartedAtMs = marks.generateStartedAtMs
     bubbleHadLoad = marks.hadLoad
+    return true
+}
+
+/**
+ * Copies the runtime Load, Gen, and tok/s onto the stored pill fields.
+ * False when the runtime published neither window.
+ */
+fun MessageNode.applyRuntimeClock(loadMs: Long, durationMs: Long, completionTokens: Int): Boolean {
+    val clock = BubbleTurnTimer.runtimeClock(loadMs, durationMs, completionTokens) ?: return false
+    loadDurationMs = clock.loadDurationMs
+    latencyMs = clock.latencyMs
+    tokensPerSec = clock.tokensPerSec
     return true
 }
 

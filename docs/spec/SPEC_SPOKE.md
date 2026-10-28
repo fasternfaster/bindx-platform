@@ -12,9 +12,9 @@ Conversations are modeled as acyclic directed trees, with text selection and att
 
 ### SPOKE-01.1 Non-Linear Tree Branching
 ###### req-spoke-01-1
-[![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-01-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Regressed (Lev 2026-10-06): after regenerate/edit the chat view shows follow-ons from the prior sibling path as if they belonged to the new turn (`SPOKE-01.1.1`). Tree data must keep sibling history.
+**Notes:** Non-destructive conversation branching with editing forks and `< N / M >` sibling navigation verified on device.
 **Summary:** `ConversationTree` Non-Linear Fork State & Switcher
 Conversations are modeled as acyclic directed trees rather than flat linear lists:
 *   **Data Structure:** Every turn is a `MessageNode(nodeId, parentId, childrenIds, role, content, metadata)`.
@@ -22,9 +22,9 @@ Conversations are modeled as acyclic directed trees rather than flat linear list
 
 #### SPOKE-01.1.1 Active Branch Path Display on Regenerate/Edit
 ###### req-spoke-01-1-1
-[![](https://img.shields.io/badge/-Broken%2FRegressed-cf222e)](../TRACE.md#req-spoke-01-1-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-01-1-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-001`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Defect: regenerate/edit is a new sibling branch; do not delete tree nodes. Chat view must show only the active path; navigate siblings via `< N / M >`.
+**Notes:** Regenerate/edit creates sibling branches without deleting prior nodes; transcript renders active path only, verified on device.
 *   **Active Branch Path Display on Regenerate/Edit ([`SPOKE-01.1.1`](#req-spoke-01-1-1)):** Regenerating an assistant turn, or editing a prompt and regenerating, creates a **new sibling branch** under the same parent. Do **not** delete or prune follow-on messages from the conversation tree; prior branch history remains intact as siblings. The chat transcript must show only the **active branch path** (ancestors plus descendants of the newly selected turn). Follow-ons that belong to a different sibling path must not appear as if they were children of the new turn. Users navigate between all retained branches with the existing `< N / M >` switcher controls.
 
 ```mermaid
@@ -268,17 +268,17 @@ flowchart TD
 
 ### SPOKE-07.3 Generating Aurora
 ###### req-spoke-07-3
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** Override 2026-10-21. Empty composer is black. Aurora starts on Send for text, vision, and image, and while live voice is open. A phase change fades through black. The top bar and the composer band are transparent. Typing prism is SPOKE-07.3.1. Lev may replace the live-voice animation later. Chat & Model Settings can turn both background animations off, and the chat stays black.
+**Notes:** Override 2026-10-21. Empty composer is black. Aurora starts on Send for text, vision, and image, and while live voice is open. A phase change fades through black. The top bar and the composer band are transparent. Typing prism is SPOKE-07.3.1. Lev may replace the live-voice animation later. Chat & Model Settings can turn both background animations off, and the chat stays black. Lev marked the phone check passed on 2026-10-21.
 **Summary:** Generating Aurora, Idle Black
 *   **Generating Aurora ([`SPOKE-07.3`](#req-spoke-07-3)):** An empty composer on an idle chat is solid black. There is no welcome gradient and no entrance pulse. The aurora starts when the user presses Send, before the modality is classified, and it stays up through weight load until that turn ends. Text, vision, and image generation all use it, and it wins over a prompt already sitting in the composer. The live voice sheet uses the same aurora. On API 33 and above the aurora is AGSL. Color stops are `#00D8FF`, `#7CFF67`, `#00D8FF`. Amplitude is 1.2, blend is 0.6, and speed is 0.8. The curtains hang from the top. Below API 33 that phase shows a static vertical wash from the first stop into black. A change of phase fades the current animation to black, then fades the next one in. Leaving the aurora fades to black before idle or the typing prism. The top bar and the band around the composer are transparent, so the animation fills the screen, including behind the status and navigation bars. The composer pill, the model pill, and the icon buttons stay filled. The shader is not composed while the chat is idle. Chat & Model Settings has a Background animations switch, on by default. Off keeps the chat black and does not compose either shader.
 
 #### SPOKE-07.3.1 Typing Prism
 ###### req-spoke-07-3-1
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-07-3-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-07-3-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** 2026-10-21. Prism while the composer has a prompt and nothing is in flight. Empty composer stays black. Send, image render, and live voice use the aurora. No drag-to-spin. The Background animations switch in Chat & Model Settings turns this off with the aurora.
+**Notes:** 2026-10-21. Prism while the composer has a prompt and nothing is in flight. Empty composer stays black. Send, image render, and live voice use the aurora. No drag-to-spin. The Background animations switch in Chat & Model Settings turns this off with the aurora. Lev marked the phone check passed on 2026-10-21.
 **Summary:** Typing Prism Background
 *   **Typing Prism ([`SPOKE-07.3.1`](#req-spoke-07-3-1)):** While the composer contains a non-blank prompt, including a draft that starts with `/image`, and no turn is generating and the live voice sheet is down, the chat background runs an AGSL volumetric prism on API 33 and above. Scale is 3.9, height is 3.2, and base width is 2.0. The prism rotates in 3D. Glow is 1.2, noise is 0.08, color frequency is 1.0, and time scale is 0.5. The base under the glow is black. There is no drag-to-spin. Clearing the composer returns to black. Sending the prompt, or opening live voice, replaces the prism with the aurora ([`SPOKE-07.3`](#req-spoke-07-3)). The change fades through black. Below API 33 this phase stays black. The shader is not composed while the composer is empty. The Background animations switch turns this phase off with the aurora.
 
@@ -331,12 +331,11 @@ flowchart TD
 
 ### SPOKE-11.2 Context Speedometer Gauge
 ###### req-spoke-11-2
-[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-spoke-11-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-SPK-002`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
-**Notes:** [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04) \| Phone 2026-10-08: compress lowered the gauge from 15% to 8% using the client estimate. The gauge draws the runtime context count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). The phone check of that count is not done.
+**Notes:** Verified on device with LiteRT and GGUF Gemma 4: the gauge updates in real time during the turn, including thinking tokens. A compress asks the runtime to count the suffix from the anchor and snaps in the same action.
 **Summary:** Context Speedometer Real-Time Gauge (>70% Warning)
 *   **Context Speedometer Gauge ([`SPOKE-11.2`](#req-spoke-11-2)):** Live token utilization gauge bound to the active model's context window (`maxContextTokens`), triggering an amber/red warning at $>70\%$ capacity. The number on the gauge is the runtime context token count ([`ENG-01.4`](SPEC_ENG.md#req-eng-01-4)). Spoke does not divide text by 4, does not count Lane 2 writes, and does not add a per-image constant. The gauge updates as the runtime pushes that count during the turn, including while thinking tokens occupy the cache, not only when the turn completes. The count starts at the last `Context Memory Anchor`, so turns still visible above the anchor do not raise the gauge. A compress asks the runtime to count that suffix and snaps `liveContextTokens` to the returned count in the same action. The number shown drops when the counted suffix is smaller. Phone 2026-10-08: compress lowered the shown context from 15% to 8%.
-    *   *Architectural Divergence & Burn-Down:* [![](https://img.shields.io/badge/-Arch%20Divergence-blue)](SPEC_GAP.md#gap-eng-04) [`GAP-ENG-04`](SPEC_GAP.md#gap-eng-04)
 
 ---
 

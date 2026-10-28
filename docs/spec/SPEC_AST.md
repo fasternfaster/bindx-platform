@@ -202,6 +202,8 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
 **Tests:** [`TC-AST-002`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Distinguishes mandatory Piper JSON from optional GGUF/LiteRT sidecars.
 **Summary:** Sidecar Requirement Matrix & Cache UI Indication
+*   **Optional benchmark recommendation field (`AST-02.2`):** a TTS sidecar may carry `benchmark_recommendations`, keyed per model asset, listing the speech rule classes the [`TTS-07`](SPEC_TTS.md#req-tts-07) stress benchmark found necessary for that model. The field is advisory: it sets the model default in the [`TTS-02.9`](SPEC_TTS.md#req-tts-02-9) resolution order and is auto-applied only when no user selection exists. Engines without the field keep the full rule set.
+
 | Format / Target | Sidecar Requirement | Engine Parsing Behavior | Usability Gate |
 | :--- | :--- | :--- | :--- |
 | **Piper TTS (`.onnx`)** (`AST-02.2.1` [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ast-02-2-1)) | **Mandatory** (`.onnx.json`) | Engine reads `phoneme_id_map` and sample rate directly from JSON. | Deserialization failure results in invalid phonemes and empty audio. |

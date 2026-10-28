@@ -244,6 +244,19 @@ To simplify user configuration, the platform groups individual flags into 3 cano
 | `emoticon_and_ascii_speech` | `spoken_description` | `ignore` | `literal_character` |
 | `numeric_grouping_format` | `cardinal` | `individual_digits` | `cardinal` |
 
+### TTS-02.9 Rule Application Mode & Per-Class Enablement
+###### req-tts-02-9
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-9) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Rule logic stays fixed and non-editable; only which classes run is selectable. `raw` is the default in measurement mode; it becomes the engine default for a model only once that model has a scorecard.
+**Summary:** Rule Application Mode & Per-Class Enablement
+*   **Rule Application Mode (`TTS-02.9`):** A speech pipeline runs in one of two modes:
+    *   **`raw`:** the input string is handed to the engine untouched.
+    *   **rule mode:** a selected subset of the [`TTS-01`](#req-tts-01), [`TTS-02`](#req-tts-02), and [`TTS-03.7`](#req-tts-03-7) classes is applied before handoff. The rule logic for each class is fixed; the mode decides only which classes are active.
+*   **Resolution order (`AST-06.1`):** Engine Default (`raw`) → Model Default (per-class recommendations from the [`TTS-07`](#req-tts-07) benchmark, advisory and auto-applied when no user selection exists) → App Request → User Hub Override, where a locked selection keeps final say.
+*   **Default rule set:** an engine without a scorecard keeps the full rule set, so current behaviour is unchanged. For a model with a scorecard, `raw` is the engine default and only its `rule_required` classes are auto-applied through the [`AST-02.2`](SPEC_AST.md#req-ast-02-2) recommendation field.
+*   **Selection surface:** the Model Tuning sheet ([`ENG-16.3`](SPEC_ENG.md#req-eng-16-3)) exposes the rule list as per-class checkboxes grouped by class block. [`TTS-02.8`](#req-tts-02-8) stays the grouped shorthand for whole flag sets; measurement results do not rewrite that matrix.
+
 ---
 
 ## TTS-03 Neural Speech Synthesis Core Runtime
@@ -397,6 +410,96 @@ Evaluates modularizing BindX's comprehensive offline speech sanitization and lin
 *   **Android Ecosystem Gap:** Currently, zero lightweight, offline, pure-Kotlin/Java text normalization libraries exist for the Android ecosystem; existing solutions (e.g., NVIDIA NeMo text normalization, WeTextProcessing) require heavy Python runtimes, C++ FST compilers, or server dependencies.
 *   **Decoupled Architecture:** Isolates `SpeechTextSanitizer`, `EnglishG2P`, number/currency/decimal expansion, scientific notation with positive/negative exponents, ASCII/LaTeX math symbol conversion, alphanumeric acronym spelling, IPv4/IPv6 address normalization, Markdown table row-by-row linearization, and mixed-script language segmentation from BindX IPC and UI dependencies.
 *   **Clean API Surface:** Exposes zero-dependency Kotlin multiplatform / Android library interfaces (`TextNormalizer.normalize(text: String, config: NormalizationConfig): NormalizedSpeech`) suitable for standalone integration by third-party speech, accessibility, and voice assistant applications.
+
+---
+
+## TTS-06 Flow-Matching Neural Speech Synthesis (Phonon Class)
+###### req-tts-06
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Second speech engine family beside Piper; perf target is fixed by the emulator spike, not asserted here.
+**Summary:** Flow-Matching Neural Speech Synthesis
+A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) runs as a second offline transform engine beside Piper under the same process and lane contracts ($\text{Text in} \rightarrow \text{PCM out}$):
+*   The engine is text-token driven (BPE or phoneme-token input); it inherits the [`TTS-01`](#req-tts-01), [`TTS-02`](#req-tts-02), and [`TTS-03.7`](#req-tts-03-7) text invariants at the text layer. Model-owned behaviour (G2P routing, prosody pad timing) is not asserted for a phoneme-free engine; `bleep` and `mute` are expressed at the playback layer.
+*   Each engine declares its own sample rate and sample format through its sidecar; the platform 16 kHz reference is a playback-layer normalization target, not an engine constant.
+
+### TTS-06.1 Multi-Graph Model Pack & Export Contract
+###### req-tts-06-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Graph split follows the sherpa-style layout: `text_conditioner`, `lm_main`, `lm_flow`, `encoder`, `decoder`.
+**Summary:** Multi-Graph Model Pack & Export Contract
+*   **Multi-Graph Model Pack (`TTS-06.1`):** The model pack is described by the canonical `manifest.json` + `entry_points` contract ([`AST-01.5.1`](SPEC_AST.md#req-ast-01-5-1) through [`AST-01.5.3`](SPEC_AST.md#req-ast-01-5-3)) with one entry point per graph, plus the `vocab.json` and `token_scores.json` sidecars. The sampler loop runs in Kotlin over the single shared `libonnxruntime`, on the existing `OnnxEngine` path, so the engine stays headless in `:inference_worker` ([`RT-04.7`](SPEC_RUNTIME.md#req-rt-04-7)).
+
+### TTS-06.2 State Residency Across Sentence Chunks
+###### req-tts-06-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Flow-matching equivalent of warm `OrtSession` residency.
+**Summary:** State Residency Across Sentence Chunks
+*   **State Residency (`TTS-06.2`):** Predictor cache state and flow state stay warm across streamed sentence chunks, mirroring [`TTS-03.2`](#req-tts-03-2). No per-chunk reinitialization, and no inter-chunk pause caused by graph reload.
+
+### TTS-06.3 Voice & Prompt Asset Contract
+###### req-tts-06-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Apache 2.0 assets only (`phonon-31m-en`); CC BY-NC variants are excluded from the product.
+**Summary:** Voice & Prompt Asset Contract
+*   **Voice & Prompt Asset (`TTS-06.3`):** Each voice asset carries its own sidecar entry in the [`AST-02.2`](SPEC_AST.md#req-ast-02-2) matrix as a per-engine row, declaring sample rate, format, tokenizer vocabulary, and any speaker or reference-prompt requirement.
+
+### TTS-06.4 Per-Engine Backend & Perf Target
+###### req-tts-06-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Numbers are recorded from the emulator spike before this line is written.
+**Summary:** Per-Engine Backend & Perf Target
+*   **Per-Engine Backend & Perf Target (`TTS-06.4`):** Each engine family carries its own real-time factor target and its own footprint constant in the memory governor. The Piper target and `PIPER_FOOTPRINT_BYTES` are unchanged; a flow-matching family is admitted through `PermissibleFootprint` on its own constant, and must keep the [`TTS-04`](#req-tts-04) `DEGRADED` path reachable, which requires a CPU fallback.
+
+---
+
+## TTS-07 Speech Engine Linguistic Class Stress Benchmark
+###### req-tts-07
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-07) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Measurement contract only — it records what an engine handles from raw text per linguistic class and asserts no speech behaviour of its own. The result decides whether a rule class is enabled per engine through [`TTS-02.9`](#req-tts-02-9).
+**Summary:** Speech Engine Linguistic Class Stress Benchmark
+*   **Measurement Contract (`TTS-07`):** Each engine is scored against a fixed golden class corpus in `raw` mode, so a class is credited to the model before any rule is credited or blamed. A scorecard cell `(engine, class)` resolves to `raw_ok`, `rule_required`, or `n_a`. The corpus is identical across engines, so cells stay comparable.
+
+### TTS-07.1 Golden Class Corpus & Fixture Schema
+###### req-tts-07-1
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-07-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** One JSON file per class block under the `:bindx-service` test resources (`src/test/resources/tts_stress/`).
+**Summary:** Golden Class Corpus & Fixture Schema
+*   **Fixture Schema (`TTS-07.1`):** one row per case, fields `id`, `class`, `input`, `rule`, `expected`, `profile`, `applies_to`, `listen_for`. `expected` is the single canonical reading; there is no second expectation field. `rule` names the rule class a row would need when its cell resolves to `rule_required`, and is `null` for raw-only rows.
+*   **Determinism pins:** `profile` names one [`TTS-02.8`](#req-tts-02-8) profile on any row whose output depends on a preference flag, so a score does not drift with user settings. Homograph and abbreviation rows carry enough surrounding context in `input` to fix the reading; the harness does not guess word class.
+
+### TTS-07.2 Canonical Normalization & Deterministic Scoring Layer
+###### req-tts-07-2
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-07-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** One normalizer, applied at comparison time, so a row needs only one expectation.
+**Summary:** Canonical Normalization & Deterministic Scoring Layer
+*   **Shared Normalizer (`TTS-07.2`):** Unicode NFC, case folding, hyphenation, punctuation, and number-spelling tolerance. Both the text-layer output and the ASR transcript are normalized before comparison, so *"twenty-five"* and *"twenty five"* count as the same reading. Normalization semantics live here, not in the fixture rows.
+*   **Two CI layers:** a golden text-layer diff for `applies_to: text-layer` rows, and an ASR round-trip word-error rate per class over the engine's PCM output through an offline STT engine. Both run headless in `:inference_worker` under the [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng) rules, with no Android audio APIs.
+
+### TTS-07.3 Applicability Rules & Scorecard Cells
+###### req-tts-07-3
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-07-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+**Tests:** [`TC-ENG-013`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** A row that a phoneme-free engine cannot honour records `n_a`; it never fails the run.
+**Summary:** Applicability Rules & Scorecard Cells
+*   **Applicability (`TTS-07.3`):** `applies_to` is `text-layer`, `any-engine`, or `engine-owned`. Engine-owned rows — G2P routing, prosody pad timing, phoneme-level spelling — score `n_a` for a phoneme-free engine family under the [`TTS-06`](#req-tts-06) carve-out.
+*   **Cell semantics:** `raw_ok` when every row in a class matches its normalized expectation in `raw` mode; `rule_required` when at least one row fails raw and names the rule class it needs; `n_a` when the class does not apply to that engine family.
+*   **Carried forward:** run output stays test output. The surviving recommendation is the `benchmark_recommendations` field of the [`AST-02.2`](SPEC_AST.md#req-ast-02-2) matrix, keyed per model asset, advisory and auto-applied through the [`TTS-02.9`](#req-tts-02-9) resolution order.
+
+### TTS-07.4 Naturalness & Prosody Review
+###### req-tts-07-4
+[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-07-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
+**Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
+**Notes:** Human listening notes against the `listen_for` field; not a CI gate and not a scorecard cell input.
+**Summary:** Naturalness & Prosody Review
+*   **Perceptual Layer (`TTS-07.4`):** Intonation, naturalness, and pause feel are judged by listening on the `listen_for` note of each row and recorded as Manual Test. Perceptual quality never enters the deterministic layers, and a deterministic pass does not imply a perceptual one.
 
 ---
 

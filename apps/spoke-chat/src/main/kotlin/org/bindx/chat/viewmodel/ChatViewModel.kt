@@ -101,7 +101,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             },
             prefs = prefs,
             onDisplayRefresh = { onInferenceDisplayRefresh() },
-            onSessionSave = { sessionCoordinator.saveCurrentSession() },
+            onSessionSave = {
+                sessionCoordinator.saveCurrentSession()
+                requestSuffixCount()
+            },
             onGenerationStateChanged = { generating: Boolean ->
                 onInferenceGenerationStateChanged(generating)
             },
@@ -777,6 +780,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             onVoiceTranscriptUpdated = { text: String -> if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text },
             onInferenceCompleted = { _, _: String ->
                 sessionCoordinator.saveCurrentSession()
+                requestSuffixCount()
             },
             onInferenceRetrying = { _, _, message: String ->
                 if (voiceCoordinator.showVoiceOverlay) {
@@ -842,7 +846,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             customSystemPrompt = promptCoordinator.effectiveSystemPromptForRequest(),
             onDisplayRefresh = { onInferenceDisplayRefresh() },
             onVoiceTranscriptUpdated = { text: String -> if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text },
-            onInferenceCompleted = { _, _: String -> sessionCoordinator.saveCurrentSession() },
+            onInferenceCompleted = { _, _: String ->
+                sessionCoordinator.saveCurrentSession()
+                requestSuffixCount()
+            },
             onInferenceRetrying = { _, _, message: String ->
                 if (voiceCoordinator.showVoiceOverlay) {
                     voiceCoordinator.voiceState = LiveVoiceState.THINKING
