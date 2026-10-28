@@ -131,6 +131,12 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-ENG-013`** | Benchmark Harness | Execute serial comparative model benchmarks. | Manager benchmark suite: verify load/unload, TTFT, tok/s, peak RAM. |
 | **`TC-ENG-014`** | System 1 / Laya | Typed decision outputs without generated prose. | Offline checkpoint: verify `choice`, `score`, and `noul` outputs. |
 | **`TC-ENG-015`** | Inference Worker Process | Daemon stays bound when worker dies; planned recycle suppression. | See [Detailed Specification](#tc-eng-015-inference-worker-process-lifecycle--crash-resilience) below. |
+| **`TC-ENG-016`** | Keep-Warm Residency | Any-model hold and text-last eviction (Sprint 22 C1, C2). | Phone, read-only logcat: image turn with text warm logs `TEST_KEEP_WARM_EVICT` for STT/TTS before TEXT; image-only turn holds; notification names every resident and Unload works. |
+| **`TC-ENG-017`** | Keep-Warm Under Pressure | Memory watch and battery while warm (C3, C4). | Phone: `TEST_KEEP_WARM_RELEASE` before any lmkd kill of the worker; log trim levels; battery drop over 1 h warm idle recorded. |
+| **`TC-ENG-018`** | Speech-In Session | Cancel latency, LiteRT second conversation, KV restore (C6, C7, C8). | Phone: time from cancel to worker stop on both engines (also during audio prefill); LiteRT second conversation allowed and its RSS delta; llama.cpp restore time. |
+| **`TC-ENG-019`** | Audio and OpenCL Costs | Gemma audio encoder on OpenCL, LiteRT audio backend memory, POOL_2D CPU fallback (C10, C11, C15). | Phone: audio encode runs on OpenCL or fails with a reason; RSS with and without the audio backend; time spent in CPU POOL_2D per image. |
+| **`TC-ENG-020`** | Catalog Rescan | One rescan after a classification schema bump (C9). | Phone after upgrade: one rescan; Gemma 4 GGUF with an audio mmproj is tagged `TEXT_LLM,VISION,STT`. |
+| **`TC-ENG-021`** | STT Residency Size | Measure STT worker memory (C12). | Phone: STT-only resident RSS vs `STT_RESIDENT_BYTES` (150 MB estimate); update the constant from the measurement. |
 
 #### TC-ENG-002: Hardware Acceleration Routing & Lifecycle
 * **Target Requirements:** `ENG-02`, `ENG-01.3`, `ENG-01.3.4`, `ENG-01.3.6`, `ENG-02.2`, `ENG-16`, `IPC-01.9`
@@ -248,6 +254,7 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
 | **`TC-SPK-007`** | Voice Action HUD & Follow-Up | Multimodal voice overlay, image attachment, text follow-up (`IMG-02.11`), caching. | See [Detailed Specification](#tc-spk-007-voice-action-hud-multimodal-persistence--image-follow-up) below. |
 | **`TC-SPK-008`** | Analytics UX | Scheduled audit and media purge. | Set retention window to 7 days; advance clock; verify expired WAVs deleted. |
 | **`TC-SPK-009`** | Attachment Cache | Cached request file, Inspector audit link, and retention pruning. | See [Detailed Specification](#tc-spk-009-attachment-cache--inspector-audit-linkage) below. |
+| **`TC-SPK-010`** | Max-Token Cut-Off | A reply stopped by the max-token limit is marked (Sprint 22 C5). | Phone: low max-token dial; the bubble says "Cut off at the max-token limit" and shows the "Hit max tokens" pill (GGUF; LiteRT reports STOP). |
 
 #### TC-SPK-005: Session Lineage
 * **Target Requirements:** `SPOKE-05`, `SPOKE-05.1`
