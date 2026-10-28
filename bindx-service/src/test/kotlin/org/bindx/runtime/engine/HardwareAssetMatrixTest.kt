@@ -48,6 +48,34 @@ class HardwareAssetMatrixTest {
     }
 
     @Test
+    fun ggufPreferGpuOnSnapdragonIsAcceleratedNotCpuFallback() {
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E2B/gemma-4-E2B_q4_0-it.gguf",
+                hasSidecar = true,
+                socModel = "SM8750",
+                activeBackend = "Qualcomm Adreno GPU (OpenCL)",
+                preference = AccelerationPreference.PREFER_GPU,
+            )
+        assertEquals(OptimizationTier.FULLY_ACCELERATED, report.tier)
+        assertEquals("🟢 GPU (OpenCL)", report.badge)
+        assertTrue(report.userMessage.contains("llama.cpp OpenCL"))
+    }
+
+    @Test
+    fun ggufCpuOnlyOnSnapdragonKeepsChosenCpuBadge() {
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "file:///sdcard/model.gguf",
+                hasSidecar = true,
+                socModel = "SM8750",
+                activeBackend = "CPU",
+                preference = AccelerationPreference.CPU_ONLY,
+            )
+        assertEquals("🟢 CPU", report.badge)
+    }
+
+    @Test
     fun testTier3PlatformNativeOnTensorOrStandard() {
         val report =
             HardwareAssetMatrix.evaluate(

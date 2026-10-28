@@ -124,8 +124,7 @@ class InferenceStatusNotifierTest {
         assertEquals("TEXT_LLM", emits[1].detail.modality)
     }
 
-    private fun detail(modality: String): String =
-        InferenceStatusDetail.encode(modality, "m", "", "")
+    private fun detail(modality: String): String = InferenceStatusDetail.encode(modality, "m", "", "")
 
     @Test
     fun shaderCompile_onlyForLitertAcceleratorWithoutProgramCache() {

@@ -1,7 +1,7 @@
 package org.bindx.runtime.service
 
-import org.bindx.core.InferenceRequest
 import java.util.UUID
+import org.bindx.core.InferenceRequest
 
 /**
  * Authoritative UID & package composite session key helper (IPC-01.8, SPOKE-05.1, RT-04.6).
@@ -51,12 +51,10 @@ object CanonicalSessionId {
     }
 
     /** Trimmed parent copied onto an audit row. Does not call [android.os.Binder.getCallingUid]. */
-    fun storedParent(parentSessionId: String?): String? =
-        parentSessionId?.trim()?.takeIf { it.isNotEmpty() }
+    fun storedParent(parentSessionId: String?): String? = parentSessionId?.trim()?.takeIf { it.isNotEmpty() }
 
     /** Trimmed branch copied onto an audit row. Not a session key. */
-    fun storedBranch(branchId: String?): String? =
-        branchId?.trim()?.takeIf { it.isNotEmpty() }
+    fun storedBranch(branchId: String?): String? = branchId?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * Extracts the client-facing session identifier for display in UI cards,

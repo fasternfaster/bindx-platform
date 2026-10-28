@@ -110,13 +110,11 @@ object EnglishG2P {
             '9' to "nˈaɪn",
         )
 
-    private fun charToAcronymIpa(ch: Char): String {
-        return if (ch.isDigit()) {
-            DIGIT_IPA[ch] ?: ch.toString()
-        } else {
-            val lowerCh = ch.lowercaseChar()
-            dictionary[lowerCh.toString()] ?: LETTER_IPA[lowerCh] ?: lowerCh.toString()
-        }
+    private fun charToAcronymIpa(ch: Char): String = if (ch.isDigit()) {
+        DIGIT_IPA[ch] ?: ch.toString()
+    } else {
+        val lowerCh = ch.lowercaseChar()
+        dictionary[lowerCh.toString()] ?: LETTER_IPA[lowerCh] ?: lowerCh.toString()
     }
 
     internal fun isAcronym(baseWord: String): Boolean {
@@ -152,6 +150,7 @@ object EnglishG2P {
         if (word.startsWith("#") || word.startsWith("0x", ignoreCase = true)) return null
         if (word.contains("://") || word.contains("@") || word.contains("/") || word.contains("\\")) return null
         if (word.none { it in LEET_DIGITS }) return null
+        if (word.none { it.isLetter() } && word != "1337") return null
 
         val lower = word.lowercase()
         var candidates = listOf("")
@@ -182,12 +181,10 @@ object EnglishG2P {
         return null
     }
 
-    internal fun restoreCasing(original: String, decoded: String): String {
-        return when {
-            original.any { it.isLetter() } && original.all { it.isUpperCase() || it.isDigit() } -> decoded.uppercase()
-            original.firstOrNull()?.isUpperCase() == true -> decoded.replaceFirstChar { it.uppercaseChar() }
-            else -> decoded.lowercase()
-        }
+    internal fun restoreCasing(original: String, decoded: String): String = when {
+        original.any { it.isLetter() } && original.all { it.isUpperCase() || it.isDigit() } -> decoded.uppercase()
+        original.firstOrNull()?.isUpperCase() == true -> decoded.replaceFirstChar { it.uppercaseChar() }
+        else -> decoded.lowercase()
     }
 
     /**
@@ -271,7 +268,7 @@ object EnglishG2P {
         val padId = idMap["_"]?.firstOrNull() ?: 0L
         val spaceId = idMap[" "]?.firstOrNull() ?: 3L
 
-        val ipaString = textToIpa(text)
+        val ipaString = textToIpa(text, context = context)
         val tokens = mutableListOf<Long>()
         tokens.add(bosId)
         tokens.add(padId)
@@ -341,8 +338,8 @@ object EnglishG2P {
     /**
      * Converts input English sentence into IPA phoneme string.
      */
-    fun textToIpa(text: String, context: Context? = null): String {
-        val leetDecoded = decodeLeetspeakInText(text, context)
+    fun textToIpa(text: String, context: Context? = null, enableLeetspeak: Boolean = false): String {
+        val leetDecoded = if (enableLeetspeak) decodeLeetspeakInText(text, context) else text
         val normalized = normalizeNumbers(leetDecoded)
         val tokens = tokenize(normalized)
         val result = StringBuilder()
@@ -358,7 +355,7 @@ object EnglishG2P {
             if (isPunctuation(token)) {
                 result.append(token)
             } else {
-                val ipa = wordToIpa(token)
+                val ipa = wordToIpa(token, enableLeetspeak = enableLeetspeak)
                 result.append(ipa)
             }
         }
@@ -366,7 +363,7 @@ object EnglishG2P {
         return result.toString()
     }
 
-    internal fun wordToIpa(word: String): String {
+    internal fun wordToIpa(word: String, enableLeetspeak: Boolean = false): String {
         val trimmed = word.trim()
         val lower = trimmed.lowercase()
         if (lower.isEmpty()) return ""
@@ -378,9 +375,11 @@ object EnglishG2P {
         dictionary[lower]?.let { return it }
 
         // 2b. Leetspeak decode check against dictionary & ACRONYMS
-        decodeLeetWord(lower)?.let { decoded ->
-            dictionary[decoded]?.let { return it }
-            ACRONYMS[decoded]?.let { return it }
+        if (enableLeetspeak) {
+            decodeLeetWord(lower)?.let { decoded ->
+                dictionary[decoded]?.let { return it }
+                ACRONYMS[decoded]?.let { return it }
+            }
         }
 
         // 3. Compound word decomposition fallback (e.g. spacetime -> space-time or space + time)
@@ -677,14 +676,23 @@ object EnglishG2P {
                 }
 
                 '0' -> sb.append("zˈɪɹoʊ")
+
                 '1' -> sb.append("wˈʌn")
+
                 '2' -> sb.append("tˈuː")
+
                 '3' -> sb.append("θɹˈiː")
+
                 '4' -> sb.append("fˈɔɹ")
+
                 '5' -> sb.append("fˈaɪv")
+
                 '6' -> sb.append("sˈɪks")
+
                 '7' -> sb.append("sˈɛvən")
+
                 '8' -> sb.append("ˈeɪt")
+
                 '9' -> sb.append("nˈaɪn")
 
                 else -> {}
@@ -721,7 +729,7 @@ object EnglishG2P {
     private fun isPunctuation(str: String): Boolean = str.length == 1 && str[0] in listOf('.', ',', '!', '?', ';', ':')
 
     private val decimalDigitWords = arrayOf(
-        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     )
 
     private val SCALES = arrayOf(
@@ -752,11 +760,11 @@ object EnglishG2P {
     private val UNITS = arrayOf(
         "", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
         "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
-        "seventeen", "eighteen", "nineteen"
+        "seventeen", "eighteen", "nineteen",
     )
 
     private val TENS = arrayOf(
-        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"
+        "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
     )
 
     private fun triadToWords(n: Int): String {
@@ -832,14 +840,14 @@ object EnglishG2P {
             val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
             val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
             val g3Words = g3.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-            "${prefix}${g1Words}, ${g2Words}, ${g3Words}"
+            "${prefix}$g1Words, $g2Words, $g3Words"
         }
         s = phoneSevenDigit.replace(s) { m ->
             val g1 = m.groupValues[1]
             val g2 = m.groupValues[2]
             val g1Words = g1.map { decimalDigitWords[it - '0'] }.joinToString(" ")
             val g2Words = g2.map { decimalDigitWords[it - '0'] }.joinToString(" ")
-            "${g1Words}, ${g2Words}"
+            "$g1Words, $g2Words"
         }
 
         // 2. IPv4 addresses: 192.168.1.1 -> digit words separated by "point", no comma.
@@ -879,7 +887,7 @@ object EnglishG2P {
                 if (ch.isDigit()) decimalDigitWords[ch - '0'] else ch.toString()
             }.joinToString(" ")
             val prefix = if (isNegative) "negative " else ""
-            "${prefix}${intPart} point $fracWords"
+            "${prefix}$intPart point $fracWords"
         }
 
         // 6. Split letter-digit and digit-letter boundaries for non-acronym words, keeping alphanumeric acronyms intact

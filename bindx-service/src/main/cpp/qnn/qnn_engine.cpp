@@ -387,12 +387,11 @@ public:
 
         diffusion_.isLoaded = true;
         diffusion_.modelDir = dir;
+        diffusion_.isNchw = false;
 
         std::vector<uint32_t> vaeOutDims;
         if (!diffusion_.vaeOutputs.empty() && getTensorDimensions(diffusion_.vaeOutputs[0], vaeOutDims) && vaeOutDims.size() == 4) {
-            if (vaeOutDims[1] == 3 && vaeOutDims[2] == 512 && vaeOutDims[3] == 512) {
-                diffusion_.isNchw = true;
-            }
+            diffusion_.isNchw = (vaeOutDims[1] == 3 && vaeOutDims[2] == 512 && vaeOutDims[3] == 512);
         }
         // IMG-01.7: schedule comes from metadata.json "architecture" (e.g. sdxs_1step, sd15_lcm_4step).
         {
@@ -1388,6 +1387,11 @@ private:
         }
 
         diffusion_.isLoaded = false;
+        diffusion_.isNchw = false;
+        diffusion_.isSingleStep = false;
+        diffusion_.isLcm = false;
+        diffusion_.defaultSteps = 15;
+        diffusion_.architecture.clear();
         diffusion_.modelDir.clear();
         __android_log_print(ANDROID_LOG_INFO, TAG, "Cleanly unloaded QNN diffusion models");
     }

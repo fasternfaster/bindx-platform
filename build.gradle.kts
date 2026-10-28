@@ -105,7 +105,6 @@ spotless {
     }
 }
 
-
 // INFRA-11: PMD CPD (Copy-Paste Detector) for first-party Kotlin / Java.
 // Same exclude set as Spotless (submodules, qnn, sherpa, whisper, llama.cpp,
 // stable-diffusion.cpp, build, .cxx, generated, third_party, etc.).

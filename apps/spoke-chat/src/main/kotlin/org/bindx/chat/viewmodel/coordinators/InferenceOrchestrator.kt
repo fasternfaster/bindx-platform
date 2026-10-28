@@ -121,9 +121,9 @@ class InferenceOrchestrator(
         if (expandedAttachments.count { it.sourceKind == "dictation-clip" } > 1) {
             promptBuilder.append(GemmaAudioChunker.KEEP_LISTENING_PROMPT).append("\n\n")
             promptBuilder.append(
-                "You will receive ${expandedAttachments.count { it.sourceKind == "dictation-clip" }} sequential audio clips "
-                    + "(max ${GemmaAudioChunker.MAX_SECONDS}s / ${GemmaAudioChunker.TOKENS_PER_CLIP} tokens each). "
-                    + "Only answer after the final clip.\n\n",
+                "You will receive ${expandedAttachments.count { it.sourceKind == "dictation-clip" }} sequential audio clips " +
+                    "(max ${GemmaAudioChunker.MAX_SECONDS}s / ${GemmaAudioChunker.TOKENS_PER_CLIP} tokens each). " +
+                    "Only answer after the final clip.\n\n",
             )
         }
         for (att in expandedAttachments) {
@@ -153,20 +153,7 @@ class InferenceOrchestrator(
         val aiNode = conversationTree.appendChild(userNode.id, "AI", "")
         aiNode.isGenerating = true
 
-        // Inspector attribution: linked multimodal speech-in is sound→Gemma, not platform STT.
-        val dictationAudioCount = attachmentsList.count {
-            it.mimeType.startsWith("audio/") &&
-                (it.sourceKind == "dictation" || it.sourceKind == "dictation-clip" ||
-                    it.name.contains("dictation", ignoreCase = true) || it.name.startsWith("clip_"))
-        }
-        if (gemmaAudio && dictationAudioCount > 0) {
-            val centerName = center?.name ?: currentModelNameProvider()
-            aiNode.route = "$centerName · Speech-in (audio×$dictationAudioCount)"
-            Log.i(
-                "ChatViewModel",
-                "TEST_GEMMA_SPEECH_IN: model=${center?.id} clips=$dictationAudioCount textChars=${rawPrompt.length}",
-            )
-        }
+        // The Speech-in heading is set by InferenceCoordinator once the clips are on the request.
 
         onSessionSave()
         onDisplayRefresh()
@@ -288,7 +275,6 @@ class InferenceOrchestrator(
         }
         voiceCoordinator.enqueueSpeak(sentence)
     }
-
 
     /**
      * STT-03.14.1: long Gemma dictation WAV (>30s) becomes sequential mono 16 kHz clips.

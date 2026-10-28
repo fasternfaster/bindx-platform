@@ -102,6 +102,15 @@ class PipedCallback(
         isColdLoad: Boolean = false,
         contextTokens: Int = 0,
         prefillMs: Long = 0L,
+        imageCount: Int = 0,
+        imageTokens: Int = 0,
+        imagePreprocessMs: Long = 0L,
+        imageEncodeMs: Long = 0L,
+        backend: String = "",
+        audioCount: Int = 0,
+        audioMs: Long = 0L,
+        audioTokens: Int = 0,
+        audioEncodeMs: Long = 0L,
     ) {
         // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
@@ -119,6 +128,15 @@ class PipedCallback(
             isColdLoad = isColdLoad,
             contextTokens = contextTokens,
             prefillMs = prefillMs,
+            imageCount = imageCount,
+            imageTokens = imageTokens,
+            imagePreprocessMs = imagePreprocessMs,
+            imageEncodeMs = imageEncodeMs,
+            backend = backend,
+            audioCount = audioCount,
+            audioMs = audioMs,
+            audioTokens = audioTokens,
+            audioEncodeMs = audioEncodeMs,
         )
         try {
             callback.onComplete(stats)

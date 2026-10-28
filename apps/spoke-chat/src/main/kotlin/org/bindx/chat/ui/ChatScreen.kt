@@ -35,8 +35,8 @@ import kotlinx.coroutines.launch
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.*
-import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
+import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
@@ -63,7 +63,7 @@ fun ChatScreen(
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
-    
+
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -141,16 +141,8 @@ fun ChatScreen(
                             isLoadingModels = viewModel.isLoadingModels,
                             parkingSlots = rememberSpokeParkingSlots(
                                 hubConnected = viewModel.hubClient != null,
-                                currentModelName = viewModel.currentModelName,
-                                selectedTextModel = viewModel.selectedTextModel,
-                                isGenerating = viewModel.isGenerating,
-                                isLoadingModels = viewModel.isLoadingModels,
-                                isListening = viewModel.isListening || viewModel.isDictating || viewModel.isTranscribingDictation,
-                                ttsPlaybackState = viewModel.ttsPlaybackState,
-                                activeInferenceModality = viewModel.activeInferenceModality,
+                                resident = viewModel.residentModalities,
                                 hubStatus = viewModel.hubParkingStatus,
-                                // Keep STT parked when a local speech-in path is selected (no POP on mic arm).
-                                sttParked = viewModel.hasLocalStt || viewModel.hubHasSttCapability,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
@@ -175,8 +167,6 @@ fun ChatScreen(
                     },
                     bottomBar = {
                         ChatInputDock(
-                            inputText = viewModel.composerText,
-                            onInputChange = { viewModel.updateComposerText(it) },
                             inputField = viewModel.composerField,
                             onInputFieldChange = { viewModel.updateComposerField(it) },
                             rmsLevel = viewModel.rmsLevel,
@@ -218,8 +208,13 @@ fun ChatScreen(
                             isDictating = viewModel.isDictating,
                             isTranscribing = viewModel.isTranscribingDictation,
                             dictationElapsedMs = viewModel.dictationElapsedMs,
-                            showBatchScrubber = viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
-                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating),
+                            recordingCapSec = if (viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
+                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating)
+                            ) {
+                                30
+                            } else {
+                                0
+                            },
                             modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
                     },
@@ -498,11 +493,16 @@ fun ChatScreen(
                         val choices = models.filter { model ->
                             when (slot) {
                                 PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
+
                                 PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
+
                                 PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
+
                                 PipelineSlot.TTS -> model.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(model)
-                                PipelineSlot.IMAGE_GEN -> model.modality == Modality.TEXT_TO_IMAGE ||
-                                    model.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) }
+
+                                PipelineSlot.IMAGE_GEN ->
+                                    model.modality == Modality.TEXT_TO_IMAGE ||
+                                        model.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) }
                             }
                         }.let { filtered ->
                             val native = includedId?.let { id -> filtered.find { it.id == id } }
@@ -514,11 +514,19 @@ fun ChatScreen(
                         }
                         val selectedId = when (slot) {
                             PipelineSlot.TEXT -> viewModel.currentModelName
+
                             PipelineSlot.VISION -> if (viewModel.visionLinked) includedId else viewModel.selectedVisionModelId
+
                             PipelineSlot.STT -> if (viewModel.sttLinked) includedId else viewModel.selectedSttModelId
-                            PipelineSlot.TTS -> viewModel.preferredTtsVoice
-                                ?: if (choices.any { it.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(it) }) null
-                                else SpeechInCatalog.PLATFORM_TTS_ID
+
+                            PipelineSlot.TTS ->
+                                viewModel.preferredTtsVoice
+                                    ?: if (choices.any { it.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(it) }) {
+                                        null
+                                    } else {
+                                        SpeechInCatalog.PLATFORM_TTS_ID
+                                    }
+
                             PipelineSlot.IMAGE_GEN -> viewModel.selectedImageGenModelId
                         }
                         when (slot) {
@@ -539,6 +547,7 @@ fun ChatScreen(
                                 },
                                 onDismiss = { pickingSlot = null },
                             )
+
                             else -> PipelinePickList(
                                 title = when (slot) {
                                     PipelineSlot.TEXT -> "Text engine"
@@ -554,6 +563,7 @@ fun ChatScreen(
                                 onSelect = { model ->
                                     when (slot) {
                                         PipelineSlot.TEXT -> viewModel.selectTextModel(model)
+
                                         PipelineSlot.VISION -> {
                                             if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
                                                 viewModel.setVisionLinked(true)
@@ -562,11 +572,14 @@ fun ChatScreen(
                                                 viewModel.selectVisionModel(model)
                                             }
                                         }
+
                                         PipelineSlot.STT -> {
                                             viewModel.setSttLinked(false)
                                             viewModel.selectSttModel(model)
                                         }
+
                                         PipelineSlot.TTS -> viewModel.setTtsVoice(model.id)
+
                                         PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
                                     }
                                     pickingSlot = null
@@ -748,6 +761,4 @@ fun ChatScreen(
     } // CompositionLocalProvider LocalFullscreenImageHost
 }
 
-private fun isTranscriptGesture(source: NestedScrollSource): Boolean =
-    source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect
-
+private fun isTranscriptGesture(source: NestedScrollSource): Boolean = source == NestedScrollSource.UserInput || source == NestedScrollSource.SideEffect

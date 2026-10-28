@@ -8,7 +8,10 @@ import org.junit.Test
 class InspectorUtilsTest {
     @Test
     fun `auditAudioFile resolves typed file uri`() {
-        val wav = java.io.File.createTempFile("tts_", ".wav").apply { writeBytes(ByteArray(64)); deleteOnExit() }
+        val wav = java.io.File.createTempFile("tts_", ".wav").apply {
+            writeBytes(ByteArray(64))
+            deleteOnExit()
+        }
         assertEquals(wav.absolutePath, auditAudioFile("file://${wav.absolutePath}")?.absolutePath)
     }
 
@@ -196,10 +199,10 @@ class InspectorUtilsTest {
     fun `MarkdownParser parses thinking trace blocks and bullet points`() {
         val thinking = """
             Thinking Process:
-            
+
             1. First step in reasoning.
             2. Second step with `inline code`.
-            
+
             ```python
             def compute():
                 return 42
@@ -350,7 +353,4 @@ class InspectorUtilsTest {
         assertEquals(InspectorNav.Apps, inspectorNavBackStep(sessions))
         assertNull(inspectorNavBackStep(InspectorNav.Apps))
     }
-
 }
-
-

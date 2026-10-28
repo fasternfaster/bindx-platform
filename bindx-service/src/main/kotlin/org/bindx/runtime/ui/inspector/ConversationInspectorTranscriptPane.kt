@@ -43,8 +43,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.bindx.runtime.data.db.InferenceAuditLog
 import java.util.Locale
+import org.bindx.runtime.data.db.InferenceAuditLog
 
 /**
  * Level 3 — Transcript drill (Sprint 9 Task 3 / INSP-01.3.1).
@@ -197,86 +197,87 @@ internal fun ConversationInspectorTranscriptPane(
         Spacer(modifier = Modifier.height(8.dp))
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-        InspectorConversationalSelection {
-            CompositionLocalProvider(LocalInspectorImagesCollapsed provides !showImages) {
-                if (displayTurns.isEmpty()) {
-                    Text(
-                        text = "No turns to display for current filter settings.",
-                        fontSize = 12.sp,
-                        color = Color.Gray,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 8.dp),
-                    ) {
-                        itemsIndexed(
-                            items = displayTurns,
-                            key = { index, turn -> turnFocusKey(turn, index) },
-                        ) { turnIdx, turn ->
-                            val turnKey = turnFocusKey(turn, turnIdx)
-                            val isFocused = turnKey == (focusedKey ?: focusKeys.lastOrNull())
-                            when (turn) {
-                                is ChatDisplayTurn.TextTurn -> {
-                                    val prevTurn =
-                                        if (turnIdx > 0) {
-                                            displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn
-                                        } else {
-                                            null
+            InspectorConversationalSelection {
+                CompositionLocalProvider(LocalInspectorImagesCollapsed provides !showImages) {
+                    if (displayTurns.isEmpty()) {
+                        Text(
+                            text = "No turns to display for current filter settings.",
+                            fontSize = 12.sp,
+                            color = Color.Gray,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 8.dp),
+                        ) {
+                            itemsIndexed(
+                                items = displayTurns,
+                                key = { index, turn -> turnFocusKey(turn, index) },
+                            ) { turnIdx, turn ->
+                                val turnKey = turnFocusKey(turn, turnIdx)
+                                val isFocused = turnKey == (focusedKey ?: focusKeys.lastOrNull())
+                                when (turn) {
+                                    is ChatDisplayTurn.TextTurn -> {
+                                        val prevTurn =
+                                            if (turnIdx > 0) {
+                                                displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn
+                                            } else {
+                                                null
+                                            }
+                                        val isSameSystem = prevTurn != null &&
+                                            !turn.log.systemPrompt.isNullOrBlank() &&
+                                            turn.log.systemPrompt == prevTurn.log.systemPrompt
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color.Transparent,
+                                            border = if (isFocused) {
+                                                BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
+                                            } else {
+                                                null
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { focusedKey = turnKey },
+                                        ) {
+                                            NormalChatTurnItem(
+                                                log = turn.log,
+                                                hideThinkingTraces = hideThinkingTraces,
+                                                hideSystemPrompts = hideSystemPrompts,
+                                                ttsChunks = turn.ttsChunks,
+                                                precedingStt = turn.precedingStt,
+                                                showVoiceDetails = showVoiceDetails,
+                                                sessionId = session.sessionId,
+                                                sessionHeader = sessionHeaderLabel,
+                                                isSystemPromptSameAsPrevious = isSameSystem,
+                                                showRawTokens = showRawTokens,
+                                                dockedChrome = true,
+                                            )
                                         }
-                                    val isSameSystem = prevTurn != null &&
-                                        !turn.log.systemPrompt.isNullOrBlank() &&
-                                        turn.log.systemPrompt == prevTurn.log.systemPrompt
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color.Transparent,
-                                        border = if (isFocused) {
-                                            BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { focusedKey = turnKey },
-                                    ) {
-                                        NormalChatTurnItem(
-                                            log = turn.log,
-                                            hideThinkingTraces = hideThinkingTraces,
-                                            hideSystemPrompts = hideSystemPrompts,
-                                            ttsChunks = turn.ttsChunks,
-                                            precedingStt = turn.precedingStt,
-                                            showVoiceDetails = showVoiceDetails,
-                                            sessionId = session.sessionId,
-                                            sessionHeader = sessionHeaderLabel,
-                                            isSystemPromptSameAsPrevious = isSameSystem,
-                                            showRawTokens = showRawTokens,
-                                            dockedChrome = true,
-                                        )
                                     }
-                                }
 
-                                is ChatDisplayTurn.VoiceTurn -> {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color.Transparent,
-                                        border = if (isFocused) {
-                                            BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
-                                        } else {
-                                            null
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { focusedKey = turnKey },
-                                    ) {
-                                        CompactVoiceTurnItem(
-                                            chunks = turn.chunks,
-                                            showVoiceDetails = showVoiceDetails,
-                                            sessionId = session.sessionId,
-                                            sessionHeader = sessionHeaderLabel,
-                                        )
+                                    is ChatDisplayTurn.VoiceTurn -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color.Transparent,
+                                            border = if (isFocused) {
+                                                BorderStroke(1.dp, Color(0xFF80D8FF).copy(alpha = 0.45f))
+                                            } else {
+                                                null
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { focusedKey = turnKey },
+                                        ) {
+                                            CompactVoiceTurnItem(
+                                                chunks = turn.chunks,
+                                                showVoiceDetails = showVoiceDetails,
+                                                sessionId = session.sessionId,
+                                                sessionHeader = sessionHeaderLabel,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -284,7 +285,6 @@ internal fun ConversationInspectorTranscriptPane(
                     }
                 }
             }
-        }
         }
 
         FocusedTurnDock(focusedTurn = focusedTurn)
@@ -342,25 +342,24 @@ private fun FocusedTurnDock(focusedTurn: ChatDisplayTurn?) {
     }
 }
 
-internal fun turnFocusKey(turn: ChatDisplayTurn, index: Int): String =
-    when (turn) {
-        is ChatDisplayTurn.TextTurn -> "t-${turn.log.id}"
-        is ChatDisplayTurn.VoiceTurn ->
-            "v-${turn.chunks.firstOrNull()?.id ?: index}"
-    }
+internal fun turnFocusKey(turn: ChatDisplayTurn, index: Int): String = when (turn) {
+    is ChatDisplayTurn.TextTurn -> "t-${turn.log.id}"
 
-internal fun logsForDisplayTurn(turn: ChatDisplayTurn): List<InferenceAuditLog> =
-    when (turn) {
-        is ChatDisplayTurn.TextTurn ->
-            listOf(turn.log) + turn.ttsChunks + listOfNotNull(turn.precedingStt)
-        is ChatDisplayTurn.VoiceTurn -> turn.chunks
-    }
+    is ChatDisplayTurn.VoiceTurn ->
+        "v-${turn.chunks.firstOrNull()?.id ?: index}"
+}
 
-internal fun formatDisplayTurnDockMetrics(turn: ChatDisplayTurn): String =
-    when (turn) {
-        is ChatDisplayTurn.TextTurn -> formatTurnDockMetrics(turn.log)
-        is ChatDisplayTurn.VoiceTurn -> formatVoiceTurnDockMetrics(turn.chunks)
-    }
+internal fun logsForDisplayTurn(turn: ChatDisplayTurn): List<InferenceAuditLog> = when (turn) {
+    is ChatDisplayTurn.TextTurn ->
+        listOf(turn.log) + turn.ttsChunks + listOfNotNull(turn.precedingStt)
+
+    is ChatDisplayTurn.VoiceTurn -> turn.chunks
+}
+
+internal fun formatDisplayTurnDockMetrics(turn: ChatDisplayTurn): String = when (turn) {
+    is ChatDisplayTurn.TextTurn -> formatTurnDockMetrics(turn.log)
+    is ChatDisplayTurn.VoiceTurn -> formatVoiceTurnDockMetrics(turn.chunks)
+}
 
 /** Aggregate common gen-time / t/s metrics for orphan TTS/STT VoiceTurns. */
 internal fun formatVoiceTurnDockMetrics(chunks: List<InferenceAuditLog>): String {

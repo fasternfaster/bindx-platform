@@ -1,0 +1,68 @@
+package org.bindx.chat.ui.components
+
+import org.bindx.chat.data.MessageNode
+import org.bindx.runtime.common.stats.TurnPhaseMarks
+import org.bindx.runtime.common.stats.TurnPhases
+
+fun MessageNode.bubbleTimerMarks(): TurnPhaseMarks =
+    TurnPhaseMarks(
+        waitStartedAtMs = bubbleWaitStartedAtMs,
+        readStartedAtMs = bubbleReadStartedAtMs,
+        generateStartedAtMs = bubbleGenerateStartedAtMs,
+        hadLoad = bubbleHadLoad,
+        readEndedAtMs = bubbleReadEndedAtMs,
+        answered = bubbleAnswered,
+    )
+
+fun MessageNode.shiftBubbleTimer(marks: TurnPhaseMarks): Boolean {
+    if (
+        bubbleWaitStartedAtMs == marks.waitStartedAtMs &&
+        bubbleReadStartedAtMs == marks.readStartedAtMs &&
+        bubbleGenerateStartedAtMs == marks.generateStartedAtMs &&
+        bubbleHadLoad == marks.hadLoad &&
+        bubbleReadEndedAtMs == marks.readEndedAtMs &&
+        bubbleAnswered == marks.answered
+    ) {
+        return false
+    }
+    bubbleWaitStartedAtMs = marks.waitStartedAtMs
+    bubbleReadStartedAtMs = marks.readStartedAtMs
+    bubbleGenerateStartedAtMs = marks.generateStartedAtMs
+    bubbleHadLoad = marks.hadLoad
+    bubbleReadEndedAtMs = marks.readEndedAtMs
+    bubbleAnswered = marks.answered
+    return true
+}
+
+/**
+ * Copies the runtime Load, Gen, and tok/s onto the stored pill fields.
+ * False when the runtime published neither window.
+ */
+fun MessageNode.applyRuntimeClock(loadMs: Long, durationMs: Long, ttftMs: Long, completionTokens: Int): Boolean {
+    val clock = TurnPhases.runtimeClock(loadMs, durationMs, ttftMs, completionTokens) ?: return false
+    loadDurationMs = clock.loadDurationMs
+    latencyMs = clock.latencyMs
+    tokensPerSec = clock.tokensPerSec
+    return true
+}
+
+/**
+ * Copies the live Load / Gen clocks onto the stored pill fields.
+ * False when the live line never showed Load or Gen.
+ */
+fun MessageNode.freezeBubbleClock(nowMs: Long, tokensSent: Int): Boolean {
+    val frozen = TurnPhases.finish(bubbleTimerMarks(), nowMs, tokensSent) ?: return false
+    loadDurationMs = frozen.loadDurationMs
+    latencyMs = frozen.latencyMs
+    tokensPerSec = frozen.tokensPerSec
+    return true
+}
+
+/** New wait. Drops the previous attempt's tokens and finished timings. */
+fun MessageNode.beginBubbleLoad(nowMs: Long) {
+    bubbleTokensSent = 0
+    latencyMs = 0L
+    loadDurationMs = 0L
+    tokensPerSec = 0f
+    shiftBubbleTimer(TurnPhases.begin(nowMs))
+}

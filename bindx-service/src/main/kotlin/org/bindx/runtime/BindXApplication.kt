@@ -12,7 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.engine.LifecycleManager
+import org.bindx.runtime.engine.MemoryPressure
 import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.engine.WorkerResidencyMirror
 import org.bindx.runtime.engine.worker.WorkerSignalMask
@@ -39,28 +41,36 @@ class BindXApplication : Application() {
     }
 
     val lifecycleManager by lazy {
-        val prefs = getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
-        val timeout =
-            LifecycleManager.clampIdleTimeoutMs(
-                prefs.getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS),
-            )
         LifecycleManager(
             this,
-            unloadNative = {
-                val worker = workerProcessManager.getWorker()
-                // ALL would also drop QNN diffusion. A text eviction must leave it mapped (TTS-03.2).
-                workerResidency.releaseForTextLifecycle { kind ->
-                    if (worker == null) return@releaseForTextLifecycle
-                    try {
-                        worker.unloadResident(kind)
-                    } catch (e: Exception) {
-                        android.util.Log.w("BindXApp", "worker unload $kind failed: ${e.message}")
-                    }
-                }
+            workerKinds = { workerResidency.residentKinds() },
+            unloadKind = { kind -> unloadWorkerKind(kind) },
+            keepWarm = { KeepWarm.read(this) },
+            memorySample = {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                val info = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                LifecycleManager.MemorySample(info.lowMemory, info.availMem, info.threshold)
             },
-            idleTimeoutMs = timeout,
         )
     }
+
+    /**
+     * One resident kind out of the worker (ENG-07.3 order is [org.bindx.runtime.engine.ResidencyEviction]).
+     * A dead worker took its memory with it; any other binder failure propagates.
+     */
+    private fun unloadWorkerKind(kind: String) {
+        val worker = workerProcessManager.getWorker()
+        if (worker != null) {
+            try {
+                worker.unloadResident(kind)
+            } catch (e: android.os.DeadObjectException) {
+                android.util.Log.w("BindXApp", "worker unload $kind: worker gone (${e.message})")
+            }
+        }
+        workerResidency.clearKind(kind)
+    }
+
     val safModelLoader by lazy { SafModelLoader(this) }
     val appAuthenticator by lazy { AppAuthenticator(this, database) }
 
@@ -123,19 +133,15 @@ class BindXApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (getProcessNameCompat(this).endsWith(":inference_worker")) return
-        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
-        val worker = try {
-            workerProcessManager.getWorker()
-        } catch (_: Exception) {
-            null
-        } ?: return
-        try {
-            worker.unloadResident("ALL")
-            worker.trimMemory(level)
-        } catch (e: Exception) {
-            android.util.Log.w("BindXApp", "trim forwarded: ${e.message}")
-        }
-        workerResidency.clear()
+        android.util.Log.i("BindXApp", "TEST_KEEP_WARM_TRIM level=$level")
+        if (!MemoryPressure.releasesOnTrim(level)) return
+        lifecycleManager.onMemoryPressure("onTrimMemory level $level")
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (getProcessNameCompat(this).endsWith(":inference_worker")) return
+        lifecycleManager.onLowMemoryCallback()
     }
 
     private fun createNotificationChannels() {

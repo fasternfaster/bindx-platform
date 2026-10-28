@@ -239,8 +239,7 @@ fun InspectorAudioPlayerCard(
 }
 
 /** Existing WAVs behind typed audit `audioUri` values, in order and de-duplicated. */
-internal fun auditAudioFiles(audioUris: List<String>): List<File> =
-    audioUris.mapNotNull(::auditAudioFile).distinctBy { it.absolutePath }
+internal fun auditAudioFiles(audioUris: List<String>): List<File> = audioUris.mapNotNull(::auditAudioFile).distinctBy { it.absolutePath }
 
 private enum class SpeakUiState { Idle, Playing, Paused }
 

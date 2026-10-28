@@ -5,8 +5,6 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import org.bindx.runtime.audio.WavPcm
-import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -15,6 +13,8 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
+import org.bindx.runtime.audio.WavPcm
+import org.json.JSONObject
 
 /**
  * Phonon / Pocket-TTS Flow-Matching Neural Speech Synthesis Engine (TTS-06).
@@ -39,8 +39,7 @@ class PhononTtsEngine(
          */
         fun isPhononModel(modelId: String, modelUri: Uri?): Boolean {
             if (modelId.contains("phonon", ignoreCase = true)) return true
-            val path = modelUri?.path ?: return false
-            val dir = File(path)
+            val dir = resolveModelDirectory(modelUri) ?: return false
             if (dir.isDirectory) {
                 val manifest = File(dir, "manifest.json")
                 if (manifest.exists()) {
@@ -52,6 +51,29 @@ class PhononTtsEngine(
                 }
             }
             return false
+        }
+
+        internal fun resolveModelDirectory(uri: Uri?): File? {
+            if (uri == null) return null
+            val rawUri = uri.toString()
+            val path = uri.path
+            if (!path.isNullOrBlank()) {
+                val direct = File(path).let { if (it.isDirectory) it else it.parentFile }
+                if (direct != null && direct.exists()) return direct
+            }
+            val canon = org.bindx.runtime.storage.ModelFolderUris.getCanonicalPath(rawUri)
+            if (canon.isNotBlank()) {
+                for (prefix in listOf("/sdcard", "/storage/emulated/0")) {
+                    val candidate = File("$prefix/$canon").let { if (it.isDirectory) it else it.parentFile }
+                    if (candidate != null && candidate.exists()) return candidate
+                }
+            }
+            return if (!path.isNullOrBlank()) {
+                val f = File(path)
+                if (f.isDirectory) f else f.parentFile
+            } else {
+                null
+            }
         }
     }
 
@@ -199,9 +221,24 @@ class PhononTtsEngine(
         isCancelled: (() -> Boolean)? = null,
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return ByteArray(0)
+
+        // Chunk large texts to prevent quadratic scaling and hitting the 300-frame (~24s) ceiling
+        val textChunks = org.bindx.runtime.common.audio.SpeechTextSanitizer.chunkTextForTts(trimmed, maxChars = 160)
+        if (textChunks.size > 1) {
+            val totalBaos = ByteArrayOutputStream()
+            for (chunk in textChunks) {
+                if (isCancelled?.invoke() == true) break
+                val chunkPcm = synthesizePcm(chunk, config, voiceName, steps, isCancelled, onPcmChunk)
+                if (chunkPcm.isNotEmpty()) {
+                    totalBaos.write(chunkPcm)
+                }
+            }
+            return totalBaos.toByteArray()
+        }
+
         val tokenizer = getOrLoadTokenizer(config)
-        val leetDecoded = EnglishG2P.decodeLeetspeakInText(text, context)
-        val trimmed = leetDecoded.trim()
         val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
             "$trimmed."
         } else {
@@ -269,7 +306,8 @@ class PhononTtsEngine(
         isCancelled: (() -> Boolean)? = null,
         onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
-        val voiceKey = "$modelId:${voiceName ?: "default"}"
+        val normalizedVoice = voiceName?.trim()?.takeIf { it.isNotBlank() } ?: "Default (US)"
+        val voiceKey = "$modelId:${normalizedVoice.lowercase(java.util.Locale.US)}"
         val voiceDim = 512
         val voiceFrames = if (voicePrompt.isNotEmpty()) voicePrompt.size / voiceDim else 125
         val actualVoicePrompt = if (voicePrompt.size == voiceFrames * voiceDim) {
@@ -611,40 +649,56 @@ class PhononTtsEngine(
         return pcm
     }
 
-    private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer {
-        return tokenizerCache.getOrPut(config.id) {
-            val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
-            if (tokenizerFile.exists()) {
-                PhononBpeTokenizer.fromFile(tokenizerFile)
-            } else {
-                PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
-            }
+    private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer = tokenizerCache.getOrPut(config.id) {
+        val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
+        if (tokenizerFile.exists()) {
+            PhononBpeTokenizer.fromFile(tokenizerFile)
+        } else {
+            PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
         }
     }
 
     private fun getOrLoadVoicePrompt(config: ManifestConfig, voiceName: String?): FloatArray {
-        val cacheKey = "${config.id}:${voiceName ?: "default"}"
+        val normalizedVoice = voiceName?.trim()?.takeIf { it.isNotBlank() } ?: "Default (US)"
+        val cacheKey = "${config.id}:${normalizedVoice.lowercase(java.util.Locale.US)}"
         return voicePromptCache.getOrPut(cacheKey) {
-            val candidateFile = if (!voiceName.isNullOrBlank()) {
-                val voicesDir = if (config.voicesDirRelPath != null) File(config.modelDir, config.voicesDirRelPath) else File(config.modelDir, "voices")
-                var found: File? = null
-                for (c in org.bindx.runtime.common.ui.VoiceNames.candidateFilenames(voiceName)) {
-                    val f = File(voicesDir, "$c.safetensors").takeIf { it.exists() }
-                        ?: File(voicesDir, "$c.bin").takeIf { it.exists() }
-                        ?: File(voicesDir, "$c").takeIf { it.exists() }
-                    if (f != null) {
-                        found = f
+            val voicesDir = if (config.voicesDirRelPath != null) File(config.modelDir, config.voicesDirRelPath) else File(config.modelDir, "voices")
+            val candidates = org.bindx.runtime.common.ui.VoiceNames.candidateFilenames(normalizedVoice)
+            var candidateFile: File? = null
+            for (c in candidates) {
+                val f = File(voicesDir, "$c.safetensors").takeIf { it.exists() }
+                    ?: File(voicesDir, "$c.bin").takeIf { it.exists() }
+                    ?: File(voicesDir, c).takeIf { it.exists() }
+                if (f != null) {
+                    candidateFile = f
+                    break
+                }
+            }
+            if (candidateFile == null && voicesDir.exists() && voicesDir.isDirectory) {
+                val dirFiles = voicesDir.listFiles().orEmpty()
+                for (c in candidates) {
+                    val match = dirFiles.firstOrNull { file ->
+                        (file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) &&
+                            (file.nameWithoutExtension.equals(c, ignoreCase = true) || file.name.equals(c, ignoreCase = true))
+                    }
+                    if (match != null) {
+                        candidateFile = match
                         break
                     }
                 }
-                found
-            } else null
+            }
 
             val promptFile = candidateFile
                 ?: config.defaultVoiceRelPath?.let { File(config.modelDir, it) }?.takeIf { it.exists() }
                 ?: File(config.modelDir, "default-voice.safetensors").takeIf { it.exists() }
-                ?: File(File(config.modelDir, "voices"), "default-voice.safetensors").takeIf { it.exists() }
-                ?: File(File(config.modelDir, "voices"), "default.bin").takeIf { it.exists() }
+                ?: File(voicesDir, "default-voice.safetensors").takeIf { it.exists() }
+                ?: File(voicesDir, "default.bin").takeIf { it.exists() }
+
+            if (candidateFile == null && !normalizedVoice.startsWith("Default", ignoreCase = true)) {
+                Log.w(TAG, "Voice prompt '$normalizedVoice' not found in ${voicesDir.absolutePath} (candidates=$candidates); falling back to ${promptFile?.name ?: "zeros"}")
+            } else {
+                Log.i(TAG, "Loaded voice prompt '$normalizedVoice' -> ${promptFile?.name ?: "zeros"} for model=${config.id}")
+            }
 
             if (promptFile != null) {
                 SafetensorsReader.readFloatTensor(promptFile) ?: FloatArray(512 * 125)
@@ -654,9 +708,5 @@ class PhononTtsEngine(
         }
     }
 
-    private fun resolveDirectory(uri: Uri?): File? {
-        val path = uri?.path ?: return null
-        val f = File(path)
-        return if (f.isDirectory) f else f.parentFile
-    }
+    private fun resolveDirectory(uri: Uri?): File? = resolveModelDirectory(uri)
 }

@@ -36,12 +36,17 @@ class VoipSessionManager(
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     @Volatile private var audioRecord: AudioRecord? = null
+
     @Volatile private var audioTrack: AudioTrack? = null
+
     @Volatile private var aec: AcousticEchoCanceler? = null
+
     @Volatile private var ns: NoiseSuppressor? = null
 
     @Volatile private var previousMode: Int = AudioManager.MODE_NORMAL
+
     @Volatile private var previousSpeakerphone: Boolean = false
+
     @Volatile private var sessionId: Int = AudioManager.AUDIO_SESSION_ID_GENERATE
     private val drainRunning = AtomicBoolean(false)
 
@@ -463,13 +468,10 @@ class VoipSessionManager(
         private const val TAG = "VoipSessionManager"
         const val SAMPLE_RATE = 16_000
 
-        fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? =
-            org.bindx.audio.duplex.decodeWavPcm16Mono(wav)
+        fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? = org.bindx.audio.duplex.decodeWavPcm16Mono(wav)
 
-        fun resamplePcm16Mono(pcm: ByteArray, fromRate: Int): ByteArray =
-            org.bindx.audio.duplex.resamplePcm16Mono(pcm, fromRate, SAMPLE_RATE)
+        fun resamplePcm16Mono(pcm: ByteArray, fromRate: Int): ByteArray = org.bindx.audio.duplex.resamplePcm16Mono(pcm, fromRate, SAMPLE_RATE)
 
-        fun rmsDb(samples: ShortArray): Double =
-            org.bindx.audio.duplex.rmsDb(samples)
+        fun rmsDb(samples: ShortArray): Double = org.bindx.audio.duplex.rmsDb(samples)
     }
 }

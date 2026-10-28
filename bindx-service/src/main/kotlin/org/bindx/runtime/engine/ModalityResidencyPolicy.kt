@@ -41,13 +41,9 @@ object ModalityResidencyPolicy {
     /** QNN SD1.5 diffusion weights + workspace heuristic (~1.2 GB). */
     const val DIFFUSION_FOOTPRINT_BYTES: Long = 1200L * 1024 * 1024
 
-    fun targetHeadroom(totalMemBytes: Long): Long {
-        return maxOf((totalMemBytes * TARGET_HEADROOM_RATIO).toLong(), MIN_TARGET_HEADROOM_BYTES)
-    }
+    fun targetHeadroom(totalMemBytes: Long): Long = maxOf((totalMemBytes * TARGET_HEADROOM_RATIO).toLong(), MIN_TARGET_HEADROOM_BYTES)
 
-    fun permissibleFootprint(availMemBytes: Long, totalMemBytes: Long): Long {
-        return availMemBytes - targetHeadroom(totalMemBytes)
-    }
+    fun permissibleFootprint(availMemBytes: Long, totalMemBytes: Long): Long = availMemBytes - targetHeadroom(totalMemBytes)
 
     fun decide(snap: ModalityResidencySnapshot): ModalityResidencyDecision {
         if (snap.otherResidentBytes <= 0L) {

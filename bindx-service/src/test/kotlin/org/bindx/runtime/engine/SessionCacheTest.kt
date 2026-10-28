@@ -144,4 +144,80 @@ class SessionCacheTest {
         assertEquals(null, slots.activeId)
         assertTrue(slots.activeTurns.isEmpty())
     }
-}
+
+    private fun images(vararg fill: Int): List<java.nio.ByteBuffer> =
+        fill.map { value -> java.nio.ByteBuffer.wrap(ByteArray(16) { value.toByte() }) }
+
+    private fun key(vararg fill: Int, width: Int = 2, height: Int = 2): String =
+        SessionCache.mediaKey(images(*fill), fill.map { width }, fill.map { height })
+
+    @Test
+    fun noImagesIsAnEmptyMediaKey() {
+        assertEquals("", SessionCache.mediaKey(emptyList(), emptyList(), emptyList()))
+    }
+
+    @Test
+    fun mediaKeyFollowsBytesCountAndSize() {
+        assertEquals(key(1, 2, 3), key(1, 2, 3))
+        assertTrue(key(1, 2, 3) != key(1, 2, 4))
+        assertTrue(key(1, 2, 3) != key(1, 2))
+        assertTrue(key(1, 2, 3) != key(3, 2, 1))
+        assertTrue(key(1, width = 2, height = 8) != key(1, width = 4, height = 4))
+    }
+
+    @Test
+    fun followUpWithTheSameImagesIsAWarmHit() {
+        val photos = key(1, 2, 3)
+        val stored = SessionCache.committedTurns("Describe these", "three photos", photos)
+        val next = "User: Describe these\nAssistant: three photos\n\nUser: What colour is the car?"
+        val decision = SessionCache.decide(stored, next, photos)
+        assertTrue(decision is SlotDecision.WarmSuffix)
+        assertEquals("What colour is the car?", (decision as SlotDecision.WarmSuffix).userText)
+    }
+
+    @Test
+    fun followUpWithDifferentOrMissingImagesIsAFullPrefill() {
+        val stored = SessionCache.committedTurns("Describe these", "three photos", key(1, 2, 3))
+        val next = "User: Describe these\nAssistant: three photos\n\nUser: And now?"
+        assertTrue(SessionCache.decide(stored, next, key(1, 2, 3, 4)) is SlotDecision.FullPrefill)
+        assertTrue(SessionCache.decide(stored, next, key(1, 2, 9)) is SlotDecision.FullPrefill)
+        // A text-only follow-up that lost the images must re-read them, never answer from a slot that has none.
+        assertTrue(SessionCache.decide(stored, next, "") is SlotDecision.FullPrefill)
+    }
+
+    @Test
+    fun textSlotDoesNotWarmAnImageTurn() {
+        val stored = SessionCache.committedTurns("Hello", "hi")
+        val next = "User: Hello\nAssistant: hi\n\nUser: And this picture?"
+        assertTrue(SessionCache.decide(stored, next, key(5)) is SlotDecision.FullPrefill)
+    }
+
+    @Test
+    fun coldReloadHasNoStoredTurnsSoItIsAFullPrefill() {
+        val next = "User: Describe these\nAssistant: three photos\n\nUser: What colour is the car?"
+        assertTrue(SessionCache.decide(emptyList(), next, key(1, 2, 3)) is SlotDecision.FullPrefill)
+    }
+
+    @Test
+    fun regenerateOfACommittedImageTurnIsAFullPrefill() {
+        val photos = key(1, 2, 3)
+        val stored = SessionCache.committedTurns("Describe these", "three photos", photos)
+        // Regenerating turn 1 sends the same prompt again; the stored turn count does not advance by one.
+        assertTrue(SessionCache.decide(stored, "Describe these", photos) is SlotDecision.FullPrefill)
+    }
+
+    @Test
+    fun mediaKeySurvivesAParkAndRestore() {
+        val photos = key(1, 2, 3)
+        val slots = SessionSlotMemory()
+        slots.bindModel("m")
+        slots.switchTo("a", null, permissibleBytes = 100L)
+        slots.commit("Describe these", "three photos", photos)
+        slots.switchTo("b", ByteArray(8), permissibleBytes = 100L)
+        slots.commit("Other chat", "ok")
+        val back = slots.switchTo("a", ByteArray(8), permissibleBytes = 100L)
+        assertTrue(back is SessionSlotMemory.Switch.Restore)
+        val next = "User: Describe these\nAssistant: three photos\n\nUser: Which one had the dog?"
+        assertTrue(slots.decide(next, photos) is SlotDecision.WarmSuffix)
+        assertTrue(slots.decide(next, key(1, 2)) is SlotDecision.FullPrefill)
+    }}

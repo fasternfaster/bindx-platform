@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.engine.LiteRtAccelAffordance
 import org.bindx.runtime.privacy.ConsentPrefs
 import org.bindx.runtime.ui.dashboard.ModalitySwitchesCard
@@ -42,6 +44,8 @@ fun SettingsTabContent(
     onDefaultConsentDurationHoursChange: (Int) -> Unit,
     gpuMarginMb: Int,
     onGpuMarginMbChange: (Int) -> Unit,
+    keepWarm: KeepWarm,
+    onKeepWarmChange: (KeepWarm) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -261,6 +265,72 @@ fun SettingsTabContent(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
+                            imageVector = Icons.Default.Memory,
+                            contentDescription = null,
+                            tint = Color(0xFF80D8FF),
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            "Keep Models Warm",
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            fontSize = 14.sp,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        "How long a model stays loaded after the last request. Loading takes 10-30 s; a loaded model uses RAM but no battery. Android can always take the memory back.",
+                        fontSize = 12.sp,
+                        color = Color(0xFFB0BEC5),
+                        lineHeight = 16.sp,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    KeepWarm.entries.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            row.forEach { option ->
+                                val selected = keepWarm == option
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onKeepWarmChange(option) },
+                                    label = {
+                                        Text(option.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF1B3828),
+                                        selectedLabelColor = Color(0xFF00E676),
+                                        containerColor = Color(0xFF24303F),
+                                        labelColor = Color(0xFFB0BEC5),
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = Color(0xFF37474F),
+                                        selectedBorderColor = Color(0xFF00E676),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(keepWarm.description, fontSize = 11.sp, color = Color(0xFF78909C))
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A2330)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C3E50)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
                             imageVector = Icons.Default.Bolt,
                             contentDescription = null,
                             tint = Color(0xFF80D8FF),
@@ -293,7 +363,7 @@ fun SettingsTabContent(
                                 onClick = { onGpuMarginMbChange(mb) },
                                 label = {
                                     Text(
-                                        if (mb == 0) "0 MB (Direct)" else "${mb} MB",
+                                        if (mb == 0) "0 MB (Direct)" else "$mb MB",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )

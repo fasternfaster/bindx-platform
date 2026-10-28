@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.runtime.common.ui.MathSymbolFormatter
+import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
 
 fun getHeaderStyle(level: Int, onSurface: Color): Pair<TextUnit, Color> {
     val headingBase = if (onSurface != Color.Unspecified) onSurface else Color(0xFFECEFF1)
@@ -53,8 +54,7 @@ fun CommonMarkdownRenderer(
     val context = LocalContext.current
     val blocks = remember(markdown) { MarkdownParser.parseMarkdownBlocks(markdown) }
 
-    fun tag(annotated: AnnotatedString): AnnotatedString =
-        tagText?.invoke(annotated) ?: annotated
+    fun tag(annotated: AnnotatedString): AnnotatedString = tagText?.invoke(annotated) ?: annotated
 
     Column(
         modifier = modifier,
@@ -129,7 +129,8 @@ fun CommonMarkdownRenderer(
                             }
 
                             val formattedCode = remember(block.code, block.language) {
-                                highlightCode?.invoke(block.code, block.language) ?: AnnotatedString(block.code)
+                                highlightCode?.invoke(block.code, block.language)
+                                    ?: SyntaxHighlighter.highlight(block.code, block.language)
                             }
                             Box(
                                 modifier = Modifier

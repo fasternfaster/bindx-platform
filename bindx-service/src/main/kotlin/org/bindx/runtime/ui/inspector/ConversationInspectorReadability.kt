@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -158,43 +158,42 @@ internal fun InspectorSessionTurnList(
         )
     } else {
         CompositionLocalProvider(LocalInspectorImagesCollapsed provides !showImages) {
-        Column(verticalArrangement = Arrangement.spacedBy(spacedBy)) {
-            for ((turnIdx, turn) in displayTurns.withIndex()) {
-                when (turn) {
-                    is ChatDisplayTurn.TextTurn -> {
-                        val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
-                        val isSameSystem = prevTurn != null &&
-                            !turn.log.systemPrompt.isNullOrBlank() &&
-                            turn.log.systemPrompt == prevTurn.log.systemPrompt
-                        NormalChatTurnItem(
-                            log = turn.log,
-                            hideThinkingTraces = hideThinkingTraces,
-                            hideSystemPrompts = hideSystemPrompts,
-                            ttsChunks = turn.ttsChunks,
-                            precedingStt = turn.precedingStt,
-                            showVoiceDetails = showVoiceDetails,
-                            sessionId = sessionId,
-                            sessionHeader = sessionHeader,
-                            isSystemPromptSameAsPrevious = isSameSystem,
-                            showRawTokens = showRawTokens,
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(spacedBy)) {
+                for ((turnIdx, turn) in displayTurns.withIndex()) {
+                    when (turn) {
+                        is ChatDisplayTurn.TextTurn -> {
+                            val prevTurn = if (turnIdx > 0) displayTurns[turnIdx - 1] as? ChatDisplayTurn.TextTurn else null
+                            val isSameSystem = prevTurn != null &&
+                                !turn.log.systemPrompt.isNullOrBlank() &&
+                                turn.log.systemPrompt == prevTurn.log.systemPrompt
+                            NormalChatTurnItem(
+                                log = turn.log,
+                                hideThinkingTraces = hideThinkingTraces,
+                                hideSystemPrompts = hideSystemPrompts,
+                                ttsChunks = turn.ttsChunks,
+                                precedingStt = turn.precedingStt,
+                                showVoiceDetails = showVoiceDetails,
+                                sessionId = sessionId,
+                                sessionHeader = sessionHeader,
+                                isSystemPromptSameAsPrevious = isSameSystem,
+                                showRawTokens = showRawTokens,
+                            )
+                        }
 
-                    is ChatDisplayTurn.VoiceTurn -> {
-                        CompactVoiceTurnItem(
-                            chunks = turn.chunks,
-                            showVoiceDetails = showVoiceDetails,
-                            sessionId = sessionId,
-                            sessionHeader = sessionHeader,
-                        )
+                        is ChatDisplayTurn.VoiceTurn -> {
+                            CompactVoiceTurnItem(
+                                chunks = turn.chunks,
+                                showVoiceDetails = showVoiceDetails,
+                                sessionId = sessionId,
+                                sessionHeader = sessionHeader,
+                            )
+                        }
                     }
                 }
             }
         }
-        }
     }
 }
-
 
 @Composable
 internal fun InspectorFiltersDrawerContent(

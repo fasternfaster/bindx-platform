@@ -183,6 +183,7 @@ fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
                         ((wav[offset + 7].toInt() and 0xff) shl 24)
                 }
             }
+
             "data" -> {
                 dataOffset = offset
                 dataSize = size.coerceAtMost(wav.size - offset)

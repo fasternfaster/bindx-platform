@@ -2,6 +2,7 @@ package org.bindx.runtime.engine
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextTokenBeatTest {
@@ -47,4 +48,45 @@ class ContextTokenBeatTest {
         now = 10L
         assertEquals(2, beat.observe(2))
     }
-}
+
+    @Test
+    fun forceNextPublishesInsideTheInterval() {
+        var now = 1_000L
+        val beat = ContextTokenBeat(intervalMs = 150L) { now }
+        assertEquals(10, beat.observe(10))
+        now = 1_005L
+        assertNull(beat.observe(11))
+        beat.forceNext()
+        now = 1_006L
+        assertEquals(12, beat.observe(12))
+        // Only the next count is forced.
+        now = 1_007L
+        assertNull(beat.observe(13))
+    }
+
+    @Test
+    fun finishReturnsTheCountTheCoalescerStillHolds() {
+        var now = 1_000L
+        val beat = ContextTokenBeat(intervalMs = 150L) { now }
+        assertEquals(10, beat.observe(10))
+        now = 1_005L
+        assertNull(beat.observe(11))
+        assertEquals(11, beat.finish(11))
+    }
+
+    @Test
+    fun finishIsNullWhenTheCountAlreadyWentOutOrIsEmpty() {
+        val beat = ContextTokenBeat(intervalMs = 150L) { 0L }
+        assertEquals(10, beat.observe(10))
+        assertNull(beat.finish(10))
+        assertNull(beat.finish(0))
+        assertNull(beat.finish(-1))
+    }
+
+    @Test
+    fun finishReasonCodesMapAndAnUnknownCodeFails() {
+        assertEquals("STOP", EngineTurnCounts.finishReasonOf(0))
+        assertEquals("LENGTH", EngineTurnCounts.finishReasonOf(1))
+        val error = runCatching { EngineTurnCounts.finishReasonOf(7) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException || error is IllegalStateException)
+    }}

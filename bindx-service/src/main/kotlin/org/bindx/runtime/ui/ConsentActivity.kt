@@ -129,14 +129,12 @@ class ConsentActivity : ComponentActivity() {
         }
     }
 
-    private fun parseModalities(intent: Intent): List<String> {
-        return intent.getStringExtra(EXTRA_MODALITIES)
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.distinct()
-            .orEmpty()
-    }
+    private fun parseModalities(intent: Intent): List<String> = intent.getStringExtra(EXTRA_MODALITIES)
+        ?.split(",")
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.distinct()
+        .orEmpty()
 
     private suspend fun resolveModalityInventory(
         modalities: List<String>,

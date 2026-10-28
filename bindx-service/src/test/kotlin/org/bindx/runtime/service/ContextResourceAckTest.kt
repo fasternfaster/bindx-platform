@@ -1,9 +1,9 @@
 package org.bindx.runtime.service
 
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
-import io.mockk.every
 import org.bindx.core.IInferenceCallback
 import org.bindx.core.InferenceAck
 import org.bindx.core.InferenceAckReason

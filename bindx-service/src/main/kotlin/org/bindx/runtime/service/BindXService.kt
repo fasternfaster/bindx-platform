@@ -1,6 +1,7 @@
 package org.bindx.runtime.service
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -10,13 +11,14 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.os.SharedMemory
 import org.bindx.core.BindXError
+import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
@@ -28,6 +30,8 @@ import org.bindx.core.TextPipeHelper
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.BindXApplication
+import org.bindx.runtime.R
+import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.security.AppAuthenticator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +48,8 @@ class BindXService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        TurnHeartbeat.listener = TurnHeartbeat.Listener { appName -> mainHandler.post { onTurnChanged(appName) } }
+        TurnHeartbeat.listener = TurnHeartbeat.Listener { caller -> mainHandler.post { onTurnChanged(caller) } }
+        TurnHeartbeat.lease.keepsWarm = { KeepWarm.read(this).holds }
         Log.i(TAG, "BindXService initialized")
     }
 
@@ -80,9 +85,11 @@ class BindXService : Service() {
                             consentManager.triggerConsentFlow(requiresConsent, missingModalities)
                         }
                     }
+
                     is AppAuthenticator.AuthResult.RequiresConsent -> {
                         consentManager.triggerConsentFlow(auth, cleanedModalities)
                     }
+
                     is AppAuthenticator.AuthResult.Denied -> {
                         Log.w(TAG, "registerSession denied for caller UID $callingUid: ${auth.reason}")
                     }
@@ -253,6 +260,14 @@ class BindXService : Service() {
             }
         }
 
+        override fun getResidentModalities(): List<String> {
+            val auth = runBlocking { app.appAuthenticator.authenticateCaller(Binder.getCallingUid()) }
+            if (auth !is AppAuthenticator.AuthResult.Approved) {
+                throw SecurityException("getResidentModalities: caller not approved")
+            }
+            return app.workerResidency.residentModalities(app.lifecycleManager.isModelLoaded.get())
+        }
+
         override fun endAudioStream(requestId: String) {
             audioStreamHandler.handleEndAudioStream(requestId)
         }
@@ -261,21 +276,42 @@ class BindXService : Service() {
     companion object {
         const val ACTION_ELEVATE_FOREGROUND = "org.bindx.runtime.action.ELEVATE_FOREGROUND"
         const val ACTION_DROP_FOREGROUND = "org.bindx.runtime.action.DROP_FOREGROUND"
+        const val ACTION_UNLOAD_KEEP_WARM = "org.bindx.runtime.action.UNLOAD_KEEP_WARM"
+
+        /** Residents changed while warm (one evicted for pressure or a load): re-post the notification. */
+        const val ACTION_RESIDENTS_CHANGED = "org.bindx.runtime.action.RESIDENTS_CHANGED"
         const val EXTRA_APP_NAME = "extra_app_name"
+        private const val NOTIFICATION_ID = 1001
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_ELEVATE_FOREGROUND -> {
-                val appName = intent.getStringExtra(EXTRA_APP_NAME) ?: lastInferenceAppName
+                val caller = intent.getStringExtra(EXTRA_APP_NAME)?.let { TurnHeartbeat.CallingApp(packageName, it) }
+                    ?: lastCaller
+                    ?: TurnHeartbeat.CallingApp(packageName, "BindX")
                 TurnHeartbeat.lease.hold()
-                holdForeground(appName, "Preparing your answer…")
+                holdForeground(caller, "Preparing your answer…")
+                scheduleLeaseCheck()
+            }
+
+            ACTION_UNLOAD_KEEP_WARM -> {
+                if (TurnHeartbeat.lease.dropAllowed()) {
+                    Log.i(TAG, "TEST_KEEP_WARM_RELEASE user tapped Unload")
+                    serviceScope.launch { app.lifecycleManager.unloadNow() }
+                } else {
+                    Log.i(TAG, "Unload ignored: ${TurnHeartbeat.lease.activeTurns()} turn(s) active")
+                }
+            }
+
+            ACTION_RESIDENTS_CHANGED -> {
+                keepWarmIfIdle()
                 scheduleLeaseCheck()
             }
 
             ACTION_DROP_FOREGROUND -> {
                 if (TurnHeartbeat.lease.dropAllowed()) {
-                    dropForeground("idle unload")
+                    dropForeground("model unloaded")
                 } else {
                     Log.i(TAG, "Drop request ignored: ${TurnHeartbeat.lease.activeTurns()} turn(s) active")
                 }
@@ -294,7 +330,25 @@ class BindXService : Service() {
     ) {
         val branchReason = CanonicalSessionId.branchRejectReason(request)
         if (branchReason != null) {
+            FrameMemoryHelper.closeAll(request.frameMemories)
+            AudioMemoryHelper.closeAll(request.audioMemories)
             rejectForbidden(tokenPipe, callback, branchReason)
+            return
+        }
+        val frameProblem = frameRequestProblem(request.frameMemories)
+        if (frameProblem != null) {
+            Log.w(TAG, "Rejected ${request.requestId}: $frameProblem")
+            FrameMemoryHelper.closeAll(request.frameMemories)
+            AudioMemoryHelper.closeAll(request.audioMemories)
+            rejectBadRequest(tokenPipe, callback, frameProblem)
+            return
+        }
+        val audioProblem = audioRequestProblem(request.modality, request.audioMemories)
+        if (audioProblem != null) {
+            Log.w(TAG, "Rejected ${request.requestId}: $audioProblem")
+            FrameMemoryHelper.closeAll(request.frameMemories)
+            AudioMemoryHelper.closeAll(request.audioMemories)
+            rejectBadRequest(tokenPipe, callback, audioProblem)
             return
         }
         // Resolve pipe after auth check preparation, with timeout and hard failure
@@ -307,6 +361,8 @@ class BindXService : Service() {
                 }
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed for ${request.requestId}: ${e.message}", e)
+                FrameMemoryHelper.closeAll(request.frameMemories)
+                AudioMemoryHelper.closeAll(request.audioMemories)
                 try {
                     val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
                     writer.writeError(BindXError.ERROR_INTERNAL, "Failed to read large prompt from pipe: ${e.message}")
@@ -320,13 +376,13 @@ class BindXService : Service() {
             request
         }
 
-        val frameMemory = effectiveRequest.frameMemory
-        if (frameMemory != null) {
+        val frameMemories = effectiveRequest.frameMemories
+        if (frameMemories.isNotEmpty()) {
             withContext(Dispatchers.IO) {
-                org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(
+                org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
                     this@BindXService,
                     effectiveRequest.requestId,
-                    frameMemory,
+                    frameMemories,
                 )
             }
         }
@@ -334,21 +390,21 @@ class BindXService : Service() {
             effectiveRequest.modality.equals("TEXT", ignoreCase = true) ||
             effectiveRequest.modality == Modality.VISION ||
             effectiveRequest.modality == Modality.TEXT_TO_IMAGE
-        val frame = if (frameMemory != null && !workerMapsFrame) {
+        val frames = if (frameMemories.isNotEmpty() && !workerMapsFrame) {
             try {
                 val mapped = withContext(Dispatchers.IO) {
-                    FrameMemoryHelper.map(frameMemory)
+                    FrameMemoryHelper.mapAll(frameMemories)
                 }
-                Log.i(
-                    TAG,
-                    "FRAME_MAPPED ${mapped.width}x${mapped.height} direct=${mapped.pixels.isDirect} readonly=${mapped.pixels.isReadOnly} bytes=${mapped.pixels.remaining()}",
-                )
+                mapped.frames.forEachIndexed { index, frame ->
+                    Log.i(
+                        TAG,
+                        "FRAME_MAPPED #$index ${frame.width}x${frame.height} direct=${frame.pixels.isDirect} readonly=${frame.pixels.isReadOnly} bytes=${frame.pixels.remaining()}",
+                    )
+                }
                 mapped
             } catch (e: Exception) {
                 Log.e(TAG, "Frame map failed for ${effectiveRequest.requestId}: ${e.message}", e)
-                try {
-                    frameMemory.close()
-                } catch (_: Exception) {}
+                FrameMemoryHelper.closeAll(frameMemories)
                 try {
                     val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
                     writer.writeError(BindXError.ERROR_INTERNAL, "Failed to map frame: ${e.message}")
@@ -399,7 +455,7 @@ class BindXService : Service() {
                             request = canonicalRequest,
                             callback = callback,
                             scope = serviceScope,
-                            frame = frame,
+                            frames = frames,
                             tokenPipe = tokenPipe,
                         )
                     } else {
@@ -441,14 +497,14 @@ class BindXService : Service() {
                         request = canonicalRequest,
                         callback = callback,
                         scope = serviceScope,
-                        frame = frame,
+                        frames = frames,
                         tokenPipe = tokenPipe,
                     )
                 }
             }
         } finally {
             if (!handed) {
-                frame?.close()
+                frames?.close()
                 TokenPipeHelper.closePipe(tokenPipe)
             }
         }
@@ -518,6 +574,48 @@ class BindXService : Service() {
         }
     }
 
+    /**
+     * Returns why [memories] cannot be served, or null when the list is acceptable. The count and
+     * the byte total are checked first. Then each region's header is read, so a region with a bad
+     * magic, size, or format is refused here instead of halfway through a turn.
+     */
+    private fun frameRequestProblem(memories: List<SharedMemory>): String? {
+        if (memories.isEmpty()) return null
+        return try {
+            FrameMemoryHelper.requireWithinBudget(memories)
+            FrameMemoryHelper.mapAll(memories, closeOnRelease = false).close()
+            null
+        } catch (e: Exception) {
+            e.message ?: "Invalid image frames."
+        }
+    }
+
+    private fun audioRequestProblem(modality: String, memories: List<SharedMemory>): String? {
+        if (memories.isEmpty()) return null
+        SpeechInGate.modalityProblem(modality, memories.size)?.let { return it }
+        return try {
+            AudioMemoryHelper.requireWithinBudget(memories)
+            AudioMemoryHelper.mapAll(memories, closeOnRelease = false).close()
+            null
+        } catch (e: Exception) {
+            e.message ?: "Invalid audio clips."
+        }
+    }
+
+    private fun rejectBadRequest(
+        tokenPipe: ParcelFileDescriptor,
+        callback: IInferenceCallback,
+        message: String,
+    ) {
+        try {
+            val writer = TokenPipeWriter(TokenPipeHelper.openOutputStream(tokenPipe))
+            writer.writeError(BindXError.ERROR_BAD_REQUEST, message)
+            writer.close()
+        } catch (_: Exception) {}
+        TokenPipeHelper.closePipe(tokenPipe)
+        callback.onError(BindXError.ERROR_BAD_REQUEST, message)
+    }
+
     private fun rejectForbidden(
         tokenPipe: ParcelFileDescriptor,
         callback: IInferenceCallback,
@@ -535,7 +633,7 @@ class BindXService : Service() {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
-    private var lastInferenceAppName: String = "Spoke"
+    private var lastCaller: TurnHeartbeat.CallingApp? = null
     private fun dropForeground(reason: String) {
         synchronized(this) {
             mainHandler.removeCallbacks(leaseCheck)
@@ -559,7 +657,7 @@ class BindXService : Service() {
     /** Lease deadline check ([ForegroundLease]); re-armed from the last heartbeat. */
     private val leaseCheck = Runnable {
         val lease = TurnHeartbeat.lease
-        val resident = app.lifecycleManager.isModelLoaded.get()
+        val resident = app.lifecycleManager.anyResident()
         if (lease.expired(TurnHeartbeat.now(), resident)) {
             val reason = if (lease.activeTurns() > 0) {
                 "no heartbeat for ${lease.hungTimeoutMs} ms with ${lease.activeTurns()} turn(s) active"
@@ -574,21 +672,43 @@ class BindXService : Service() {
 
     private fun scheduleLeaseCheck() {
         mainHandler.removeCallbacks(leaseCheck)
-        val deadline = TurnHeartbeat.lease.deadline(app.lifecycleManager.isModelLoaded.get()) ?: return
+        val deadline = TurnHeartbeat.lease.deadline(app.lifecycleManager.anyResident()) ?: return
         mainHandler.postDelayed(leaseCheck, maxOf(0L, deadline - TurnHeartbeat.now()))
     }
 
-    /** Turn start (appName set) or finish (null), on the main thread. */
-    private fun onTurnChanged(appName: String?) {
-        if (appName != null) {
-            holdForeground(appName, "Preparing your answer…")
+    /** Turn start (caller set) or finish (null), on the main thread. */
+    private fun onTurnChanged(caller: TurnHeartbeat.CallingApp?) {
+        if (caller != null) {
+            holdForeground(caller, "Preparing your answer…")
+        } else {
+            keepWarmIfIdle()
         }
         scheduleLeaseCheck()
     }
 
-    private fun holdForeground(appName: String, status: String) {
+    /**
+     * The last turn ended with any model resident (text, image, STT, TTS) and keep-warm on: stay
+     * foreground with no wake lock (a warm model needs RAM, not CPU) and name every resident as
+     * kept ready, with an Unload action that unloads them all (ENG-07.3).
+     */
+    private fun keepWarmIfIdle() {
+        val lease = TurnHeartbeat.lease
+        val caller = lastCaller ?: return
+        if (!lease.held || lease.activeTurns() > 0) return
+        if (!app.lifecycleManager.anyResident() || !lease.keepsWarm()) return
         synchronized(this) {
-            lastInferenceAppName = appName
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            val lifecycle = app.lifecycleManager
+            val textId = if (lifecycle.isModelLoaded.get()) lifecycle.loadedModelId ?: "Model" else null
+            val label = app.workerResidency.keptReadyLabel(textId)
+            Log.i(TAG, "TEST_KEEP_WARM_NOTIFICATION app=${caller.packageName} model=$label")
+            postInferenceNotification(caller, label, keptWarm = true)
+        }
+    }
+
+    private fun holdForeground(caller: TurnHeartbeat.CallingApp, status: String) {
+        synchronized(this) {
+            lastCaller = caller
             try {
                 if (wakeLock == null) {
                     val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
@@ -601,41 +721,39 @@ class BindXService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "Could not acquire WakeLock: ${e.message}")
             }
-            postInferenceNotification(appName, status)
+            postInferenceNotification(caller, status, keptWarm = false)
         }
     }
 
-    private fun postInferenceNotification(appName: String, status: String) {
+    private fun postInferenceNotification(caller: TurnHeartbeat.CallingApp, status: String, keptWarm: Boolean) {
         try {
-            val notification = buildInferenceNotification(appName, status)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    1001,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                )
+            val notification = buildInferenceNotification(caller, status, keptWarm)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {
-                startForeground(1001, notification)
+                startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
-            Log.w("BindXService", "Could not promote to foreground service: ${e.message}")
+            Log.e(TAG, "TEST_KEEP_WARM_FOREGROUND_REFUSED ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
-    private fun loadAppIcon(appName: String): android.graphics.Bitmap? = try {
+    /**
+     * The calling app's label and icon. An app that binds to BindX is visible to it (Android 11
+     * package visibility), so no QUERY_ALL_PACKAGES is needed. Null when the package is gone.
+     */
+    private fun callerLook(caller: TurnHeartbeat.CallingApp): Pair<String, android.graphics.Bitmap>? = try {
         val pm = packageManager
-        val info = pm.getInstalledApplications(0).firstOrNull {
-            pm.getApplicationLabel(it).toString().equals(appName, ignoreCase = true) || it.packageName == appName
+        val info = pm.getApplicationInfo(caller.packageName, 0)
+        val icon = pm.getApplicationIcon(info)
+        val bitmap = if (icon is android.graphics.drawable.BitmapDrawable && icon.bitmap != null) {
+            icon.bitmap
+        } else {
+            org.bindx.runtime.ui.components.drawableToBitmap(icon)
         }
-        info?.let {
-            val icon = pm.getApplicationIcon(it)
-            if (icon is android.graphics.drawable.BitmapDrawable && icon.bitmap != null) {
-                icon.bitmap
-            } else {
-                org.bindx.runtime.ui.components.drawableToBitmap(icon)
-            }
-        }
-    } catch (_: Exception) {
+        pm.getApplicationLabel(info).toString() to bitmap
+    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
+        Log.e(TAG, "TEST_KEEP_WARM_CALLER_UNRESOLVED ${caller.packageName}: ${e.message}")
         null
     }
 
@@ -643,15 +761,30 @@ class BindXService : Service() {
      * Single ongoing notification (id 1001) updated in place for LLM/TTS phases.
      * Avoids duplicate shade entries when voice turns chain generating → speaking.
      */
-    private fun buildInferenceNotification(appName: String, status: String = "Preparing your answer…"): Notification {
+    private fun buildInferenceNotification(
+        caller: TurnHeartbeat.CallingApp,
+        status: String,
+        keptWarm: Boolean,
+    ): Notification {
+        val look = callerLook(caller)
         val builder = NotificationCompat.Builder(this, BindXApplication.INFERENCE_CHANNEL_ID)
-            .setContentTitle("BindX: $status")
-            .setContentText("Preparing your answer for $appName…")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(look?.first ?: caller.appName)
+            .setContentText(status)
+            .setSubText("BindX")
+            .setSmallIcon(R.drawable.ic_task_text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-        loadAppIcon(appName)?.let { builder.setLargeIcon(it) }
+        look?.second?.let { builder.setLargeIcon(it) }
+        if (keptWarm) {
+            val unload = PendingIntent.getService(
+                this,
+                0,
+                Intent(this, BindXService::class.java).setAction(ACTION_UNLOAD_KEEP_WARM),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            builder.addAction(0, "Unload", unload)
+        }
         return builder.build()
     }
 }

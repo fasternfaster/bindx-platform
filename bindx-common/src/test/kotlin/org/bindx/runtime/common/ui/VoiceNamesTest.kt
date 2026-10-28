@@ -45,6 +45,12 @@ class VoiceNamesTest {
         val deliaCandidates = VoiceNames.candidateFilenames("Delia (US)")
         assertTrue(deliaCandidates.contains("Delia (US)"))
         assertTrue(deliaCandidates.contains("Delia"))
+        assertTrue(deliaCandidates.contains("delia"))
         assertTrue(deliaCandidates.contains("Delia-us"))
+        assertTrue(deliaCandidates.contains("delia-us"))
+
+        val ariaCandidates = VoiceNames.candidateFilenames("Aria (US)")
+        assertTrue(ariaCandidates.contains("aria"))
+        assertTrue(ariaCandidates.contains("Aria"))
     }
 }

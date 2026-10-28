@@ -1,8 +1,8 @@
 package org.bindx.runtime.engine
 
-import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import org.json.JSONObject
 
 /**
  * Tokenizer for Phonon / Pocket-TTS models.

@@ -5,12 +5,13 @@ import java.io.File
 
 /**
  * One graph kept open across turns. Idle eviction is armed when a turn ends with [finishTurn]
- * hold=true, and cancelled when the next turn begins. An eviction during a turn is deferred
+ * hold=true, and cancelled when the next turn begins. A null [idleTimeoutMs] (keep-warm "until
+ * memory is needed") arms no timer; only [evict] (trim, thermal, battery) releases it. An eviction during a turn is deferred
  * until [finishTurn] so a running loop is not closed underneath itself.
  */
 class WarmGraphHold<T : AutoCloseable>(
     private val open: (File) -> T,
-    private val idleTimeoutMs: () -> Long,
+    private val idleTimeoutMs: () -> Long?,
     private val scheduler: IdleScheduler,
 ) {
     fun interface Cancel {
@@ -84,7 +85,12 @@ class WarmGraphHold<T : AutoCloseable>(
                 closeLocked(why ?: "policy")
                 return
             }
-            val delay = idleTimeoutMs().coerceAtLeast(1L)
+            val timeout = idleTimeoutMs()
+            if (timeout == null) {
+                Log.i(TAG, "unet warm HOLD until memory is needed $heldKey")
+                return
+            }
+            val delay = timeout.coerceAtLeast(1L)
             Log.i(TAG, "unet warm HOLD ${delay}ms $heldKey")
             idle = scheduler.schedule(delay) { evict("idle timeout") }
         }

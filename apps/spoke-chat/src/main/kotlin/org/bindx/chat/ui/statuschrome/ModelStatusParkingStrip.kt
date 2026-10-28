@@ -38,6 +38,7 @@ import kotlin.random.Random
 
 /** Match [ContextSpeedometerGauge] Canvas (30.dp). */
 private val SlotOuterSize = 30.dp
+
 /** Constant glyph - never shrinks on GENERATING / SWAPPING. */
 private val GlyphSize = 20.dp
 private val IconGap = 4.dp
@@ -172,6 +173,7 @@ private fun ParkingSlot(
             ModelChromeStatus.IDLE -> {
                 ModalityGlyph(slot = slot, alpha = 1f)
             }
+
             ModelChromeStatus.GENERATING -> {
                 // Ring fills the 30.dp slot; glyph stays GlyphSize (never shrinks).
                 Canvas(modifier = Modifier.size(SlotOuterSize)) {
@@ -179,10 +181,12 @@ private fun ParkingSlot(
                 }
                 ModalityGlyph(slot = slot, alpha = 1f)
             }
+
             ModelChromeStatus.SWAPPING -> {
                 // Fallback if a lone SWAPPING slot appears without its pair.
                 ModalityGlyph(slot = slot, alpha = 0.55f)
             }
+
             else -> {
                 // LOADING / UNLOADING / COMPILING / WARMING - morph without black StageBg.
                 // Glyph underlay keeps perceived icon size constant while voxels animate.

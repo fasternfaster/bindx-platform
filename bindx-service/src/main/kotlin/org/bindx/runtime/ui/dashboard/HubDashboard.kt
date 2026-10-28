@@ -73,6 +73,9 @@ fun HubDashboard(
     var gpuMarginMb by remember {
         mutableIntStateOf(LiteRtAccelAffordance.getMarginMb(app))
     }
+    var keepWarm by remember {
+        mutableStateOf(org.bindx.runtime.engine.KeepWarm.read(app))
+    }
     var configuredFolderUris by remember {
         mutableStateOf(app.safModelLoader.getConfiguredFolderUris())
     }
@@ -451,6 +454,11 @@ fun HubDashboard(
                             onGpuMarginMbChange = {
                                 gpuMarginMb = it
                                 LiteRtAccelAffordance.setMarginMb(app, it)
+                            },
+                            keepWarm = keepWarm,
+                            onKeepWarmChange = {
+                                keepWarm = it
+                                org.bindx.runtime.engine.KeepWarm.write(app, it)
                             },
                         )
                     }

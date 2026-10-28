@@ -16,14 +16,12 @@ internal object SpokeTurnWatch {
     /** Image silence window already used by the chat turn. Not the 60s wall. */
     const val IMAGE_IDLE_MS = 120_000L
 
-    fun idleTimeoutMs(modality: String): Long =
-        if (modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true)) IMAGE_IDLE_MS else TEXT_IDLE_MS
+    fun idleTimeoutMs(modality: String): Long = if (modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true)) IMAGE_IDLE_MS else TEXT_IDLE_MS
 
     fun describeIdleTimeoutMs(): Long = VISION_IDLE_MS
 
     fun shouldCancel(silenceMs: Long, idleMs: Long): Boolean = silenceMs >= idleMs
 
     /** A fresh heartbeat, token, partial, thinking update, or diffusion step outruns the wall. */
-    fun outrunsWall(elapsedMs: Long, silenceMs: Long, wallMs: Long, idleMs: Long): Boolean =
-        elapsedMs > wallMs && silenceMs < idleMs
+    fun outrunsWall(elapsedMs: Long, silenceMs: Long, wallMs: Long, idleMs: Long): Boolean = elapsedMs > wallMs && silenceMs < idleMs
 }

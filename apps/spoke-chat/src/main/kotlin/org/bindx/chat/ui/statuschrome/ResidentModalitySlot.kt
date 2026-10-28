@@ -88,12 +88,14 @@ fun corridorGapAfterIndices(slots: List<ResidentModalitySlot>): Set<Int> {
                     gaps += i
                 }
             }
+
             ModelChromeStatus.LOADING_WEIGHTS,
             ModelChromeStatus.UNLOADING,
             -> {
                 if (i > 0) gaps += i - 1
                 if (i < slots.lastIndex) gaps += i
             }
+
             else -> Unit
         }
     }

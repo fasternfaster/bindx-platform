@@ -285,7 +285,9 @@ internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<St
     OptimizationTier.FULLY_ACCELERATED -> when {
         // IMG-01.2.2.1: NPU-only (e.g. diffusion) never maps to CPU/GPU.
         optReport.badge.contains("NPU", ignoreCase = true) -> "🟢 NPU" to Color(0xFF81C784)
+
         optReport.badge.contains("GPU", ignoreCase = true) -> "🟢 GPU" to Color(0xFF81C784)
+
         else -> "🟢 NPU" to Color(0xFF81C784)
     }
 
@@ -295,5 +297,3 @@ internal fun formatCompactHardwareTarget(optReport: OptimizationReport): Pair<St
 }
 
 internal fun resolveTierLevel(tier: String): Int = modelTierLevel(tier)
-
-

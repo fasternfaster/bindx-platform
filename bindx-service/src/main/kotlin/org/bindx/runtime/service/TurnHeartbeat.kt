@@ -6,8 +6,11 @@ package org.bindx.runtime.service
  * lease from them. Turns started by the test harness count the same way.
  */
 object TurnHeartbeat {
+    /** The app a turn runs for; its icon and label go on the foreground notification. */
+    data class CallingApp(val packageName: String, val appName: String)
+
     fun interface Listener {
-        fun onTurnChanged(appName: String?)
+        fun onTurnChanged(app: CallingApp?)
     }
 
     /** Monotonic ms (no Android clock, so JVM tests can drive the pipeline). */
@@ -17,9 +20,9 @@ object TurnHeartbeat {
 
     @Volatile var listener: Listener? = null
 
-    fun turnStarted(appName: String) {
+    fun turnStarted(app: CallingApp) {
         lease.turnStarted()
-        listener?.onTurnChanged(appName)
+        listener?.onTurnChanged(app)
     }
 
     fun beat() = lease.beat()

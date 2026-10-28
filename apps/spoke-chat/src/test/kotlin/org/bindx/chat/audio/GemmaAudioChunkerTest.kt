@@ -1,11 +1,11 @@
 package org.bindx.chat.audio
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 class GemmaAudioChunkerTest {
     private fun pcm16Wav(samples: Int): ByteArray {

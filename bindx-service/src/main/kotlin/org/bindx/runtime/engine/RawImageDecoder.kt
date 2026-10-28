@@ -67,10 +67,14 @@ object RawImageDecoder {
         val sy = p.height.toFloat() / h
         for (y in 0 until h) {
             val fy = ((y + 0.5f) * sy - 0.5f).coerceIn(0f, (p.height - 1).toFloat())
-            val y0 = fy.toInt(); val y1 = minOf(y0 + 1, p.height - 1); val wy = fy - y0
+            val y0 = fy.toInt()
+            val y1 = minOf(y0 + 1, p.height - 1)
+            val wy = fy - y0
             for (x in 0 until w) {
                 val fx = ((x + 0.5f) * sx - 0.5f).coerceIn(0f, (p.width - 1).toFloat())
-                val x0 = fx.toInt(); val x1 = minOf(x0 + 1, p.width - 1); val wx = fx - x0
+                val x0 = fx.toInt()
+                val x1 = minOf(x0 + 1, p.width - 1)
+                val wx = fx - x0
                 var v = 0
                 for (shift in intArrayOf(24, 16, 8, 0)) {
                     fun c(px: Int) = (px ushr shift) and 0xFF

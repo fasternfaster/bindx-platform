@@ -54,6 +54,9 @@ class LiteRtLlmEngine(
     private var activeSessionKey: String? = null
     private val parkedConversations = LinkedHashMap<String, Conversation>()
     private var loadedModelPath: String? = null
+
+    /** The loaded engine was built with a CPU audio backend for the bundle's audio encoder. */
+    private var loadedHearsAudio = false
     private var activeBackendName: String = "NPU"
     private var activeConfig: EngineConfig? = null
 
@@ -104,6 +107,10 @@ class LiteRtLlmEngine(
         val litertCacheDir = java.io.File(context.cacheDir, "litert_cache").apply { mkdirs() }
         val cacheDir = litertCacheDir.absolutePath
         val canAccel = canAffordAcceleratorLoad(fileSize)
+        // The Gemma audio encoder runs on the CPU only. A bundle without one gets no audio backend,
+        // so it is never built (and a speech-in turn on it fails in streamWithMedia).
+        val hearsAudio = hasAudioEncoder(modelPath)
+        val audioBackend: Backend? = if (hearsAudio) Backend.CPU() else null
         if (!canAccel) {
             Log.w(TAG, "Skipping GPU/NPU for this load: MemoryInfo.lowMemory=true.")
         }
@@ -128,6 +135,7 @@ class LiteRtLlmEngine(
                 activeEngine = engine
                 activeConversation = conversation
                 loadedModelPath = modelPath
+                loadedHearsAudio = hearsAudio
                 activeBackendName = backendName
                 engine = null // ownership transferred to activeEngine
                 Log.i(TAG, "Successfully loaded model '$modelPath' onto $backendName!")
@@ -158,6 +166,7 @@ class LiteRtLlmEngine(
                         modelPath = modelPath,
                         backend = gpu,
                         visionBackend = gpu,
+                        audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,
                     ),
@@ -186,6 +195,7 @@ class LiteRtLlmEngine(
                         modelPath = modelPath,
                         backend = npu,
                         visionBackend = npu,
+                        audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,
                     ),
@@ -205,6 +215,7 @@ class LiteRtLlmEngine(
                         modelPath = modelPath,
                         backend = cpu,
                         visionBackend = cpu,
+                        audioBackend = audioBackend,
                         maxNumTokens = maxTokens,
                         cacheDir = cacheDir,
                     ),
@@ -214,6 +225,7 @@ class LiteRtLlmEngine(
         }
 
         val hasAuxNpu = pref == AccelerationPreference.AUTO && hasTfLiteAux(modelPath)
+        Log.i(TAG, "TEST_GEMMA_AUDIO_BACKEND hearsAudio=$hearsAudio audioBackend=${if (hearsAudio) "CPU" else "none"}")
         Log.i(
             TAG,
             "LiteRT cascade pref=$pref hasTfLiteAux=$hasAuxNpu isFlagshipSnapdragon=$isFlagshipSnapdragon",
@@ -240,17 +252,94 @@ class LiteRtLlmEngine(
     }
 
     /**
-     * Lane 3 RGBA is encoded as JPEG and sent beside the text. The vision encoder
-     * is the one already inside the `.litertlm`; there is no separate projector file.
+     * Lane 3 images are sent as JPEG beside the text, all in one user message, in the order given.
+     * The vision encoder is the one already inside the `.litertlm`; there is no separate projector
+     * file. [images] must not be empty.
      */
-    fun streamWithImage(
+    fun streamWithImages(
         prompt: String,
-        rgba: ByteBuffer,
-        width: Int,
-        height: Int,
+        images: List<VisionImage>,
         callback: TokenListener,
         system: String? = null,
     ): Boolean {
+        require(images.isNotEmpty()) { "streamWithImages needs at least one image" }
+        val jpegs = jpegsOf(images)
+        Log.i(TAG, "TEST_LITERT_IMAGE_COUNT ${jpegs.size}")
+        return stream(prompt, jpegs, callback, system)
+    }
+
+    /** True when the loaded bundle has an audio encoder and the engine was built with an audio backend. */
+    val hearsAudio: Boolean get() = activeEngine != null && loadedHearsAudio
+
+    /**
+     * A speech-in turn: every image (JPEG) and every clip (as a 16 kHz mono PCM16 WAV in
+     * `Content.AudioBytes`) in one user message, images first, then the clips in recorded order, then the
+     * text. Fails when the loaded bundle has no audio encoder. [audio] must not be empty.
+     */
+    fun streamWithMedia(
+        prompt: String,
+        images: List<VisionImage>,
+        audio: List<AudioClip>,
+        callback: TokenListener,
+        system: String? = null,
+    ): Boolean {
+        require(audio.isNotEmpty()) { "streamWithMedia needs at least one audio clip" }
+        if (!hearsAudio) {
+            throw InferenceException("This LiteRT model has no audio encoder, so it cannot hear the attached audio.")
+        }
+        val jpegs = jpegsOf(images)
+        val wavs = audio.map { it.toWav() }
+        Log.i(
+            TAG,
+            "TEST_GEMMA_SPEECH_IN_LITERT clips=${wavs.size} ms=${audio.sumOf { it.durationMs }} " +
+                "wavBytes=${wavs.sumOf { it.size }} images=${jpegs.size}",
+        )
+        return stream(prompt, jpegs, callback, system, audioWav = wavs)
+    }
+
+    /**
+     * STT transcription (Sprint 22 Task 15): the clips through a second conversation on the loaded weights, with
+     * thinking off. The chat's active and parked conversations stay open and untouched, and the second one is
+     * closed after the call. If LiteRT will not open it next to the chat's, the call fails: the chat conversation
+     * is never closed to make room (that would be TEST_STT_THROWAWAY_EVICTS_CHAT, which this does not do).
+     */
+    fun transcribe(prompt: String, audio: List<AudioClip>, callback: TokenListener): Boolean {
+        require(audio.isNotEmpty()) { "transcribe needs at least one audio clip" }
+        if (!hearsAudio) {
+            throw InferenceException("This LiteRT model has no audio encoder, so it cannot hear the attached audio.")
+        }
+        val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
+        val config = (activeConfig ?: EngineConfig()).copy(maxThoughtTokens = 0)
+        val wavs = audio.map { it.toWav() }
+        val chatOpen = activeConversation != null
+        Log.i(
+            TAG,
+            "TEST_STT_THROWAWAY_LITERT clips=${wavs.size} ms=${audio.sumOf { it.durationMs }} thinking=off " +
+                "chatConversationOpen=$chatOpen parked=${parkedConversations.size}",
+        )
+        val throwaway = try {
+            createConversationWithConfig(engine, config, null)
+        } catch (t: Throwable) {
+            Log.e(
+                TAG,
+                "TEST_STT_THROWAWAY_NO_SECOND_SESSION chatConversationOpen=$chatOpen: ${t.message}. " +
+                    "The chat conversation was left open; the transcription did not run.",
+            )
+            throw InferenceException(
+                "LiteRT could not open a transcription session next to the chat session: ${t.message}",
+                t,
+            )
+        }
+        return try {
+            collectFromConversation(throwaway, prompt, emptyList(), callback, wavs)
+        } finally {
+            closeConversation(throwaway)
+            Log.i(TAG, "TEST_STT_THROWAWAY_LITERT_CLOSED chatConversationOpen=${activeConversation != null}")
+        }
+    }
+
+    private fun jpegsOf(images: List<VisionImage>): List<ByteArray> = images.map { image ->
+        val rgba = image.pixels
         val isJpeg = isJpegBuffer(rgba)
         val jpeg = if (isJpeg) {
             val bytes = ByteArray(rgba.remaining())
@@ -258,10 +347,10 @@ class LiteRtLlmEngine(
             dup.get(bytes)
             bytes
         } else {
-            encodeJpeg(rgba, width, height)
+            encodeJpeg(rgba, image.width, image.height)
         }
-        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${width}x$height jpeg=${jpeg.size} directJpeg=$isJpeg")
-        return stream(prompt, jpeg, callback, system)
+        Log.i(TAG, "TEST_LITERT_IMAGE_BYTES ${image.width}x${image.height} jpeg=${jpeg.size} directJpeg=$isJpeg")
+        jpeg
     }
 
     private fun isJpegBuffer(buf: ByteBuffer): Boolean {
@@ -281,7 +370,7 @@ class LiteRtLlmEngine(
         warmUserText: String? = null,
         silent: Boolean = false,
         allowPark: Boolean = false,
-    ): Boolean = stream(prompt, null, callback, system, sessionKey, warmUserText, silent, allowPark)
+    ): Boolean = stream(prompt, emptyList(), callback, system, sessionKey, warmUserText, silent, allowPark)
 
     /** Drop parked text sessions. The loaded weights stay. */
     fun dropSessions() {
@@ -297,47 +386,54 @@ class LiteRtLlmEngine(
         prompt: String,
         callback: TokenListener,
     ) {
-        stream(prompt, null, callback, null)
+        stream(prompt, emptyList(), callback, null)
     }
 
     private fun stream(
         prompt: String,
-        imageJpeg: ByteArray?,
+        imagesJpeg: List<ByteArray>,
         callback: TokenListener,
         system: String?,
         sessionKey: String? = null,
         warmUserText: String? = null,
         silent: Boolean = false,
         allowPark: Boolean = false,
+        audioWav: List<ByteArray> = emptyList(),
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
-        if (imageJpeg == null && silent) {
+        if (audioWav.isNotEmpty()) {
+            // Speech-in reads the clips through their own conversation, like images, and keeps no warm session.
+            dropSessions()
+            val conversation = openStatelessConversation(engine, config, system)
+            return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, audioWav)
+        }
+        if (imagesJpeg.isEmpty() && silent) {
             val throwaway = createConversationWithConfig(engine, config, system)
             return try {
-                collectFromConversation(throwaway, prompt, imageJpeg, callback)
+                collectFromConversation(throwaway, prompt, imagesJpeg, callback)
             } finally {
                 closeConversation(throwaway)
             }
         }
-        if (imageJpeg == null && warmUserText != null && sessionKey != null) {
+        if (imagesJpeg.isEmpty() && warmUserText != null && sessionKey != null) {
             val warm = conversationFor(sessionKey, allowPark)
             if (warm != null) {
                 Log.i(TAG, "TEST_RT_04_6_WARM")
-                return collectFromConversation(warm, warmUserText, null, callback)
+                return collectFromConversation(warm, warmUserText, emptyList(), callback)
             }
         }
-        if (imageJpeg != null) {
+        if (imagesJpeg.isNotEmpty()) {
             dropSessions()
         } else {
             parkCurrent(allowPark)
         }
         val conversation = openStatelessConversation(engine, config, system)
-        if (imageJpeg == null) {
+        if (imagesJpeg.isEmpty()) {
             activeSessionKey = sessionKey
             Log.i(TAG, "TEST_RT_04_6_PREFILL")
         }
-        return runTurn(engine, config, system, conversation, prompt, imageJpeg, callback)
+        return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback)
     }
 
     private fun runTurn(
@@ -346,10 +442,11 @@ class LiteRtLlmEngine(
         system: String?,
         conversation: Conversation,
         prompt: String,
-        imageJpeg: ByteArray?,
+        imagesJpeg: List<ByteArray>,
         callback: TokenListener,
+        audioWav: List<ByteArray> = emptyList(),
     ): Boolean = try {
-        collectFromConversation(conversation, prompt, imageJpeg, callback)
+        collectFromConversation(conversation, prompt, imagesJpeg, callback, audioWav)
     } catch (e: Exception) {
         val isSamplerOrOpenClError =
             e.message?.contains("OpenCL", ignoreCase = true) == true ||
@@ -365,7 +462,7 @@ class LiteRtLlmEngine(
                 }
                 activeConversation = greedyConv
                 activeSessionKey = null
-                collectFromConversation(greedyConv, prompt, imageJpeg, callback)
+                collectFromConversation(greedyConv, prompt, imagesJpeg, callback, audioWav)
             } catch (fallbackEx: Exception) {
                 Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
                 throw acceleratorFaultOrInference(
@@ -382,21 +479,23 @@ class LiteRtLlmEngine(
     private fun collectFromConversation(
         conv: Conversation,
         prompt: String,
-        imageJpeg: ByteArray?,
+        imagesJpeg: List<ByteArray>,
         callback: TokenListener,
+        audioWav: List<ByteArray> = emptyList(),
     ): Boolean {
         var shouldContinue = true
         var receivedTokens = 0
         turnCounts = null
-        val text = prompt.ifBlank { "Describe this image." }
+        val text = prompt.ifBlank { if (audioWav.isNotEmpty()) "Answer what I said." else "Describe this image." }
         val messages =
-            if (imageJpeg == null) {
+            if (imagesJpeg.isEmpty() && audioWav.isEmpty()) {
                 conv.sendMessageAsync(text)
             } else {
                 conv.sendMessageAsync(
                     Contents.of(
-                        Content.ImageBytes(imageJpeg),
-                        Content.Text(text),
+                        imagesJpeg.map { Content.ImageBytes(it) } +
+                            audioWav.map { Content.AudioBytes(it) } +
+                            Content.Text(text),
                     ),
                 )
             }
@@ -475,7 +574,8 @@ class LiteRtLlmEngine(
         } ?: return
         val context = try {
             conv.getTokenCount()
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "LiteRT getTokenCount failed; context total not published", t)
             0
         }
         if (context > 0) residentContextTokens = context
@@ -712,6 +812,10 @@ class LiteRtLlmEngine(
                 ),
             )
         } catch (t: Throwable) {
+            if (!enableThinking) {
+                // Without ThinkingConfig the model would think: thinking off is not dropped silently.
+                throw InferenceException("LiteRT refused a conversation with thinking off: ${t.message}", t)
+            }
             Log.w(TAG, "createConversation with thinking failed (${t.message}). Retrying without it.", t)
             try {
                 engine.createConversation(
@@ -737,6 +841,7 @@ class LiteRtLlmEngine(
         } finally {
             activeEngine = null
             loadedModelPath = null
+            loadedHearsAudio = false
             activeConfig = null
         }
     }
@@ -807,6 +912,19 @@ class LiteRtLlmEngine(
         }
 
         return null
+    }
+
+    /** True when the `.litertlm` header lists an audio encoder section (`tf_lite_audio_encoder_hw`). */
+    private fun hasAudioEncoder(modelPath: String): Boolean {
+        return try {
+            val file = File(modelPath)
+            if (!file.exists()) return false
+            val buffer = ByteArray(minOf(file.length(), 65536L).toInt())
+            file.inputStream().use { it.read(buffer) }
+            String(buffer, Charsets.ISO_8859_1).lowercase().contains("tf_lite_audio_encoder")
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     private fun hasTfLiteAux(modelPath: String): Boolean {

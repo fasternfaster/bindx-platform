@@ -128,7 +128,7 @@ class WarmGraphHoldTest {
         }
     }
 
-    private fun hold(scheduler: ManualScheduler, timeoutMs: Long = 60_000L): WarmGraphHold<FakeGraph> = WarmGraphHold(
+    private fun hold(scheduler: ManualScheduler, timeoutMs: Long? = 60_000L): WarmGraphHold<FakeGraph> = WarmGraphHold(
         open = { FakeGraph() },
         idleTimeoutMs = { timeoutMs },
         scheduler = scheduler,
@@ -148,6 +148,20 @@ class WarmGraphHoldTest {
         scheduler.fire()
         assertFalse(graphs.isWarm(dir))
         assertTrue(first.model.closed)
+    }
+
+    @Test
+    fun keepWarmUntilMemoryIsNeededArmsNoTimer() {
+        val scheduler = ManualScheduler()
+        val graphs = hold(scheduler, timeoutMs = null)
+        val dir = File("unet-g").absoluteFile
+        val held = graphs.acquire(dir)
+        graphs.finishTurn(hold = true)
+        assertEquals(-1L, scheduler.delayMs)
+        assertTrue(graphs.isWarm(dir))
+        graphs.evict("memory trim")
+        assertFalse(graphs.isWarm(dir))
+        assertTrue(held.model.closed)
     }
 
     @Test

@@ -219,7 +219,9 @@ class WorkerProcessManager(
                     barrier = recycleBarrier.getAndSet(null)
                     unexpected = false
                 }
+
                 WorkerConnectionState.DISCONNECTED -> return
+
                 else -> {
                     state.set(WorkerConnectionState.DISCONNECTED)
                     listeners = turnListeners.toList()
@@ -347,22 +349,21 @@ class WorkerProcessManager(
         }
     }
 
-    private fun androidWriteEnd(writeEnd: ParcelFileDescriptor): DaemonWriteEnd =
-        object : DaemonWriteEnd {
-            override fun writeWorkerCrashed() {
-                try {
-                    writeEnd.close()
-                } catch (_: Exception) {
-                }
-            }
-
-            override fun close() {
-                try {
-                    writeEnd.close()
-                } catch (_: Exception) {
-                }
+    private fun androidWriteEnd(writeEnd: ParcelFileDescriptor): DaemonWriteEnd = object : DaemonWriteEnd {
+        override fun writeWorkerCrashed() {
+            try {
+                writeEnd.close()
+            } catch (_: Exception) {
             }
         }
+
+        override fun close() {
+            try {
+                writeEnd.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     private class TrackedPipe(
         val writeEnd: ParcelFileDescriptor?,

@@ -20,11 +20,12 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
+import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.internal.IInferenceWorker
 import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.service.InferenceMemoryStaging
+import org.bindx.runtime.service.InferenceStatusNotifier
 import org.bindx.runtime.service.PipedCallback
-import org.bindx.runtime.engine.WorkerProcessManager
 import org.bindx.runtime.service.TextInferencePath
 import org.bindx.runtime.service.TtsWarmState
 import org.bindx.runtime.service.killsWorkerOnModelSwap
@@ -85,6 +86,46 @@ class TextInferencePathHandoffTest {
         assertEquals(99L, statsSlot.captured.durationMs)
         assertEquals(17, statsSlot.captured.promptTokens)
         assertEquals(2, statsSlot.captured.completionTokens)
+    }
+
+    private suspend fun runTurnRecordingOrder(residentModelId: String?): List<String> {
+        val order = mutableListOf<String>()
+        val path = path(mutableListOf(), residentModelId = residentModelId) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                order += "worker"
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 1, 1L, """{"responseText":"ok","completionTokens":1}""")
+            }
+        }
+        val client = mockk<IInferenceCallback>(relaxed = true)
+        every { client.onRoutingDecided(any()) } answers { order += "routing" }
+        every { client.onStatusUpdate(any(), any(), any()) } answers { order += "status${invocation.args[0]}" }
+        val piped = PipedCallback(client, null)
+        piped.status = InferenceStatusNotifier(0L) { code, detail, elapsed -> piped.onStatusUpdate(code, detail, elapsed) }
+        path.execute(
+            request = InferenceRequest(requestId = "order", prompt = "hi", modality = "TEXT_LLM"),
+            selectedModel = model(),
+            appInfo = appInfo(),
+            callback = piped,
+            startTime = 1L,
+            tokenWriteEnd = mockk(relaxed = true),
+        )
+        return order
+    }
+
+    @Test
+    fun aTurnThatNeedsALoadSaysLoadingBeforeRoutingAndBeforeTheWorkerIsEvenAsked() = runBlocking {
+        // Phone 2026-10-27: the first Load status came 1.6 s after Send because the worker process was still
+        // starting; the client counted Read until then.
+        val order = runTurnRecordingOrder(residentModelId = null)
+        assertEquals(listOf("status1", "routing", "worker"), order.take(3))
+    }
+
+    @Test
+    fun aTurnOnAResidentModelSendsNoLoadStatusAtAll() = runBlocking {
+        val order = runTurnRecordingOrder(residentModelId = "m1")
+        assertEquals(listOf("routing", "worker"), order.take(2))
+        assertFalse(order.any { it == "status1" || it == "status2" })
     }
 
     @Test
@@ -347,12 +388,13 @@ class TextInferencePathHandoffTest {
         buf.put(fakeJpeg)
         buf.flip()
 
-        val req = org.bindx.core.FrameMemoryHelper.attachCompressed(
+        // Two images in one request: the audit keeps a file per image, in order.
+        val req = org.bindx.core.FrameMemoryHelper.attachFrames(
             InferenceRequest(requestId = "r_attach", prompt = "what is this?", modality = "VISION"),
-            buf,
-            100,
-            100,
-            org.bindx.core.FrameMemoryHelper.FORMAT_JPEG,
+            listOf(
+                org.bindx.core.FrameMemoryHelper.FrameInput(buf.duplicate(), 100, 100, org.bindx.core.FrameMemoryHelper.FORMAT_JPEG),
+                org.bindx.core.FrameMemoryHelper.FrameInput(buf.duplicate(), 100, 100, org.bindx.core.FrameMemoryHelper.FORMAT_JPEG),
+            ),
         )
 
         path.execute(
@@ -370,6 +412,8 @@ class TextInferencePathHandoffTest {
         assertTrue(log.attachmentUri!!.startsWith("file://"))
         assertTrue(log.attachmentUri!!.endsWith("req_r_attach.jpg"))
         assertTrue(log.promptText!!.startsWith("![Attached Image]("))
+        assertTrue(log.promptText!!.contains("req_r_attach_1.jpg"))
+        assertEquals(2, Regex("""!\[Attached Image]\(""").findAll(log.promptText!!).count())
         assertTrue(log.promptText!!.contains("what is this?"))
     }
 
@@ -407,7 +451,7 @@ class TextInferencePathHandoffTest {
         every { lifecycle.isModelLoaded } returns AtomicBoolean(residentModelId != null)
         every { lifecycle.loadedModelId } returns residentModelId
         every { lifecycle.loadedModelModality } returns null
-        every { lifecycle.loadedAccelerationPreference } returns null
+        every { lifecycle.loadedAccelerationPreference } returns residentModelId?.let { ModelTuningPrefs.resolveAccelerationPreference(prefs, it) }
         val app = mockk<BindXApplication>(relaxed = true)
         every { app.lifecycleManager } returns lifecycle
         every { app.workerProcessManager } returns manager

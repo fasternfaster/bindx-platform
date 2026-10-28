@@ -11,6 +11,7 @@ import org.bindx.runtime.data.db.AppDatabase
 import org.bindx.runtime.data.db.AuthorizedApp
 import org.bindx.runtime.data.db.AuthorizedAppDao
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,6 +44,36 @@ class AppAuthenticatorTest {
                 lastResetTimestamp = System.currentTimeMillis(),
             )
         assertTrue(app.isThrottled())
+    }
+
+    @Test
+    fun `isThrottled returns false when dailyTokenQuota is zero`() {
+        val app =
+            AuthorizedApp(
+                packageName = "com.test.app",
+                certHash = "12345",
+                appName = "Test App",
+                allowedModalities = "TEXT_LLM",
+                dailyTokenQuota = 0,
+                tokensUsedToday = 150000,
+                lastResetTimestamp = System.currentTimeMillis(),
+            )
+        assertFalse(app.isThrottled())
+    }
+
+    @Test
+    fun `isThrottled returns false for first party bindx apps`() {
+        val app =
+            AuthorizedApp(
+                packageName = "org.bindx.chat",
+                certHash = "12345",
+                appName = "Spoke Chat",
+                allowedModalities = "TEXT_LLM",
+                dailyTokenQuota = 1000,
+                tokensUsedToday = 150000,
+                lastResetTimestamp = System.currentTimeMillis(),
+            )
+        assertFalse(app.isThrottled())
     }
 
     @Test

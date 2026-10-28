@@ -28,7 +28,7 @@ object MathSymbolFormatter {
         'A' to 'ᴬ', 'B' to 'ᴮ', 'D' to 'ᴰ', 'E' to 'ᴱ', 'G' to 'ᴳ', 'H' to 'ᴴ', 'I' to 'ᴵ',
         'J' to 'ᴶ', 'K' to 'ᴷ', 'L' to 'ᴸ', 'M' to 'ᴹ', 'N' to 'ᴺ', 'O' to 'ᴼ', 'P' to 'ᴾ',
         'R' to 'ᴿ', 'T' to 'ᵀ', 'U' to 'ᵁ', 'V' to 'ⱽ', 'W' to 'ᵂ',
-        'α' to 'ᵅ', 'β' to 'ᵝ', 'γ' to 'ᵞ', 'δ' to 'ᵟ', 'θ' to 'ᶿ', 'φ' to 'ᵠ', 'χ' to 'ᵡ'
+        'α' to 'ᵅ', 'β' to 'ᵝ', 'γ' to 'ᵞ', 'δ' to 'ᵟ', 'θ' to 'ᶿ', 'φ' to 'ᵠ', 'χ' to 'ᵡ',
     )
 
     val subscriptMap = mapOf(
@@ -38,12 +38,12 @@ object MathSymbolFormatter {
         'a' to 'ₐ', 'e' to 'ₑ', 'h' to 'ₕ', 'i' to 'ᵢ', 'j' to 'ⱼ', 'k' to 'ₖ', 'l' to 'ₗ',
         'm' to 'ₘ', 'n' to 'ₙ', 'o' to 'ₒ', 'p' to 'ₚ', 'r' to 'ᵣ', 's' to 'ₛ', 't' to 'ₜ',
         'u' to 'ᵤ', 'v' to 'ᵥ', 'x' to 'ₓ',
-        'β' to 'ᵦ', 'γ' to 'ᵧ', 'ρ' to 'ᵨ', 'φ' to 'ᵩ', 'χ' to 'ᵪ'
+        'β' to 'ᵦ', 'γ' to 'ᵧ', 'ρ' to 'ᵨ', 'φ' to 'ᵩ', 'χ' to 'ᵪ',
     )
 
     private val blackboardBoldMap = mapOf(
         'R' to "ℝ", 'C' to "ℂ", 'N' to "ℕ", 'Z' to "ℤ", 'Q' to "ℚ",
-        'P' to "ℙ", 'E' to "𝔼", 'H' to "ℍ", 'F' to "𝔽", '1' to "𝟙"
+        'P' to "ℙ", 'E' to "𝔼", 'H' to "ℍ", 'F' to "𝔽", '1' to "𝟙",
     )
 
     private val symbolReplacements = listOf(
@@ -231,8 +231,11 @@ object MathSymbolFormatter {
                 j += 2
                 continue
             }
-            if (c == '{') depth++
-            else if (c == '}') depth--
+            if (c == '{') {
+                depth++
+            } else if (c == '}') {
+                depth--
+            }
             j++
         }
         if (depth == 0) {
@@ -247,8 +250,11 @@ object MathSymbolFormatter {
             var depth = 0
             var allEnclosed = true
             for (idx in 0 until trimmed.length - 1) {
-                if (trimmed[idx] == '(') depth++
-                else if (trimmed[idx] == ')') depth--
+                if (trimmed[idx] == '(') {
+                    depth++
+                } else if (trimmed[idx] == ')') {
+                    depth--
+                }
                 if (depth == 0) {
                     allEnclosed = false
                     break
@@ -327,11 +333,14 @@ object MathSymbolFormatter {
                 val innerFormatted = formatSymbols(innerRaw, math = true).trim()
                 val radical = when (rootIndex) {
                     null, "2" -> "√"
+
                     "3" -> "∛"
+
                     "4" -> "∜"
+
                     else -> {
                         val sup = rootIndex.map { superscriptMap[it] ?: it }.joinToString("")
-                        "${sup}√"
+                        "$sup√"
                     }
                 }
                 s = s.substring(0, startIdx) + "$radical($innerFormatted)" + s.substring(endIdx)
@@ -372,16 +381,23 @@ object MathSymbolFormatter {
             val body = match.groupValues[2].trim()
             when (env) {
                 "pmatrix" -> formatMatrix(body, "(", ")")
+
                 "bmatrix", "matrix", "array" -> formatMatrix(body, "[", "]")
+
                 "Bmatrix" -> formatMatrix(body, "{", "}")
+
                 "vmatrix" -> formatMatrix(body, "|", "|")
+
                 "Vmatrix" -> formatMatrix(body, "‖", "‖")
+
                 "cases" -> formatCases(body)
+
                 "aligned", "align", "align*" -> {
                     body.split(Regex("""\\\\|\\cr""")).joinToString("\n") { line ->
                         line.replace("&", "").trim()
                     }
                 }
+
                 else -> body
             }
         }
@@ -543,7 +559,7 @@ object MathSymbolFormatter {
         // 9. <sub>subscript</sub>
         // 10. Lone symbol macros
         val regex = Regex(
-            """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))"""
+            """(\$\$([\s\S]+?)\$\$)|(\\\[([\s\S]+?)\\\])|(\\\(([\s\S]+?)\\\))|(\$(?!\s)([^\$\n]+?)(?<!\s)\$)|(\*\*([^*]+)\*\*)|(\*([^*]+)\*)|(`([^`]+)`)|(<sup>([^<]+)</sup>)|(<sub>([^<]+)</sub>)|(\\times(?![a-zA-Z])|\\approx(?![a-zA-Z])|\\cdot(?![a-zA-Z])|\\neq(?![a-zA-Z])|\\leq(?![a-zA-Z])|\\geq(?![a-zA-Z])|\\pm(?![a-zA-Z])|\\mp(?![a-zA-Z])|\\sqrt(?![a-zA-Z])|\\frac(?![a-zA-Z])|\\sum(?![a-zA-Z])|\\int(?![a-zA-Z])|\\alpha(?![a-zA-Z])|\\beta(?![a-zA-Z])|\\gamma(?![a-zA-Z])|\\pi(?![a-zA-Z])|\\degree(?![a-zA-Z]))""",
         )
         val matches = regex.findAll(text)
 
@@ -565,7 +581,7 @@ object MathSymbolFormatter {
                             fontFamily = FontFamily.Serif,
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Medium,
-                        )
+                        ),
                     )
                     append(" ")
                     appendFormattedWithSubSuper(inner)
@@ -582,7 +598,7 @@ object MathSymbolFormatter {
                             fontFamily = FontFamily.Serif,
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Medium,
-                        )
+                        ),
                     )
                     append(" ")
                     appendFormattedWithSubSuper(inner)
@@ -599,7 +615,7 @@ object MathSymbolFormatter {
                             fontFamily = FontFamily.Serif,
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Medium,
-                        )
+                        ),
                     )
                     appendFormattedWithSubSuper(inner)
                     pop()
@@ -614,7 +630,7 @@ object MathSymbolFormatter {
                             fontFamily = FontFamily.Serif,
                             color = Color(0xFF80D8FF),
                             fontWeight = FontWeight.Medium,
-                        )
+                        ),
                     )
                     appendFormattedWithSubSuper(inner)
                     pop()
@@ -645,7 +661,7 @@ object MathSymbolFormatter {
                             fontWeight = FontWeight.Medium,
                             background = Color(0xFF263238),
                             color = Color(0xFF80D8FF),
-                        )
+                        ),
                     )
                     append(" $inner ")
                     pop()

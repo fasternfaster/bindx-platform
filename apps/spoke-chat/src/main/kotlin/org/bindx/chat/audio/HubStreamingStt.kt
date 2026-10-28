@@ -2,11 +2,6 @@ package org.bindx.chat.audio
 
 import android.content.Context
 import android.util.Log
-import org.bindx.audio.duplex.PcmRingBuffer
-import org.bindx.audio.duplex.VoipSessionManager
-import org.bindx.audio.duplex.pcmRms
-import org.bindx.audio.duplex.shortsToLeBytes
-import org.bindx.audio.duplex.silencePadBytes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,16 +9,21 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.audio.duplex.PcmRingBuffer
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.pcmRms
+import org.bindx.audio.duplex.shortsToLeBytes
+import org.bindx.audio.duplex.silencePadBytes
 import org.bindx.client.AudioStreamEvent
 import org.bindx.client.BindXClient
-import org.bindx.core.InferenceStatus
-import org.bindx.core.InferenceStatusDetail
-import org.bindx.core.Modality
 import org.bindx.client.vad.SileroVad
 import org.bindx.client.vad.SileroVadGate
 import org.bindx.core.AudioChunk
 import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
+import org.bindx.core.InferenceStatus
+import org.bindx.core.InferenceStatusDetail
+import org.bindx.core.Modality
 
 /**
  * Sherpa streaming STT on the VoIP mic (HubSttMode.STREAMING).
@@ -47,10 +47,13 @@ internal class HubStreamingStt(
         fun onError(message: String)
         fun onSpeechPartial(text: String)
         fun onSpeechResult(text: String)
+
         /** STT worker/model loading — UI should show Getting ready... (no mic yet). */
         fun onSttGettingReady()
+
         /** STT ready — open mic / accept speech. */
         fun onSttReady()
+
         /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from Ready/Final/mic; first Partial may deduce GENERATING ahead of code 4. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
         fun discardHubSttRecord()
@@ -63,6 +66,7 @@ internal class HubStreamingStt(
         fun startPlatformListening()
         fun beginSttCapture()
         fun appendSttPcm(bytes: ByteArray)
+
         /** Hold-for-review dictation: VAD gates chunk send only; never auto-closes the mic. */
         fun autoEndpointOnSilence(): Boolean = true
         fun onRms(level: Float) {}
@@ -369,12 +373,14 @@ internal class HubStreamingStt(
                                 host.onHubStatusUpdate(event.statusCode, event.detailMessage)
                             }
                         }
+
                         is AudioStreamEvent.Ready -> {
                             Log.i(TAG, "Streaming Hub STT ready - arming mic")
                             VoiceCapture.event("stt_ready")
                             // Parking phase comes from StatusUpdate (Hub), not Ready.
                             armMicAfterReady()
                         }
+
                         is AudioStreamEvent.PartialToken -> {
                             if (event.text.isNotBlank()) {
                                 lastPartial = event.text.trim()

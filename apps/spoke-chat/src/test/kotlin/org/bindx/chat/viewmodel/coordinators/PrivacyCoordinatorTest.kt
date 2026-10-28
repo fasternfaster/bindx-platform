@@ -45,9 +45,7 @@ class PrivacyCoordinatorTest {
     private class FakeSharedPreferences : SharedPreferences {
         val map = mutableMapOf<String, Any>()
 
-        override fun getBoolean(key: String, defValue: Boolean): Boolean {
-            return (map[key] as? Boolean) ?: defValue
-        }
+        override fun getBoolean(key: String, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
 
         override fun edit(): SharedPreferences.Editor = FakeEditor(map)
         override fun getAll(): MutableMap<String, *> = map

@@ -18,12 +18,10 @@ internal const val INSPECTOR_TEXT_MAX_CHARS = 32_000
 internal const val INLINE_DATA_MIN_PAYLOAD_CHARS = 256
 
 /** Redacts inline base64 payloads and caps length so the result is always cheap to lay out. */
-internal fun inspectorSafeText(text: String, maxChars: Int = INSPECTOR_TEXT_MAX_CHARS): String =
-    capInspectorText(redactInlineDataPayloads(text), maxChars)
+internal fun inspectorSafeText(text: String, maxChars: Int = INSPECTOR_TEXT_MAX_CHARS): String = capInspectorText(redactInlineDataPayloads(text), maxChars)
 
 /** True when [text] holds at least one inline base64 `data:` payload worth redacting. */
-internal fun hasInlineDataPayload(text: String?): Boolean =
-    text != null && text.contains(";base64,") && redactInlineDataPayloads(text) != text
+internal fun hasInlineDataPayload(text: String?): Boolean = text != null && text.contains(";base64,") && redactInlineDataPayloads(text) != text
 
 /**
  * Replaces every `data:<mime>;base64,<payload>` whose payload is at least [minPayloadChars]
@@ -43,7 +41,10 @@ internal fun redactInlineDataPayloads(
         if (dataAt < 0) break
         val markerAt = text.indexOf(";base64,", dataAt)
         val mimeOk = markerAt > dataAt + 5 && markerAt - dataAt <= 5 + 100 &&
-            (dataAt + 5 until markerAt).none { val c = text[it]; c.isWhitespace() || c == '(' || c == ')' || c == '"' }
+            (dataAt + 5 until markerAt).none {
+                val c = text[it]
+                c.isWhitespace() || c == '(' || c == ')' || c == '"'
+            }
         if (!mimeOk) {
             out.append(text, i, dataAt + 5)
             i = dataAt + 5
@@ -76,8 +77,7 @@ internal fun capInspectorText(text: String, maxChars: Int = INSPECTOR_TEXT_MAX_C
     return text.substring(0, cut) + "\n\n…[$omitted more chars not shown in Inspector]"
 }
 
-private fun isBase64Char(c: Char): Boolean =
-    c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '=' || c == '-' || c == '_'
+private fun isBase64Char(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '+' || c == '/' || c == '=' || c == '-' || c == '_'
 
 private fun scanBase64Payload(text: String, start: Int): Int {
     var end = start

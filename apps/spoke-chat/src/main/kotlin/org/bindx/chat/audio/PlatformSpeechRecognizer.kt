@@ -225,7 +225,11 @@ internal class PlatformSpeechRecognizer(
                         }
                         // Other errors: stop continuous to prevent endless mic chirping loops
                         host.isContinuousMode = false
-                        val wav = try { host.finalizeSttCaptureWav() } catch (_: Exception) { null }
+                        val wav = try {
+                            host.finalizeSttCaptureWav()
+                        } catch (_: Exception) {
+                            null
+                        }
                         val duration = System.currentTimeMillis() - host.speechStartTime
                         submitAudit(
                             transcript = "",

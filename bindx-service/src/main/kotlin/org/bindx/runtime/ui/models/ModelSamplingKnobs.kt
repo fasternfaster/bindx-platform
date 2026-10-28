@@ -10,12 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -393,7 +393,13 @@ private fun ThoughtTokenEntryDialog(
 ) {
     var text by remember { mutableStateOf(if (initial == -1) "-1" else initial.toString()) }
     val parsed = text.toIntOrNull()?.let { v ->
-        if (v == -1) -1 else if (v in 0..maxResponseTokens) v else null
+        if (v == -1) {
+            -1
+        } else if (v in 0..maxResponseTokens) {
+            v
+        } else {
+            null
+        }
     }
     AlertDialog(
         onDismissRequest = onDismiss,

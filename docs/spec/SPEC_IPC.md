@@ -128,6 +128,7 @@ void onStatusUpdate(int statusCode, String detailMessage, long elapsedMillis);
 **Notes:** Code 5 repeats about every 10s during load, compile, prefill, thinking, and generate, including inside a long native call. Codes 0-4 stay once each. Does not change parking phase.
 **Summary:** Worker liveness heartbeat (`STATUS_WORKER_ALIVE`)
 *   **Worker liveness heartbeat ([`IPC-01.2.1`](#req-ipc-01-2-1)):** While a turn is non-terminal, the inference worker emits `STATUS_WORKER_ALIVE` (code `5`) about every 10s, including during native weight load, shader compile, prefill, thinking, and generate. The beat carries `elapsedMillis` since the request started and uses the same detail envelope. It is sent from a path that still runs when the engine thread is inside a long native call, so a live load is distinguishable from a hang. Spoke treats each beat as activity on its silence watchdog ([`SPOKE-01.8`](SPEC_SPOKE.md#req-spoke-01-8)). Code `5` does not change parking phase and must not demote `STATUS_GENERATING`.
+*   **Resident modalities:** `IBindXService.getResidentModalities()` (SDK: `BindXClient.getResidentModalities()`) returns the modalities with an engine loaded in a live Hub worker: `TEXT_LLM`, `TEXT_TO_IMAGE`, `STT`, `TTS`. Empty when nothing is loaded. A caller that is not approved gets a `SecurityException`. Spoke's parking strip polls it every 2 s while on screen and when a Hub phase starts or ends.
 
 ##### Typed Diffusion Events ([`IMG-01.2.1`](SPEC_IMAGE.md#req-img-01-2-1))
 
@@ -305,11 +306,11 @@ Clean-sheet decoupling of the data plane from the Binder control plane. `IBindXS
 **Summary:** Lane 3: SharedMemory Vision Frame Streaming
 Lane 3 bypasses Android's 1 MB Binder transaction ceiling by passing image descriptors via POSIX shared memory, enabling high-resolution bitmap streaming to `:inference_worker` with zero heap duplication:
 
-### Frame Binary Wire Layout (`BXF1` / `BXF2` / `BXF3`)
+### Frame Binary Wire Layout (`BXF1`)
 
 *Requirements: [`IPC-03.1`](#req-ipc-03-1) and [`IPC-03.3`](#req-ipc-03-3).*
 
-Frames are serialized into shared memory using a 20-byte binary header followed by tightly packed raw `RGBA_8888` pixel bytes:
+Every image is serialized into its own shared memory region using a 20-byte binary header followed by the pixel bytes (tightly packed `RGBA_8888`, or one compressed JPEG or PNG file):
 
 #### Single Frame Header Layout (`BXF1`)
 
@@ -325,22 +326,25 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |                       Row Stride Bytes (4B BE)                |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
-|                     Pixel Format (4B BE: 1=RGBA)              |
+|           Pixel Format (4B BE: 1=RGBA, 2=JPEG, 3=PNG)         |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 |                      Raw RGBA Pixel Data ...                  |
 +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 ```
 
-#### Ordered Multi-Frame Batch Layout (`BXF2`)
+#### Ordered Multi-Image Requests (`frameMemories`)
 
-*   **Magic Header:** `0x42584632` (`BXF2`, 4-byte big-endian), followed by `[4B Frame Count]`, followed by sequential, contiguous `BXF1` frame payloads.
-*   **Dynamic Buffer Sizing & Model Visual Budget ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. The `SharedMemory` region is allocated dynamically for the exact aggregate frame size (batch cap $\le 42\text{ MB}$ for 10 frames), replacing static 331.7 MB fixed allocations.
+*   **One region per image.** A request that carries several images carries a `List<SharedMemory>`, one `BXF1` region per image, in the order the user attached them. There is no combined container format and no second magic number: the earlier unbuilt `BXF2` design (a count plus packed `BXF1` frames in one region) was dropped in favor of the list. Binder parcels carry file descriptors by reference, so the 1 MB transaction limit does not apply to the pixels, and the daemon already receives several descriptors per request.
+*   **Limits, checked on every side.** At most `FrameMemoryHelper.MAX_FRAMES` = 10 images and `MAX_TOTAL_BYTES` = 42 MiB across the regions, each image within $3840 \times 2160$. The client (`FrameMemoryHelper.attachFrames`, and Spoke's and the Playground's pre-checks), the daemon (`BindXService.handleInference`), and the worker each check count, total size, and every `BXF1` header, and refuse with `ERROR_BAD_REQUEST` before any decode work. `attachFrames` itself refuses an empty list; a request with no regions is a text turn.
+*   **Ownership.** `attachFrames` is the only way to build the list. Whoever receives the request closes every region (`FrameMemoryHelper.closeAll`) on every exit path, as the single region was closed before. The worker maps all regions with `mapAll`.
+*   **Dynamic Buffer Sizing & Model Visual Budget ([`VIS-05`](SPEC_VISION.md#req-vis-05), [`VIS-05.1`](SPEC_VISION.md#req-vis-05-1)):** To eliminate unified memory bus saturation and excessive mobile RAM consumption, the Spoke client downsamples image attachments to match the **active model's visual budget** prior to buffer allocation, preserving aspect ratio. **Override & Supersede (Lev 2026-10-06):** the previous universal fixed 1024px long-edge ceiling does **not** apply to Gemma 4; see soft-token budgets below. Other vision towers may retain their native patch ceilings. Each region is allocated for the exact size of its image, replacing static 331.7 MB fixed allocations.
+*   **Text-to-image and edit turns** take exactly one source image. `maskMemory` stays a single region.
 
 ### IPC-03.1 SharedMemory Zero-Copy Abstraction
 ###### req-ipc-03-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Single 4K bitmap buffer mapped directly into native memory (`FrameMemoryTest`).
+**Notes:** One 4K bitmap region mapped directly into native memory (`FrameMemoryTest`); the same helper now maps a list of regions.
 **Summary:** SharedMemory Direct Buffer Transfer (`PROT_READ`)
 *   **Allocation Helper:** `FrameMemoryHelper` encapsulates `android.os.SharedMemory` allocation to stream high-resolution bitmaps to the worker without heap duplication (requires Android API 27+).
 *   **Memory Ceiling:** Allocated via `SharedMemory.create("bindx_frame", sizeBytes)`. Current single-frame helper allocation ceiling is $3840 \times 2160$ pixels.
@@ -356,15 +360,15 @@ Frames are serialized into shared memory using a 20-byte binary header followed 
 ###### req-ipc-03-2
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Carries BXF1 frame alongside text for vision encoder evaluation.
-`InferenceRequest.frameMemory` carries the shared memory descriptor alongside the text prompt. The daemon forwards it to `:inference_worker`, which maps it read-only and holds the direct buffer until the inference job completes ([`RT-04.2`](SPEC_RUNTIME.md#req-rt-04-2)). A vision-language model evaluates the visual features alongside the prompt. (Verified on emulator-5554 with 4K `PROT_READ` ashmem; visual answer device verification open).
+**Notes:** Carries one `BXF1` region per image alongside the text for vision encoder evaluation. Single image verified on emulator-5554 with 4K `PROT_READ` ashmem. Several images in one request: JVM-tested; device verification open (Sprint 22 Task 7).
+`InferenceRequest.frameMemories` (an ordered `List<SharedMemory>`) carries the shared memory descriptors alongside the text prompt. The daemon forwards them to `:inference_worker`, which maps them read-only and holds the direct buffers until the inference job completes ([`RT-04.2`](SPEC_RUNTIME.md#req-rt-04-2)). A vision-language model evaluates the visual features of all images, in order, in one pass with the prompt. The old single `frameMemory` field and the `attach` / `attachCompressed` helpers no longer exist.
 
 ### IPC-03.3 Frame Binary Wire Layouts & Visual Patch Constraints
 ###### req-ipc-03-3
-[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-ipc-03-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-ipc-03-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-IPC-003`](../TESTING.md#2-ipc-transport-test-cases-ipc)
-**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MB dynamic ashmem, compressed JPEG frame transport. Verified in FrameMemoryHelperTest and RgbaFrameTest. Override 2026-10-06 removed universal 1024px for Gemma.
-**Summary:** Ordered Frame List Batching (`BXF2`)
+**Notes:** Client-side visual downsampling to the active model budget (Gemma soft tokens per `VIS-05.1`; legacy patch ceilings for other towers), <= 42 MiB across at most 10 regions, compressed JPEG frame transport, `List<SharedMemory>` multi-image requests. JVM-verified in FrameMemoryHelperTest, FrameMemoryTest, RgbaFrameTest, AuditRetentionAttachmentTest. **Status correction (2026-10-26):** this row read Shipped while only one frame could be sent; the list was not built. It was built in Sprint 22 Task 7 and stays In Progress until a multi-image turn is verified on device (LiteRT and llama.cpp). Override 2026-10-06 removed universal 1024px for Gemma.
+**Summary:** Ordered Frame List (`List<SharedMemory>`, one `BXF1` region per image)
 
 ---
 

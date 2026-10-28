@@ -31,6 +31,17 @@ endif()
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     # Enable Arm KleidiAI optimized microkernels for CPU fallback
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "enable KleidiAI" FORCE)
+
+    # CPU ISA for the llama.cpp CPU kernels. Without this the build is baseline armv8-a, so
+    # the dotprod and i8mm (SMMLA) matmul kernels are compiled out. Snapdragon 8 Elite
+    # (Oryon, ARMv9.2-A) has dotprod, fp16 and i8mm. loadModelNative checks AT_HWCAP before
+    # loading, so a CPU without them gets a clear error instead of SIGILL.
+    set(GGML_CPU_ARM_ARCH "armv8.6-a+fp16+dotprod+i8mm" CACHE STRING "ggml CPU arch for arm64" FORCE)
+
+    # GPU: OpenCL on Adreno, loaded from the device's own libOpenCL.so at run time through
+    # a dlopen shim (opencl/cl_dlopen_shim.cpp). Vulkan stays off (INFRA-10: Adreno 830
+    # driver compiler bugs). Hexagon is not built here (see the GGML_HEXAGON note above).
+    include(cmake/BindxOpenCL.cmake)
 endif()
 
 if(ANDROID_ABI STREQUAL "x86_64")

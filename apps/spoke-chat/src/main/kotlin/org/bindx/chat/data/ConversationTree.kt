@@ -16,8 +16,10 @@ class ConversationTree(
 ) {
     /** Inference session id. Equals [sessionId] on a trunk and a new UUID after [recordBranch]. */
     var auditSessionId: String = sessionId
+
     /** Chat-file id this path forked from. Null on a trunk. */
     var parentSessionId: String? = null
+
     /** User node id created by [recordBranch]. Null on a trunk. */
     var branchId: String? = null
 
@@ -159,6 +161,14 @@ class ConversationTree(
                 if (child != null && child.sender == "AI") {
                     displayNode.promptTokens = child.promptTokens
                     displayNode.prefillMs = child.prefillMs
+                    // The Read clock lives under the user's bubble but is driven by the reply's phase marks.
+                    displayNode.bubbleWaitStartedAtMs = child.bubbleWaitStartedAtMs
+                    displayNode.bubbleReadStartedAtMs = child.bubbleReadStartedAtMs
+                    displayNode.bubbleGenerateStartedAtMs = child.bubbleGenerateStartedAtMs
+                    displayNode.bubbleHadLoad = child.bubbleHadLoad
+                    displayNode.bubbleReadEndedAtMs = child.bubbleReadEndedAtMs
+                    displayNode.bubbleAnswered = child.bubbleAnswered
+                    displayNode.bubbleTurnLive = child.isGenerating
                 }
             }
             result.add(

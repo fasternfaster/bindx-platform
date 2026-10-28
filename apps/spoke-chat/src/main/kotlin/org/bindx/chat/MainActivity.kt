@@ -1,4 +1,4 @@
-﻿package org.bindx.chat
+package org.bindx.chat
 
 import android.Manifest
 import android.content.BroadcastReceiver
@@ -23,11 +23,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import org.bindx.chat.audio.TtsPlaybackState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
+import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.ui.ChatScreen
+import org.bindx.chat.ui.statuschrome.SPOKE_RESIDENCY_POLL_MS
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.client.BindXClient
+import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 
 class MainActivity : ComponentActivity() {
     private val viewModel: ChatViewModel by viewModels()
@@ -102,8 +109,8 @@ class MainActivity : ComponentActivity() {
         }
 
     private val pickImageLauncher =
-        registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            uri?.let { viewModel.handleImageUri(it) }
+        registerForActivityResult(ImageAttachmentPicker.contract()) { uris ->
+            if (uris.isNotEmpty()) viewModel.handleImageUris(uris)
         }
 
     private val takePictureLauncher =
@@ -146,12 +153,22 @@ class MainActivity : ComponentActivity() {
             registerReceiver(testVoiceReceiver, filter)
         }
 
+        // Parking strip: Hub worker residency while Spoke is on screen (unloads happen between turns).
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    viewModel.refreshResidentModalities()
+                    delay(SPOKE_RESIDENCY_POLL_MS)
+                }
+            }
+        }
+
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 ChatScreen(
                     viewModel = viewModel,
                     onAttachImageClick = {
-                        leaveForCapture { pickImageLauncher.launch("image/*") }
+                        leaveForCapture { pickImageLauncher.launch(ImageAttachmentPicker.MIME) }
                     },
                     onTakePhotoClick = { launchCamera() },
                     onAttachFileClick = {

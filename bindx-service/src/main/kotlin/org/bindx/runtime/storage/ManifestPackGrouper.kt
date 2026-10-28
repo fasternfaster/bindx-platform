@@ -49,14 +49,28 @@ internal object ManifestPackGrouper {
             } catch (_: Exception) {
                 rawPath
             }
-            val dir = java.io.File(decodedPath).let { if (it.isDirectory) it else it.parentFile }
+            var dir = java.io.File(decodedPath).let { if (it.isDirectory) it else it.parentFile }
+            if (dir == null || !dir.exists()) {
+                val canon = ModelFolderUris.getCanonicalPath(fileUriString)
+                if (canon.isNotBlank()) {
+                    for (prefix in listOf("/sdcard", "/storage/emulated/0")) {
+                        val candidate = java.io.File("$prefix/$canon").let { if (it.isDirectory) it else it.parentFile }
+                        if (candidate != null && candidate.exists()) {
+                            dir = candidate
+                            break
+                        }
+                    }
+                }
+            }
             if (dir != null && dir.exists()) {
                 val manifestFile = java.io.File(dir, MANIFEST_FILE)
                 val voicesSubdir = if (manifestFile.exists()) {
                     try {
                         val json = org.json.JSONObject(manifestFile.readText())
                         json.optString("voices_dir").takeIf { it.isNotBlank() } ?: "voices"
-                    } catch (_: Exception) { "voices" }
+                    } catch (_: Exception) {
+                        "voices"
+                    }
                 } else {
                     "voices"
                 }
@@ -142,11 +156,21 @@ internal object ManifestPackGrouper {
 
                 val found = inside.any { file ->
                     val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
-                    val decodedDir = try { java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/') } catch (_: Exception) { fileDir }
+                    val decodedDir = try {
+                        java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/')
+                    } catch (_: Exception) {
+                        fileDir
+                    }
                     val matchesName = file.name.equals(targetFileName, ignoreCase = true)
                     if (!matchesName) return@any false
                     if (targetSubdir.isEmpty()) {
-                        fileDir == rootNormalized || decodedDir == (try { java.net.URLDecoder.decode(rootNormalized, "UTF-8") } catch (_: Exception) { rootNormalized })
+                        fileDir == rootNormalized || decodedDir == (
+                            try {
+                                java.net.URLDecoder.decode(rootNormalized, "UTF-8")
+                            } catch (_: Exception) {
+                                rootNormalized
+                            }
+                            )
                     } else {
                         fileDir.endsWith("/$targetSubdir") || decodedDir.endsWith("/$targetSubdir") ||
                             file.uriString.contains("/$targetSubdir/", ignoreCase = true) ||
@@ -163,6 +187,7 @@ internal object ManifestPackGrouper {
                 manifestFile.uriString.contains("://") && manifestFile.uriString.contains("/") -> {
                     manifestFile.uriString.substringBeforeLast('/')
                 }
+
                 else -> {
                     manifestFile.uriString.substringBeforeLast('\\').substringBeforeLast('/')
                 }
@@ -191,10 +216,15 @@ internal object ManifestPackGrouper {
             for (file in inside) {
                 if ((file.name.endsWith(".safetensors", ignoreCase = true) || file.name.endsWith(".bin", ignoreCase = true)) && !file.name.startsWith(".")) {
                     val fileDir = file.dirKey.replace('\\', '/').trimEnd('/')
-                    val decodedDir = try { java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/') } catch (_: Exception) { fileDir }
+                    val decodedDir = try {
+                        java.net.URLDecoder.decode(fileDir, "UTF-8").replace('\\', '/').trimEnd('/')
+                    } catch (_: Exception) {
+                        fileDir
+                    }
                     if (fileDir.endsWith("/$targetVoicesSubdir") || decodedDir.endsWith("/$targetVoicesSubdir") ||
                         file.uriString.contains("/$targetVoicesSubdir/", ignoreCase = true) ||
-                        file.uriString.contains("%2F$targetVoicesSubdir%2F", ignoreCase = true)) {
+                        file.uriString.contains("%2F$targetVoicesSubdir%2F", ignoreCase = true)
+                    ) {
                         packVoices.add(file.name.substringBeforeLast('.'))
                     }
                 }

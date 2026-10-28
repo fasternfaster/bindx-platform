@@ -29,12 +29,15 @@ object AcceleratorCascade {
         hasAuxNpu: Boolean,
     ): List<AcceleratorTier> = when (preference) {
         AccelerationPreference.CPU_ONLY -> listOf(AcceleratorTier.CPU)
+
         AccelerationPreference.PREFER_GPU -> listOf(AcceleratorTier.GPU, AcceleratorTier.CPU)
+
         AccelerationPreference.PREFER_NPU -> listOf(
             AcceleratorTier.NPU,
             AcceleratorTier.GPU,
             AcceleratorTier.CPU,
         )
+
         AccelerationPreference.AUTO -> when {
             flagship && hasAuxNpu -> listOf(AcceleratorTier.NPU, AcceleratorTier.GPU, AcceleratorTier.CPU)
             flagship -> listOf(AcceleratorTier.GPU, AcceleratorTier.NPU, AcceleratorTier.CPU)
@@ -54,7 +57,9 @@ object AcceleratorCascade {
         for (tier in order) {
             when (attempt(tier)) {
                 AcceleratorStep.SUCCESS -> return tier
+
                 AcceleratorStep.SKIPPED -> Unit
+
                 AcceleratorStep.FAULT -> {
                     if (tier == AcceleratorTier.CPU) return null
                     throw HardwareDelegateFault(tier, faultMessage(tier))

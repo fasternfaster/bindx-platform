@@ -22,6 +22,13 @@ data class HubParkingStatus(
 }
 
 /**
+ * True when the Hub phase code changed (start, each later phase, end). The Hub evicts residents
+ * for a turn before its first status, so the read on code 1 already shows a swapped-out model
+ * gone; later phases catch evictions during the load (ENG-07.3).
+ */
+fun residencyRefreshDue(old: HubParkingStatus?, new: HubParkingStatus?): Boolean = old?.code != new?.code
+
+/**
  * Later phases replace earlier ones. Code 0 clears the override.
  * Once generating, a late warming/loading/shader event is ignored, and another
  * code 4 is a no-op. Code 5 ([InferenceStatus.WORKER_ALIVE]) does not change phase.
@@ -85,8 +92,10 @@ fun overlayHubParking(
     return when (hub.code) {
         InferenceStatus.GENERATING ->
             listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.GENERATING))
+
         InferenceStatus.WARMING_UP ->
             listOf(ResidentModalitySlot(own, modelId = modelId, status = ModelChromeStatus.WARMING_UP))
+
         InferenceStatus.COMPILING_SHADERS ->
             listOf(
                 ResidentModalitySlot(
@@ -95,6 +104,7 @@ fun overlayHubParking(
                     status = ModelChromeStatus.COMPILING_SHADERS,
                 ),
             )
+
         InferenceStatus.LOADING_WEIGHTS -> {
             if (!hub.isCrossModalitySwap) {
                 val phase = progress
@@ -149,6 +159,7 @@ fun overlayHubParking(
                 }
             }
         }
+
         else -> clientSlots
     }
 }

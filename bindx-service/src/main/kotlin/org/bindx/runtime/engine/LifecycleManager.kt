@@ -6,12 +6,12 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
@@ -21,46 +21,43 @@ import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
 
 /**
- * Resident-model governor: keep last-used LLM + ONNX warm while jobs are active
- * or until [idleTimeoutMs] after the last job finishes. Refcounts overlapping
- * TEXT_LLM + TTS so a finishing TTS chunk cannot idle-unload a live generate.
- *
- * Hardened against Samsung Chimera (CEM) and cgroup freezer kills:
- * - Acquires PARTIAL_WAKE_LOCK immediately on inference start.
- * - Elevates BindXService to ForegroundService with ongoing notification.
- * - On idle timeout, releases wake lock and drops foreground so Android reclaims
- *   the process cleanly only when truly idle.
- *
- * @param idleTimeoutMs default 60s (clamp 30–120s). Pref `model_idle_timeout_ms`.
+ * Resident-model governor (SPRINT_22 Task 14). Every resident model (text, image, STT, TTS)
+ * stays loaded after a turn as long as the global [KeepWarm] setting says, and memory pressure
+ * always wins:
+ * - while warm and idle, [memorySample] is checked at once and then every
+ *   [MemoryPressure.CHECK_INTERVAL_MS];
+ * - [onMemoryPressure] (trim, low memory) unloads in [ResidencyEviction.ORDER] until the pressure
+ *   is gone, so text goes last; during a turn it waits for the turn to end;
+ * - lmkd may still kill the worker; the next turn reloads.
+ * The wake lock is held only during turns: a warm model needs RAM, not CPU.
+ * While anything is warm, [BindXService] stays a specialUse foreground service; unloading the
+ * last resident drops it.
  */
 class LifecycleManager(
     private val context: Context,
-    private val unloadNative: () -> Unit,
-    idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
+    /** Worker engines resident besides text: IMAGE, STT, TTS ([WorkerResidencyMirror.residentKinds]). */
+    private val workerKinds: () -> Set<String>,
+    /** Unloads one [ResidencyEviction] kind in the worker and clears its residency flag. */
+    private val unloadKind: (String) -> Unit,
+    private val keepWarm: () -> KeepWarm,
+    private val memorySample: () -> MemorySample,
 ) {
+    /** One ActivityManager.MemoryInfo reading. */
+    data class MemorySample(val lowMemory: Boolean, val availBytes: Long, val thresholdBytes: Long)
+
     companion object {
         private const val TAG = "LifecycleManager"
-        const val DEFAULT_IDLE_TIMEOUT_MS = 60_000L
-        const val MIN_IDLE_TIMEOUT_MS = 30_000L
-        const val MAX_IDLE_TIMEOUT_MS = 120_000L
-
-        fun clampIdleTimeoutMs(raw: Long): Long = raw.coerceIn(MIN_IDLE_TIMEOUT_MS, MAX_IDLE_TIMEOUT_MS)
     }
 
-    private val idleTimeoutMs = clampIdleTimeoutMs(idleTimeoutMs)
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private var idleJob: Job? = null
-    private val activeInferences = AtomicInteger(0)
+    private var holdJob: Job? = null
+    private var watchJob: Job? = null
+    private val gate = KeepWarmGate()
     val isModelLoaded = AtomicBoolean(false)
 
     private val wakeLock: PowerManager.WakeLock? by lazy {
-        try {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bindx:inference_lifecycle")
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to create WakeLock: ${e.message}")
-            null
-        }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bindx:inference_lifecycle")
     }
 
     var loadedModelId: String? = null
@@ -81,17 +78,36 @@ class LifecycleManager(
         else -> true
     }
 
-    fun evictModel() {
-        unloadNow()
+    /** Every resident kind, text included. */
+    fun residentKinds(): Set<String> =
+        if (isModelLoaded.get()) workerKinds() + ResidencyEviction.TEXT else workerKinds()
+
+    fun anyResident(): Boolean = residentKinds().isNotEmpty()
+
+    /** Staging evicts the text model for another load (ENG-07.5). */
+    fun evictModel() = evictKind(ResidencyEviction.TEXT)
+
+    /**
+     * Staging evicts one resident for another load (ENG-07.5). A running turn keeps the
+     * foreground; when idle, the foreground drops once nothing is resident.
+     */
+    fun evictKind(kind: String) {
+        unload(kind)
+        if (gate.activeTurns() > 0) return
+        if (anyResident()) {
+            residentsChanged()
+        } else {
+            cancelKeepWarm()
+            dropForeground()
+        }
     }
 
     fun onInferenceStart() = onInferenceStarted()
 
     fun onInferenceStarted() {
-        idleJob?.cancel()
-        idleJob = null
-        val n = activeInferences.incrementAndGet()
-        Log.d(TAG, "inference start active=$n (idle cancelled)")
+        cancelKeepWarm()
+        val n = gate.turnStarted()
+        Log.d(TAG, "inference start active=$n (keep-warm timer and memory watch stopped)")
         ParkingModality.fromHubCode(loadedModelModality)?.let { parking ->
             HubModelChromeBus.emitStatus(
                 modality = parking,
@@ -100,109 +116,207 @@ class LifecycleManager(
                 modelId = loadedModelId,
             )
         }
-
-        // 1. Acquire PARTIAL_WAKE_LOCK to prevent CPU throttling & cgroup freezing (do_freezer_trap)
-        try {
-            if (wakeLock?.isHeld != true) {
-                // Held until idle release. A live turn may run longer than 3 minutes.
-                wakeLock?.acquire()
-                Log.d(TAG, "Acquired PARTIAL_WAKE_LOCK for inference lifecycle")
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to acquire PARTIAL_WAKE_LOCK: ${e.message}")
+        // The CPU must run (and not be frozen) for the turn. Released when the turn ends.
+        if (wakeLock?.isHeld != true) wakeLock?.acquire()
+        val intent = Intent(context, BindXService::class.java).apply {
+            action = BindXService.ACTION_ELEVATE_FOREGROUND
         }
-
-        // 2. Explicitly call context.startForegroundService() with ongoing notification
         try {
-            val intent =
-                Intent(context, BindXService::class.java).apply {
-                    action = BindXService.ACTION_ELEVATE_FOREGROUND
-                }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                try {
-                    context.startForegroundService(intent)
-                } catch (e: Exception) {
-                    Log.w(TAG, "startForegroundService restricted, falling back to startService: ${e.message}")
-                    context.startService(intent)
-                }
+                context.startForegroundService(intent)
             } else {
                 context.startService(intent)
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to startService: ${e.message}")
+            Log.e(TAG, "TEST_KEEP_WARM_FOREGROUND_REFUSED ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
     fun onInferenceFinished() {
-        val left = activeInferences.updateAndGet { cur -> maxOf(0, cur - 1) }
-        if (left == 0) {
-            ParkingModality.fromHubCode(loadedModelModality)?.let { parking ->
-                HubModelChromeBus.emitStatus(
-                    modality = parking,
-                    status = ModelChromeStatus.IDLE,
-                    progress = 1f,
-                    modelId = loadedModelId,
-                )
+        val deferred = gate.turnFinished()
+        if (gate.activeTurns() > 0) {
+            Log.d(TAG, "inference finish active=${gate.activeTurns()} (keep-warm deferred)")
+            return
+        }
+        ParkingModality.fromHubCode(loadedModelModality)?.let { parking ->
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.IDLE,
+                progress = 1f,
+                modelId = loadedModelId,
+            )
+        }
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        if (deferred != null) {
+            Log.i(TAG, "TEST_KEEP_WARM_RELEASE deferred memory pressure ($deferred)")
+            scope.launch { if (releaseForPressure(deferred)) startKeepWarm() }
+            return
+        }
+        startKeepWarm()
+    }
+
+    /** Trim or low-memory signal. Never frees a model mid-turn. */
+    fun onMemoryPressure(reason: String) {
+        if (gate.pressure(reason)) {
+            Log.i(TAG, "TEST_KEEP_WARM_RELEASE memory pressure ($reason)")
+            if (releaseForPressure(reason)) {
+                startWatch()
+                residentsChanged()
             }
-            scheduleIdleUnload()
         } else {
-            Log.d(TAG, "inference finish active=$left (idle deferred)")
+            Log.i(TAG, "TEST_KEEP_WARM_PRESSURE_DEFERRED $reason: ${gate.activeTurns()} turn(s) active")
         }
     }
 
-    private fun scheduleIdleUnload() {
-        idleJob?.cancel()
-        idleJob =
-            scope.launch {
-                Log.i(TAG, "Idle timer ${idleTimeoutMs}ms — keep LLM+ONNX warm until then")
-                delay(idleTimeoutMs)
-                if (activeInferences.get() == 0) {
-                    Log.i(TAG, "Idle timeout reached — unloading resident LLM+ONNX")
-                    val parking = ParkingModality.fromHubCode(loadedModelModality)
-                    if (parking != null) {
-                        HubModelChromeBus.emitStatus(
-                            modality = parking,
-                            status = ModelChromeStatus.UNLOADING,
-                            progress = 0.4f,
-                            modelId = loadedModelId,
-                        )
-                    }
-                    unloadNative()
-                    isModelLoaded.set(false)
-                    loadedModelId = null
-                    loadedModelTier = null
-                    loadedModelModality = null
-                    loadedAccelerationPreference = null
-                    loadedModelSizeBytes = 0L
-                    if (parking != null) {
-                        HubModelChromeBus.removeModality(parking)
-                    }
-                    onIdleTimeout()
-                }
-            }
+    /**
+     * Application.onLowMemory. Android delivers it late: ActivityManager queues a low-memory report
+     * when another app is killed and sends it at its next idle check, seconds later. On the
+     * 2026-10-27 phone run it arrived 15 s after a cached app died and unloaded the warm model
+     * with nothing short. A live [memorySample] decides; the numbers are logged either way.
+     */
+    fun onLowMemoryCallback() {
+        val m = memorySample()
+        val numbers = numbers(m)
+        if (MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)) {
+            onMemoryPressure("onLowMemory $numbers")
+        } else {
+            Log.i(TAG, "TEST_KEEP_WARM_LOWMEM_IGNORED $numbers model=$loadedModelId")
+        }
     }
 
-    fun onIdleTimeout() {
-        // Release wake lock
-        try {
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
-                Log.d(TAG, "Released PARTIAL_WAKE_LOCK on idle timeout")
+    private fun startKeepWarm() {
+        cancelKeepWarm()
+        val policy = keepWarm()
+        val hold = policy.holdMs
+        if (hold == 0L) {
+            Log.i(TAG, "TEST_KEEP_WARM_OFF unloading after the last turn")
+            holdJob = scope.launch { unloadIdle("keep-warm off") }
+            return
+        }
+        val residents = ResidencyEviction.ordered(residentKinds())
+        if (residents.isEmpty()) {
+            Log.d(TAG, "keep-warm: nothing resident")
+            dropForeground()
+            return
+        }
+        Log.i(TAG, "TEST_KEEP_WARM_HOLD ${policy.prefValue} model=$loadedModelId residents=${residents.joinToString(",")}")
+        if (hold != null) {
+            holdJob = scope.launch {
+                delay(hold)
+                if (gate.activeTurns() == 0) unloadIdle("keep-warm ${policy.label} elapsed")
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to release PARTIAL_WAKE_LOCK: ${e.message}")
         }
+        startWatch()
+    }
 
-        // Drop foreground so Android can reclaim process cleanly when truly idle
-        try {
-            val intent =
-                Intent(context, BindXService::class.java).apply {
-                    action = BindXService.ACTION_DROP_FOREGROUND
+    /**
+     * Idle memory watch. The first sample is taken at once, so a turn that ended under pressure
+     * (an image turn beside a warm text model) releases the image right away, not 15 s later.
+     */
+    private fun startWatch() {
+        watchJob?.cancel()
+        watchJob = scope.launch {
+            while (isActive && gate.activeTurns() == 0 && anyResident()) {
+                val m = memorySample()
+                if (MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)) {
+                    onMemoryPressure("low memory: ${numbers(m)}")
+                    return@launch
                 }
-            context.startService(intent)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to dispatch ACTION_DROP_FOREGROUND: ${e.message}")
+                delay(MemoryPressure.CHECK_INTERVAL_MS)
+            }
         }
+    }
+
+    private fun numbers(m: MemorySample): String =
+        "avail=${m.availBytes shr 20} MB threshold=${m.thresholdBytes shr 20} MB low=${m.lowMemory}"
+
+    private fun cancelKeepWarm() {
+        holdJob?.cancel()
+        holdJob = null
+        watchJob?.cancel()
+        watchJob = null
+    }
+
+    /**
+     * Unloads in [ResidencyEviction.ORDER] until a live sample shows no pressure: image first,
+     * text only when the others were not enough. True when something is still resident (the
+     * caller keeps holding it); false after the foreground was dropped.
+     */
+    private fun releaseForPressure(reason: String): Boolean {
+        val unloaded = ResidencyEviction.releaseUntil(residentKinds(), ::unload) {
+            val m = memorySample()
+            !MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)
+        }
+        val kept = ResidencyEviction.ordered(residentKinds())
+        Log.i(
+            TAG,
+            "TEST_KEEP_WARM_EVICT order=${unloaded.joinToString(",")} kept=${kept.joinToString(",")} " +
+                "reason=$reason after: ${numbers(memorySample())}",
+        )
+        if (kept.isNotEmpty()) return true
+        cancelKeepWarm()
+        dropForeground()
+        return false
+    }
+
+    /** Keep-warm Off or timer elapsed: everything goes, text last. */
+    private fun unloadIdle(reason: String) {
+        if (gate.activeTurns() > 0) return
+        Log.i(TAG, "TEST_KEEP_WARM_RELEASE $reason")
+        cancelKeepWarm()
+        unloadAll(reason)
+        dropForeground()
+    }
+
+    private fun unloadAll(reason: String) {
+        val order = ResidencyEviction.ordered(residentKinds())
+        Log.i(TAG, "TEST_KEEP_WARM_EVICT order=${order.joinToString(",")} kept= reason=$reason ${numbers(memorySample())}")
+        order.forEach(::unload)
+    }
+
+    private fun unload(kind: String) {
+        unloadKind(kind)
+        if (kind == ResidencyEviction.TEXT) forgetModel()
+    }
+
+    /** Residents changed while warm: [BindXService] re-posts the notification naming them. */
+    private fun residentsChanged() {
+        context.startService(
+            Intent(context, BindXService::class.java).apply {
+                action = BindXService.ACTION_RESIDENTS_CHANGED
+            },
+        )
+    }
+
+    private fun forgetModel() {
+        val parking = ParkingModality.fromHubCode(loadedModelModality)
+        if (parking != null) {
+            HubModelChromeBus.emitStatus(
+                modality = parking,
+                status = ModelChromeStatus.UNLOADING,
+                progress = 0.4f,
+                modelId = loadedModelId,
+            )
+        }
+        isModelLoaded.set(false)
+        loadedModelId = null
+        loadedModelTier = null
+        loadedModelModality = null
+        loadedAccelerationPreference = null
+        loadedModelSizeBytes = 0L
+        if (parking != null) {
+            HubModelChromeBus.removeModality(parking)
+        }
+    }
+
+    /** Nothing is warm: release the wake lock and let [BindXService] leave the foreground. */
+    private fun dropForeground() {
+        if (wakeLock?.isHeld == true) wakeLock?.release()
+        context.startService(
+            Intent(context, BindXService::class.java).apply {
+                action = BindXService.ACTION_DROP_FOREGROUND
+            },
+        )
     }
 
     fun setModelLoaded(
@@ -220,7 +334,7 @@ class LifecycleManager(
         loadedModelTier = tier
         loadedAccelerationPreference = accel
         loadedModelSizeBytes = sizeBytes
-        idleJob?.cancel()
+        holdJob?.cancel()
 
         // In-process chrome only. The request path emits AIDL onStatusUpdate (IPC-01.2).
         val parking = ParkingModality.fromHubCode(modality) ?: ParkingModality.TEXT
@@ -252,29 +366,10 @@ class LifecycleManager(
         HubModelChromeBus.setPrimaryModelName(modelId)
     }
 
+    /** The notification's Unload action: every resident goes, text last. */
     fun unloadNow() {
-        idleJob?.cancel()
-        idleJob = null
-        val parking = ParkingModality.fromHubCode(loadedModelModality)
-        if (parking != null) {
-            HubModelChromeBus.emitStatus(
-                modality = parking,
-                status = ModelChromeStatus.UNLOADING,
-                progress = 0.2f,
-                modelId = loadedModelId,
-            )
-        }
-        unloadNative()
-        isModelLoaded.set(false)
-        loadedModelId = null
-        loadedModelTier = null
-        loadedModelModality = null
-        loadedAccelerationPreference = null
-        loadedModelSizeBytes = 0L
-        if (parking != null) {
-            HubModelChromeBus.removeModality(parking)
-        }
-        // An eviction for the next turn's memory is not idle: keep the wake lock and foreground.
-        if (activeInferences.get() == 0) onIdleTimeout()
+        cancelKeepWarm()
+        unloadAll("user Unload")
+        if (gate.activeTurns() == 0) dropForeground()
     }
 }

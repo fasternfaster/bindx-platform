@@ -243,17 +243,15 @@ class WorkerProcessManagerTest {
         assertEquals(1, deaths)
     }
 
-    private fun namedListener(name: String, crashes: MutableList<String>): WorkerTurnListener =
-        object : WorkerTurnListener {
-            override fun onWorkerCrashed(errorCode: Int, message: String) {
-                crashes += name
-            }
-
-            override fun onStatusIdle() = Unit
+    private fun namedListener(name: String, crashes: MutableList<String>): WorkerTurnListener = object : WorkerTurnListener {
+        override fun onWorkerCrashed(errorCode: Int, message: String) {
+            crashes += name
         }
 
-    private fun session(pid: Int): WorkerSession =
-        object : WorkerSession {
-            override val pid: Int = pid
-        }
+        override fun onStatusIdle() = Unit
+    }
+
+    private fun session(pid: Int): WorkerSession = object : WorkerSession {
+        override val pid: Int = pid
+    }
 }

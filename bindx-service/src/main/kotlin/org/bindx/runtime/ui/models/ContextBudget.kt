@@ -23,8 +23,7 @@ const val TEXT_CONTEXT_TYPED_MAX = 131_072
 const val TEXT_CONTEXT_SLIDER_STOPS =
     (TEXT_CONTEXT_SLIDER_MAX - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP - 1
 
-fun textVisionContextSteps(): List<Int> =
-    (TEXT_CONTEXT_SLIDER_MIN..TEXT_CONTEXT_SLIDER_MAX step TEXT_CONTEXT_SLIDER_STEP).toList()
+fun textVisionContextSteps(): List<Int> = (TEXT_CONTEXT_SLIDER_MIN..TEXT_CONTEXT_SLIDER_MAX step TEXT_CONTEXT_SLIDER_STEP).toList()
 
 /** Audio and image keep their preset lists. Everything else uses the linear text slider. */
 internal fun usesLinearContextSlider(modality: String): Boolean {
@@ -79,7 +78,7 @@ internal fun initialContextSelection(
 
 /**
  * Accelerator a text or vision load would use. Matches `TextInferencePath.loadAccelerator`:
- * LiteRT follows the tuning preference, a `.bin` is NPU, and everything else is CPU.
+ * LiteRT follows the tuning preference, a `.bin` is NPU, GGUF is GPU only on an explicit GPU choice, and everything else is CPU.
  */
 internal fun contextLoadAccelerator(
     fileUri: String,
@@ -92,7 +91,12 @@ internal fun contextLoadAccelerator(
             AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
             else -> LoadAccelerator.GPU
         }
+
         uri.endsWith(".bin") -> LoadAccelerator.NPU
+
+        // GGUF offloads to the Adreno GPU (llama.cpp OpenCL) only on an explicit GPU choice.
+        preference == AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU
+
         else -> LoadAccelerator.CPU
     }
 }
@@ -164,6 +168,5 @@ object ContextBudget {
         )
     }
 
-    fun lmkdMessage(rejected: Int, loaded: Int): String =
-        "$rejected was too high and caused lmkd. The context that loaded is $loaded."
+    fun lmkdMessage(rejected: Int, loaded: Int): String = "$rejected was too high and caused lmkd. The context that loaded is $loaded."
 }

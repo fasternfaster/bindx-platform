@@ -11,6 +11,7 @@ object GemmaAudioChunker {
     const val SAMPLE_RATE = 16_000
     const val MAX_SECONDS = 30
     const val MAX_SAMPLES = SAMPLE_RATE * MAX_SECONDS
+
     /** Gemma 4 default unless the model file publishes its own budget. */
     const val TOKENS_PER_SECOND = 25
     const val TOKENS_PER_CLIP = TOKENS_PER_SECOND * MAX_SECONDS // 750

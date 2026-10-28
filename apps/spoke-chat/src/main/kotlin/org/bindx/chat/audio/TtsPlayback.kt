@@ -1,7 +1,6 @@
 package org.bindx.chat.audio
 
 import android.media.MediaPlayer
-import org.bindx.audio.duplex.VoipSessionManager
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -9,9 +8,8 @@ import android.util.Base64
 import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
-import org.bindx.runtime.common.ui.TtsRuleOptions
-import org.bindx.chat.engine.SpeechInCatalog
 import java.util.Locale
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -24,16 +22,18 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
+import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
-import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
-import java.util.UUID
+import org.bindx.runtime.common.ui.TtsRuleOptions
 
 /**
  * Neural (Piper) and platform TTS playback for Spoke.
@@ -61,6 +61,7 @@ internal class TtsPlayback(
         fun ensureVoipSession(): VoipSessionManager?
         fun startListeningAfterDelay()
         fun postToMain(block: () -> Unit)
+
         /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from local playback state; first stream token may deduce GENERATING ahead of code 4. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
     }
@@ -175,7 +176,9 @@ internal class TtsPlayback(
     private fun wrapWav(pcm: ByteArray, sampleRate: Int): ByteArray {
         val dataSize = pcm.size
         val out = ByteArray(44 + dataSize)
-        fun putStr(o: Int, s: String) { for (i in s.indices) out[o + i] = s[i].code.toByte() }
+        fun putStr(o: Int, s: String) {
+            for (i in s.indices) out[o + i] = s[i].code.toByte()
+        }
         fun putInt(o: Int, v: Int) {
             out[o] = (v and 0xff).toByte()
             out[o + 1] = ((v shr 8) and 0xff).toByte()
@@ -573,6 +576,7 @@ internal class TtsPlayback(
                         }
                         playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
                     }
+
                     is PlaybackItem.Fallback -> {
                         anyFallback = true
                         if (myGeneration == ttsGeneration) {
@@ -721,6 +725,7 @@ internal class TtsPlayback(
                             host.onHubStatusUpdate(event.statusCode, event.detailMessage)
                         }
                     }
+
                     is InferenceEvent.Token -> {
                         audioBuffer.append(event.text)
                         if (!sawToken && event.text.isNotBlank()) {
@@ -734,9 +739,11 @@ internal class TtsPlayback(
                             }
                         }
                     }
+
                     is InferenceEvent.Error -> {
                         Log.w(TAG, "TTS streamEvents error: ${event.message}")
                     }
+
                     else -> Unit
                 }
             }
@@ -874,13 +881,13 @@ internal class TtsPlayback(
                     onDone.invoke()
                     if (host.isContinuousMode) host.startListeningAfterDelay()
                 }
-                if (cont.isActive) cont.resume(Unit) { _ -> }
+                if (cont.isActive) cont.resume(Unit)
             }
             player.setOnErrorListener { _, what, extra ->
                 if (generation != ttsGeneration) return@setOnErrorListener true
                 Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
                 finishPlayback(onDone)
-                if (cont.isActive) cont.resume(Unit) { _ -> }
+                if (cont.isActive) cont.resume(Unit)
                 true
             }
             cont.invokeOnCancellation {

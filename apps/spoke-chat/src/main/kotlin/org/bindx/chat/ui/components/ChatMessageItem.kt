@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,8 +35,10 @@ import org.bindx.chat.audio.SpeechTextSanitizer
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.DisplayMessage
 import org.bindx.chat.data.MessageNode
+import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.runtime.common.stats.TurnPhases
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -96,7 +99,7 @@ fun ChatMessageItem(
                                     }
                                     if (isImage && isAvailable) {
                                         ImagePreviewCard(
-                                            alt = att.name,
+                                            alt = "",
                                             url = att.uriString!!,
                                             detailLines = ImagePanelDetails.linesForUpload(
                                                 att.sourceKind,
@@ -142,7 +145,23 @@ fun ChatMessageItem(
                 }
             }
 
-            val prefillLine = userPrefillLabel(node.promptTokens, node.prefillMs)
+            // Read: ticks from the end of a real load (or from Send) until generation starts, then the engine's
+            // own tokens, time and rate replace it. Performance metrics off hides it, like the reply's line.
+            val finishedRead = TurnPhases.readFinishedLabel(node.promptTokens, node.prefillMs)
+            val readTicking = showMetrics && node.bubbleTurnLive && node.bubbleWaitStartedAtMs > 0L && finishedRead == null
+            var readNowMs by remember(node.id, node.bubbleWaitStartedAtMs, node.bubbleReadStartedAtMs, node.bubbleGenerateStartedAtMs) {
+                mutableStateOf(System.currentTimeMillis())
+            }
+            LaunchedEffect(readTicking, node.bubbleWaitStartedAtMs, node.bubbleReadStartedAtMs, node.bubbleGenerateStartedAtMs) {
+                if (!readTicking) return@LaunchedEffect
+                while (true) {
+                    readNowMs = System.currentTimeMillis()
+                    delay(100)
+                }
+            }
+            val prefillLine = userTurnMetricsLine(showMetrics, finishedRead) {
+                if (readTicking) TurnPhases.readLabel(node.bubbleTimerMarks(), readNowMs) else null
+            }
             if (prefillLine != null) {
                 Text(
                     text = prefillLine,
@@ -182,20 +201,20 @@ fun ChatMessageItem(
         } else {
             // ASSISTANT MESSAGE
             val waitStartedAtMs = node.bubbleWaitStartedAtMs
+            val readStartedAtMs = node.bubbleReadStartedAtMs
             val generateStartedAtMs = node.bubbleGenerateStartedAtMs
-            val hadLoad = node.bubbleHadLoad
             val timerRunning = node.isGenerating && waitStartedAtMs > 0L
             val latestTokens = rememberUpdatedState(node.bubbleTokensSent)
-            var sample by remember(node.id, waitStartedAtMs, generateStartedAtMs) {
+            var sample by remember(node.id, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
                 mutableStateOf(
-                    BubbleTurnTimer.nextSample(null, System.currentTimeMillis(), latestTokens.value),
+                    TurnPhases.nextSample(null, System.currentTimeMillis(), latestTokens.value),
                 )
             }
-            LaunchedEffect(timerRunning, waitStartedAtMs, generateStartedAtMs) {
+            LaunchedEffect(timerRunning, waitStartedAtMs, readStartedAtMs, generateStartedAtMs) {
                 if (!timerRunning) return@LaunchedEffect
                 var previous = sample
                 while (true) {
-                    previous = BubbleTurnTimer.nextSample(
+                    previous = TurnPhases.nextSample(
                         previous,
                         System.currentTimeMillis(),
                         latestTokens.value,
@@ -205,8 +224,8 @@ fun ChatMessageItem(
                 }
             }
             val timerLabel = if (timerRunning) {
-                BubbleTurnTimer.label(
-                    BubbleTimerMarks(waitStartedAtMs, generateStartedAtMs, hadLoad),
+                TurnPhases.assistantLabel(
+                    node.bubbleTimerMarks(),
                     sample.nowMs,
                     sample.tokensSent,
                 )
@@ -348,6 +367,19 @@ fun ChatMessageItem(
                         }
                     }
 
+                    // A reply that stopped at the max-token cap is cut off. Say so whether or not metrics are on.
+                    if (!node.isGenerating && !node.isError && node.finishReason == ConversationEngine.FINISH_LENGTH) {
+                        DisableSelection {
+                            Text(
+                                text = TurnPhases.LENGTH_NOTICE,
+                                fontSize = 11.sp,
+                                color = Color(0xFFFFB74D),
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 4.dp, start = 2.dp),
+                            )
+                        }
+                    }
+
                     // Optional Performance Metrics Pill for text responses (images display metrics directly on card)
                     val isImageNode = node.text.contains("data:image/") || node.generatedImageUri != null
                     if (showMetrics && !node.isGenerating && node.latencyMs > 0L && !isImageNode) {
@@ -356,10 +388,11 @@ fun ChatMessageItem(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.padding(top = 4.dp, start = 2.dp),
                             ) {
-                                val metricsText = BubbleTurnTimer.finishedLabel(
+                                val metricsText = TurnPhases.finishedLabel(
                                     node.loadDurationMs,
                                     node.latencyMs,
                                     node.tokensPerSec,
+                                    node.finishReason,
                                 )
                                 Text(
                                     text = metricsText,
@@ -496,7 +529,7 @@ fun ChatMessageItem(
                                         )
 
                                         else -> Icon(
-                                            Icons.Default.VolumeUp,
+                                            Icons.AutoMirrored.Filled.VolumeUp,
                                             contentDescription = "Read aloud",
                                             tint = speakTint,
                                             modifier = Modifier.size(16.dp),
@@ -629,8 +662,13 @@ private fun BranchSwitcher(
     }
 }
 
-
 /** Modality icon for an assistant bubble heading (SPOKE-07.1 chrome alignment). */
+/** The prompt turn's Read line: the finished prefill, else the live tick. Null when metrics are off. */
+internal fun userTurnMetricsLine(showMetrics: Boolean, finishedRead: String?, liveRead: () -> String?): String? {
+    if (!showMetrics) return null
+    return finishedRead ?: liveRead()
+}
+
 internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality {
     if (node.generatedImageUri != null) return ParkingModality.IMAGE
     val body = node.text
@@ -645,12 +683,16 @@ internal fun resolveAssistantBubbleModality(node: MessageNode): ParkingModality 
     return when {
         "image" in lower || "diffusion" in lower || "sdm" in lower || "stable diffusion" in lower ->
             ParkingModality.IMAGE
+
         "vision" in lower || "multimodal" in lower || "mmproj" in lower ->
             ParkingModality.VISION
+
         "whisper" in lower || lower.contains("(stt") ->
             ParkingModality.STT
+
         "tts" in lower || "piper" in lower || "vits" in lower ->
             ParkingModality.TTS
+
         else -> ParkingModality.TEXT
     }
 }

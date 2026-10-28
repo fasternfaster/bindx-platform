@@ -96,6 +96,8 @@ object HardwareAssetMatrix {
                 isNpuDedicatedImage -> OptimizationTier.FULLY_ACCELERATED
                 isNonLlm -> OptimizationTier.PLATFORM_NATIVE
                 cpuChosen -> OptimizationTier.PLATFORM_NATIVE
+                // GGUF (llama.cpp OpenCL) on the Adreno GPU is accelerated, not a CPU fallback.
+                !isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
                 isFlagshipSnapdragon && isNpuModel && isGpuActive -> OptimizationTier.FULLY_ACCELERATED
                 isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
                 isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
@@ -109,6 +111,7 @@ object HardwareAssetMatrix {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
                         isNpuDedicatedImage -> NPU_ONLY_IMAGE_BADGE
+                        isGpuActive && !isNpuModel -> "🟢 GPU (OpenCL)"
                         isGpuActive -> "🟢 GPU (LiteRT)"
                         isLiteRtBundle -> "🟢 NPU (LiteRT)"
                         else -> "🟢 NPU (HTP)"
@@ -133,6 +136,7 @@ object HardwareAssetMatrix {
                 OptimizationTier.FULLY_ACCELERATED -> {
                     when {
                         isNpuDedicatedImage -> NPU_ONLY_IMAGE_MESSAGE
+                        isGpuActive && !isNpuModel -> "Hardware Accelerated: Executing on Qualcomm Adreno GPU via llama.cpp OpenCL."
                         isGpuActive -> "Hardware Accelerated: Executing on Qualcomm Adreno GPU via LiteRT-LM OpenCL."
                         isLiteRtBundle -> "Hardware Accelerated: Executing on Qualcomm Hexagon NPU via LiteRT-LM."
                         else -> "Hardware Accelerated: Executing full graph on Qualcomm Hexagon NPU."

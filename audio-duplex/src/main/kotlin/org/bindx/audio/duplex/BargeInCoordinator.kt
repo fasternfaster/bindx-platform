@@ -318,9 +318,11 @@ open class BargeInCoordinator(
                         is AudioStreamEvent.PartialToken -> {
                             if (event.text.isNotBlank()) finalText = event.text.trim()
                         }
+
                         is AudioStreamEvent.FinalTranscript -> {
                             if (event.text.isNotBlank()) finalText = event.text.trim()
                         }
+
                         else -> {}
                     }
                 }

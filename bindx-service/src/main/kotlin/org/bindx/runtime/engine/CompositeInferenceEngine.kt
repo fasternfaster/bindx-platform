@@ -134,10 +134,9 @@ class CompositeInferenceEngine(
         }
     }
 
-    private fun isSerializedBin(params: EngineConfig): Boolean =
-        params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
-            params.modelUri?.endsWith(".bin", ignoreCase = true) == true ||
-            params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true
+    private fun isSerializedBin(params: EngineConfig): Boolean = params.modelFormat == ModelFormat.QNN_SERIALIZED_BIN ||
+        params.modelUri?.endsWith(".bin", ignoreCase = true) == true ||
+        params.modelUri?.endsWith(".serialized.bin", ignoreCase = true) == true
 
     private fun readMemoryBudget(): MemoryBudget {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager

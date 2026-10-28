@@ -43,7 +43,7 @@ class ForegroundLeaseTest {
     }
 
     @Test
-    fun idleCountsDownFromTheLastHeartbeatEvenWhenModelIsResident() {
+    fun idleCountsDownFromTheLastHeartbeatWhenKeepWarmIsOff() {
         lease.turnStarted()
         now += 30_000L
         lease.turnFinished()
@@ -53,6 +53,32 @@ class ForegroundLeaseTest {
         assertFalse(lease.expired(now, modelResident = true))
         now += 1L
         assertTrue(lease.expired(now, modelResident = true))
+    }
+
+    @Test
+    fun keepWarmHoldsAResidentModelWithNoDeadline() {
+        lease.keepsWarm = { true }
+        lease.turnStarted()
+        now += 3_000L
+        lease.turnFinished()
+        assertNull(lease.deadline(modelResident = true))
+        now += 24L * 3_600_000L
+        assertFalse(lease.expired(now, modelResident = true))
+    }
+
+    @Test
+    fun keepWarmWithNothingResidentStillLingersOnly() {
+        lease.keepsWarm = { true }
+        lease.turnStarted()
+        lease.turnFinished()
+        assertEquals(now + 5_000L, lease.deadline(modelResident = false))
+    }
+
+    @Test
+    fun keepWarmDoesNotHideAHungTurn() {
+        lease.keepsWarm = { true }
+        lease.turnStarted()
+        assertEquals(now + 120_000L, lease.deadline(modelResident = true))
     }
 
     @Test

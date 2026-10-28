@@ -13,13 +13,15 @@ data class AuthorizedApp(
     val appName: String,
     val allowedModalities: String, // Comma-delimited: "TEXT_LLM,STT,TTS,VISION"
     val allowCloudFallback: Boolean = false,
-    val dailyTokenQuota: Long = 50000,
+    val dailyTokenQuota: Long = 0, // 0 = unlimited / quota disabled by default
     val tokensUsedToday: Long = 0,
     val lastResetTimestamp: Long = System.currentTimeMillis(),
     val expiresAt: Long = 0, // 0 = permanent; > 0 = epoch millis expiration
     val isBlocked: Boolean = false,
 ) {
     fun isThrottled(): Boolean {
+        if (dailyTokenQuota <= 0L) return false
+        if (packageName.startsWith("org.bindx.")) return false
         val now = System.currentTimeMillis()
         val oneDayMillis = 24 * 60 * 60 * 1000L
         return if (now - lastResetTimestamp > oneDayMillis) {

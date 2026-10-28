@@ -102,7 +102,7 @@ internal object TestControlInferenceProbe {
             } catch (e: Exception) {
                 Log.w(TAG, "Failed elevating to foreground: ${e.message}")
             }
-            var mappedFrame: FrameMemoryHelper.MappedFrame? = null
+            var mappedFrames: FrameMemoryHelper.MappedFrames? = null
             val connLatch = java.util.concurrent.CountDownLatch(1)
             val conn = object : android.content.ServiceConnection {
                 override fun onServiceConnected(name: android.content.ComponentName?, service: android.os.IBinder?) {
@@ -131,6 +131,8 @@ internal object TestControlInferenceProbe {
                     expiresAt = 0L,
                 )
                 val attachFrame = intent.getBooleanExtra("frame", false)
+                // `--ei frames N` sends N distinct 8x8 images in one request (multi-image vision).
+                val frameCount = intent.getIntExtra("frames", if (attachFrame) 1 else 0)
                 val requestPrompt = if (readerMode == "stall" || readerMode == "close") {
                     "\u0000BINDX_LANE2_FILL"
                 } else {
@@ -150,16 +152,19 @@ internal object TestControlInferenceProbe {
                     ),
                     imageParams = imageParamsExtra,
                 )
-                mappedFrame = null
-                if (attachFrame && modality == Modality.TEXT_LLM) {
-                    val rgba = TestControlIpcHarness.rgba(8, 8)
-                    request = FrameMemoryHelper.attach(request, rgba, 8, 8)
-                    Log.i(TAG, "TEST_VIS_01_4_REQUEST 8x8")
+                mappedFrames = null
+                if (frameCount > 0 && modality == Modality.TEXT_LLM) {
+                    val inputs = List(frameCount) { FrameMemoryHelper.FrameInput(TestControlIpcHarness.rgba(8, 8), 8, 8) }
+                    request = FrameMemoryHelper.attachFrames(request, inputs)
+                    Log.i(TAG, "TEST_VIS_01_4_REQUEST 8x8 count=$frameCount")
                 }
                 if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
                     val png = java.io.File(imagePathExtra).readBytes()
                     val size = 512
-                    request = FrameMemoryHelper.attachCompressed(request, png, size, size, FrameMemoryHelper.FORMAT_PNG)
+                    request = FrameMemoryHelper.attachFrames(
+                        request,
+                        listOf(FrameMemoryHelper.FrameInput(png, size, size, FrameMemoryHelper.FORMAT_PNG)),
+                    )
                     if (maskPathExtra != null) {
                         request = FrameMemoryHelper.attachMaskCompressed(request, java.io.File(maskPathExtra).readBytes(), size, size)
                     } else if (uncropExtra > 0) {
@@ -192,6 +197,7 @@ internal object TestControlInferenceProbe {
                         val modality = org.bindx.core.InferenceStatusDetail.decode(detailMessage.orEmpty())?.modality.orEmpty()
                         Log.i(TAG, "TEST_IPC_01_2_STATUS code=$statusCode modality=$modality elapsed=$elapsedMillis")
                     }
+
                     // Typed TEXT_TO_IMAGE events (Lane 2 stays empty).
                     override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {
                         Log.i(TAG, "TEST_IMG_01_2_1_PROGRESS step=${progress?.step} total=${progress?.totalSteps} pct=${progress?.percent}")
@@ -201,7 +207,9 @@ internal object TestControlInferenceProbe {
                     }
                     override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {
                         Log.i(TAG, "TEST_IMG_01_2_IMAGE path=${image?.filePath} ${image?.width}x${image?.height} bytes=${image?.byteSize} fd=${image?.imageFd != null} steps=${image?.appliedParams?.steps} seed=${image?.appliedParams?.seed}")
-                        try { image?.imageFd?.close() } catch (_: Exception) {}
+                        try {
+                            image?.imageFd?.close()
+                        } catch (_: Exception) {}
                     }
                     override fun onContextTokens(contextTokens: Int) {
                         Log.i(TAG, "TEST_INFERENCE_CONTEXT: contextTokens=$contextTokens")
@@ -245,7 +253,7 @@ internal object TestControlInferenceProbe {
                     scope = scope,
                     onInferenceStarted = { Log.i(TAG, "TEST_INFERENCE_STARTED") },
                     onInferenceFinished = { Log.i(TAG, "TEST_INFERENCE_FINISHED") },
-                    frame = mappedFrame,
+                    frames = mappedFrames,
                     tokenPipe = pipe[1],
                 )
                 if (readerMode == "stall" || readerMode == "close") {
@@ -257,7 +265,7 @@ internal object TestControlInferenceProbe {
                 }
             } catch (e: Exception) {
                 try {
-                    mappedFrame?.close()
+                    mappedFrames?.close()
                 } catch (_: Exception) {}
                 Log.e(TAG, "ACTION_TEST_INFERENCE exception: ${e.message}", e)
             } finally {

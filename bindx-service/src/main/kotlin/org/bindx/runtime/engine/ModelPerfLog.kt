@@ -72,7 +72,6 @@ object ModelPerfLog {
         // TODO(Room time-series): inferencePerfDao().insert(sample) once ModelPerfSample lands.
     }
 
-
     /** JSON bag for InferenceAuditLog.appliedParamsJson (Inspector can show Load separately). */
     fun appliedParamsJson(
         loadDurationMs: Long,
@@ -80,11 +79,13 @@ object ModelPerfLog {
         genDurationMs: Long,
         coldLoad: Boolean,
         splicedBytes: Long = 0L,
+        finishReason: String? = null,
     ): String = "{" +
         "\"loadDurationMs\":$loadDurationMs," +
         "\"ttftMs\":$ttftMs," +
         "\"genDurationMs\":$genDurationMs," +
         "\"coldLoad\":$coldLoad," +
         "\"splicedBytes\":$splicedBytes" +
+        (finishReason?.let { ",\"finishReason\":\"$it\"" } ?: "") +
         "}"
 }

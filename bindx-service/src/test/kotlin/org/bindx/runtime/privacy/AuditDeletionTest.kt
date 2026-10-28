@@ -35,9 +35,18 @@ class AuditDeletionTest {
         val owned = tempFolder.newFolder("owned")
         val attachDir = File(owned, "attachment_cache").apply { mkdirs() }
         val outside = tempFolder.newFolder("outside")
-        val img = File(owned, "generated_images/a.png").apply { parentFile!!.mkdirs(); writeText("x") }
-        val wav = File(owned, "tts_audio/a.wav").apply { parentFile!!.mkdirs(); writeText("x") }
-        val textOnlyWav = File(owned, "stt_audio/b.wav").apply { parentFile!!.mkdirs(); writeText("x") }
+        val img = File(owned, "generated_images/a.png").apply {
+            parentFile!!.mkdirs()
+            writeText("x")
+        }
+        val wav = File(owned, "tts_audio/a.wav").apply {
+            parentFile!!.mkdirs()
+            writeText("x")
+        }
+        val textOnlyWav = File(owned, "stt_audio/b.wav").apply {
+            parentFile!!.mkdirs()
+            writeText("x")
+        }
         val attach = File(attachDir, "req_1.jpg").apply { writeText("x") }
         val foreign = File(outside, "secret.png").apply { writeText("x") }
         val escape = "${owned.absolutePath}/../outside/secret.png"

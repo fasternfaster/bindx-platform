@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.runtime.engine.AccelerationPreference
+import org.bindx.runtime.engine.LlamaGpuSupport
 
 private data class AccelCardOption(
     val preference: AccelerationPreference,
@@ -60,21 +61,31 @@ private val ALL_ACCEL_PREFERENCES: Set<AccelerationPreference> =
 
 /**
  * ENG-16.2: accelerators the active format/runtime can actually select.
- * GGUF / llama.cpp is CPU-only -> AUTO + CPU_ONLY.
+ * GGUF / llama.cpp: AUTO + CPU_ONLY, plus PREFER_GPU when [ggufGpuAvailable] (an OpenCL GPU
+ * device was registered by the native build, see [LlamaGpuSupport]). No NPU: the Hexagon
+ * backend is not built into libbindx_llama.
  * LiteRT (and other formats) keep the full card set.
  */
-internal fun allowedAccelerationPreferences(format: String): Set<AccelerationPreference> =
-    when (format.uppercase()) {
-        "GGUF" -> setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
-        else -> ALL_ACCEL_PREFERENCES
-    }
+internal fun allowedAccelerationPreferences(
+    format: String,
+    ggufGpuAvailable: Boolean = false,
+): Set<AccelerationPreference> = when (format.uppercase()) {
+    "GGUF" ->
+        if (ggufGpuAvailable) {
+            setOf(AccelerationPreference.AUTO, AccelerationPreference.PREFER_GPU, AccelerationPreference.CPU_ONLY)
+        } else {
+            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY)
+        }
+    else -> ALL_ACCEL_PREFERENCES
+}
 
 /** Clamp an invalid stored preference (e.g. NPU on GGUF) to AUTO. */
 internal fun clampAccelerationForFormat(
     preference: AccelerationPreference,
     format: String,
+    ggufGpuAvailable: Boolean = false,
 ): AccelerationPreference {
-    val allowed = allowedAccelerationPreferences(format)
+    val allowed = allowedAccelerationPreferences(format, ggufGpuAvailable)
     return if (preference in allowed) preference else AccelerationPreference.AUTO
 }
 
@@ -82,10 +93,16 @@ internal fun clampAccelerationForFormat(
 internal fun unavailableAccelerationReason(
     preference: AccelerationPreference,
     format: String,
+    ggufGpuAvailable: Boolean = false,
 ): String? {
-    if (preference in allowedAccelerationPreferences(format)) return null
+    if (preference in allowedAccelerationPreferences(format, ggufGpuAvailable)) return null
     return when (format.uppercase()) {
-        "GGUF" -> "Unavailable for GGUF - llama.cpp is CPU-only (no GPU/NPU selection)."
+        "GGUF" ->
+            if (preference == AccelerationPreference.PREFER_NPU) {
+                "Unavailable for GGUF - the Hexagon NPU backend is not built into llama.cpp here."
+            } else {
+                "Unavailable for GGUF - no Adreno OpenCL GPU found on this device (CPU only)."
+            }
         else -> "Unavailable for this model format."
     }
 }
@@ -96,10 +113,16 @@ internal fun ModelAccelerationCards(
     selected: AccelerationPreference,
     onSelected: (AccelerationPreference) -> Unit,
     modelFormat: String,
+    ggufGpuAvailable: Boolean = false,
 ) {
     val help =
         when (modelFormat.uppercase()) {
-            "GGUF" -> "GGUF runs on CPU via llama.cpp - only Auto and CPU Only are selectable"
+            "GGUF" ->
+                if (ggufGpuAvailable) {
+                    "GGUF runs on llama.cpp: CPU, or Adreno GPU via OpenCL (${LlamaGpuSupport.deviceLabel()}). Auto = CPU. No NPU."
+                } else {
+                    "GGUF runs on CPU via llama.cpp - only Auto and CPU Only are selectable"
+                }
             else -> "Choose execution target or let BindX pick the fastest"
         }
     Column {
@@ -118,7 +141,7 @@ internal fun ModelAccelerationCards(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ACCEL_OPTIONS.forEach { option ->
                 val isSelected = selected == option.preference
-                val unavailableReason = unavailableAccelerationReason(option.preference, modelFormat)
+                val unavailableReason = unavailableAccelerationReason(option.preference, modelFormat, ggufGpuAvailable)
                 val enabled = unavailableReason == null
                 val titleColor =
                     when {

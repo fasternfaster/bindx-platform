@@ -8,8 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImageModelSelectionTest {
-    private fun model(id: String, modality: String = Modality.TEXT_TO_IMAGE, uri: String = "file:///m/$id") =
-        LocalModelEntity(modelId = id, displayName = id, modality = modality, tier = "SMALL", contextWindow = 0, fileUriString = uri, sizeBytes = 1)
+    private fun model(id: String, modality: String = Modality.TEXT_TO_IMAGE, uri: String = "file:///m/$id") = LocalModelEntity(modelId = id, displayName = id, modality = modality, tier = "SMALL", contextWindow = 0, fileUriString = uri, sizeBytes = 1)
 
     private val models = listOf(
         model("stable_diffusion_v1_5", uri = "file:///m/sd15-qnn/unet.bin"),

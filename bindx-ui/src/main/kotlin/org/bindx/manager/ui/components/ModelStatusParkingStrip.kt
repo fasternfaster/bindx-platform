@@ -194,6 +194,7 @@ private fun ParkingSlot(
                     modifier = Modifier.size(22.dp),
                 )
             }
+
             ModelChromeStatus.SWAPPING -> {
                 // Partner morph lives in the corridor; show quiescent icon here.
                 Icon(
@@ -203,6 +204,7 @@ private fun ParkingSlot(
                     modifier = Modifier.size(20.dp),
                 )
             }
+
             else -> {
                 SingleSlotMorph(
                     slot = slot,

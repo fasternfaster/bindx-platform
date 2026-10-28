@@ -4,9 +4,9 @@ import android.app.Service
 import android.content.Intent
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SharedMemory
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
-import android.os.SharedMemory
 import org.bindx.core.IAudioStreamCallback
 import org.bindx.core.IBindXService
 import org.bindx.core.IInferenceCallback
@@ -86,6 +86,9 @@ class CloudGatewayService : Service() {
             }
 
             override fun countContextSuffix(text: String?): Int = -1
+
+            // The cloud gateway runs no on-device inference workers.
+            override fun getResidentModalities(): List<String> = emptyList()
         }
 
     override fun onBind(intent: Intent?): IBinder = binder
