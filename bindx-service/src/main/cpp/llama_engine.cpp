@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <unistd.h>
+#include <sys/auxv.h>
 #include <android/log.h>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -11,11 +13,26 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <atomic>
+#include <thread>
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <dirent.h>
+#include <sys/stat.h>
 #include "llama.h"
 #include "chat.h"
 #include "mtmd.h"
 #include "mtmd-helper.h"
 #include "pipe_signal.h"
+#include "warm_frame.h"
+
+#ifndef HWCAP_ASIMDDP
+#define HWCAP_ASIMDDP (1 << 20)
+#endif
+#ifndef HWCAP2_I8MM
+#define HWCAP2_I8MM (1 << 13)
+#endif
 
 #define TAG "BindXLlama"
 
@@ -24,10 +41,14 @@ struct ModelInstance {
     llama_context* ctx = nullptr;
     const llama_vocab* vocab = nullptr;
     mtmd_context* mtmd = nullptr;
+    // True when [mtmd] was built with the mmproj's audio encoder (first speech-in turn).
+    bool mtmd_has_audio = false;
     int fd = -1;
     int mmproj_fd = -1;
+    std::string mmproj_path;
     int n_threads = 4;
     size_t size = 0;
+    bool use_gpu = false;
     common_chat_templates_ptr templates;
     bool template_can_think = false;
 };
@@ -37,6 +58,153 @@ static std::mutex g_active_mutex;
 static bool g_thought_span_known = true;
 static llama_pos g_thought_lo = -1;
 static llama_pos g_thought_hi = -1;
+
+using phase_clock = std::chrono::steady_clock;
+
+static double ms_since(phase_clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(phase_clock::now() - t0).count();
+}
+
+// One structured line per phase: `adb logcat -s BindXLlama | grep "PHASE name="` is the whole
+// cold-load / first-turn timeline. `detail` is extra key=value pairs.
+static void log_phase(const char* name, double ms, const char* detail = "") {
+    __android_log_print(ANDROID_LOG_INFO, TAG, "PHASE name=%s ms=%lld%s%s",
+                        name, static_cast<long long>(std::llround(ms)), detail[0] != '\0' ? " " : "", detail);
+}
+
+// ggml-opencl's program-binary cache reports HIT/MISS/SAVE only on stderr
+// (GGML_OPENCL_KERNEL_CACHE_DEBUG=1), and Android discards stderr. This tap reads that pipe,
+// counts the events and forwards every other stderr line to logcat.
+struct ClCacheTally {
+    std::atomic<int> hits{0};
+    std::atomic<int> misses{0};
+    std::atomic<int> saves{0};
+    std::atomic<long long> first_ns{0};
+    std::atomic<long long> last_ns{0};
+    // Flash-attention programs (ggml-opencl "fa_cache" lines). They are also counted in
+    // hits/misses/saves above because they use the same cache; this is the FA-only subset.
+    std::atomic<int> fa_hits{0};
+    std::atomic<int> fa_misses{0};
+    std::atomic<long long> fa_us{0};
+};
+static ClCacheTally g_cl_tally;
+static std::atomic<bool> g_cl_tap_installed{false};
+
+static void cl_tap_line(const std::string& line) {
+    static const char kFaPrefix[] = "ggml_opencl: fa_cache ";
+    if (line.compare(0, sizeof(kFaPrefix) - 1, kFaPrefix) == 0) {
+        const char* kind = line.c_str() + sizeof(kFaPrefix) - 1;
+        const bool is_hit = strncmp(kind, "HIT", 3) == 0;
+        (is_hit ? g_cl_tally.fa_hits : g_cl_tally.fa_misses).fetch_add(1);
+        const char* ms = strstr(kind, "ms=");
+        if (ms != nullptr) g_cl_tally.fa_us.fetch_add(static_cast<long long>(atof(ms + 3) * 1000.0));
+        // Keep the per-program line (tag, ms, ok) in logcat: it names the shape that was compiled.
+        __android_log_print(ANDROID_LOG_INFO, TAG, "FA_PROGRAM %s", kind);
+        return;
+    }
+    static const char kPrefix[] = "ggml_opencl: cache ";
+    const size_t prefix_len = sizeof(kPrefix) - 1;
+    if (line.compare(0, prefix_len, kPrefix) == 0) {
+        const char* kind = line.c_str() + prefix_len;
+        std::atomic<int>* counter = nullptr;
+        if (strncmp(kind, "HIT", 3) == 0) counter = &g_cl_tally.hits;
+        else if (strncmp(kind, "MISS", 4) == 0) counter = &g_cl_tally.misses;
+        else if (strncmp(kind, "SAVE", 4) == 0) counter = &g_cl_tally.saves;
+        if (counter != nullptr) {
+            counter->fetch_add(1);
+            const long long now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                phase_clock::now().time_since_epoch()).count();
+            long long expected = 0;
+            g_cl_tally.first_ns.compare_exchange_strong(expected, now);
+            g_cl_tally.last_ns.store(now);
+            return;
+        }
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "stderr: %s", line.c_str());
+}
+
+static bool install_stderr_tap() {
+    bool expected = false;
+    if (!g_cl_tap_installed.compare_exchange_strong(expected, true)) return true;
+    int fds[2];
+    if (pipe(fds) != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "KERNEL_CACHE stderr tap: pipe failed: %s", strerror(errno));
+        g_cl_tap_installed = false;
+        return false;
+    }
+    if (dup2(fds[1], STDERR_FILENO) < 0) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "KERNEL_CACHE stderr tap: dup2 failed: %s", strerror(errno));
+        close(fds[0]);
+        close(fds[1]);
+        g_cl_tap_installed = false;
+        return false;
+    }
+    close(fds[1]);
+    const int read_fd = fds[0];
+    std::thread([read_fd]() {
+        std::string pending;
+        char buf[1024];
+        for (;;) {
+            const ssize_t n = read(read_fd, buf, sizeof(buf));
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            pending.append(buf, static_cast<size_t>(n));
+            size_t nl;
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                const std::string line = pending.substr(0, nl);
+                pending.erase(0, nl + 1);
+                if (!line.empty()) cl_tap_line(line);
+            }
+        }
+        close(read_fd);
+    }).detach();
+    return true;
+}
+
+// Logs and resets the program-cache tally. `during` names the phase the programs were built in.
+// ms is first-to-last cache event, so it covers compile time for misses and binary load for hits.
+static void log_cl_kernel_phase(const char* during) {
+    const int hits = g_cl_tally.hits.exchange(0);
+    const int misses = g_cl_tally.misses.exchange(0);
+    const int saves = g_cl_tally.saves.exchange(0);
+    const long long first = g_cl_tally.first_ns.exchange(0);
+    const long long last = g_cl_tally.last_ns.exchange(0);
+    const int fa_hits = g_cl_tally.fa_hits.exchange(0);
+    const int fa_misses = g_cl_tally.fa_misses.exchange(0);
+    const long long fa_us = g_cl_tally.fa_us.exchange(0);
+    if (fa_hits + fa_misses > 0) {
+        // Sum of per-program time (compile on a miss, binary load on a hit), not first-to-last.
+        char fa_detail[96];
+        snprintf(fa_detail, sizeof(fa_detail), "hits=%d misses=%d during=%s", fa_hits, fa_misses, during);
+        log_phase("gpu_fa_programs", static_cast<double>(fa_us) / 1e3, fa_detail);
+    }
+    if (hits + misses + saves == 0) return;
+    char detail[128];
+    snprintf(detail, sizeof(detail), "hits=%d misses=%d saves=%d during=%s", hits, misses, saves, during);
+    log_phase("gpu_kernel_programs", static_cast<double>(last - first) / 1e6, detail);
+}
+
+// Progress of llama_model_load_from_file: the first call comes after metadata, file open and
+// buffer allocation, the last (1.0) after every tensor is uploaded.
+struct ModelLoadProgress {
+    phase_clock::time_point t_first;
+    phase_clock::time_point t_done;
+    bool seen_first = false;
+    bool seen_done = false;
+};
+
+static bool on_model_load_progress(float progress, void* user_data) {
+    auto* p = static_cast<ModelLoadProgress*>(user_data);
+    if (!p->seen_first) {
+        p->seen_first = true;
+        p->t_first = phase_clock::now();
+    }
+    if (progress >= 1.0f && !p->seen_done) {
+        p->seen_done = true;
+        p->t_done = phase_clock::now();
+    }
+    return true;
+}
 
 static void llama_log_callback_android(ggml_log_level level, const char* text, void* /* user_data */) {
     if (!text || text[0] == '\0') return;
@@ -59,6 +227,7 @@ static void llama_log_callback_android(ggml_log_level level, const char* text, v
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
     llama_log_set(llama_log_callback_android, nullptr);
+    mtmd_log_set(llama_log_callback_android, nullptr);
     llama_backend_init();
     bindx_ignore_sigpipe();
     __android_log_print(ANDROID_LOG_INFO, TAG, "llama_backend_init() completed successfully.");
@@ -70,10 +239,12 @@ static void unload_locked() {
         mtmd_free(g_active.mtmd);
         g_active.mtmd = nullptr;
     }
+    g_active.mtmd_has_audio = false;
     if (g_active.mmproj_fd >= 0) {
         close(g_active.mmproj_fd);
         g_active.mmproj_fd = -1;
     }
+    g_active.mmproj_path.clear();
     if (g_active.ctx != nullptr) {
         llama_free(g_active.ctx);
         g_active.ctx = nullptr;
@@ -91,6 +262,7 @@ static void unload_locked() {
     }
     g_active.n_threads = 4;
     g_active.size = 0;
+    g_active.use_gpu = false;
     __android_log_print(ANDROID_LOG_INFO, TAG, "Active llama model unloaded.");
 }
 
@@ -137,6 +309,77 @@ Java_org_bindx_runtime_engine_LlamaEngine_setNativeLibraryDirNative(
     }
 }
 
+// Durable OpenCL program-binary cache. ggml-opencl reads GGML_OPENCL_KERNEL_CACHE_DIR when it
+// first allocates a device buffer (model load), so this must run before the first GPU load.
+// The default cache dir is under the temp dir, which Android can wipe; the caller passes a
+// filesDir path. DEBUG=1 makes the backend report each HIT/MISS/SAVE, which the tap counts.
+extern "C" JNIEXPORT void JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_setKernelCacheDirNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jdir
+) {
+    if (jdir == nullptr) return;
+    const char* dir_c = env->GetStringUTFChars(jdir, nullptr);
+    if (dir_c == nullptr) return;
+    const std::string dir(dir_c);
+    env->ReleaseStringUTFChars(jdir, dir_c);
+
+    setenv("GGML_OPENCL_KERNEL_CACHE_DIR", dir.c_str(), 1);
+    setenv("GGML_OPENCL_KERNEL_CACHE_DEBUG", "1", 1);
+    const bool counting = install_stderr_tap();
+
+    int entries = 0;
+    long long bytes = 0;
+    if (DIR* d = opendir(dir.c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string name(e->d_name);
+            if (name.size() > 6 && name.compare(name.size() - 6, 6, ".clbin") == 0) {
+                struct stat st;
+                if (stat((dir + "/" + name).c_str(), &st) == 0) bytes += st.st_size;
+                ++entries;
+            }
+        }
+        closedir(d);
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "KERNEL_CACHE dir=%s entries=%d bytes=%lld counting=%d",
+                        dir.c_str(), entries, bytes, counting ? 1 : 0);
+}
+
+static ggml_backend_dev_t find_gpu_device() {
+    for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
+        ggml_backend_dev_t dev = ggml_backend_dev_get(i);
+        if (ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_GPU) {
+            return dev;
+        }
+    }
+    return nullptr;
+}
+
+// "Name (description)" of the first GPU device ggml registered, or null when there is none.
+// On Android this is the Adreno OpenCL device. Cheap: no kernel compile, no context.
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_gpuDeviceNameNative(
+    JNIEnv* env,
+    jobject /* this */
+) {
+    ggml_backend_dev_t dev = find_gpu_device();
+    if (dev == nullptr) return nullptr;
+    std::string label = std::string(ggml_backend_dev_name(dev)) + " (" + ggml_backend_dev_description(dev) + ")";
+    return env->NewStringUTF(label.c_str());
+}
+
+// The arm64 build is compiled for armv8.6-a+dotprod+i8mm (CMakeLists.txt). Refuse to load on a
+// CPU without them instead of dying with SIGILL inside a matmul kernel.
+static bool cpu_has_required_isa() {
+#if defined(__aarch64__)
+    const unsigned long hwcap = getauxval(AT_HWCAP);
+    const unsigned long hwcap2 = getauxval(AT_HWCAP2);
+    return (hwcap & HWCAP_ASIMDDP) != 0 && (hwcap2 & HWCAP2_I8MM) != 0;
+#else
+    return true;
+#endif
+}
 extern "C" JNIEXPORT jboolean JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     JNIEnv* env,
@@ -145,10 +388,35 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     jint fd,
     jlong file_size,
     jint n_ctx,
-    jint n_threads
+    jint n_threads,
+    jboolean use_gpu
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
     unload_locked();
+
+    if (!cpu_has_required_isa()) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG,
+                            "CPU lacks dotprod/i8mm required by this build (hwcap=0x%lx hwcap2=0x%lx)",
+                            getauxval(AT_HWCAP), getauxval(AT_HWCAP2));
+        if (fd >= 0) close(fd);
+        return JNI_FALSE;
+    }
+
+    // GPU is an explicit choice. A GPU request with no GPU device fails the load.
+    ggml_backend_dev_t gpu_dev = nullptr;
+    if (use_gpu == JNI_TRUE) {
+        gpu_dev = find_gpu_device();
+        if (gpu_dev == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                "GPU_OFFLOAD unavailable: GPU requested but ggml registered no GPU device "
+                                "(vendor libOpenCL.so missing or not an Adreno).");
+            if (fd >= 0) close(fd);
+            return JNI_FALSE;
+        }
+    }
+    // NULL-terminated device list. {nullptr} means CPU only: without it llama.cpp would offload
+    // to any registered GPU device, including for batch ops when the user chose CPU.
+    ggml_backend_dev_t devices[2] = { gpu_dev, nullptr };
 
     std::string path_str;
     if (jpath != nullptr) {
@@ -171,8 +439,19 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
 
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
-    mparams.check_tensors = true;
-    mparams.n_gpu_layers = 0; // Pure CPU fallback on Android
+    mparams.devices = devices;
+    mparams.n_gpu_layers = gpu_dev != nullptr ? -1 : 0; // -1 = every layer
+    if (gpu_dev != nullptr) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "GPU_OFFLOAD requested device=%s (%s) n_gpu_layers=all",
+                            ggml_backend_dev_name(gpu_dev), ggml_backend_dev_description(gpu_dev));
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "GPU_OFFLOAD off (CPU only)");
+    }
+
+    const auto t_load_start = phase_clock::now();
+    ModelLoadProgress load_progress;
+    mparams.progress_callback = on_model_load_progress;
+    mparams.progress_callback_user_data = &load_progress;
 
     llama_model* model = nullptr;
 
@@ -210,6 +489,19 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to load llama model (path='%s', fd=%d)", path_str.c_str(), fd);
         return JNI_FALSE;
     }
+    const auto t_model_done = phase_clock::now();
+    if (load_progress.seen_first && load_progress.seen_done) {
+        // open + GGUF metadata + vocab + device buffer allocation (OpenCL kernels build here)
+        log_phase("model_open_metadata_alloc",
+                  std::chrono::duration<double, std::milli>(load_progress.t_first - t_load_start).count());
+        // read tensors from storage + upload to the device (Adreno weight repack on GPU)
+        log_phase("tensor_load_upload",
+                  std::chrono::duration<double, std::milli>(load_progress.t_done - load_progress.t_first).count());
+        log_phase("model_finalize",
+                  std::chrono::duration<double, std::milli>(t_model_done - load_progress.t_done).count());
+    }
+    log_phase("model_load", std::chrono::duration<double, std::milli>(t_model_done - t_load_start).count());
+    log_cl_kernel_phase("model_load");
 
     int ctx_size = n_ctx > 0 ? (int)n_ctx : 4096;
     if (ctx_size < 512) ctx_size = 512;
@@ -227,7 +519,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     __android_log_print(ANDROID_LOG_INFO, TAG, "Context params: n_ctx=%d n_threads=%d n_batch=%d",
                         ctx_size, threads, batch);
 
+    const auto t_ctx_start = phase_clock::now();
     llama_context* ctx = llama_init_from_model(model, cparams);
+    if (ctx) {
+        log_phase("context_alloc", ms_since(t_ctx_start));
+        log_cl_kernel_phase("context_alloc");
+    }
     if (!ctx) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Failed to initialize llama_context from model");
         llama_model_free(model);
@@ -241,6 +538,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
     g_active.vocab = vocab;
     g_active.fd = -1;
     g_active.n_threads = threads;
+    g_active.use_gpu = gpu_dev != nullptr;
     g_active.size = file_size > 0 ? static_cast<size_t>(file_size) : static_cast<size_t>(llama_model_size(model));
     try {
         g_active.templates = common_chat_templates_init(model, "");
@@ -253,6 +551,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
         __android_log_print(ANDROID_LOG_WARN, TAG, "Chat template init failed: %s", e.what());
     }
 
+    log_phase("load_total", ms_since(t_load_start), g_active.use_gpu ? "backend=gpu_opencl" : "backend=cpu");
     __android_log_print(ANDROID_LOG_INFO, TAG, "Model successfully resident in memory! Size: %zu bytes", g_active.size);
     return JNI_TRUE;
 }
@@ -304,14 +603,18 @@ Java_org_bindx_runtime_engine_LlamaEngine_getChatTemplateNative(
     return env->NewStringUTF(chat_tmpl);
 }
 
+// Remembers the paired mmproj and builds nothing. The vision encoder costs seconds of load time and
+// hundreds of MB of RAM that a text-only chat never uses, so ensure_media_locked() builds it when the
+// first image turn arrives, and adds the audio encoder (Gemma 4 gemma4a) only on the first speech-in turn.
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_LlamaEngine_loadMmprojNative(
+Java_org_bindx_runtime_engine_LlamaEngine_registerMmprojNative(
     JNIEnv* env,
     jobject /* this */,
     jstring jpath,
     jint fd
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
+    const auto t_register_start = phase_clock::now();
 
     std::string path_str;
     if (jpath != nullptr) {
@@ -341,7 +644,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadMmprojNative(
 
     if (g_active.model == nullptr || fname.empty()) {
         if (kept_fd >= 0) close(kept_fd);
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "mmproj load skipped: model resident=%d path='%s'",
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "mmproj register skipped: model resident=%d path='%s'",
                             g_active.model != nullptr, path_str.c_str());
         if (g_active.model != nullptr) unload_locked();
         return JNI_FALSE;
@@ -351,43 +654,99 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadMmprojNative(
         mtmd_free(g_active.mtmd);
         g_active.mtmd = nullptr;
     }
+    g_active.mtmd_has_audio = false;
     if (g_active.mmproj_fd >= 0) {
         close(g_active.mmproj_fd);
         g_active.mmproj_fd = -1;
     }
-
-    mtmd_context_params params = mtmd_context_params_default();
-    params.use_gpu = false;
-    params.warmup = false;
-    params.print_timings = false;
-    params.n_threads = g_active.n_threads;
-
-    __android_log_print(ANDROID_LOG_INFO, TAG, "Loading mmproj from %s", fname.c_str());
-    mtmd_context* mtmd = mtmd_init_from_file(fname.c_str(), g_active.model, params);
-    if (mtmd == nullptr) {
-        if (kept_fd >= 0) close(kept_fd);
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "mtmd_init_from_file failed for '%s'", fname.c_str());
-        unload_locked();
-        return JNI_FALSE;
-    }
-
-    g_active.mtmd = mtmd;
+    g_active.mmproj_path = fname;
     g_active.mmproj_fd = kept_fd;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d",
-                        mtmd_support_vision(mtmd) ? 1 : 0,
-                        mtmd_support_audio(mtmd) ? 1 : 0);
+
+    log_phase("mmproj_register", ms_since(t_register_start), "encoders=deferred");
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "MMPROJ_REGISTERED path=%s vision=deferred_to_first_image_turn audio=deferred_to_first_audio_turn",
+                        fname.c_str());
     return JNI_TRUE;
 }
 
+// Builds the mmproj encoders. Caller holds g_active_mutex.
+// An image turn needs the vision encoder; a speech-in turn also needs the audio encoder. A context built
+// for vision only (skip_audio) is rebuilt with audio on the first speech-in turn and then kept, so image
+// turns that follow reuse it. Fails fast: the model stays resident and the turn errors.
+static bool ensure_media_locked(bool need_audio) {
+    if (g_active.mtmd != nullptr && (!need_audio || g_active.mtmd_has_audio)) return true;
+    if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, need_audio ? "TEST_GEMMA_SPEECH_IN_FAIL no projector" : "TEST_VIS_01_4_NO_PROJECTOR");
+        return false;
+    }
+    // Free the vision-only context before building the one with audio, so both are never resident at once.
+    if (g_active.mtmd != nullptr) {
+        mtmd_free(g_active.mtmd);
+        g_active.mtmd = nullptr;
+        g_active.mtmd_has_audio = false;
+    }
+
+    mtmd_context_params params = mtmd_context_params_default();
+    params.use_gpu = g_active.use_gpu;
+    params.warmup = false;
+    params.print_timings = false;
+    params.n_threads = g_active.n_threads;
+    // The gemma4a audio encoder is built only for a speech-in turn.
+    params.skip_audio = !need_audio;
+
+    __android_log_print(ANDROID_LOG_INFO, TAG, "Loading %s encoder from %s",
+                        need_audio ? "vision + audio (first speech-in turn)" : "vision (first image turn)",
+                        g_active.mmproj_path.c_str());
+    const auto t_start = phase_clock::now();
+    mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+    if (mtmd == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "%s lazy encoder load failed for '%s'",
+                            need_audio ? "TEST_GEMMA_SPEECH_IN_FAIL" : "TEST_VIS_01_4_FAIL",
+                            g_active.mmproj_path.c_str());
+        return false;
+    }
+    if (need_audio && !mtmd_support_audio(mtmd)) {
+        mtmd_free(mtmd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL mmproj '%s' has no audio encoder",
+                            g_active.mmproj_path.c_str());
+        return false;
+    }
+    if (!need_audio && !mtmd_support_vision(mtmd)) {
+        mtmd_free(mtmd);
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL mmproj '%s' has no vision encoder",
+                            g_active.mmproj_path.c_str());
+        return false;
+    }
+    if (need_audio) {
+        const int rate = mtmd_get_audio_sample_rate(mtmd);
+        if (rate != 16000) {
+            mtmd_free(mtmd);
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL audio encoder wants %d Hz, clips are 16000 Hz", rate);
+            return false;
+        }
+    }
+
+    log_phase(need_audio ? "mmproj_audio_lazy_load" : "mmproj_vision_lazy_load", ms_since(t_start),
+              need_audio ? "trigger=first_audio_turn" : "trigger=first_image_turn audio=not_loaded");
+    log_cl_kernel_phase(need_audio ? "mmproj_audio_lazy_load" : "mmproj_vision_lazy_load");
+    g_active.mtmd = mtmd;
+    g_active.mtmd_has_audio = need_audio;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d lazy=1",
+                        mtmd_support_vision(mtmd) ? 1 : 0,
+                        mtmd_support_audio(mtmd) ? 1 : 0);
+    return true;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
-Java_org_bindx_runtime_engine_LlamaEngine_isMmprojResidentNative(
+Java_org_bindx_runtime_engine_LlamaEngine_hasVisionProjectorNative(
     JNIEnv* /* env */,
     jobject /* this */
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
-    return g_active.mtmd != nullptr ? JNI_TRUE : JNI_FALSE;
+    const bool can_see = g_active.model != nullptr &&
+        (g_active.mtmd != nullptr || !g_active.mmproj_path.empty());
+    return can_see ? JNI_TRUE : JNI_FALSE;
 }
-
 // Lane 3 pixels are tightly packed RGBA_8888. libmtmd wants RGB, and it copies
 // that buffer into the bitmap, so the mapped SharedMemory is only read here.
 static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width, jint height) {
@@ -466,19 +825,121 @@ static mtmd::bitmap_ptr bitmap_from_rgba(JNIEnv* env, jobject jframe, jint width
     return mtmd::bitmap_ptr(raw);
 }
 
-static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap, int* n_tokens_out) {
+// Decodes every Lane 3 frame of the turn, in order. Fails the whole turn if any one frame is bad:
+// a vision turn never runs with fewer images than the user attached.
+static bool bitmaps_from_frames(
+    JNIEnv* env,
+    jobjectArray jframes,
+    jintArray jwidths,
+    jintArray jheights,
+    std::vector<mtmd::bitmap_ptr>* out
+) {
+    const jsize count = env->GetArrayLength(jframes);
+    if (count <= 0 || env->GetArrayLength(jwidths) != count || env->GetArrayLength(jheights) != count) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL frame arrays (%d)", (int)count);
+        return false;
+    }
+    std::vector<jint> widths((size_t)count);
+    std::vector<jint> heights((size_t)count);
+    env->GetIntArrayRegion(jwidths, 0, count, widths.data());
+    env->GetIntArrayRegion(jheights, 0, count, heights.data());
+    for (jsize i = 0; i < count; ++i) {
+        jobject frame = env->GetObjectArrayElement(jframes, i);
+        if (frame == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL null frame %d", (int)i);
+            return false;
+        }
+        mtmd::bitmap_ptr bitmap = bitmap_from_rgba(env, frame, widths[(size_t)i], heights[(size_t)i]);
+        env->DeleteLocalRef(frame);
+        if (!bitmap) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL frame %d of %d", (int)i, (int)count);
+            return false;
+        }
+        out->push_back(std::move(bitmap));
+    }
+    return true;
+}
+
+// Speech-in clips: direct buffers of 16 kHz mono float32 (little-endian, the arm64 byte order), at most
+// 30 s each. libmtmd copies the samples into each bitmap, so the mapped regions are only read here.
+static constexpr jint kMaxAudioSamples = 16000 * 30;
+
+static bool bitmaps_from_audio(
+    JNIEnv* env,
+    jobjectArray jclips,
+    jintArray jcounts,
+    std::vector<mtmd::bitmap_ptr>* out
+) {
+    const jsize count = env->GetArrayLength(jclips);
+    if (count <= 0 || jcounts == nullptr || env->GetArrayLength(jcounts) != count) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL clip arrays (%d)", (int)count);
+        return false;
+    }
+    std::vector<jint> counts((size_t)count);
+    env->GetIntArrayRegion(jcounts, 0, count, counts.data());
+    for (jsize i = 0; i < count; ++i) {
+        const jint n = counts[(size_t)i];
+        if (n <= 0 || n > kMaxAudioSamples) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL clip %d has %d samples", (int)i, (int)n);
+            return false;
+        }
+        jobject clip = env->GetObjectArrayElement(jclips, i);
+        if (clip == nullptr) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL null clip %d", (int)i);
+            return false;
+        }
+        void* address = env->GetDirectBufferAddress(clip);
+        const jlong capacity = env->GetDirectBufferCapacity(clip);
+        env->DeleteLocalRef(clip);
+        if (address == nullptr || capacity < (jlong)n * 4) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL clip %d is not a direct buffer of %d floats",
+                                (int)i, (int)n);
+            return false;
+        }
+        mtmd::bitmap_ptr bitmap(mtmd_bitmap_init_from_audio((size_t)n, static_cast<const float*>(address)));
+        if (!bitmap) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL clip %d of %d", (int)i, (int)count);
+            return false;
+        }
+        out->push_back(std::move(bitmap));
+    }
+    return true;
+}
+
+static size_t count_marker(const std::string& text, const std::string& marker) {
+    size_t count = 0;
+    for (size_t pos = 0; (pos = text.find(marker, pos)) != std::string::npos; pos += marker.size()) {
+        count++;
+    }
+    return count;
+}
+
+// One marker per image, in order. libmtmd pairs the n-th marker with the n-th bitmap.
+// on_progress gets the number of prompt tokens read so far after every chunk, so the context gauge moves while a
+// long prompt is still being read.
+// What eval_media_prompt could time apart inside one read. preprocess_ms (resize, patchify) and encode_ms (vision
+// encoder) are parts of the prefill wall time the caller measures, never added to it.
+struct MediaEvalStats {
+    int image_count = 0;
+    int image_tokens = 0;
+    int audio_count = 0;
+    int audio_tokens = 0;
+    double audio_encode_ms = 0.0;
+    double preprocess_ms = 0.0;
+    double encode_ms = 0.0;
+};
+
+static bool eval_media_prompt(const std::string& formatted, const std::vector<mtmd::bitmap_ptr>& bitmaps, int* n_tokens_out,
+                              MediaEvalStats* media_out, const std::function<void(int)>& on_progress) {
     const char* marker_c = mtmd_get_marker(g_active.mtmd);
     if (marker_c == nullptr || marker_c[0] == '\0') {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
         return false;
     }
     const std::string marker(marker_c);
-    size_t count = 0;
-    for (size_t pos = 0; (pos = formatted.find(marker, pos)) != std::string::npos; pos += marker.size()) {
-        count++;
-    }
-    if (count != 1) {
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL marker count %zu", count);
+    const size_t count = count_marker(formatted, marker);
+    if (count != bitmaps.size()) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL marker count %zu for %zu images", count, bitmaps.size());
         return false;
     }
 
@@ -492,8 +953,14 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
     text.text_len = formatted.size();
     text.add_special = true;
     text.parse_special = true;
-    const mtmd_bitmap* views[1] = { bitmap };
-    int32_t tres = mtmd_tokenize(g_active.mtmd, chunks.get(), &text, views, 1);
+    std::vector<const mtmd_bitmap*> views;
+    views.reserve(bitmaps.size());
+    for (const auto& bitmap : bitmaps) views.push_back(bitmap.get());
+    const auto t_tokenize_start = phase_clock::now();
+    int32_t tres = mtmd_tokenize(g_active.mtmd, chunks.get(), &text, views.data(), views.size());
+    // Includes the CPU image preprocess (resize / patchify) for every bitmap.
+    const double preprocess_ms = ms_since(t_tokenize_start);
+    log_phase("mm_tokenize", preprocess_ms);
     if (tres != 0) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL tokenize %d", (int)tres);
         return false;
@@ -507,16 +974,110 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
     int32_t n_batch = (int32_t)llama_n_batch(g_active.ctx);
     if (n_batch <= 0) n_batch = 512;
     llama_pos new_n_past = 0;
-    int32_t eres = mtmd_helper_eval_chunks(
-        g_active.mtmd,
-        g_active.ctx,
-        chunks.get(),
-        0,
-        0,
-        n_batch,
-        true,
-        &new_n_past
-    );
+    // Same steps as mtmd_helper_eval_chunks, split so image encode and text decode are timed apart.
+    int32_t eres = 0;
+    double image_encode_ms = 0.0;
+    double image_decode_ms = 0.0;
+    double text_decode_ms = 0.0;
+    int image_index = 0;
+    int image_tokens = 0;
+    int audio_index = 0;
+    int audio_tokens = 0;
+    double audio_encode_ms = 0.0;
+    int tokens_read = 0;
+    const auto t_eval_start = phase_clock::now();
+    const size_t n_chunks = mtmd_input_chunks_size(chunks.get());
+    for (size_t i = 0; i < n_chunks && eres == 0; ++i) {
+        const mtmd_input_chunk* chunk = mtmd_input_chunks_get(chunks.get(), i);
+        const bool last_chunk = (i + 1 == n_chunks);
+        const enum mtmd_input_chunk_type chunk_type = mtmd_input_chunk_get_type(chunk);
+        if (chunk_type == MTMD_INPUT_CHUNK_TYPE_IMAGE) {
+            char detail[64];
+            snprintf(detail, sizeof(detail), "index=%d tokens=%zu", image_index, mtmd_input_chunk_get_n_tokens(chunk));
+            const auto t_encode = phase_clock::now();
+            eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            const double encode_ms = ms_since(t_encode);
+            image_encode_ms += encode_ms;
+            image_tokens += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
+            log_phase("image_encode", encode_ms, detail);
+            if (eres != 0) break;
+            const auto t_decode = phase_clock::now();
+            eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
+                                                  mtmd_get_output_embd(g_active.mtmd),
+                                                  new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
+            const double submit_ms = ms_since(t_decode);
+            // llama_decode only queues the GPU work. Without this wait the prefill compute of the image
+            // tokens was billed to the next text chunk (an 8-token chunk "took" 0.7-1.1 s) because the
+            // following blocking input upload waits on the in-order OpenCL queue. Waiting here bills it
+            // to the image; total eval time is unchanged. decode_ms = submit_ms + gpu_wait_ms.
+            const auto t_sync = phase_clock::now();
+            llama_synchronize(g_active.ctx);
+            const double gpu_wait_ms = ms_since(t_sync);
+            const double decode_ms = ms_since(t_decode);
+            image_decode_ms += decode_ms;
+            char decode_detail[128];
+            snprintf(decode_detail, sizeof(decode_detail), "%s submit_ms=%lld gpu_wait_ms=%lld",
+                     detail, static_cast<long long>(std::llround(submit_ms)),
+                     static_cast<long long>(std::llround(gpu_wait_ms)));
+            log_phase("image_embd_decode", decode_ms, decode_detail);
+            ++image_index;
+            tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
+            if (on_progress) on_progress(tokens_read);
+        } else if (chunk_type == MTMD_INPUT_CHUNK_TYPE_TEXT) {
+            size_t n_text = 0;
+            mtmd_input_chunk_get_tokens_text(chunk, &n_text);
+            char detail[64];
+            snprintf(detail, sizeof(detail), "chunk=%zu tokens=%zu", i, n_text);
+            const auto t_text = phase_clock::now();
+            eres = mtmd_helper_eval_chunk_single(g_active.mtmd, g_active.ctx, chunk, new_n_past, 0, n_batch,
+                                                 last_chunk, &new_n_past);
+            const double text_ms = ms_since(t_text);
+            text_decode_ms += text_ms;
+            log_phase("text_decode", text_ms, detail);
+            if (eres == 0) {
+                tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
+                if (on_progress) on_progress(tokens_read);
+            }
+        } else if (chunk_type == MTMD_INPUT_CHUNK_TYPE_AUDIO) {
+            if (!g_active.mtmd_has_audio) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_GEMMA_SPEECH_IN_FAIL audio chunk without the audio encoder");
+                return false;
+            }
+            char detail[64];
+            snprintf(detail, sizeof(detail), "index=%d tokens=%zu", audio_index, mtmd_input_chunk_get_n_tokens(chunk));
+            const auto t_encode = phase_clock::now();
+            eres = mtmd_encode_chunk(g_active.mtmd, chunk);
+            const double encode_ms = ms_since(t_encode);
+            audio_encode_ms += encode_ms;
+            audio_tokens += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
+            log_phase("audio_encode", encode_ms, detail);
+            if (eres != 0) break;
+            const auto t_decode = phase_clock::now();
+            eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
+                                                  mtmd_get_output_embd(g_active.mtmd),
+                                                  new_n_past, 0, n_batch, &new_n_past, nullptr, nullptr);
+            llama_synchronize(g_active.ctx);
+            log_phase("audio_embd_decode", ms_since(t_decode), detail);
+            ++audio_index;
+            tokens_read += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
+            if (on_progress) on_progress(tokens_read);
+        } else {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL unsupported chunk type %d",
+                                static_cast<int>(chunk_type));
+            return false;
+        }
+    }
+    {
+        char detail[128];
+        snprintf(detail, sizeof(detail),
+                 "images=%d image_encode_ms=%lld image_embd_decode_ms=%lld text_decode_ms=%lld audio=%d audio_encode_ms=%lld",
+                 image_index, static_cast<long long>(std::llround(image_encode_ms)),
+                 static_cast<long long>(std::llround(image_decode_ms)),
+                 static_cast<long long>(std::llround(text_decode_ms)),
+                 audio_index, static_cast<long long>(std::llround(audio_encode_ms)));
+        log_phase("eval_media_total", ms_since(t_eval_start), detail);
+    }
+    log_cl_kernel_phase("eval_media_prompt");
     int n_tokens = (int)mtmd_helper_get_n_tokens(chunks.get());
     if (eres != 0 || n_tokens <= 0) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL eval %d tokens %d", (int)eres, n_tokens);
@@ -524,6 +1085,15 @@ static bool eval_media_prompt(const std::string& formatted, mtmd_bitmap* bitmap,
     }
     __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_VIS_01_4_EVAL tokens=%d n_past=%d", n_tokens, (int)new_n_past);
     *n_tokens_out = n_tokens;
+    if (media_out != nullptr) {
+        media_out->image_count = image_index;
+        media_out->image_tokens = image_tokens;
+        media_out->preprocess_ms = preprocess_ms;
+        media_out->encode_ms = image_encode_ms;
+        media_out->audio_count = audio_index;
+        media_out->audio_tokens = audio_tokens;
+        media_out->audio_encode_ms = audio_encode_ms;
+    }
     return true;
 }
 
@@ -534,7 +1104,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelFromFd(
     jint file_descriptor,
     jlong file_size
 ) {
-    return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4);
+    return Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(env, thiz, nullptr, file_descriptor, file_size, 4096, 4, JNI_FALSE);
 }
 
 // Safely converts arbitrary UTF-8 / byte data into a valid Java UTF-16 jstring, replacing
@@ -654,10 +1224,15 @@ static void call_turn_counts(
     jint prompt_tokens,
     jint completion_tokens,
     jint context_tokens,
-    jlong prefill_ms
+    jlong prefill_ms,
+    jint finish_code,
+    const MediaEvalStats& media
 ) {
     if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
-    env->CallVoidMethod(engine, method, prompt_tokens, completion_tokens, context_tokens, prefill_ms);
+    env->CallVoidMethod(engine, method, prompt_tokens, completion_tokens, context_tokens, prefill_ms, finish_code,
+                        static_cast<jint>(media.image_count), static_cast<jint>(media.image_tokens),
+                        static_cast<jlong>(std::llround(media.preprocess_ms)), static_cast<jlong>(std::llround(media.encode_ms)),
+                        static_cast<jint>(media.audio_tokens), static_cast<jlong>(std::llround(media.audio_encode_ms)));
     if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
@@ -801,6 +1376,85 @@ static FormattedPrompt format_with_template(const std::string& source, int max_t
         out.text.clear();
     }
     return out;
+}
+
+// The empty thought block that skips reasoning when the thought budget is 0, written in the template's
+// own markers (Gemma 4: <|channel>thought ... <channel|>; Qwen/DeepSeek: <think> ... </think>). A template
+// without thought markers gets nothing: a foreign <think></think> is plain text to such a model, and the
+// model echoed its tail ("</think>") into the reply (Sprint 22 Task 15, phone 2026-10-27 19:25).
+// Null session = the legacy llama_chat_apply_template path, which only knows <think>.
+// Returns "" when the prompt already closed (or never needs) the thought.
+static std::string thought_skip_suffix(const common_chat_session* session, const std::string& prompt) {
+    std::string start = "<think>";
+    std::string end = "</think>";
+    if (session != nullptr) {
+        if (session->thinking_start_tag().empty() || session->thinking_end_tags().empty() ||
+            session->thinking_end_tags().front().empty()) {
+            return "";
+        }
+        start = session->thinking_start_tag();
+        end = session->thinking_end_tags().front();
+    }
+    if (prompt.find(end) != std::string::npos) return "";
+    // <think> templates put a newline after the close; Gemma 4 runs the answer on after <channel|>.
+    const std::string tail = end == "</think>" ? "\n" : "";
+    size_t last = prompt.find_last_not_of(" \n\r\t");
+    std::string trimmed = last == std::string::npos ? "" : prompt.substr(0, last + 1);
+    if (trimmed.size() >= start.size() &&
+        trimmed.compare(trimmed.size() - start.size(), start.size(), start) == 0) {
+        // The template opened the thought itself; only close it.
+        return "\n" + end + tail;
+    }
+    return start + "\n" + end + tail;
+}
+
+// Wraps a follow-up user turn for a warm context: the template's end of the previous reply,
+// the new user turn and the generation prompt. False when the template cannot frame it.
+static bool build_warm_turn(const std::string& user_text, int max_thought_tokens, std::string& out) {
+    if (!g_active.templates) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame needs a Jinja chat template");
+        return false;
+    }
+    try {
+        common_chat_templates_inputs inputs;
+        const struct { const char* role; const char* content; } probe[] = {
+            {"user", bindx::kWarmProbeUser1},
+            {"assistant", bindx::kWarmProbeAssistant},
+            {"user", bindx::kWarmProbeUser2},
+        };
+        for (const auto& p : probe) {
+            common_chat_msg msg;
+            msg.role = p.role;
+            msg.content = p.content;
+            inputs.messages.push_back(std::move(msg));
+        }
+        inputs.use_jinja = true;
+        inputs.add_generation_prompt = true;
+        inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+        inputs.enable_thinking = max_thought_tokens != 0;
+        common_chat_session session(g_active.templates.get(), g_active.vocab, inputs);
+        bindx::WarmFrame frame;
+        if (!bindx::split_warm_frame(session.prompt(), frame)) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame not found in template render");
+            return false;
+        }
+        out = frame.before + user_text + frame.after;
+        if (max_thought_tokens == 0) {
+            bool closed = false;
+            for (const auto& end : session.thinking_end_tags()) {
+                if (!end.empty() && frame.after.find(end) != std::string::npos) {
+                    closed = true;
+                    break;
+                }
+            }
+            if (!closed) out.append(thought_skip_suffix(&session, out));
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_FRAME before=%zu after=%zu", frame.before.size(), frame.after.size());
+        return true;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame failed: %s", e.what());
+        return false;
+    }
 }
 
 // Drops a standard think tag the parser already left in a reasoning delta.
@@ -968,9 +1622,11 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jfloat temperature,
     jint top_k,
     jfloat top_p,
-    jobject jframe,
-    jint frame_width,
-    jint frame_height,
+    jobjectArray jframes,
+    jintArray jframe_widths,
+    jintArray jframe_heights,
+    jobjectArray jaudio_clips,
+    jintArray jaudio_counts,
     jboolean japply_chat_template,
     jint max_thought_tokens,
     jboolean jwarm_suffix,
@@ -992,7 +1648,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jclass engineClass = env->GetObjectClass(thiz);
     jmethodID beatMethod = turn_method(env, engineClass, "nativeTurnBeat", "(I)V");
     jmethodID prefillMethod = turn_method(env, engineClass, "nativeTurnPrefill", "(IJ)V");
-    jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJ)V");
+    jmethodID countsMethod = turn_method(env, engineClass, "nativeTurnCounts", "(IIIJIIIJJIJ)V");
     env->DeleteLocalRef(engineClass);
 
     const char* prompt_cstr = env->GetStringUTFChars(jprompt, nullptr);
@@ -1000,27 +1656,48 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     if (prompt_cstr) env->ReleaseStringUTFChars(jprompt, prompt_cstr);
 
     std::string source = prompt;
-    mtmd::bitmap_ptr frame_bitmap(nullptr);
-    if (jframe != nullptr) {
-        if (g_active.mtmd == nullptr || !mtmd_support_vision(g_active.mtmd)) {
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_NO_PROJECTOR");
-            return JNI_FALSE;
-        }
-        frame_bitmap = bitmap_from_rgba(env, jframe, frame_width, frame_height);
-        if (!frame_bitmap) return JNI_FALSE;
+    // Images first, then speech-in clips, in one bitmap list: libmtmd pairs the n-th marker with the n-th
+    // bitmap and reads each as an image or audio by its own type.
+    std::vector<mtmd::bitmap_ptr> frame_bitmaps;
+    const bool has_images = jframes != nullptr && env->GetArrayLength(jframes) > 0;
+    const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
+    if (has_images || has_audio) {
+        if (!ensure_media_locked(has_audio)) return JNI_FALSE;
+        if (has_images && !bitmaps_from_frames(env, jframes, jframe_widths, jframe_heights, &frame_bitmaps)) return JNI_FALSE;
+        const size_t image_count = frame_bitmaps.size();
+        if (has_audio && !bitmaps_from_audio(env, jaudio_clips, jaudio_counts, &frame_bitmaps)) return JNI_FALSE;
+        const size_t audio_count = frame_bitmaps.size() - image_count;
         const char* marker = mtmd_get_marker(g_active.mtmd);
         if (marker == nullptr || marker[0] == '\0') {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL empty media marker");
             return JNI_FALSE;
         }
-        if (source.find(marker) == std::string::npos) {
-            source = std::string(marker) + source;
+        // A caller that placed its own markers must place exactly one per image and clip. Otherwise every
+        // image, then every clip, goes in front of the text, in the order the user attached them.
+        if (count_marker(source, marker) == 0) {
+            const bool label = frame_bitmaps.size() > 1;
+            std::string lead;
+            for (size_t i = 0; i < image_count; ++i) {
+                if (label) lead += "Image " + std::to_string(i + 1) + ": ";
+                lead += marker;
+                if (label) lead += "\n";
+            }
+            for (size_t i = 0; i < audio_count; ++i) {
+                if (label) lead += "Audio " + std::to_string(i + 1) + ": ";
+                lead += marker;
+                if (label) lead += "\n";
+            }
+            source = lead + source;
+        }
+        if (has_audio) {
+            __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_GEMMA_SPEECH_IN_LLAMA clips=%zu images=%zu",
+                                audio_count, image_count);
         }
     }
 
     if (source.empty()) return JNI_TRUE;
 
-    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmap == nullptr;
+    const bool warm = jwarm_suffix == JNI_TRUE && frame_bitmaps.empty();
     const bool incoming_known = g_thought_span_known;
     const llama_pos incoming_lo = g_thought_lo;
     const llama_pos incoming_hi = g_thought_hi;
@@ -1040,6 +1717,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_MISS thought span unknown");
             return JNI_FALSE;
         }
+        // Frame before the KV is touched, so a template that cannot frame leaves the context as it was.
+        std::string framed;
+        if (!build_warm_turn(source, max_thought_tokens, framed)) return JNI_FALSE;
         llama_memory_t mem = llama_get_memory(g_active.ctx);
         if (incoming_lo >= 0 && incoming_hi > incoming_lo && mem) {
             if (!llama_memory_seq_rm(mem, 0, incoming_lo, incoming_hi)) {
@@ -1053,7 +1733,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             }
             llama_memory_seq_add(mem, 0, incoming_hi, -1, -span);
         }
-        formatted_prompt = source;
+        formatted_prompt = std::move(framed);
         __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_WARM chars=%zu", formatted_prompt.size());
     }
     if (should_apply) {
@@ -1081,12 +1761,16 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         thought_session = std::move(parsed.session);
     }
 
-    // Templates that ignore enable_thinking still need the spec skip. A template that
-    // already wrote its own end tag must not also get a hardcoded <think> pair.
-    if (!warm && max_thought_tokens == 0 && !template_closed_thinking &&
-        formatted_prompt.find("</think>") == std::string::npos) {
-        formatted_prompt.append("<think>\n</think>\n");
-        __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: prefilled <think>\\n</think>\\n to bypass reasoning");
+    // Templates that ignore enable_thinking still need the spec skip, in the template's own markers.
+    // A template that already wrote its own end tag gets nothing.
+    if (!warm && max_thought_tokens == 0 && !template_closed_thinking) {
+        const std::string skip = thought_skip_suffix(thought_session.get(), formatted_prompt);
+        formatted_prompt.append(skip);
+        std::string shown = skip;
+        for (char& c : shown) {
+            if (c == '\n' || c == '\r') c = ' ';
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_THOUGHT_SKIP max_thought_tokens == 0: prefilled '%s' (template markers)", shown.c_str());
     } else if (!warm && max_thought_tokens == 0 && template_closed_thinking) {
         __android_log_print(ANDROID_LOG_INFO, TAG, "max_thought_tokens == 0: template already closed thinking");
     }
@@ -1094,7 +1778,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     int n_tokens = 0;
     int context_base = 0;
     double prefill_ms = 0.0;
-    if (frame_bitmap) {
+    MediaEvalStats media_stats;
+    if (!frame_bitmaps.empty()) {
         const char* marker = mtmd_get_marker(g_active.mtmd);
         if (marker != nullptr) {
             const std::string marker_str(marker);
@@ -1104,12 +1789,13 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             }
         }
         auto t_media_start = std::chrono::steady_clock::now();
-        if (!eval_media_prompt(formatted_prompt, frame_bitmap.get(), &n_tokens)) {
+        if (!eval_media_prompt(formatted_prompt, frame_bitmaps, &n_tokens, &media_stats,
+                               [&](int read) { call_turn_beat(env, thiz, beatMethod, read); })) {
             return JNI_FALSE;
         }
         prefill_ms = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t_media_start).count();
-        frame_bitmap.reset();
+        frame_bitmaps.clear();
     } else {
     __android_log_print(ANDROID_LOG_INFO, TAG, "Tokenizing prompt (length: %zu)", formatted_prompt.length());
 
@@ -1172,6 +1858,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed on prompt chunk");
             return JNI_FALSE;
         }
+        call_turn_beat(env, thiz, beatMethod, context_base + i + chunk_size);
     }
     auto t_prefill_end = std::chrono::steady_clock::now();
     prefill_ms = std::chrono::duration<double, std::milli>(t_prefill_end - t_prefill_start).count();
@@ -1265,12 +1952,15 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         return keep_going;
     };
 
+    // 1 = the loop ran to max_steps (the reply was cut at the cap). Every other exit clears it.
+    bool hit_cap = true;
     for (int step = 0; step < max_steps; ++step) {
         llama_token new_token_id = llama_sampler_sample(smpl, g_active.ctx, -1);
         llama_sampler_accept(smpl, new_token_id);
 
         if (llama_vocab_is_eog(g_active.vocab, new_token_id)) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "EOG token reached at step %d", step);
+            hit_cap = false;
             break;
         }
 
@@ -1299,6 +1989,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                     if (!keep_going && !env->ExceptionCheck()) {
                         __android_log_print(ANDROID_LOG_INFO, TAG, "Generation cancelled by client at step %d", step);
                     }
+                    hit_cap = false;
                     break;
                 }
             }
@@ -1317,6 +2008,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
         if (llama_decode(g_active.ctx, single_batch) != 0) {
             __android_log_print(ANDROID_LOG_ERROR, TAG, "llama_decode failed during step %d", step);
+            hit_cap = false;
             break;
         }
         call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
@@ -1380,7 +2072,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                 note_think(kv_close);
             }
             __android_log_print(ANDROID_LOG_INFO, TAG, "Force-closed thinking into KV (%d tokens, new max_steps=%d)", n_closure, max_steps);
-            if (!keep_going || env->ExceptionCheck()) break;
+            if (!keep_going || env->ExceptionCheck()) {
+                hit_cap = false;
+                break;
+            }
         }
     }
 
@@ -1418,6 +2113,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Llama inference completed: %d tokens in %.1f ms (%.2f tok/s)",
                         gen_tokens, gen_ms, gen_tps);
+    log_cl_kernel_phase("generate");
     const bool prompt_think = formatted_prompt.find("<think>") != std::string::npos;
     if (prompt_think || (saw_think_open && !saw_think_close)) {
         g_thought_span_known = false;
@@ -1442,6 +2138,11 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             g_thought_hi = -1;
         }
     }
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "CONTEXT_TURN_NATIVE prompt_tokens=%d completion_tokens=%d context_base=%d n_cur=%d context_total=%d n_ctx=%d warm=%d media=%d finish=%s",
+                        n_tokens, gen_tokens, context_base, n_cur, context_base + n_cur,
+                        (int)llama_n_ctx(g_active.ctx), warm ? 1 : 0, frame_bitmaps.empty() ? 0 : 1,
+                        hit_cap ? "LENGTH" : "STOP");
     call_turn_counts(
         env,
         thiz,
@@ -1449,7 +2150,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         n_tokens,
         gen_tokens,
         context_base + n_cur,
-        static_cast<jlong>(std::llround(prefill_ms)));
+        static_cast<jlong>(std::llround(prefill_ms)),
+        hit_cap ? 1 : 0,
+        media_stats);
     return JNI_TRUE;
 }
 

@@ -281,7 +281,14 @@ class InferenceWorkerService : Service() {
                         modality.equals(Modality.STT, ignoreCase = true) ->
                             batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)
 
-                        else -> turn().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+                        else -> turn().run(
+                            request,
+                            outboundTokenPipe,
+                            largePromptPipe,
+                            spec,
+                            events,
+                            isCancelled = { !isActive },
+                        )
                     }
                 } finally {
                     events.close()
@@ -336,7 +343,7 @@ class InferenceWorkerService : Service() {
         }
 
         override fun trimMemory(level: Int) {
-            if (level >= TRIM_MEMORY_RUNNING_LOW) requestRelease("ALL")
+            if (org.bindx.runtime.engine.MemoryPressure.releasesOnTrim(level)) requestRelease("ALL")
         }
 
         override fun getWorkerPid(): Int = Process.myPid()
@@ -356,9 +363,5 @@ class InferenceWorkerService : Service() {
         jobs.clear()
         releaseAll()
         super.onDestroy()
-    }
-
-    private companion object {
-        const val TRIM_MEMORY_RUNNING_LOW = 10
     }
 }

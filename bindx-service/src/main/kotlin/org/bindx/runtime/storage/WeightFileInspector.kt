@@ -19,6 +19,7 @@ import org.json.JSONObject
  */
 internal object WeightFileInspector {
     private const val GGUF_MAGIC = 0x46554747 // "GGUF" little-endian
+    private const val GGUF_TYPE_BOOL = 7
     private const val GGUF_TYPE_STRING = 8
     private const val GGUF_TYPE_ARRAY = 9
     private const val MAX_KV = 256
@@ -116,6 +117,11 @@ internal object WeightFileInspector {
         val projectorType: String?,
         val embeddingLength: Int?,
         val projectionDim: Int?,
+        /**
+         * `clip.has_audio_encoder` of an mmproj: true when the projector also carries an audio encoder
+         * (Gemma 4 / Gemma 3n style), so the paired model hears speech. Null when the key is absent.
+         */
+        val hasAudioEncoder: Boolean? = null,
     )
 
     /**
@@ -331,6 +337,7 @@ internal object WeightFileInspector {
         var projectorType: String? = null
         var embeddingLength: Int? = null
         var projectionDim: Int? = null
+        var hasAudioEncoder: Boolean? = null
 
         for (i in 0 until kvCount.toInt()) {
             val key = reader.readString() ?: return null
@@ -342,6 +349,10 @@ internal object WeightFileInspector {
 
                 key == "clip.projector_type" && type == GGUF_TYPE_STRING -> {
                     projectorType = reader.readString() ?: return null
+                }
+
+                key == "clip.has_audio_encoder" && type == GGUF_TYPE_BOOL -> {
+                    hasAudioEncoder = reader.readU8() != 0
                 }
 
                 // clip.vision.projection_dim: projector output size; may be 0 in older conversions.
@@ -364,10 +375,11 @@ internal object WeightFileInspector {
                     if (!reader.skipValue(type)) return null
                 }
             }
-            // Early exit once target fields are collected
+            // Early exit once target fields are collected. A clip file is read to the end of its
+            // key/values unless the audio-encoder flag has been seen, so an audio projector is never missed.
             val isClip = architecture?.contains("clip", ignoreCase = true) == true
             if (isClip) {
-                if (projectorType != null && embeddingLength != null && projectionDim != null) {
+                if (projectorType != null && embeddingLength != null && projectionDim != null && hasAudioEncoder != null) {
                     break
                 }
             } else {
@@ -383,6 +395,7 @@ internal object WeightFileInspector {
             projectorType = projectorType,
             embeddingLength = embeddingLength,
             projectionDim = projectionDim,
+            hasAudioEncoder = hasAudioEncoder,
         )
     }
 
@@ -554,6 +567,8 @@ internal object WeightFileInspector {
                 ((b[2].toLong() and 0xFF) shl 16) or
                 ((b[3].toLong() and 0xFF) shl 24)
         }
+
+        fun readU8(): Int = readExact(1)[0].toInt() and 0xFF
 
         fun readU64(): Long {
             val lo = readU32()

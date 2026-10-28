@@ -1,5 +1,6 @@
 package org.bindx.manager.ui
 
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.Modality
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.components.playground.ChatRole
@@ -13,8 +14,12 @@ import org.bindx.manager.ui.model.ModalityClassifier
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
 import org.bindx.runtime.common.attachment.ImageAttachmentMeta
 import org.bindx.runtime.common.frame.RgbaFrame
+import org.bindx.runtime.common.frame.RgbaImage
+import org.bindx.runtime.common.stats.TokenCounts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,39 +42,27 @@ class VisionPlaygroundTest {
     }
 
     @Test
-    fun testMultiImageSynthesisPromptConstruction() {
-        val transcriptions = listOf(
-            "invoice_1.jpg" to "Invoice #101 with total $42.50",
-            "invoice_2.jpg" to "Invoice #102 with total $18.00",
-        )
-        val prompt = VisionPlaygroundDefaults.buildMultiImageSynthesisPrompt(
-            userPrompt = "Sum the totals across both invoices.",
-            perImageTranscriptions = transcriptions,
-        )
-
-        assertTrue(prompt.contains("Attached image transcriptions:"))
-        assertTrue(prompt.contains("Image 1: Invoice #101 with total $42.50"))
-        assertTrue(prompt.contains("Image 2: Invoice #102 with total $18.00"))
-        assertTrue(prompt.endsWith("Sum the totals across both invoices."))
+    fun testFrameBudgetGuardAcceptsTenAndRefusesEleven() {
+        fun img() = RgbaImage(java.nio.ByteBuffer.allocateDirect(4), 1, 1, FrameMemoryHelper.FORMAT_RGBA_8888)
+        assertNull(VisionPlaygroundDefaults.frameBudgetProblem(List(10) { img() }))
+        val problem = VisionPlaygroundDefaults.frameBudgetProblem(List(11) { img() })
+        assertNotNull(problem)
+        assertTrue(problem!!.contains("Too many frames"))
     }
 
     @Test
-    fun testFormatPerImageThinkingWithAndWithoutProgress() {
-        val partial = listOf("slide_1.png" to "Architecture diagram of BindX Hub")
-        val inProgress = VisionPlaygroundDefaults.formatPerImageThinking(
-            perImageTranscriptions = partial,
-            inProgressIndex = 1,
-            totalCount = 3,
-        )
-        assertTrue(inProgress.contains("Image 1: Architecture diagram of BindX Hub"))
-        assertTrue(inProgress.contains("Transcribing image 2 of 3…"))
+    fun testFrameBudgetGuardRefusesOversizeTotal() {
+        // Five 10 MiB RGBA frames are 50 MiB, over the 42 MiB request budget.
+        val pixels = java.nio.ByteBuffer.allocateDirect(2048 * 1280 * 4)
+        fun big() = RgbaImage(pixels, 2048, 1280, FrameMemoryHelper.FORMAT_RGBA_8888)
+        assertNotNull(VisionPlaygroundDefaults.frameBudgetProblem(List(5) { big() }))
+        assertNull(VisionPlaygroundDefaults.frameBudgetProblem(List(4) { big() }))
+    }
 
-        val done = VisionPlaygroundDefaults.formatPerImageThinking(
-            perImageTranscriptions = partial,
-            inProgressIndex = null,
-            totalCount = 1,
-        )
-        assertEquals("Image 1: Architecture diagram of BindX Hub", done)
+    @Test
+    fun testLiveTokensUseTheLargerOfPiecesAndContextDelta() {
+        assertEquals(5, TokenCounts.liveRateTokens(pieces = 5, contextGenerated = 0))
+        assertEquals(8, TokenCounts.liveRateTokens(pieces = 5, contextGenerated = 8))
     }
 
     @Test

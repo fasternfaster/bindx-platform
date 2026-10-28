@@ -48,6 +48,11 @@ fun AssistantMessageBubble(
     modalityIcon: ImageVector = Icons.AutoMirrored.Filled.Chat,
     modalityTint: Color = Color(0xFFF59E0B),
     onCopy: (() -> Unit)? = null,
+    /**
+     * Metrics in the action row, left of the copy button, such as the phase timers. It takes the row's free
+     * width and wraps there. Runs in its own scope so a ticking clock redraws only itself.
+     */
+    captionSlot: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -139,7 +144,7 @@ fun AssistantMessageBubble(
 
         // Performance metrics and action strip
         val hasMetrics = tokensPerSec > 0 || ttftMs > 0 || totalTokens > 0
-        if (hasMetrics || text.isNotBlank()) {
+        if (hasMetrics || text.isNotBlank() || captionSlot != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -147,8 +152,8 @@ fun AssistantMessageBubble(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (hasMetrics) {
-                    Text(
+                if (hasMetrics || captionSlot != null) Column(modifier = Modifier.weight(1f)) {
+                    if (hasMetrics) Text(
                         text = buildString {
                             if (ttftMs > 0) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", ttftMs / 1000.0))
                             if (tokensPerSec > 0) append(String.format(java.util.Locale.US, "%.1f t/s • ", tokensPerSec))
@@ -159,6 +164,7 @@ fun AssistantMessageBubble(
                         color = Color(0xFF78909C),
                         fontFamily = FontFamily.Monospace,
                     )
+                    captionSlot?.invoke()
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }

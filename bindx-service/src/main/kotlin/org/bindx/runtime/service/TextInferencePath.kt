@@ -60,17 +60,50 @@ internal class TextInferencePath(
     ) {
         if (selectedModel == null) {
             failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_NOT_FOUND, "No installed text model is selected.")
-            closeQuietly(request.frameMemory)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
         if (tokenWriteEnd == null) {
             callback.onError(BindXError.ERROR_INTERNAL, "Token pipe was not created for this turn.")
-            closeQuietly(request.frameMemory)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+            return
+        }
+        SpeechInGate.modelProblem(
+            clipCount = request.audioMemories.size,
+            modelName = selectedModel.displayName,
+            modelModality = selectedModel.modality,
+            modalitiesCsv = selectedModel.modalitiesCsv,
+        )?.let { problem ->
+            Log.w(tag, "TEST_GEMMA_SPEECH_IN_REJECT requestId=${request.requestId} model=${selectedModel.modelId} $problem")
+            failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_BAD_REQUEST, problem)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
-        val cachedAttachmentUri = request.frameMemory?.let {
-            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(context, request.requestId, it)
+        val cachedAttachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
+            context,
+            request.requestId,
+            request.frameMemories,
+        )
+        // A silent turn writes no audit row, so its clips are not retained (the app records the STT transcription).
+        val speechInAudit = if (request.silent) {
+            null
+        } else {
+            org.bindx.runtime.privacy.AuditRetention.retainSpeechInForAudit(
+                context,
+                request.requestId,
+                request.audioMemories,
+            )
+        }
+        if (request.audioMemories.isNotEmpty()) {
+            Log.i(
+                tag,
+                "TEST_GEMMA_SPEECH_IN_DAEMON requestId=${request.requestId} clips=${request.audioMemories.size} " +
+                    "model=${selectedModel.modelId} retained=${speechInAudit?.audio != null}",
+            )
         }
         val accelPref = ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId)
         val swapFromModality = app.lifecycleManager.loadedModelModality
@@ -94,8 +127,16 @@ internal class TextInferencePath(
 
             ModelFormat.QNN_SERIALIZED_BIN -> "QNN HTP NPU"
 
+            // LlamaEngine uses the GPU only for PREFER_GPU and fails the load when it cannot (no CPU fallback).
+            ModelFormat.GGUF -> if (accelPref == org.bindx.runtime.engine.AccelerationPreference.PREFER_GPU) {
+                "Qualcomm Adreno GPU (OpenCL)"
+            } else {
+                "CPU"
+            }
+
             else -> "CPU"
         }
+        var routeInputs = "report=none"
         val route = try {
             val report = HardwareAssetMatrix.evaluate(
                 modelUriOrPath = selectedModel.fileUriString,
@@ -105,10 +146,33 @@ internal class TextInferencePath(
                 activeBackend = backend,
                 preference = accelPref,
             )
+            routeInputs = "tier=${report.tier} badge='${report.badge}'"
             routeLabel(modelName, report.badge)
         } catch (e: Exception) {
             Log.w(tag, "route label fallback: ${e.message}")
             modelName
+        }
+        Log.i(
+            tag,
+            "ROUTE_LABEL label='$route' $routeInputs backend='$backend' accelPref=$accelPref format=$format " +
+                "uri=${selectedModel.fileUriString.substringAfterLast('/')} modelModality=${selectedModel.modality} " +
+                "requestModality=${request.modality} turnModality=$turnModality modelWasCurrent=$isModelCurrent " +
+                "requestId=${request.requestId}",
+        )
+        val expectShaders = try {
+            InferenceStatusNotifier.shouldCompileShaders(
+                fileUri = selectedModel.fileUriString,
+                acceleration = accelPref,
+                hasProgramCache = LiteRtModelCache.hasProgramCache(context, selectedModel),
+            )
+        } catch (_: Exception) {
+            false
+        }
+        // A model that is not resident is loaded by the worker, but its process can take seconds to start and
+        // send a first status. Say so before anything else, so the client's Load clock starts at Send and its
+        // Read clock never runs ahead of a load. The worker's own load status repeats this and is dropped.
+        if (!isModelCurrent) {
+            callback.status?.onColdLoad(turnModality, selectedModel.modelId, swapFromModality, swapFromModelId, expectShaders)
         }
         callback.onRoutingDecided(route)
 
@@ -123,7 +187,19 @@ internal class TextInferencePath(
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
         val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, maxTokens)
-        val maxThoughtTokens = resolvedThought.value
+        // An STT transcription (silent + clips) always runs with thinking off, over any hub lock: it is not a chat turn.
+        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
+            silent = request.silent,
+            clipCount = request.audioMemories.size,
+            resolved = resolvedThought.value,
+        )
+        if (request.silent && request.audioMemories.isNotEmpty()) {
+            Log.i(
+                tag,
+                "TEST_STT_THROWAWAY_DAEMON requestId=${request.requestId} model=$modelId clips=${request.audioMemories.size} " +
+                    "thinking=off resolvedBefore=${resolvedThought.value}",
+            )
+        }
         val resolvedSampling = org.bindx.core.ResolvedSamplingParams(
             maxTokens = maxTokens,
             temperature = temperature,
@@ -137,7 +213,8 @@ internal class TextInferencePath(
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
         var nCtx = askedNCtx
         var contextCause = ""
-        // LiteRT reloads the engine on every turn, so the peak plan runs even when the same model is resident.
+        // The peak plan runs only for a load. A resident model (LiteRT included: the worker keeps the engine and opens a
+        // new conversation per turn) must not be planned again, or the plan can evict the very model this turn uses.
         val peakInput = org.bindx.runtime.engine.PeakResourceInput(
             weightBytes = selectedModel.sizeBytes,
             accelerator = loadAccelerator(format, accelPref),
@@ -154,7 +231,7 @@ internal class TextInferencePath(
                 0L
             },
         )
-        if (!isModelCurrent || isLiteRt) {
+        if (!isModelCurrent) {
             val fit = memory.planTextLoad(peakInput, ttsWarm.modelId)
             val plan = fit.plan
             if (plan is org.bindx.runtime.engine.LoadPlan.Stage && plan.evict.any { it.kind == "TTS" }) {
@@ -167,7 +244,8 @@ internal class TextInferencePath(
                     BindXError.ERROR_OOM,
                     "Not enough memory to load ${selectedModel.displayName}: ${plan.reason}",
                 )
-                closeQuietly(request.frameMemory)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
                 return
             }
             if (fit.nCtx < nCtx) {
@@ -197,15 +275,6 @@ internal class TextInferencePath(
             context = contextResolution,
         )
 
-        val expectShaders = try {
-            InferenceStatusNotifier.shouldCompileShaders(
-                fileUri = selectedModel.fileUriString,
-                acceleration = accelPref,
-                hasProgramCache = LiteRtModelCache.hasProgramCache(context, selectedModel),
-            )
-        } catch (_: Exception) {
-            false
-        }
         val (swapFrom, swapTo) = InferenceStatusNotifier.swapFields(
             previousModality = swapFromModality,
             previousModelId = swapFromModelId,
@@ -257,7 +326,8 @@ internal class TextInferencePath(
         val systemLarge = auditSystem != null && TextPipeHelper.shouldUsePipe(auditSystem)
         if (promptLarge && workerPrompt.toByteArray(Charsets.UTF_8).size > LargePromptFrame.MAX_BYTES) {
             failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, "Prompt is too large for the worker pipe.")
-            closeQuietly(request.frameMemory)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
         val workerRequest = request.copy(
@@ -374,7 +444,8 @@ internal class TextInferencePath(
                         route = route,
                         durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         appliedParamsJson = null,
-                        attachmentUri = cachedAttachmentUri,
+                        attachmentUris = cachedAttachmentUris,
+                        speechIn = speechInAudit,
                     )
                     failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_INTERNAL, message)
                     return
@@ -398,7 +469,8 @@ internal class TextInferencePath(
                         route = "$route [ABORTED: user stop]",
                         durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         appliedParamsJson = null,
-                        attachmentUri = cachedAttachmentUri,
+                        attachmentUris = cachedAttachmentUris,
+                        speechIn = speechInAudit,
                     )
                     callback.onError(BindXError.ERROR_CANCELLED, "Generation stopped by user")
                     return
@@ -471,7 +543,8 @@ internal class TextInferencePath(
                         route = route,
                         durationMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L),
                         appliedParamsJson = null,
-                        attachmentUri = cachedAttachmentUri,
+                        attachmentUris = cachedAttachmentUris,
+                        speechIn = speechInAudit,
                     )
                     callback.onError(outcome.code, outcome.message)
                     app.recycleOnHardwareFault(outcome.code, outcome.message)
@@ -491,9 +564,31 @@ internal class TextInferencePath(
                     val completionTokens = audit?.optInt("completionTokens", outcome.chunksWritten) ?: outcome.chunksWritten
                     val contextTokens = audit?.optInt("contextTokens") ?: 0
                     val prefillMs = audit?.optLong("prefillMs") ?: 0L
+                    val imageCount = audit?.optInt("imageCount") ?: 0
+                    val imageTokens = audit?.optInt("imageTokens") ?: 0
+                    val imagePreprocessMs = audit?.optLong("imagePreprocessMs") ?: 0L
+                    val imageEncodeMs = audit?.optLong("imageEncodeMs") ?: 0L
+                    val audioCount = audit?.optInt("audioCount") ?: 0
+                    val audioMs = audit?.optLong("audioMs") ?: 0L
+                    val audioTokens = audit?.optInt("audioTokens") ?: 0
+                    val audioEncodeMs = audit?.optLong("audioEncodeMs") ?: 0L
+                    val finishReason = audit?.optString("finishReason")?.takeIf { it.isNotBlank() } ?: "STOP"
                     val loadDurationMs = audit?.optLong("loadDurationMs") ?: 0L
                     val ttftMs = audit?.optLong("ttftMs") ?: 0L
                     val coldLoad = audit?.optBoolean("coldLoad") ?: !isModelCurrent
+                    Log.i(tag, contextTurnLine(
+                        requestId = request.requestId,
+                        sessionId = request.sessionId,
+                        modelId = modelId,
+                        modality = turnModality,
+                        auditPresent = audit != null,
+                        auditHasContext = audit?.has("contextTokens") == true,
+                        contextTokens = contextTokens,
+                        nCtx = nCtx,
+                        promptTokens = outcome.promptTokens,
+                        completionTokens = completionTokens,
+                        prefillMs = prefillMs,
+                    ))
                     writeAudit(
                         request = request,
                         appInfo = appInfo,
@@ -510,8 +605,10 @@ internal class TextInferencePath(
                             genDurationMs = outcome.durationMs,
                             coldLoad = coldLoad,
                             splicedBytes = bridgeResult.totalBytes,
+                            finishReason = finishReason,
                         ),
-                        attachmentUri = cachedAttachmentUri,
+                        attachmentUris = cachedAttachmentUris,
+                        speechIn = speechInAudit,
                     )
                     try {
                         val tokens = (outcome.promptTokens + completionTokens).toLong()
@@ -532,7 +629,7 @@ internal class TextInferencePath(
                     )
                     activeJobs.remove(request.requestId)
                     callback.onComplete(
-                        finishReason = "STOP",
+                        finishReason = finishReason,
                         promptTokens = outcome.promptTokens,
                         completionTokens = completionTokens,
                         durationMs = outcome.durationMs,
@@ -541,6 +638,15 @@ internal class TextInferencePath(
                         isColdLoad = coldLoad,
                         contextTokens = contextTokens,
                         prefillMs = prefillMs,
+                        imageCount = imageCount,
+                        imageTokens = imageTokens,
+                        imagePreprocessMs = imagePreprocessMs,
+                        imageEncodeMs = imageEncodeMs,
+                        backend = backend,
+                        audioCount = audioCount,
+                        audioMs = audioMs,
+                        audioTokens = audioTokens,
+                        audioEncodeMs = audioEncodeMs,
                     )
                 }
 
@@ -548,7 +654,8 @@ internal class TextInferencePath(
             }
         } finally {
             closeQuietly(largeRead)
-            closeQuietly(request.frameMemory)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             try {
                 app.workerProcessManager.removeTurnListener(crash)
             } catch (_: Exception) {
@@ -562,10 +669,19 @@ internal class TextInferencePath(
         }
     }
 
-    private suspend fun promptForWorker(request: InferenceRequest): String {
+    /**
+     * The prompt the worker prefills.
+     * A client that sets [InferenceRequest.historyInPrompt] already sent the whole active conversation,
+     * so it is used as sent. Spoke Chat rebuilds that history from the branch it is continuing, which is
+     * the only thing that knows which turns were regenerated or left on another branch. The audit log keeps
+     * every attempt, so replaying it for such a client would put discarded turns back into the prefill.
+     * A client that sends only the new message gets the audit rows of its own session as history.
+     */
+    internal suspend fun promptForWorker(request: InferenceRequest): String {
+        if (request.historyInPrompt) return request.prompt
         val sessionId = request.sessionId.orEmpty()
         val replay = request.modality.equals("TEXT_LLM", ignoreCase = true) &&
-            request.frameMemory == null &&
+            request.frameMemories.isEmpty() &&
             !SessionCache.isOneShot(sessionId)
         if (!replay) return request.prompt
         val rows = replayRows?.invoke(sessionId) ?: loadReplayRows(sessionId)
@@ -594,13 +710,16 @@ internal class TextInferencePath(
         route: String,
         durationMs: Long,
         appliedParamsJson: String?,
-        attachmentUri: String? = null,
+        attachmentUris: List<String> = emptyList(),
+        speechIn: org.bindx.runtime.privacy.SttAuditAudio? = null,
     ) {
         if (request.silent) return
-        val finalPrompt = if (attachmentUri != null && !prompt.contains("![")) {
-            if (prompt.isBlank()) "![Attached Image]($attachmentUri)" else "![Attached Image]($attachmentUri)\n\n$prompt"
+        val withAttachments = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(prompt, attachmentUris)
+        val finalPrompt = if (speechIn == null) {
+            withAttachments
         } else {
-            prompt
+            "$withAttachments\n[Speech-in: ${request.audioMemories.size} clip(s)" +
+                (if (speechIn.audio == null) ": ${speechIn.promptText}]" else "]")
         }
         val canonicalSessionId = CanonicalSessionId.canonicalize(
             callingUid = android.os.Binder.getCallingUid(),
@@ -621,7 +740,9 @@ internal class TextInferencePath(
             routeUsed = route,
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
-            attachmentUri = attachmentUri,
+            attachmentUri = attachmentUris.firstOrNull(),
+            audioUri = speechIn?.audio?.uri,
+            audioBytes = speechIn?.audio?.bytes,
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )
@@ -689,6 +810,34 @@ internal class TextInferencePath(
 
 /** Route heading is the model that ran. Modality stays on the parking icon. */
 internal fun routeLabel(modelName: String, badge: String): String = "$modelName ($badge)"
+
+/**
+ * One line per finished text turn. `source=engine` means the worker's audit carried a context total
+ * the Spoke gauge can show. `source=none` means the daemon has nothing to publish (gauge reads 0).
+ */
+internal fun contextTurnLine(
+    requestId: String?,
+    sessionId: String?,
+    modelId: String,
+    modality: String,
+    auditPresent: Boolean,
+    auditHasContext: Boolean,
+    contextTokens: Int,
+    nCtx: Int,
+    promptTokens: Int,
+    completionTokens: Int,
+    prefillMs: Long,
+): String {
+    val source = when {
+        contextTokens > 0 -> "engine"
+        !auditPresent -> "none_no_audit"
+        !auditHasContext -> "none_audit_missing_key"
+        else -> "none_engine_reported_0"
+    }
+    return "CONTEXT_TURN_DAEMON source=$source contextTokens=$contextTokens nCtx=$nCtx promptTokens=$promptTokens " +
+        "completionTokens=$completionTokens prefillMs=$prefillMs modality=$modality model=$modelId " +
+        "requestId=$requestId session=$sessionId"
+}
 
 /**
  * A different resident model means the worker still holds that model's GPU and native

@@ -86,6 +86,9 @@ class CloudGatewayService : Service() {
             }
 
             override fun countContextSuffix(text: String?): Int = -1
+
+            // The cloud gateway runs no on-device inference workers.
+            override fun getResidentModalities(): List<String> = emptyList()
         }
 
     override fun onBind(intent: Intent?): IBinder = binder

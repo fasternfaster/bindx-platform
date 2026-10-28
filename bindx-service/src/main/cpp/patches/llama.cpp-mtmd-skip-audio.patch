@@ -1,0 +1,69 @@
+diff --git a/tools/mtmd/clip.cpp b/tools/mtmd/clip.cpp
+index ca38d76df..4c5906df4 100644
+--- a/tools/mtmd/clip.cpp
++++ b/tools/mtmd/clip.cpp
+@@ -4061,7 +4061,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
+             /* skip_tensors */ false,
+             ctx_params.progress_callback,
+             ctx_params.progress_callback_user_data);
+-        bool skip_audio = false;
++        bool skip_audio = ctx_params.skip_audio;
+ 
+         if (loader.has_vision) {
+             ctx_vision = new clip_ctx(ctx_params);
+@@ -4074,7 +4074,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
+ 
+             // TODO: we don't support audio for Gemma 3N, but GGUF contains audio tensors
+             // we can remove this check when we implement audio support for Gemma 3N
+-            skip_audio = ctx_vision->model.proj_type == PROJECTOR_TYPE_GEMMA3NV;
++            skip_audio = skip_audio || ctx_vision->model.proj_type == PROJECTOR_TYPE_GEMMA3NV;
+         }
+ 
+         if (loader.has_audio && !skip_audio) {
+diff --git a/tools/mtmd/clip.h b/tools/mtmd/clip.h
+index 9e12702ce..615295834 100644
+--- a/tools/mtmd/clip.h
++++ b/tools/mtmd/clip.h
+@@ -58,6 +58,7 @@ struct clip_context_params {
+     bool no_alloc;
+     mtmd_progress_callback progress_callback;
+     void * progress_callback_user_data;
++    bool skip_audio; // BindX: never create the audio context, even if the file has audio tensors
+ };
+ 
+ struct clip_init_result {
+diff --git a/tools/mtmd/mtmd.cpp b/tools/mtmd/mtmd.cpp
+index b6e331bc7..8c7ab3113 100644
+--- a/tools/mtmd/mtmd.cpp
++++ b/tools/mtmd/mtmd.cpp
+@@ -472,6 +472,7 @@ mtmd_context_params mtmd_context_params_default() {
+         /* batch_max_tokens  */ 1024,
+         /* progress_callback */ nullptr,
+         /* progress_callback_user_data */ nullptr,
++        /* skip_audio        */ false,
+     };
+     return params;
+ }
+@@ -577,6 +578,7 @@ struct mtmd_context {
+             /* no_alloc          */ no_alloc,
+             /* progress_callback */ ctx_params.progress_callback,
+             /* progress_callback_user_data */ ctx_params.progress_callback_user_data,
++            /* skip_audio        */ ctx_params.skip_audio,
+         };
+ 
+         auto res = clip_init(mmproj_fname, ctx_clip_params);
+diff --git a/tools/mtmd/mtmd.h b/tools/mtmd/mtmd.h
+index bcd76a9d7..5f613350e 100644
+--- a/tools/mtmd/mtmd.h
++++ b/tools/mtmd/mtmd.h
+@@ -122,6 +122,10 @@ struct mtmd_context_params {
+     // If it returns false, model loading is immediately aborted.
+     mtmd_progress_callback progress_callback;
+     void * progress_callback_user_data;
++
++    // BindX: do not load the audio encoder even when the mmproj carries one (default: false).
++    // Skips the gemma4a CLIP init (tensor upload, graph reserve) for callers with no audio input.
++    bool skip_audio;
+ };
+ 
+ MTMD_API const char * mtmd_default_marker(void);

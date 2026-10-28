@@ -193,7 +193,7 @@ The daemon coordinates pipe and memory descriptors as a **Kernel-Brokered Superv
 Prompts $\ge 800\text{ KB}$ are transmitted over `largePromptPipe` using framed chunks ([`IPC-02.1`](SPEC_IPC.md#req-ipc-02-1)), bypassing Binder parcel size limitations.
 
 * **Lane 3 SharedMemory Forwarding:**
-`InferenceRequest.frameMemory` is forwarded to the worker over AIDL. The worker invokes `SharedMemory.mapReadOnly()`, obtaining a direct `ByteBuffer` mapped directly to native tensors without heap copies.
+`InferenceRequest.frameMemories` (an ordered list, one `BXF1` region per image) is forwarded to the worker over AIDL. The worker invokes `SharedMemory.mapReadOnly()` on each region, obtaining one direct `ByteBuffer` per image mapped directly to native tensors without heap copies. The worker refuses a list over 10 images or 42 MiB with `ERROR_BAD_REQUEST`.
 
 * **One-Shot & Session Cache:**
 The worker keeps a RAM slot for the canonical session ([`RT-04.6`](#req-rt-04-6)). A second turn on that slot prefills only the new user suffix. Unload, idle eviction, a model swap, and memory trim drop every slot from RAM and do not write `session_kv/`. A request with no `sessionId` stays one-shot: the cache is cleared before the prompt and nothing is written. A Gemma 4 audio recording longer than 30 seconds is the exception in [`STT-03.14.1`](SPEC_STT.md#req-stt-03-14-1): its segments share one turn and the cache is not cleared between those segments (not implemented).

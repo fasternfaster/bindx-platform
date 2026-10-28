@@ -267,14 +267,11 @@ internal object ScannedModelAssembler {
             val existingModalitiesCsv = sidecar?.modalitiesCsv?.ifBlank { dirMetadataSidecar?.modalitiesCsv }.orEmpty()
             val resolvedModalitiesCsv =
                 if (matchingProjector != null) {
-                    if (existingModalitiesCsv.isNotBlank()) {
-                        val parts = existingModalitiesCsv.split(',').map { it.trim() }.toMutableList()
-                        if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
-                        if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
-                        parts.joinToString(",")
-                    } else {
-                        "${Modality.TEXT_LLM},${Modality.VISION}"
-                    }
+                    projectorModalitiesCsv(
+                        existingModalitiesCsv = existingModalitiesCsv,
+                        modality = modality,
+                        projectorHasAudio = mmprojInfoByUri[matchingProjector.uriString]?.hasAudioEncoder == true,
+                    )
                 } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {
                     val set = linkedSetOf<String>()
                     if (existingModalitiesCsv.isNotBlank()) {
@@ -659,5 +656,19 @@ internal object ScannedModelAssembler {
         } else {
             null
         }
+    }
+
+    /**
+     * Modality tags of a GGUF that has a paired mmproj: the model sees ([Modality.VISION]) and, when the
+     * mmproj carries an audio encoder (`clip.has_audio_encoder`), also hears ([Modality.STT]: speech-in).
+     * Sidecar tags are kept; TEXT_LLM leads for a text model.
+     */
+    internal fun projectorModalitiesCsv(existingModalitiesCsv: String, modality: String, projectorHasAudio: Boolean): String {
+        val parts = existingModalitiesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
+        if (parts.isEmpty()) parts.add(Modality.TEXT_LLM)
+        if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
+        if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
+        if (projectorHasAudio && !parts.contains(Modality.STT)) parts.add(Modality.STT)
+        return parts.joinToString(",")
     }
 }

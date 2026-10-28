@@ -152,6 +152,38 @@ object AuditRetention {
         return writeRetainedWav(File(context.filesDir, STT_AUDIO_DIR), "session", requestId, wavBytes)
     }
 
+    /**
+     * Speech-in clips a text turn carried on [org.bindx.core.InferenceRequest.audioMemories], joined in
+     * order into one 16 kHz mono PCM16 WAV (`speechin_<id>_<ms>.wav` beside the STT audio) for the
+     * audit row. Kept only when Keep user voice is on: off, the row gets [USER_VOICE_OMITTED] and no file.
+     * The regions are mapped without being closed; the turn still owns them.
+     */
+    fun retainSpeechInForAudit(
+        context: Context,
+        requestId: String,
+        memories: List<android.os.SharedMemory>,
+    ): SttAuditAudio? {
+        if (memories.isEmpty()) return null
+        if (!keepUserVoice(context)) return SttAuditAudio(promptText = USER_VOICE_OMITTED, audio = null)
+        val samples = try {
+            org.bindx.core.AudioMemoryHelper.mapAll(memories, closeOnRelease = false).use { mapped ->
+                val parts = mapped.clips.map { it.toFloatArray() }
+                FloatArray(parts.sumOf { it.size }).also { all ->
+                    var at = 0
+                    for (part in parts) {
+                        part.copyInto(all, at)
+                        at += part.size
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "speech-in audit copy skipped for $requestId: ${e.message}")
+            return null
+        }
+        val wav = org.bindx.core.AudioMemoryHelper.toWavPcm16(samples)
+        return writeRetainedWav(File(context.cacheDir, STT_AUDIO_DIR), "speechin", requestId, wav)
+    }
+
     private fun writeRetainedWav(
         dir: File,
         prefix: String,
@@ -203,18 +235,40 @@ object AuditRetention {
         bytes[11] == 'E'.code.toByte()
 
     /**
-     * Persists an attached Lane 3 SharedMemory frame to daemon cache under independent retention (INSP-02.2).
+     * Persists every attached Lane 3 frame to daemon cache under independent retention (INSP-02.2).
      * Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox.
-     * Returns the file:// URI of the cached JPEG file, or null if persistence fails.
+     * Each image gets its own file: `req_<id>.jpg` for the first, `req_<id>_<n>.jpg` for image n
+     * (n >= 1). Returns the `file://` URIs in the order of [memories]. An image that cannot be
+     * persisted is skipped, so the list can be shorter than [memories]. Idempotent per request.
      */
-    fun getOrPersistAttachedFrame(
+    fun persistAttachedFrames(
         context: Context,
         requestId: String,
+        memories: List<SharedMemory>,
+    ): List<String> = memories.mapIndexedNotNull { index, memory ->
+        persistAttachedFrame(context, requestId, index, memory)
+    }
+
+    /**
+     * The audit prompt for a turn that carried images: one `![Attached Image](uri)` line per image,
+     * then a blank line, then [prompt]. [prompt] is returned as is when there are no URIs or it
+     * already embeds an image.
+     */
+    fun promptWithAttachments(prompt: String, uris: List<String>): String {
+        if (uris.isEmpty() || prompt.contains("![")) return prompt
+        val images = uris.joinToString("\n") { "![Attached Image]($it)" }
+        return if (prompt.isBlank()) images else "$images\n\n$prompt"
+    }
+
+    private fun persistAttachedFrame(
+        context: Context,
+        requestId: String,
+        index: Int,
         memory: SharedMemory,
     ): String? {
         val safeId = requestId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifBlank { "frame" }
         val dir = File(context.cacheDir, ATTACHMENT_CACHE_DIR).also { if (!it.exists()) it.mkdirs() }
-        val targetFile = File(dir, "req_$safeId.jpg")
+        val targetFile = File(dir, if (index == 0) "req_$safeId.jpg" else "req_${safeId}_$index.jpg")
         if (targetFile.exists() && targetFile.length() > 0) {
             return "file://${targetFile.absolutePath}"
         }
@@ -236,14 +290,14 @@ object AuditRetention {
                     }
                     bmp.recycle()
                 } else {
-                    Log.w(TAG, "Unknown frame format ${mapped.format} for $requestId")
+                    Log.w(TAG, "Unknown frame format ${mapped.format} for $requestId image $index")
                     return null
                 }
             }
-            Log.i(TAG, "Persisted attached frame ${targetFile.length()} bytes -> ${targetFile.absolutePath}")
+            Log.i(TAG, "Persisted attached frame $index ${targetFile.length()} bytes -> ${targetFile.absolutePath}")
             "file://${targetFile.absolutePath}"
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to persist attached frame for $requestId: ${e.message}")
+            Log.w(TAG, "Failed to persist attached frame $index for $requestId: ${e.message}")
             null
         }
     }
@@ -254,7 +308,7 @@ object AuditRetention {
      * - `cacheDir/tts_audio` (Piper TTS output)
      * - `cacheDir/stt_audio` (`data:audio` prompt STT, [retainSttAudioForAudit])
      * - `filesDir/stt_audio` (streaming mic STT, [retainPcmAudioForAudit])
-     * - `cacheDir/attachment_cache` (Lane 3 frames, [getOrPersistAttachedFrame])
+     * - `cacheDir/attachment_cache` (Lane 3 frames, [persistAttachedFrames])
      * - `externalFilesDir/generated_images` (worker image output)
      *
      * Each root is resolved independently so one unavailable root never hides the others.

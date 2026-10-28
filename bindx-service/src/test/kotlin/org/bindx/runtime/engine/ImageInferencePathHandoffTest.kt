@@ -248,6 +248,7 @@ class ImageInferencePathHandoffTest {
         stubWorker(worker)
         val lifecycle = mockk<LifecycleManager>(relaxed = true)
         every { lifecycle.isModelLoaded } returns AtomicBoolean(isLlmLoaded)
+        every { lifecycle.residentKinds() } returns if (isLlmLoaded) setOf(ResidencyEviction.TEXT) else emptySet()
         every { lifecycle.loadedModelId } returns if (isLlmLoaded) "gemma" else null
         every { lifecycle.loadedModelModality } returns if (isLlmLoaded) Modality.TEXT_LLM else null
         every { lifecycle.loadedModelSizeBytes } returns if (isLlmLoaded) 2L * 1024 * 1024 * 1024 else 0L

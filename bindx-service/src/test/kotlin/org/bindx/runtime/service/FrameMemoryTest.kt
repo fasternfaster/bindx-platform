@@ -28,12 +28,12 @@ class FrameMemoryTest {
                 prompt = "describe this",
                 modality = Modality.TEXT_LLM,
             )
-        val attached = FrameMemoryHelper.attach(req, rgba, width, height)
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(rgba, width, height)))
 
         assertEquals("describe this", attached.prompt)
-        assertTrue(attached.frameMemory != null)
+        assertEquals(1, attached.frameMemories.size)
 
-        FrameMemoryHelper.map(attached.frameMemory!!).use { frame ->
+        FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
             assertEquals(width, frame.width)
             assertEquals(height, frame.height)
             assertTrue(frame.pixels.isDirect)
@@ -56,8 +56,8 @@ class FrameMemoryTest {
                 prompt = "frame",
                 modality = Modality.TEXT_LLM,
             )
-        val attached = FrameMemoryHelper.attach(req, rgba, width, height)
-        FrameMemoryHelper.map(attached.frameMemory!!).use { frame ->
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(FrameMemoryHelper.FrameInput(rgba, width, height)))
+        FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
             assertEquals(3840, frame.width)
             assertEquals(2160, frame.height)
             assertTrue(frame.pixels.isDirect)
@@ -78,9 +78,60 @@ class FrameMemoryTest {
             )
         val error =
             runCatching {
-                FrameMemoryHelper.attach(req, rgba, FrameMemoryHelper.MAX_WIDTH + 1, 1)
+                FrameMemoryHelper.attachFrames(
+                    req,
+                    listOf(FrameMemoryHelper.FrameInput(rgba, FrameMemoryHelper.MAX_WIDTH + 1, 1)),
+                )
             }.exceptionOrNull()
         assertTrue(error is IllegalArgumentException)
+    }
+
+    @Test
+    fun testThreeFramesKeepOrderAndEachMapsToItsOwnBytes() {
+        val inputs = listOf(
+            FrameMemoryHelper.FrameInput(rgba(4, 2), 4, 2),
+            FrameMemoryHelper.FrameInput(rgba(8, 8), 8, 8),
+            FrameMemoryHelper.FrameInput(rgba(2, 6), 2, 6),
+        )
+        val sums = inputs.map { checksum(it.bytes.duplicate()) }
+        val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = "same face?", modality = Modality.VISION)
+        val attached = FrameMemoryHelper.attachFrames(req, inputs)
+        assertEquals(3, attached.frameMemories.size)
+
+        FrameMemoryHelper.mapAll(attached.frameMemories).use { mapped ->
+            assertEquals(3, mapped.size)
+            val dims = (0 until mapped.size).map { mapped[it].width to mapped[it].height }
+            assertEquals(listOf(4 to 2, 8 to 8, 2 to 6), dims)
+            for (i in 0 until mapped.size) {
+                assertTrue(mapped[i].pixels.isDirect)
+                assertEquals(sums[i], checksum(mapped[i].pixels))
+            }
+        }
+    }
+
+    @Test
+    fun testMoreThanTenFramesAreRefused() {
+        val one = FrameMemoryHelper.FrameInput(rgba(1, 1), 1, 1)
+        val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = "x", modality = Modality.VISION)
+        val error = runCatching {
+            FrameMemoryHelper.attachFrames(req, List(FrameMemoryHelper.MAX_FRAMES + 1) { one })
+        }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        FrameMemoryHelper.attachFrames(req, List(FrameMemoryHelper.MAX_FRAMES) { one }).let {
+            assertEquals(FrameMemoryHelper.MAX_FRAMES, it.frameMemories.size)
+            FrameMemoryHelper.closeAll(it.frameMemories)
+        }
+    }
+
+    @Test
+    fun testTotalOverBudgetIsRefusedBeforeAnyRegionIsMade() {
+        val big = FrameMemoryHelper.FrameInput(rgba(2048, 1280), 2048, 1280) // 10 MiB each
+        val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = "x", modality = Modality.VISION)
+        val inputs = List(5) { big } // 50 MiB > 42 MiB
+        val error = runCatching { FrameMemoryHelper.attachFrames(req, inputs) }.exceptionOrNull()
+        assertTrue(error is IllegalArgumentException)
+        val check = runCatching { FrameMemoryHelper.requireInputsWithinBudget(inputs) }.exceptionOrNull()
+        assertTrue(check is IllegalArgumentException)
     }
 
     private fun rgba(

@@ -169,7 +169,9 @@ class PeakResourcePlannerTest {
         assertEquals(LoadAccelerator.NPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.PREFER_NPU))
         assertEquals(LoadAccelerator.GPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.PREFER_GPU))
         assertEquals(LoadAccelerator.GPU, textLoadAccelerator(ModelFormat.LITERT_BUNDLE, AccelerationPreference.AUTO))
-        assertEquals(LoadAccelerator.CPU, textLoadAccelerator(ModelFormat.GGUF, AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.GPU, textLoadAccelerator(ModelFormat.GGUF, AccelerationPreference.PREFER_GPU))
+        assertEquals(LoadAccelerator.CPU, textLoadAccelerator(ModelFormat.GGUF, AccelerationPreference.AUTO))
+        assertEquals(LoadAccelerator.CPU, textLoadAccelerator(ModelFormat.GGUF, AccelerationPreference.CPU_ONLY))
     }
 
     @Test

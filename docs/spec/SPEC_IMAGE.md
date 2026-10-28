@@ -179,7 +179,7 @@ Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality r
 ###### req-img-01-3
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-3) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** IRM-07. Init image on frameMemory, `strength` start index + add_noise (DPM++ 2M Karras). Shipped on the RealVis 5.1 inpaint UNet with a full-repaint mask (Sprint 13, 2026-10-12); a base-UNet img2img path is not built.
+**Notes:** IRM-07. Init image on `frameMemories` (exactly one image; more than one is refused with `ERROR_BAD_REQUEST`), `strength` start index + add_noise (DPM++ 2M Karras). Shipped on the RealVis 5.1 inpaint UNet with a full-repaint mask (Sprint 13, 2026-10-12); a base-UNet img2img path is not built.
 **Summary:** Image-to-Image Edit from a Lane 3 Frame
 *   **Conditioning & Image-to-Image ([`IMG-01.3`](#req-img-01-3), [`IMG-01.3.1`](#req-img-01-3-1)):**
 
@@ -187,7 +187,7 @@ Shipped and verified on physical hardware (SM-S938U, 2026-09-28). Root quality r
 ###### req-img-01-3-1
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-img-01-3-1) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-005`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** IRM-08. Source image on frameMemory, mask on maskMemory (white = repaint): Replace and Uncrop. Device run through the request path, screen off (Sprint 13, 2026-10-12).
+**Notes:** IRM-08. Source image on `frameMemories` (exactly one), mask on maskMemory (white = repaint): Replace and Uncrop. Device run through the request path, screen off (Sprint 13, 2026-10-12).
 **Summary:** Inpainting with a Lane 3 Mask
 *   **Inpainting ([`IMG-01.3.1`](#req-img-01-3-1) / IRM-08):** Inpaint execution requiring mask contract over Lane 3.
 
@@ -295,7 +295,7 @@ Diffusion models exceed 1 GB and are excluded from the curated starter suite ([`
 **Notes:** IRM-05. Image-to-image is `IMG-01.3`; inpainting is `IMG-01.3.1`.
 **Summary:** Phase 1 LoRA Loading
 *   **LoRA Loading ([`IMG-01.7.4`](#req-img-01-7-4) / IRM-05):** Dynamic LoRA adapter merging on loaded SD graphs.
-*   **Image-to-Image ([`IMG-01.3`](#req-img-01-3) / IRM-07):** Ingests an input image from Lane 3 `frameMemory` along with text prompt and denoise `strength` parameter, returning modified image.
+*   **Image-to-Image ([`IMG-01.3`](#req-img-01-3) / IRM-07):** Ingests an input image from Lane 3 `frameMemories` (exactly one image) along with text prompt and denoise `strength` parameter, returning modified image.
 
 #### IMG-01.7.5 SDXS-512-DreamShaper and DreamShaper-8 LCM on Hexagon
 ###### req-img-01-7-5

@@ -84,7 +84,8 @@ internal class ImageInferencePath(
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
         val candidateDiffusionBytes = selectedModel.sizeBytes.takeIf { it > 0 } ?: ModalityResidencyPolicy.DIFFUSION_FOOTPRINT_BYTES
-        val evictAction = memory.releaseLlmMemoryIfNeeded(
+        // ENG-07.3: STT/TTS go before text; text only when the image still does not fit.
+        val evictAction = memory.stageForImage(
             "before TEXT_TO_IMAGE",
             bytesToLoad = candidateDiffusionBytes,
         )
@@ -144,8 +145,9 @@ internal class ImageInferencePath(
             providedImage = resolvedImage,
         )
         val turnModality = request.modality.ifBlank { Modality.TEXT_TO_IMAGE }
+        // Text kept beside the image (ENG-07.3) is not a swap; only an evicted text model animates out.
         val (swapFrom, swapTo) = InferenceStatusNotifier.swapFields(
-            previousModality = swapFromModality,
+            previousModality = swapFromModality.takeIf { evictAction == ModalityEvictAction.EVICT },
             previousModelId = swapFromModelId,
             nextModality = turnModality,
             nextModelId = selectedModel.modelId,
@@ -183,7 +185,7 @@ internal class ImageInferencePath(
                 callback.status?.forward(statusCode, detail, elapsedMillis)
                     ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
                 if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
-                    app.workerResidency.mark("IMAGE")
+                    app.workerResidency.markImage(selectedModel.modelId)
                 }
             }
 
@@ -231,7 +233,7 @@ internal class ImageInferencePath(
                 stages.mark("params_ack")
                 val worker = openWorker?.invoke() ?: app.workerProcessManager.awaitWorker(context)
                 stages.mark("worker_await")
-                app.workerResidency.mark("IMAGE")
+                app.workerResidency.markImage(selectedModel.modelId)
                 if (evictAction == ModalityEvictAction.EVICT) {
                     worker.unloadResident("TEXT")
                     stages.mark("worker_unload_text")
@@ -342,7 +344,8 @@ internal class ImageInferencePath(
     }
 
     private fun closeImageFrames(request: InferenceRequest) {
-        closeQuietly(request.frameMemory)
+        org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+        org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
         closeQuietly(request.maskMemory)
     }
 

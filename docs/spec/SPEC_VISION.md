@@ -20,7 +20,7 @@ flowchart TD
     end
 
     subgraph Transport["IPC Transport (Lane 3 - IPC-03)"]
-        Ashmem["android.os.SharedMemory (PROT_READ)<br/>• BXF1: Single Frame (20B header + packed RGBA)<br/>• BXF2: Multi-Frame Batch (<=10 frames, <=42 MB dynamic ashmem)<br/>• BXF3 / PFD: Compressed JPEG/WebP (~1.5-2 MB/frame)"]
+        Ashmem["android.os.SharedMemory (PROT_READ), one BXF1 region per image<br/>- Request carries List&lt;SharedMemory&gt; (&lt;=10 images, &lt;=42 MiB total)<br/>- BXF1: 20B header + packed RGBA, or one JPEG/PNG file (format field 2/3)"]
     end
 
     subgraph Daemon["BindX Daemon (:bindx-service)"]
@@ -99,7 +99,7 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
 ###### req-vis-01-4
 [![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-vis-01-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-012`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Direct RGBA buffer packed and evaluated by `libmtmd`. Verified on device for one frame. A list of frames is `IPC-03.3`.
+**Notes:** Direct RGBA buffer packed and evaluated by `libmtmd`. Verified on device for one frame. A list of frames (`InferenceRequest.frameMemories`, `IPC-03.3`) is built and JVM-tested; multi-image device verification is open (Sprint 22 Task 7).
 **Summary:** SharedMemory Direct Image Tensor Frame Ingestion
 *   **Multimodal Projector Integration ([`VIS-01.2`](#req-vis-01-2)):** Ingests camera captures and document images using sibling multimodal projection models (`mmproj-gemma-4-E2B-it-BF16.gguf`, SmolVLM, Moondream) to evaluate visual tokens alongside prompt text.
 *   **Paired Projector Model Loading Contract ([`VIS-01.3`](#req-vis-01-3)):**
@@ -108,8 +108,8 @@ Vision-language models run through paired projector (`mmproj`) loading, the nati
     *   After the primary text model is memory-resident, `libbindx_llama` invokes `mtmd_init_from_file` targeting the projector file.
     *   **Fail-Fast Load Guard:** A text GGUF without a paired projector does not initialize `libmtmd`. If a paired projector fails initialization, the load sequence immediately fails and unloads the text model, preventing invalid partially initialized states. Verified on physical hardware (`MMPROJ_LOADED vision=1 audio=1`).
 *   **SharedMemory Direct Tensor Ingestion ([`VIS-01.4`](#req-vis-01-4)):**
-    *   When an `InferenceRequest` arrives carrying a Lane 3 SharedMemory frame descriptor (`frameMemory`), the worker maps the memory read-only (`mapReadOnly()`), returning a direct native `ByteBuffer`.
-    *   The direct buffer's raw RGBA bytes are converted/packed into RGB and evaluated directly using `mtmd_tokenize` and `mtmd_helper_eval_chunks`.
+    *   When an `InferenceRequest` arrives carrying Lane 3 SharedMemory frame descriptors (`frameMemories`, an ordered list with one `BXF1` region per image), the worker maps each region read-only (`mapReadOnly()`), returning one direct native `ByteBuffer` per image.
+    *   Each direct buffer's raw RGBA bytes are converted/packed into RGB. The prompt carries one media marker per image (the n-th marker pairs with the n-th image), and all images are evaluated in one pass: `mtmd_tokenize` takes N bitmaps and `mtmd_helper_eval_chunks` runs the chunks. LiteRT builds one `Content.ImageBytes` per image in the same turn. The worker refuses a marker/image count mismatch, more than 10 images, or more than 42 MiB in total.
     *   **Strict Image Enforcement:** An inference request with an image frame dispatched to a model without an initialized resident projector fails fast with an explicit error instead of silently dropping the visual input.
     *   **Verified Performance:** On-device physical proof verified on Samsung Galaxy S25 Ultra (Snapdragon 8 Elite) with Gemma 4 E2B + Q8_0 mmproj (105s CPU vision tower execution).
 
@@ -158,10 +158,12 @@ flowchart TD
 
 *   **Native Vision Capability:** Used when the primary center model possesses native visual comprehension (e.g. Gemma 4 E2B `.litertlm` with OpenCL vision backend, or GGUF with `LocalModelEntity.pairedProjectorUriString`).
 *   **Direct Frame Evaluation:** Image frames are passed directly to the center model. System instructions direct the model to describe visual evidence within `<think>` tags and answer in output prose.
+*   **Photo path `NATIVE`, all pictures in one pass:** When the chat model sees images and the vision slot is linked to it, Spoke sends every picture of the turn (up to 10) in ONE request (`frameMemories`), in the order attached, and the model answers once with all of them in view. That is what lets it compare pictures (for example, whether the same face is in each). The earlier single-picture special case and the per-picture describe loop for all-in-one models are gone. With more than one picture the system text asks for one short description per picture, in order, before the answer.
 *   **Integrated UI Presentation:** When linked, the satellite vision card in the Pipeline Panel is hidden, and the center model card displays an integrated line (`"Included modality"` or `"Included modality • NK ctx"`).
 
 #### Decoupled Two-Pass Tool Delegation ([`VIS-03`](#req-vis-03))
 
+*   **Photo path `DESCRIBE_THEN_ANSWER`:** Used only when the chat model is text-only (or the user unlinked vision and chose a separate vision model). The chat model itself is never used as the describer. With several pictures, pass 1 runs once per picture on the vision model; the token counts of those passes are added to the answer turn's totals, while the tok/s shown stays the answer pass alone.
 *   **Two-Pass Architecture:** When the active center model is text-only (e.g., Llama 3 8B, Qwen 2.5), an attached image is orchestrated as a two-pass tool delegation:
     1.  **Pass 1 (Vision Extraction):** The attached frame routes first to a standalone vision model (e.g., SmolVLM, Moondream) with instructions to generate a concise, structured textual description of the scene.
     2.  **Pass 2 (Text Reasoning):** The resulting visual description is injected as contextual grounding into the text model's prompt without transferring raw image bytes to the text model.
@@ -214,16 +216,18 @@ flowchart TD
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-vis-04) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Status from evidence: session image memory is not implemented yet. / Prefills images into session KV cache; follow-ups send text only while cache is valid.
-When an image is attached to a turn, its visual tokens are prefilled into the session's active KV cache so the image stays in session memory.
+**Not built. Current behavior (corrected 2026-10-26):** an image turn does not extend the session KV cache. It wipes it. `llama_engine.cpp` clears the KV before an image prompt, `LiteRtLlmEngine` drops its sessions, and `WorkerTextTurn` skips the session cache on image turns. A follow-up text turn therefore cannot see an earlier image; only the text history Spoke re-sends reaches the model. An earlier version of this section said follow-ups reuse the prefilled visual KV-cache tokens. That was never true and is tracked as an open bug in Sprint 22 Task 8. The text below is the target design, not the shipped behavior.
+
+Target: when an image is attached to a turn, its visual tokens are prefilled into the session's active KV cache so the image stays in session memory.
 
 #### In-Memory KV-Cache Retention & Image Prefill
 
-*   **Visual KV-Cache Prefill:** When an image is attached to a conversation turn, its visual tokens are prefilled into the session's active KV cache in `:inference_worker` ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)).
-*   **Subsequent Follow-Up Turns:** Subsequent user turns in the same conversation session transmit text prompts only, reusing the prefilled visual KV-cache tokens without re-encoding or re-transmitting the image across Lane 3 SharedMemory as long as the cache remains valid.
+*   **Visual KV-Cache Prefill (target):** When an image is attached to a conversation turn, its visual tokens are prefilled into the session's active KV cache in `:inference_worker` ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)).
+*   **Subsequent Follow-Up Turns (target, not built):** Subsequent user turns in the same conversation session transmit text prompts only, reusing the prefilled visual KV-cache tokens without re-encoding or re-transmitting the image across Lane 3 SharedMemory as long as the cache remains valid.
 
 #### Silent Read Turn Routing
 
-*   **Document and Image Ingestion:** A "silent read" turn (ingesting an image or document without generating an immediate prose reply) uses the active `sessionId`, prefilling the cache without clearing or resetting existing conversational context.
+*   **Document and Image Ingestion:** A "silent read" turn (ingesting an image or document without generating an immediate prose reply) is meant to use the active `sessionId`, prefilling the cache without clearing or resetting existing conversational context (target; today an image turn clears it, see the note above).
 *   **Retention Lifecycle:** Session image artifacts follow platform retention governance ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2), 14-day retention).
 
 **Summary:** Remembered Pictures in Conversation Sessions
@@ -267,8 +271,8 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 **Tests:** [`TC-SPK-007`](../TESTING.md#5-spoke-ux--observability-test-cases-spk)
 **Notes:** Future (Lev Gemini notes 2026-10-06): hierarchical tiling, crop-zoom, or OCR/vision-model handoff so 24MP fine text is not lost. Prefer decision engine and/or tool-call (tile, smart zoom, single-pass, or alternate OCR model); avoid heuristics unless content is very structured.
 *   **Hierarchical Tiling / Crop-Zoom for High-Res OCR ([`VIS-05.2`](#req-vis-05-2)):** Future follow-on (Lev Gemini notes): hierarchical tiling, crop-zoom, or routing to a specialized OCR / vision model so 24MP captures retain fine detail that would otherwise be destroyed when downscaled into a soft-token budget. Prefer a later decision engine and/or tool-call capability to choose among tile, smart zoom, single-pass budget, or alternate vision/OCR model. Avoid heuristics in general unless the content is very structured.
-*   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution or multi-frame inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
-*   **Multi-Turn Overflow ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)):** Frames exceeding the 10-frame batch capacity are queued and dispatched in order across subsequent multi-turn requests of the same conversation.
+*   **Compressed Byte Stream Transport (`BXF3` / Direct Descriptors):** For high-resolution inputs, Lane 3 supports passing compressed image bytes (JPEG/WebP) via a read-only POSIX pipe, compressed ashmem (`BXF3`), or `ParcelFileDescriptor`. Compressed transport reduces payload sizes to ~1.5–2 MB per frame (slashing memory bandwidth by $>90\%$), allowing the native worker vision pipeline (`libmtmd`, `stb_image`) to decode directly into model tensor dimensions ($224 \times 224$ / $384 \times 384$) without intermediate high-resolution heap bitmap allocations.
+*   **Multi-Turn Overflow ([`RT-04.6`](SPEC_RUNTIME.md#req-rt-04-6)):** Not built. A request over the 10-image or 42 MiB limit is refused with `ERROR_BAD_REQUEST`; Spoke and the Playground check the limit before sending and tell the user to remove pictures.
 
 ### VIS-05.3 Attached Photo Thumbnails & Composer Draft Chip
 ###### req-vis-05-3
@@ -287,7 +291,7 @@ Parent for the Spoke vision UX requirements moved from [`SPOKE-07`](SPEC_SPOKE.m
 #### App-Private Persistent Storage & Daemon Cache ([`VIS-05.3`](#req-vis-05-3), [`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2))
 
 *   **App-Private Storage Sandbox:** Picked image streams are copied immediately from transient `content://` URIs upon selection into Spoke Chat's app-private storage (`attachments/`) with persistent `file://` URIs, ensuring reliable rendering across session reloads and process recreation.
-*   **Daemon Request Attachment Cache ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2)):** When an inference turn conveys attached media via Lane 3 SharedMemory (`request.frameMemory`), BindX Runtime (`:bindx-service`) persists an independent copy of the frame to its local cache (`attachment_cache/req_<requestId>.jpg`) under its own 14-day retention governance (`audit_retention_days`). Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox. Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails ([`INSP-02.2.1`](SPEC_INSPECTOR.md#req-insp-02-2-1)).
+*   **Daemon Request Attachment Cache ([`INSP-02.2`](SPEC_INSPECTOR.md#req-insp-02-2)):** When an inference turn conveys attached media via Lane 3 SharedMemory (`request.frameMemories`), BindX Runtime (`:bindx-service`) persists an independent copy of each image to its local cache (`attachment_cache/req_<requestId>.jpg` for the first image, `req_<requestId>_<n>.jpg` for image n of a multi-image turn) under its own 14-day retention governance (`audit_retention_days`). Decouples Inspector media rendering from Spoke Chat's app-private storage sandbox. Pruning affects only attachments, leaving `litert_cache/`, `tts_audio/`, and `stt_audio/` intact. The Inspector provides preview links and inline thumbnails ([`INSP-02.2.1`](SPEC_INSPECTOR.md#req-insp-02-2-1)).
 
 ---
 

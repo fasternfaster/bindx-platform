@@ -47,12 +47,17 @@ class AuditRetentionAttachmentTest {
             prompt = "What is in this picture?",
             modality = Modality.VISION,
         )
-        val attached = FrameMemoryHelper.attachCompressed(req, buf, 640, 480, FrameMemoryHelper.FORMAT_JPEG)
-        val memory = attached.frameMemory!!
+        val attached = FrameMemoryHelper.attachFrames(
+            req,
+            listOf(FrameMemoryHelper.FrameInput(buf, 640, 480, FrameMemoryHelper.FORMAT_JPEG)),
+        )
+        val memory = attached.frameMemories.single()
 
-        val uri = AuditRetention.getOrPersistAttachedFrame(context, reqId, memory)
+        val uris = AuditRetention.persistAttachedFrames(context, reqId, attached.frameMemories)
+        assertEquals(1, uris.size)
+        val uri = uris.single()
         assertNotNull(uri)
-        assertTrue(uri!!.startsWith("file://"))
+        assertTrue(uri.startsWith("file://"))
 
         val expectedFile = File(cacheDir, "attachment_cache/req_$reqId.jpg")
         assertTrue("Attachment file should exist on disk", expectedFile.exists())
@@ -61,8 +66,8 @@ class AuditRetentionAttachmentTest {
         assertEquals(fakeJpeg[1], expectedFile.readBytes()[1])
 
         // Verify idempotent call
-        val uriSecond = AuditRetention.getOrPersistAttachedFrame(context, reqId, memory)
-        assertEquals(uri, uriSecond)
+        val urisSecond = AuditRetention.persistAttachedFrames(context, reqId, attached.frameMemories)
+        assertEquals(uris, urisSecond)
 
         // Verify underlying memory was NOT closed or discarded and can still be mapped
         FrameMemoryHelper.map(memory).use { frame ->
@@ -71,6 +76,44 @@ class AuditRetentionAttachmentTest {
             assertEquals(FrameMemoryHelper.FORMAT_JPEG, frame.format)
             assertEquals(fakeJpeg.size, frame.pixels.remaining())
         }
+    }
+
+    @Test
+    fun testPersistThreeFramesWritesOneFilePerImageInOrder() {
+        val cacheDir = tempFolder.newFolder("cache_multi")
+        val context = mockk<Context>(relaxed = true)
+        every { context.cacheDir } returns cacheDir
+
+        val jpegs = (0 until 3).map { n ->
+            byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), n.toByte(), 0x10)
+        }
+        val inputs = jpegs.map { FrameMemoryHelper.FrameInput(it, 64, 64, FrameMemoryHelper.FORMAT_JPEG) }
+        val req = FrameMemoryHelper.attachFrames(
+            InferenceRequest(requestId = "multi", prompt = "same face?", modality = Modality.VISION),
+            inputs,
+        )
+
+        val uris = AuditRetention.persistAttachedFrames(context, "multi", req.frameMemories)
+        assertEquals(3, uris.size)
+        assertTrue(uris[0].endsWith("req_multi.jpg"))
+        assertTrue(uris[1].endsWith("req_multi_1.jpg"))
+        assertTrue(uris[2].endsWith("req_multi_2.jpg"))
+        val dir = File(cacheDir, "attachment_cache")
+        jpegs.forEachIndexed { n, bytes ->
+            val name = if (n == 0) "req_multi.jpg" else "req_multi_$n.jpg"
+            assertEquals(bytes[4], File(dir, name).readBytes()[4])
+        }
+
+        val prompt = AuditRetention.promptWithAttachments("same face?", uris)
+        assertEquals(3, Regex("""!\[Attached Image]\(""").findAll(prompt).count())
+        assertTrue(prompt.endsWith("same face?"))
+        assertTrue(prompt.indexOf("req_multi.jpg") < prompt.indexOf("req_multi_1.jpg"))
+        assertTrue(prompt.indexOf("req_multi_1.jpg") < prompt.indexOf("req_multi_2.jpg"))
+
+        // Nothing to add, or already marked up: the prompt stays as it is.
+        assertEquals("same face?", AuditRetention.promptWithAttachments("same face?", emptyList()))
+        assertEquals(prompt, AuditRetention.promptWithAttachments(prompt, uris))
+        FrameMemoryHelper.closeAll(req.frameMemories)
     }
 
     @Test

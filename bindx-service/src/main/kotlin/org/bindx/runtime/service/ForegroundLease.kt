@@ -7,8 +7,9 @@ package org.bindx.runtime.service
  * stage, token, diffusion step, preview) is a heartbeat. The drop deadline only runs from the last
  * heartbeat:
  *  - turns active: drop after [hungTimeoutMs] without a heartbeat (worker dead or hung);
- *  - no turn: drop after [idleLingerMs] (covers LLM -> TTS hand-offs and sequential turns; idle
- *    residency is cached in background without pinning foreground).
+ *  - no turn, a model resident and [keepsWarm]: no deadline. The model is kept warm in the
+ *    foreground (SPRINT_22 Task 14) until the lifecycle unloads it and asks for the drop;
+ *  - no turn otherwise: drop after [idleLingerMs] (covers LLM -> TTS hand-offs and sequential turns).
  * An outside drop request (lifecycle unload, test harness) is honoured only when no turn is active.
  */
 class ForegroundLease(
@@ -16,6 +17,9 @@ class ForegroundLease(
     val idleLingerMs: Long = 5_000L,
     val hungTimeoutMs: Long = 120_000L,
 ) {
+    /** The global keep-warm setting holds a resident model (set by [BindXService]). */
+    @Volatile var keepsWarm: () -> Boolean = { false }
+
     private var active = 0
     private var lastBeat = 0L
     var held = false
@@ -47,6 +51,7 @@ class ForegroundLease(
     @Synchronized fun deadline(modelResident: Boolean = false): Long? = when {
         !held -> null
         active > 0 -> lastBeat + hungTimeoutMs
+        modelResident && keepsWarm() -> null
         else -> lastBeat + idleLingerMs
     }
 

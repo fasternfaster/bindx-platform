@@ -39,6 +39,8 @@ fun UserMessageBubble(
     modifier: Modifier = Modifier,
     attachments: List<ImageAttachmentMeta> = emptyList(),
     onImageClick: ((Bitmap, String, String) -> Unit)? = null,
+    /** Small line under the bubble, such as the prompt-read timer. Runs in its own scope so a ticking clock redraws only itself. */
+    captionSlot: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
 
@@ -46,6 +48,7 @@ fun UserMessageBubble(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
+        Column(horizontalAlignment = Alignment.End) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF1E3A2F)),
             shape = RoundedCornerShape(16.dp, 16.dp, 2.dp, 16.dp),
@@ -135,6 +138,8 @@ fun UserMessageBubble(
                     )
                 }
             }
+        }
+        captionSlot?.invoke()
         }
     }
 }

@@ -11,13 +11,13 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.client.BindXClient
+import org.bindx.client.BindXReconnectExhaustedException
 import org.bindx.client.HubSttMode
 import org.bindx.core.Modality
 
@@ -105,6 +105,8 @@ class HubConnectionCoordinator(
         }
         isHubInstalled = true
         isLoadingModels = true
+        // One connection at a time: a new connect replaces the old one and its reconnect budget.
+        disposeConnection()
         serviceConnection =
             BindXClient.connect(
                 context = application,
@@ -120,15 +122,14 @@ class HubConnectionCoordinator(
                     onHubClientReady(client)
                     refreshAvailableModels()
                 },
-                onError = {
+                // The SDK reconnects on its own, at most BindXRetry.MAX_RETRIES times (the same limit as the
+                // 508 retry). Spoke does not start a second loop; onResume starts a fresh connection.
+                onError = { error: Throwable ->
                     hubClient = null
                     isLoadingModels = false
-                    currentModelName = "BindX Disconnected"
+                    currentModelName =
+                        if (error is BindXReconnectExhaustedException) "BindX Disconnected" else "Reconnecting to BindX..."
                     onHubClientError()
-                    scopeProvider().launch {
-                        delay(2500)
-                        if (hubClient == null && isHubInstalled) connectToHub()
-                    }
                 },
             )
     }
@@ -420,9 +421,17 @@ class HubConnectionCoordinator(
     }
 
     fun unbind() {
-        serviceConnection?.let {
+        disposeConnection()
+    }
+
+    private fun disposeConnection() {
+        val connection = serviceConnection ?: return
+        serviceConnection = null
+        if (connection is BindXClient.Companion.ReconnectingServiceConnection) {
+            connection.unbind()
+        } else {
             try {
-                application.unbindService(it)
+                application.unbindService(connection)
             } catch (_: Exception) {
             }
         }

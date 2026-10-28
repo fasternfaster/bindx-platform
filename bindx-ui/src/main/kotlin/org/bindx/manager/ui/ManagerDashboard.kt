@@ -466,7 +466,7 @@ fun ManagerDashboard(
                                     Modality.VISION -> app.playgroundVisionMessages.clear()
                                     else -> app.playgroundChatMessages.clear()
                                 }
-                                playgroundTelemetry = PlaygroundTelemetry()
+                                playgroundTelemetry = PlaygroundTelemetry(sessionTurns = emptyList())
                             },
                             textPlaygroundContent = {
                                 if (selectedPlaygroundModel != null) {

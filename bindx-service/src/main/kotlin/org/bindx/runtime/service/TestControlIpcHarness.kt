@@ -254,8 +254,11 @@ internal object TestControlIpcHarness {
                 prompt = "4k",
                 modality = Modality.TEXT_LLM,
             )
-            val attached = FrameMemoryHelper.attach(localReq, fourK, FrameMemoryHelper.MAX_WIDTH, FrameMemoryHelper.MAX_HEIGHT)
-            val memory = attached.frameMemory ?: throw IllegalStateException("missing frame")
+            val attached = FrameMemoryHelper.attachFrames(
+                localReq,
+                listOf(FrameMemoryHelper.FrameInput(fourK, FrameMemoryHelper.MAX_WIDTH, FrameMemoryHelper.MAX_HEIGHT)),
+            )
+            val memory = attached.frameMemories.singleOrNull() ?: throw IllegalStateException("missing frame")
             var sealed = false
             try {
                 val writable = memory.mapReadWrite()
@@ -274,17 +277,15 @@ internal object TestControlIpcHarness {
                 Log.i(TAG, "TEST_IPC_003 4K direct=${frame.pixels.isDirect} readonly=${frame.pixels.isReadOnly} pass=$pass4k")
             }
 
-            val small = rgba(8, 8)
-            val binderReq = FrameMemoryHelper.attach(
+            // Three descriptors cross Binder in one request (IPC-03 multi-image).
+            val binderReq = FrameMemoryHelper.attachFrames(
                 InferenceRequest(
                     requestId = "ipc-frame-${System.currentTimeMillis()}",
                     prompt = "frame",
                     modality = Modality.TEXT_LLM,
                     textParams = TextGenerationParams(maxTokens = 1),
                 ),
-                small,
-                8,
-                8,
+                List(3) { FrameMemoryHelper.FrameInput(rgba(8, 8), 8, 8) },
             )
             var passBinder = false
             var binderError: String? = null
@@ -359,7 +360,7 @@ internal object TestControlIpcHarness {
                     app.unbindService(conn)
                 } catch (_: Exception) {}
                 try {
-                    binderReq.frameMemory?.close()
+                    FrameMemoryHelper.closeAll(binderReq.frameMemories)
                 } catch (_: Exception) {}
             }
             Log.i(TAG, "TEST_IPC_003 binder=${if (passBinder) "PASS" else "FAIL"} ${binderError ?: ""}")

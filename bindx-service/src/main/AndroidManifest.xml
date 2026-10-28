@@ -9,9 +9,9 @@
         android:name="org.bindx.runtime.permission.BIND_AI_SERVICE"
         android:protectionLevel="normal" />
 
-    <!-- Foreground Service permissions for uninterrupted on-device computation -->
+    <!-- Foreground service: runs turns and keeps a model warm between them (SPRINT_22 Task 14) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
@@ -80,7 +80,10 @@
         <service
             android:name=".service.BindXService"
             android:exported="true"
-            android:foregroundServiceType="dataSync">
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Runs on-device AI requests from a user-facing app and keeps the model loaded in memory between them, so the next reply starts without a 10-30 s reload. The notification shows the app using the model and has an Unload action; the model is unloaded when Android needs the memory." />
             <intent-filter>
                 <action android:name="org.bindx.runtime.service.BIND" />
             </intent-filter>

@@ -1,0 +1,75 @@
+package org.bindx.chat.ui.statuschrome
+
+import org.bindx.core.InferenceStatus
+import org.bindx.core.Modality
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Parking strip from Hub worker residency only (SPRINT_22, Lev 2026-10-27). */
+class SpokeParkingSlotsTest {
+    @Test
+    fun noWorkersNoIcons() {
+        assertTrue(spokeParkingSlots(emptySet(), emptyMap(), hub = null, hubProgress = 1f).isEmpty())
+    }
+
+    @Test
+    fun eachResidentModalityIsOneIdleIcon() {
+        val slots = spokeParkingSlots(
+            resident = setOf(ParkingModality.TTS, ParkingModality.TEXT),
+            unloading = emptyMap(),
+            hub = null,
+            hubProgress = 1f,
+        )
+        assertEquals(listOf(ParkingModality.TEXT, ParkingModality.TTS), slots.map { it.modality })
+        assertTrue(slots.all { it.status == ModelChromeStatus.IDLE })
+    }
+
+    @Test
+    fun aDepartingModalityAnimatesUnloadingThenIsGone() {
+        val mid = spokeParkingSlots(setOf(ParkingModality.STT), mapOf(ParkingModality.TEXT to 0.4f), null, 1f)
+        val text = mid.single { it.modality == ParkingModality.TEXT }
+        assertEquals(ModelChromeStatus.UNLOADING, text.status)
+        assertEquals(0.4f, text.progress, 0f)
+        val done = spokeParkingSlots(setOf(ParkingModality.STT), emptyMap(), null, 1f)
+        assertEquals(listOf(ParkingModality.STT), done.map { it.modality })
+    }
+
+    @Test
+    fun aReloadedModalityIsIdleNotUnloading() {
+        val slots = spokeParkingSlots(setOf(ParkingModality.TEXT), mapOf(ParkingModality.TEXT to 0.5f), null, 1f)
+        assertEquals(ModelChromeStatus.IDLE, slots.single().status)
+    }
+
+    @Test
+    fun hubPhaseReplacesItsModalityAndOtherResidentsStayIdle() {
+        val hub = HubParkingStatus(InferenceStatus.GENERATING, Modality.TTS, "phonon", "", "")
+        val slots = spokeParkingSlots(setOf(ParkingModality.TEXT, ParkingModality.TTS), emptyMap(), hub, 1f)
+        assertEquals(ModelChromeStatus.IDLE, slots.single { it.modality == ParkingModality.TEXT }.status)
+        assertEquals(ModelChromeStatus.GENERATING, slots.single { it.modality == ParkingModality.TTS }.status)
+        assertEquals(2, slots.size)
+    }
+
+    @Test
+    fun coldLoadShowsBeforeTheWorkerReportsResidency() {
+        val hub = HubParkingStatus(InferenceStatus.LOADING_WEIGHTS, Modality.TEXT_LLM, "gemma", "", "")
+        val slots = spokeParkingSlots(emptySet(), emptyMap(), hub, 1f)
+        assertEquals(ParkingModality.TEXT, slots.single().modality)
+        assertEquals(ModelChromeStatus.LOADING_WEIGHTS, slots.single().status)
+    }
+
+    @Test
+    fun hubCodesMapToIcons() {
+        assertEquals(
+            setOf(ParkingModality.TEXT, ParkingModality.STT, ParkingModality.TTS, ParkingModality.IMAGE),
+            parkingResidents(listOf(Modality.TEXT_LLM, Modality.STT, Modality.TTS, Modality.TEXT_TO_IMAGE)),
+        )
+        assertTrue(parkingResidents(emptyList()).isEmpty())
+    }
+
+    @Test
+    fun unknownResidentCodeFailsFast() {
+        assertThrows(IllegalArgumentException::class.java) { parkingResidents(listOf("HOLOGRAM")) }
+    }
+}

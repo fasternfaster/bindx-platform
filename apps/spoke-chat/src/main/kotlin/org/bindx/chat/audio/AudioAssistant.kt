@@ -710,7 +710,7 @@ class AudioAssistant(
                 // Linked multimodal should not Whisper; VAD-off dictation keeps full hold via continuous MIC.
                 if (preferCaptureOnly()) {
                     Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: sttMode=capture_only (linked speech-in under BATCH)")
-                    hubBatch.startCaptureOnly()
+                    hubBatch.startCaptureOnly(transcribeWithLinkedModel = true)
                 } else {
                     Log.i(
                         TAG,
@@ -725,7 +725,7 @@ class AudioAssistant(
                 // Hold-for-review / linked Gemma: never use platform STT (early stop + empty WAV + Sys badge).
                 if (preferCaptureOnly() || !autoEndpointOnSilence()) {
                     Log.i(TAG, "TEST_VOICE_LOOP_ENGAGED: sttMode=capture_only (dictation/linked speech-in)")
-                    hubBatch.startCaptureOnly()
+                    hubBatch.startCaptureOnly(transcribeWithLinkedModel = preferCaptureOnly())
                     onSttReady?.invoke()
                 } else if (hubSttAvailable()) {
                     // Hub STT preferred but no streaming mode advertised → batch Whisper path.
@@ -761,6 +761,19 @@ class AudioAssistant(
 
     /** Leave voice mode and throw away audio that has not been transcribed. */
     fun forceStopHubVoice() = voiceStop.forceStop()
+
+    /**
+     * Cancel a dictation transcription (Sprint 22 Task 15). The Hub transcription is cancelled first (its
+     * ticket is retired, so a late result is dropped, and the IPC call is cancelled), then any recorder or
+     * recognizer still open is stopped and the recording is thrown away.
+     */
+    fun cancelTranscription() {
+        hubBatch.cancelTranscription()
+        voiceStop.forceStop()
+        stopListeningInternal()
+        lastCaptureWav = null
+        sttCapture.clearChunks()
+    }
 
     /**
      * Leave voice mode but wait for the transcript.

@@ -19,7 +19,9 @@ import java.util.concurrent.atomic.AtomicReference
  * Process-wide inpaint UNet session for `:inference_worker`.
  * The hold is created on the first inpaint turn, so a text-only trim does not load ONNX Runtime.
  * Trim, hard thermal throttle, and low battery evict it.
- * The idle timeout is the same `model_idle_timeout_ms` clamp as [LifecycleManager].
+ * No idle timer of its own: the daemon's [LifecycleManager] holds IMAGE per the global [KeepWarm]
+ * setting and unloads it (worker releaseImage evicts this hold) in [ResidencyEviction] order, so
+ * the worker never reads a possibly stale cross-process pref (SPRINT_22 Task 14).
  */
 object EpContextUNetResidency {
     private val installed = AtomicBoolean(false)
@@ -41,7 +43,7 @@ object EpContextUNetResidency {
         get() = holdRef.get() ?: holdRef.updateAndGet { existing ->
             existing ?: WarmGraphHold(
                 open = { dir -> EpContextModel.open(dir, EpContextModel.SD15_INPAINT_UNET_512) },
-                idleTimeoutMs = { idleTimeoutMs() },
+                idleTimeoutMs = { null },
                 scheduler = scheduler,
             )
         } ?: error("unet hold was not created")
@@ -105,12 +107,5 @@ object EpContextUNetResidency {
                 lowBattery = UNetWarmPolicy.lowBattery(power?.isPowerSaveMode == true, level, scale),
             ),
         )
-    }
-
-    private fun idleTimeoutMs(): Long {
-        val ctx = appContext ?: return LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS
-        val raw = ctx.getSharedPreferences("bindx_prefs", Context.MODE_PRIVATE)
-            .getLong("model_idle_timeout_ms", LifecycleManager.DEFAULT_IDLE_TIMEOUT_MS)
-        return LifecycleManager.clampIdleTimeoutMs(raw)
     }
 }

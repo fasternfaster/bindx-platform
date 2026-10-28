@@ -29,15 +29,24 @@ class ConversationEngineTest {
         assertEquals("Gemma 4 E4B · Vision", ConversationEngine.visionBubbleHeading(gemma.name))
         assertEquals("Included modality", ConversationEngine.includedModalityDetail(0))
         assertEquals("Included modality • 8K ctx", ConversationEngine.includedModalityDetail(8192))
-        assertTrue(ConversationEngine.canLinkSpeechIn(gemma))
+        // Seeing is not hearing: speech-in links only on a text model tagged STT.
+        assertFalse(ConversationEngine.canLinkSpeechIn(gemma))
         assertFalse(ConversationEngine.canLinkSpeechIn(qwen))
+        assertFalse(ConversationEngine.canLinkSpeechIn(whisper))
+        val hears = model("gemma-a", "Gemma 4 E2B", Modality.TEXT_LLM, "TEXT_LLM,VISION,STT")
+        assertTrue(ConversationEngine.canLinkSpeechIn(hears))
+        assertEquals("Gemma 4 E2B \u00b7 Speech-in (audio\u00d73)", ConversationEngine.speechInHeading(hears.name, 3))
     }
 
     @Test
     fun photoPathDescribesEachImageWhenUnlinkedOrSeveral() {
         assertEquals(ConversationEngine.PhotoPath.NONE, ConversationEngine.photoPath(0, true, true))
-        assertEquals(ConversationEngine.PhotoPath.LINKED_SINGLE, ConversationEngine.photoPath(1, true, true))
-        assertEquals(ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER, ConversationEngine.photoPath(3, true, true))
+        assertEquals(ConversationEngine.PhotoPath.NATIVE, ConversationEngine.photoPath(1, true, true))
+        // Several pictures stay in one native pass when the chat model sees images.
+        assertEquals(ConversationEngine.PhotoPath.NATIVE, ConversationEngine.photoPath(3, true, true))
+        assertEquals(ConversationEngine.PhotoPath.NATIVE, ConversationEngine.photoPath(10, true, true))
+        // A text-only chat model hands pictures to the separate vision model.
+        assertEquals(ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER, ConversationEngine.photoPath(3, true, false))
         assertEquals(ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER, ConversationEngine.photoPath(1, false, true))
         assertEquals(ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER, ConversationEngine.photoPath(1, true, false))
         assertTrue(ConversationEngine.canAddAttachment(9))
@@ -111,4 +120,32 @@ class ConversationEngineTest {
         sizeText = "",
         modalitiesCsv = csv,
     )
-}
+
+    @Test
+    fun `a follow-up without a photo still sends earlier photos to a model that sees them`() {
+        val engine = ConversationEngine
+        assertEquals(ConversationEngine.PhotoPath.NATIVE, engine.photoPath(0, 3, true, true))
+        assertEquals(ConversationEngine.PhotoPath.NONE, engine.photoPath(0, 0, true, true))
+        // A describe-then-answer pair keeps earlier photos as the text of its earlier replies.
+        assertEquals(ConversationEngine.PhotoPath.NONE, engine.photoPath(0, 3, true, false))
+        assertEquals(ConversationEngine.PhotoPath.NONE, engine.photoPath(0, 3, false, true))
+        assertEquals(ConversationEngine.PhotoPath.NATIVE, engine.photoPath(1, 4, true, true))
+        assertEquals(ConversationEngine.PhotoPath.DESCRIBE_THEN_ANSWER, engine.photoPath(1, 4, true, false))
+    }
+
+    @Test
+    fun `a turn with pictures gets room for the description and the answer`() {
+        assertEquals(1024, ConversationEngine.maxTokensFor(sendsPictures = false))
+        assertEquals(4096, ConversationEngine.maxTokensFor(sendsPictures = true))
+    }
+
+    @Test
+    fun `the describe line tells the model which pictures are new`() {
+        val text = ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 1, earlierImages = 3)
+        assertTrue(text, text.contains("The first 3 pictures were attached earlier"))
+        assertTrue(text, text.contains("Describe only the last 1"))
+        assertEquals(
+            ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 2),
+            ConversationEngine.systemText("Be brief.", describeImage = true, imageCount = 2, earlierImages = 0),
+        )
+    }}

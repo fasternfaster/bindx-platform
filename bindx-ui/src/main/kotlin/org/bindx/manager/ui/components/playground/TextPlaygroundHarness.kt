@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -40,7 +41,12 @@ import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.stats.TurnMetrics
+import org.bindx.runtime.common.stats.TurnPhase
+import org.bindx.runtime.common.stats.TurnPhaseMarks
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
+import org.bindx.runtime.common.ui.chat.ChatComposer
+import org.bindx.runtime.common.ui.chat.ComposerState
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 import org.bindx.runtime.common.ui.chat.pinFollowGrowth
 import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
@@ -66,6 +72,11 @@ fun TextPlaygroundHarness(
     var isGenerating by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val hears = PlaygroundAudio.hears(selectedModel)
+    val mic = rememberPlaygroundMic(onError = { errorMessage = it })
+    LaunchedEffect(selectedModel.id, hears) {
+        if (!hears) mic.discardAll()
+    }
 
     val streamFollow = rememberFollowStreamConnection(
         scrollState = scrollState,
@@ -101,7 +112,7 @@ fun TextPlaygroundHarness(
 
     fun sendMessage() {
         val prompt = inputText.trim()
-        if (prompt.isBlank() || isGenerating) return
+        if (!PlaygroundAudio.canSend(prompt, 0, mic.clips.size) || isGenerating || mic.isRecording) return
 
         if (bindxClient == null) {
             errorMessage = "BindX runtime daemon not connected. Ensure BindX Service is running."
@@ -110,8 +121,10 @@ fun TextPlaygroundHarness(
 
         errorMessage = null
         inputText = ""
+        val clips = mic.takeAll()
+        val clipsMs = PlaygroundAudio.totalMs(clips)
 
-        val userMessage = PlaygroundChatMessage(role = ChatRole.USER, text = prompt)
+        val userMessage = PlaygroundChatMessage(role = ChatRole.USER, text = prompt, audioClips = clips.size, audioMs = clipsMs)
         messages.add(userMessage)
 
         val assistantMessage = PlaygroundChatMessage(
@@ -126,7 +139,8 @@ fun TextPlaygroundHarness(
             scrollState.animateScrollTo(scrollState.maxValue)
         }
 
-        val fullPrompt = buildMultiTurnPrompt(messages.dropLast(1), prompt)
+        // History is every turn before this one: the new user row and the reply placeholder are not part of it.
+        val fullPrompt = buildMultiTurnPrompt(messages.dropLast(2), prompt)
         val promptEstimate = estimateTextTokens(fullPrompt)
         if (promptEstimate > usedContextTokens) {
             usedContextTokens = promptEstimate
@@ -138,19 +152,42 @@ fun TextPlaygroundHarness(
             var firstTokenTime = 0L
             var tokenCount = 0
             val accumulated = StringBuilder()
-
-            val request = InferenceRequest(
-                requestId = UUID.randomUUID().toString(),
-                prompt = fullPrompt,
-                modality = Modality.TEXT_LLM,
-                preferredModelId = selectedModel.id,
-                textParams = TextGenerationParams(
-                    maxTokens = 2048,
-                    temperature = 0.7f,
-                    applyChatTemplate = true,
-                ),
-                executionMode = ExecutionMode.INTERACTIVE,
+            val tracker = PlaygroundTurnTracker(startTime)
+            messages.applyTurnClock(assistantIdx, tracker)
+            onTelemetryUpdate(
+                PlaygroundTelemetry(peakRssMb = sessionPeakRss, isRunning = true, contextTokens = usedContextTokens, phase = tracker.phase),
             )
+
+            val request = try {
+                PlaygroundAudio.withAudio(
+                    InferenceRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        prompt = fullPrompt,
+                        modality = Modality.TEXT_LLM,
+                        preferredModelId = selectedModel.id,
+                        textParams = TextGenerationParams(
+                            maxTokens = 2048,
+                            temperature = 0.7f,
+                            applyChatTemplate = true,
+                        ),
+                        executionMode = ExecutionMode.INTERACTIVE,
+                    ),
+                    clips,
+                )
+            } catch (e: IllegalArgumentException) {
+                errorMessage = "Audio not sent: ${e.message}"
+                if (assistantIdx in messages.indices) {
+                    messages[assistantIdx] = messages[assistantIdx].copy(text = "[Error: audio not sent: ${e.message}]", isStreaming = false)
+                }
+                isGenerating = false
+                return@launch
+            }
+            if (clips.isNotEmpty()) {
+                android.util.Log.i(
+                    "PlaygroundMic",
+                    "TEST_PLAYGROUND_AUDIO_SEND harness=text model=${selectedModel.id} clips=${clips.size} ms=$clipsMs promptChars=${prompt.length}",
+                )
+            }
 
             try {
                 bindxClient.streamEvents(request)
@@ -171,16 +208,37 @@ fun TextPlaygroundHarness(
                                 }
                             }
 
+                            is InferenceEvent.Routing -> {
+                                if (tracker.onRouted(System.currentTimeMillis())) messages.applyTurnClock(assistantIdx, tracker)
+                            }
+
+                            is InferenceEvent.StatusUpdate -> {
+                                if (tracker.onStatus(event.statusCode, System.currentTimeMillis())) {
+                                    messages.applyTurnClock(assistantIdx, tracker)
+                                    onTelemetryUpdate(
+                                        PlaygroundTelemetry(
+                                            peakRssMb = sessionPeakRss,
+                                            isRunning = true,
+                                            contextTokens = usedContextTokens,
+                                            phase = tracker.phase,
+                                        ),
+                                    )
+                                }
+                            }
+
                             is InferenceEvent.Prefill -> {
                                 if (event.promptTokens > usedContextTokens) {
                                     usedContextTokens = event.promptTokens
                                 }
+                                tracker.onPrefill(event.promptTokens, System.currentTimeMillis())
+                                messages.applyTurnClock(assistantIdx, tracker)
                             }
 
                             is InferenceEvent.Token -> {
                                 if (firstTokenTime == 0L) {
                                     firstTokenTime = System.currentTimeMillis()
                                 }
+                                if (tracker.onFirstToken(firstTokenTime)) messages.applyTurnClock(assistantIdx, tracker)
                                 tokenCount++
                                 accumulated.append(event.text)
                                 val now = System.currentTimeMillis()
@@ -206,6 +264,7 @@ fun TextPlaygroundHarness(
                                     peakRssMb = sessionPeakRss,
                                     isRunning = true,
                                     contextTokens = liveCtx,
+                                    phase = TurnPhase.GENERATE,
                                 )
                                 onTelemetryUpdate(liveTelemetry)
 
@@ -236,6 +295,9 @@ fun TextPlaygroundHarness(
                                     previousPeakRss = sessionPeakRss,
                                     onTelemetryUpdate = onTelemetryUpdate,
                                     contextTokens = resolvedCtx,
+                                    contextCapacity = selectedModel.contextWindow,
+                                    audioSent = clips.size,
+                                    audioMsSent = clipsMs,
                                 )
                                 isGenerating = false
                             }
@@ -266,11 +328,12 @@ fun TextPlaygroundHarness(
         if (messages.isNotEmpty()) {
             PlaygroundSessionHeaderStrip(
                 statusText = "${messages.size / 2} turns in session",
+                onCopyMetrics = { copyPlaygroundMetrics(context, messages) },
                 onClearHistory = {
                     stopGeneration()
                     messages.clear()
                     usedContextTokens = 0
-                    onTelemetryUpdate(PlaygroundTelemetry())
+                    onTelemetryUpdate(PlaygroundTelemetry(sessionTurns = emptyList()))
                 },
             )
         }
@@ -320,10 +383,14 @@ fun TextPlaygroundHarness(
                         .verticalScroll(scrollState),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for (msg in messages) {
+                    for ((index, msg) in messages.withIndex()) {
                         key(msg.id) {
                             if (msg.role == ChatRole.USER) {
-                                UserMessageBubble(text = msg.text)
+                                val reply = messages.getOrNull(index + 1)?.takeIf { it.role == ChatRole.ASSISTANT }
+                                UserMessageBubble(
+                                    text = PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
+                                    captionSlot = { PlaygroundReadCaption(reply) },
+                                )
                             } else {
                                 AssistantMessageBubble(
                                     text = msg.text,
@@ -331,10 +398,11 @@ fun TextPlaygroundHarness(
                                     thinkingText = msg.thinkingText,
                                     isGenerating = msg.isStreaming,
                                     isStillThinking = msg.isStillThinking,
-                                    ttftMs = msg.telemetry?.ttftMs ?: 0L,
-                                    tokensPerSec = msg.telemetry?.tokPerSec ?: 0.0,
-                                    totalTokens = msg.telemetry?.totalTokens ?: 0,
-                                    durationMs = msg.telemetry?.durationMs ?: 0L,
+                                    ttftMs = msg.telemetry?.ttftMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
+                                    tokensPerSec = msg.telemetry?.tokPerSec?.takeIf { msg.showsBubbleFooter() } ?: 0.0,
+                                    totalTokens = msg.telemetry?.totalTokens?.takeIf { msg.showsBubbleFooter() } ?: 0,
+                                    durationMs = msg.telemetry?.durationMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
+                                    captionSlot = { PlaygroundTurnCaption(msg) },
                                 )
                             }
                         }
@@ -343,17 +411,29 @@ fun TextPlaygroundHarness(
             }
         }
 
-        // Footer Input Dock comfortably positioned above OSK
-        PlaygroundComposerDock(
-            inputText = inputText,
-            onInputChange = { inputText = it },
-            placeholderText = if (isGenerating) "Generating response..." else "Ask ${selectedModel.displayName}...",
-            isGenerating = isGenerating,
-            canSend = inputText.isNotBlank(),
+        if (hears) PlaygroundAudioChips(mic)
+
+        // The shared composer (bindx-common), the same pill as Spoke's.
+        ChatComposer(
+            text = inputText,
+            onTextChange = { inputText = it },
+            state = ComposerState(
+                idlePlaceholder = when {
+                    isGenerating -> "Generating response..."
+                    mic.clips.isNotEmpty() -> "Ask about the audio, or send it alone..."
+                    else -> "Ask ${selectedModel.displayName}..."
+                },
+                isGenerating = isGenerating,
+                isRecording = mic.isRecording,
+                hasStagedInput = mic.clips.isNotEmpty(),
+            ),
             onSend = { sendMessage() },
             onStop = { stopGeneration() },
-            sendButtonColor = Color(0xFF00E676),
-            sendIconTint = Color.Black,
+            mic = if (hears) mic.composerMic(enabled = !isGenerating) else null,
+            accent = Color(0xFF00E676),
+            accentContent = Color.Black,
+            maxLines = 4,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
         )
     }
 }
@@ -363,6 +443,8 @@ fun PlaygroundSessionHeaderStrip(
     statusText: String,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Copies every turn's metrics as JSON. Null hides the button. */
+    onCopyMetrics: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
@@ -377,16 +459,31 @@ fun PlaygroundSessionHeaderStrip(
             fontSize = 11.sp,
             maxLines = 1,
         )
-        IconButton(
-            onClick = onClearHistory,
-            modifier = Modifier.size(26.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Default.DeleteSweep,
-                contentDescription = "Clear History",
-                tint = Color(0xFFFF5252),
-                modifier = Modifier.size(16.dp),
-            )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onCopyMetrics != null) {
+                IconButton(
+                    onClick = onCopyMetrics,
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCopy,
+                        contentDescription = "Copy metrics as JSON",
+                        tint = Color(0xFF90A4AE),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = onClearHistory,
+                modifier = Modifier.size(26.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteSweep,
+                    contentDescription = "Clear History",
+                    tint = Color(0xFFFF5252),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -411,113 +508,6 @@ fun PlaygroundErrorBanner(
                 fontSize = 11.sp,
                 modifier = Modifier.padding(8.dp),
             )
-        }
-    }
-}
-
-@Composable
-fun PlaygroundComposerDock(
-    inputText: String,
-    onInputChange: (String) -> Unit,
-    placeholderText: String,
-    isGenerating: Boolean,
-    canSend: Boolean,
-    onSend: () -> Unit,
-    onStop: () -> Unit,
-    modifier: Modifier = Modifier,
-    sendButtonColor: Color = Color(0xFF00E676),
-    sendIconTint: Color = Color.Black,
-    leadingSlot: (@Composable () -> Unit)? = null,
-) {
-    Surface(
-        shape = RoundedCornerShape(26.dp),
-        color = Color(0xFF1E1E1E),
-        border = BorderStroke(1.dp, Color(0xFF333333)),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(
-                    start = if (leadingSlot != null) 6.dp else 12.dp,
-                    end = 6.dp,
-                    top = 4.dp,
-                    bottom = 4.dp,
-                )
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            leadingSlot?.invoke()
-
-            TextField(
-                value = inputText,
-                onValueChange = onInputChange,
-                placeholder = {
-                    Text(
-                        text = placeholderText,
-                        fontSize = 14.sp,
-                        color = Color(0xFF757575),
-                    )
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(min = 0.dp)
-                    .padding(horizontal = 4.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                ),
-                maxLines = 4,
-                keyboardOptions = KeyboardOptions(
-                    imeAction = ImeAction.Send,
-                    keyboardType = KeyboardType.Text,
-                ),
-                keyboardActions = KeyboardActions(
-                    onSend = { onSend() },
-                ),
-            )
-
-            if (isGenerating) {
-                IconButton(
-                    onClick = onStop,
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .size(38.dp)
-                        .background(Color(0xFF422121), CircleShape),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Stop,
-                        contentDescription = "Stop",
-                        tint = Color(0xFFFF5252),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .size(38.dp)
-                        .background(
-                            if (canSend) sendButtonColor else Color(0xFF2A2A2A),
-                            CircleShape,
-                        ),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = if (canSend) sendIconTint else Color(0xFF616161),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
         }
     }
 }
@@ -556,6 +546,13 @@ fun finalizeStreamedAssistantTurn(
     overrideThinking: String? = null,
     fallbackAnswer: String = "",
     contextTokens: Int = 0,
+    /** Context window the model ran with, 0 when not known. */
+    contextCapacity: Int = 0,
+    /** Images the request carried, for an engine that does not count them itself. */
+    imagesSent: Int = 0,
+    /** Mic clips the request carried and their length, for a runtime that does not report them. */
+    audioSent: Int = 0,
+    audioMsSent: Long = 0L,
 ): Long {
     val finalTtft = if (stats != null && stats.ttftMs > 0L) {
         stats.ttftMs
@@ -577,7 +574,20 @@ fun finalizeStreamedAssistantTurn(
     }
     val currentRss = getProcessRssMb(context)
     val peakRss = maxOf(previousPeakRss, currentRss)
-    val finalCtx = maxOf(contextTokens, stats?.contextTokens ?: 0)
+    // The engine's own count wins; the caller's value (an estimate before any engine value) is the fallback.
+    val finalCtx = stats?.contextTokens?.takeIf { it > 0 } ?: contextTokens
+    val finalMetrics = stats?.let {
+        TurnMetrics.from(
+            it,
+            imagesSent = imagesSent,
+            contextCapacity = contextCapacity,
+            peakRssMb = peakRss,
+            audioSent = audioSent,
+            audioMsSent = audioMsSent,
+        )
+            .withMeasuredPhases(messages.getOrNull(assistantIdx)?.phaseMarks ?: TurnPhaseMarks())
+            .copy(contextTokens = finalCtx)
+    }
     val finalTelemetry = PlaygroundTelemetry(
         ttftMs = finalTtft,
         tokPerSec = finalTps,
@@ -586,8 +596,8 @@ fun finalizeStreamedAssistantTurn(
         peakRssMb = peakRss,
         isRunning = false,
         contextTokens = finalCtx,
+        metrics = finalMetrics,
     )
-    onTelemetryUpdate(finalTelemetry)
 
     val parsed = parseThoughtTags(rawAccumulated, isStreaming = false)
     val resolvedAnswer = parsed.answer.ifBlank { fallbackAnswer }
@@ -599,8 +609,10 @@ fun finalizeStreamedAssistantTurn(
             isStillThinking = false,
             isStreaming = false,
             telemetry = finalTelemetry,
+            metrics = finalMetrics ?: messages[assistantIdx].metrics,
         )
     }
+    onTelemetryUpdate(finalTelemetry.copy(sessionTurns = finishedTurnMetrics(messages)))
     return peakRss
 }
 
@@ -765,6 +777,7 @@ fun estimatePlaygroundContextTokens(messages: List<PlaygroundChatMessage>): Int 
     for (msg in messages) {
         total += estimateTextTokens(msg.text)
         total += msg.attachments.size * 256
+        total += PlaygroundAudio.estimateTokens(msg.audioMs)
     }
     return total
 }
@@ -776,7 +789,7 @@ fun buildMultiTurnPrompt(messages: List<PlaygroundChatMessage>, currentPrompt: S
     val sb = StringBuilder()
     for (msg in messages) {
         when (msg.role) {
-            ChatRole.USER -> sb.append("User: ").append(msg.text.trim()).append("\n")
+            ChatRole.USER -> sb.append("User: ").append(PlaygroundAudio.historyNote(msg.audioClips)).append(msg.text.trim()).append("\n")
             ChatRole.ASSISTANT -> sb.append("Assistant: ").append(msg.text.trim()).append("\n")
             ChatRole.SYSTEM -> sb.append("System: ").append(msg.text.trim()).append("\n\n")
         }
@@ -802,4 +815,20 @@ fun getProcessRssMb(context: Context): Long {
     } catch (_: Exception) {
         ((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L)).coerceAtLeast(1L)
     }
+}
+
+/** Puts every finished turn's metrics on the clipboard as a JSON array, oldest first. */
+/** The metrics of every finished reply, oldest first: what the panel averages and the copy button exports. */
+fun finishedTurnMetrics(messages: List<PlaygroundChatMessage>): List<TurnMetrics> =
+    messages.filter { it.role == ChatRole.ASSISTANT && !it.isStreaming }.mapNotNull { it.metrics }
+
+fun copyPlaygroundMetrics(context: Context, messages: List<PlaygroundChatMessage>) {
+    val turns = finishedTurnMetrics(messages)
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Playground metrics", TurnMetrics.listToJson(turns)))
+    android.widget.Toast.makeText(
+        context,
+        if (turns.isEmpty()) "No finished turns to copy yet" else "Copied metrics for ${turns.size} turn(s)",
+        android.widget.Toast.LENGTH_SHORT,
+    ).show()
 }

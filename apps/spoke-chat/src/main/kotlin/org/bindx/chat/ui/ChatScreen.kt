@@ -141,16 +141,8 @@ fun ChatScreen(
                             isLoadingModels = viewModel.isLoadingModels,
                             parkingSlots = rememberSpokeParkingSlots(
                                 hubConnected = viewModel.hubClient != null,
-                                currentModelName = viewModel.currentModelName,
-                                selectedTextModel = viewModel.selectedTextModel,
-                                isGenerating = viewModel.isGenerating,
-                                isLoadingModels = viewModel.isLoadingModels,
-                                isListening = viewModel.isListening || viewModel.isDictating || viewModel.isTranscribingDictation,
-                                ttsPlaybackState = viewModel.ttsPlaybackState,
-                                activeInferenceModality = viewModel.activeInferenceModality,
+                                resident = viewModel.residentModalities,
                                 hubStatus = viewModel.hubParkingStatus,
-                                // Keep STT parked when a local speech-in path is selected (no POP on mic arm).
-                                sttParked = viewModel.hasLocalStt || viewModel.hubHasSttCapability,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
@@ -175,8 +167,6 @@ fun ChatScreen(
                     },
                     bottomBar = {
                         ChatInputDock(
-                            inputText = viewModel.composerText,
-                            onInputChange = { viewModel.updateComposerText(it) },
                             inputField = viewModel.composerField,
                             onInputFieldChange = { viewModel.updateComposerField(it) },
                             rmsLevel = viewModel.rmsLevel,
@@ -218,8 +208,13 @@ fun ChatScreen(
                             isDictating = viewModel.isDictating,
                             isTranscribing = viewModel.isTranscribingDictation,
                             dictationElapsedMs = viewModel.dictationElapsedMs,
-                            showBatchScrubber = viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
-                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating),
+                            recordingCapSec = if (viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
+                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating)
+                            ) {
+                                30
+                            } else {
+                                0
+                            },
                             modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
                     },

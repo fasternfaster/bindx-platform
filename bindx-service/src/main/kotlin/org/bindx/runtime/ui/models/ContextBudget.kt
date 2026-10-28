@@ -78,7 +78,7 @@ internal fun initialContextSelection(
 
 /**
  * Accelerator a text or vision load would use. Matches `TextInferencePath.loadAccelerator`:
- * LiteRT follows the tuning preference, a `.bin` is NPU, and everything else is CPU.
+ * LiteRT follows the tuning preference, a `.bin` is NPU, GGUF is GPU only on an explicit GPU choice, and everything else is CPU.
  */
 internal fun contextLoadAccelerator(
     fileUri: String,
@@ -93,6 +93,9 @@ internal fun contextLoadAccelerator(
         }
 
         uri.endsWith(".bin") -> LoadAccelerator.NPU
+
+        // GGUF offloads to the Adreno GPU (llama.cpp OpenCL) only on an explicit GPU choice.
+        preference == AccelerationPreference.PREFER_GPU -> LoadAccelerator.GPU
 
         else -> LoadAccelerator.CPU
     }

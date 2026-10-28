@@ -63,6 +63,7 @@ import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
 import org.bindx.runtime.engine.HardwareAssetMatrix
+import org.bindx.runtime.engine.LlamaGpuSupport
 import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.LiteRtModelCache
@@ -252,11 +253,15 @@ fun ModelTuningSheet(
     val modelFormat = remember(model.fileUriString, model.modality) {
         detectModelFormat(model.fileUriString, model.modality)
     }
+    // GGUF GPU = an OpenCL device registered by the native llama.cpp build on this phone.
+    val ggufGpuAvailable = remember(modelFormat) {
+        modelFormat.equals("GGUF", ignoreCase = true) && LlamaGpuSupport.isAvailable()
+    }
     val savedAccel = remember(model.modelId) {
         ModelTuningPrefs.resolveAccelerationPreference(prefs, model.modelId)
     }
     var selectedAccel by remember(model.modelId, modelFormat) {
-        mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat))
+        mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat, ggufGpuAvailable))
     }
     var advancedExpanded by remember { mutableStateOf(false) }
 
@@ -422,6 +427,7 @@ fun ModelTuningSheet(
                                 selected = selectedAccel,
                                 onSelected = { selectedAccel = it },
                                 modelFormat = modelFormat,
+                                ggufGpuAvailable = ggufGpuAvailable,
                             )
                         } else if (isTextToImage) {
                             // Dedicated NPU Card (IMG-01.2.2)
@@ -639,7 +645,7 @@ fun ModelTuningSheet(
                         onClick = {
                             contextSize = initialContextSelection(linearContext, recommendedContext, contextSteps)
                             threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
-                            selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat)
+                            selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat, ggufGpuAvailable)
 
                             if (isTextLikeSampling) {
                                 maxTokens = ModelTuningPrefs.DEFAULT_MAX_TOKENS.toFloat()
@@ -696,7 +702,7 @@ fun ModelTuningSheet(
                             )
                             editor
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
-                                .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat).name)
+                                .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
                             if (isTextLikeSampling) {
                                 editor
                                     .putInt(ModelTuningPrefs.maxTokensKey(model.modelId), maxTokens.toInt())

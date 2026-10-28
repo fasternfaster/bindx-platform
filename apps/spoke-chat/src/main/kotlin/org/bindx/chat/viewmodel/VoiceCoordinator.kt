@@ -3,6 +3,7 @@ package org.bindx.chat.viewmodel
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,11 +35,23 @@ class VoiceCoordinator(private val context: Context) {
     var isTranscribingDictation by mutableStateOf(false)
         private set
 
+    /**
+     * Set when the user cancels a dictation transcription; cleared when a new dictation or Live Voice starts.
+     * A result or error that still arrives for the cancelled dictation is dropped here, so it can neither
+     * reach the composer nor be sent as a prompt (the coordinator is idle again by then).
+     */
+    private var dictationCancelled = false
+
+    private val TAG = "SpokeVoiceCoordinator"
+
     /** Elapsed ms while batch/dictation mic is open (for scrubber). */
     var dictationElapsedMs by mutableStateOf(0L)
         private set
 
     var onDictationStaged: ((text: String, wavBytes: ByteArray?) -> Unit)? = null
+
+    /** Dictation ended with an error (no text staged); the composer drops its live partial. */
+    var onDictationFailed: ((message: String) -> Unit)? = null
 
     /** Live partial while dictating (composer preview). */
     var onDictationPartial: ((text: String) -> Unit)? = null
@@ -65,7 +78,11 @@ class VoiceCoordinator(private val context: Context) {
         audioAssistant = AudioAssistant(
             context = context,
             hubClientProvider = hubClientProvider,
-            onSpeechResult = { text ->
+            onSpeechResult = result@{ text ->
+                if (dictationCancelled && !showVoiceOverlay) {
+                    Log.i(TAG, "TEST_DICTATION_LATE_RESULT_DROPPED chars=${text.length}")
+                    return@result
+                }
                 isListening = false
                 stopDictationTicker()
                 userVoiceTranscript = text
@@ -98,13 +115,18 @@ class VoiceCoordinator(private val context: Context) {
             onRmsChanged = { rmsdB ->
                 rmsLevel = (rmsdB + 2f).coerceIn(0f, 10f)
             },
-            onError = { _ ->
+            onError = failure@{ message ->
+                if (dictationCancelled && !showVoiceOverlay) {
+                    Log.i(TAG, "TEST_DICTATION_LATE_ERROR_DROPPED $message")
+                    return@failure
+                }
                 isListening = false
                 stopDictationTicker()
                 if (isDictating || isTranscribingDictation) {
                     isDictating = false
                     isTranscribingDictation = false
                     audioAssistant?.autoEndpointOnSilence = { true }
+                    onDictationFailed?.invoke(message)
                 }
                 if (showVoiceOverlay) {
                     voiceState = LiveVoiceState.LISTENING
@@ -198,16 +220,31 @@ class VoiceCoordinator(private val context: Context) {
                 stopDictationTicker()
             }
 
-            isTranscribingDictation || audioAssistant?.isHubSttBusy == true -> {
-                // Already finishing — wait.
-                isTranscribingDictation = true
-            }
+            isTranscribingDictation || audioAssistant?.isHubSttBusy == true -> cancelDictationTranscription()
 
             else -> startDictation()
         }
     }
 
+    /**
+     * Cancel the dictation transcription (Sprint 22 Task 15, tap the pulsing transcribing mic or the status line).
+     * The IPC call is cancelled (the daemon stops the worker, which restores the chat KV or closes LiteRT's
+     * second conversation), the recording is thrown away, and dictation is idle at once so the user can record
+     * again. The composer is not touched. A late result is dropped (see [dictationCancelled]).
+     */
+    fun cancelDictationTranscription() {
+        dictationCancelled = true
+        audioAssistant?.cancelTranscription()
+        audioAssistant?.autoEndpointOnSilence = { true }
+        isListening = false
+        isDictating = false
+        isTranscribingDictation = false
+        stopDictationTicker()
+        Log.i(TAG, "TEST_DICTATION_CANCELLED")
+    }
+
     fun startDictation() {
+        dictationCancelled = false
         // Gboard-style: no overlay, no barge-in, no auto-send.
         audioAssistant?.isContinuousMode = false
         // VAD gates chunk send only — mic stays open until user taps stop.
@@ -345,6 +382,7 @@ class VoiceCoordinator(private val context: Context) {
     }
 
     fun toggleMic() {
+        dictationCancelled = false
         syncAuditSessionId()
         when {
             audioAssistant?.isHubSttRecording == true || isListening -> {

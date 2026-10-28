@@ -8,7 +8,6 @@ import android.graphics.RectF
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -49,13 +48,18 @@ import org.bindx.manager.ModelManagerApp
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
+import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 import org.bindx.runtime.common.attachment.ImageAttachmentMeta
 import org.bindx.runtime.common.frame.ImageFrameLoader
 import org.bindx.runtime.common.frame.RgbaFrame
 import org.bindx.runtime.common.frame.RgbaImage
+import org.bindx.runtime.common.stats.TokenCounts
+import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.BitmapGalleryActions
 import org.bindx.runtime.common.ui.FullscreenImageViewer
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
+import org.bindx.runtime.common.ui.chat.ChatComposer
+import org.bindx.runtime.common.ui.chat.ComposerState
 import org.bindx.runtime.common.ui.chat.DraftImageAttachmentStrip
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 import org.bindx.runtime.common.ui.chat.pinFollowGrowth
@@ -64,8 +68,6 @@ import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
 object VisionPlaygroundDefaults {
     const val MAX_ATTACHMENTS = ImageAttachmentHelper.MAX_ATTACHMENTS
     const val DEFAULT_VISION_PROMPT = "Describe this image in detail and transcribe any visible text."
-    const val DESCRIBE_ONE_PICTURE_SYSTEM =
-        "Describe this picture in detail and transcribe any visible text. The description is the whole reply."
 
     val SAMPLE_PROMPTS = listOf(
         "Describe everything you see in detail and transcribe any visible text.",
@@ -74,9 +76,11 @@ object VisionPlaygroundDefaults {
         "Identify the main objects, colors, and spatial layout in the scene.",
     )
 
-    fun effectivePrompt(rawPrompt: String, attachmentCount: Int): String {
+    /** The typed prompt, or a default for images alone. Audio alone stays an empty prompt. */
+    fun effectivePrompt(rawPrompt: String, attachmentCount: Int, audioCount: Int = 0): String {
         val trimmed = rawPrompt.trim()
         if (trimmed.isNotEmpty()) return trimmed
+        if (attachmentCount == 0 && audioCount > 0) return ""
         return if (attachmentCount > 1) {
             "Describe each attached image and compare what they show."
         } else {
@@ -84,39 +88,13 @@ object VisionPlaygroundDefaults {
         }
     }
 
-    fun buildMultiImageSynthesisPrompt(
-        userPrompt: String,
-        perImageTranscriptions: List<Pair<String, String>>,
-    ): String = buildString {
-        append("Attached image transcriptions:\n")
-        for ((index, pair) in perImageTranscriptions.withIndex()) {
-            val (_, desc) = pair
-            append("Image ").append(index + 1).append(": ").append(desc.trim()).append('\n')
-        }
-        append('\n')
-        append(effectivePrompt(userPrompt, perImageTranscriptions.size))
-    }
-
-    fun formatPerImageThinking(
-        perImageTranscriptions: List<Pair<String, String>>,
-        inProgressIndex: Int? = null,
-        totalCount: Int = perImageTranscriptions.size,
-    ): String = buildString {
-        for ((idx, pair) in perImageTranscriptions.withIndex()) {
-            val (_, desc) = pair
-            append("Image ").append(idx + 1).append(": ").append(desc.trim()).append('\n')
-        }
-        if (inProgressIndex != null) {
-            append("Transcribing image ").append(inProgressIndex + 1).append(" of ").append(totalCount).append("…")
-        }
-    }.trim()
-
     fun buildVisionTurnPrompt(
         history: List<PlaygroundChatMessage>,
         currentPrompt: String,
         attachmentCount: Int,
+        audioCount: Int = 0,
     ): String {
-        val resolved = effectivePrompt(currentPrompt, attachmentCount)
+        val resolved = effectivePrompt(currentPrompt, attachmentCount, audioCount)
         if (history.isEmpty()) return resolved
         val sb = StringBuilder()
         for (msg in history) {
@@ -127,7 +105,8 @@ object VisionPlaygroundDefaults {
                     } else {
                         ""
                     }
-                    sb.append("User: ").append(attNote).append(msg.text.trim()).append("\n")
+                    sb.append("User: ").append(attNote).append(PlaygroundAudio.historyNote(msg.audioClips))
+                        .append(msg.text.trim()).append("\n")
                 }
 
                 ChatRole.ASSISTANT -> sb.append("Assistant: ").append(msg.text.trim()).append("\n")
@@ -139,16 +118,15 @@ object VisionPlaygroundDefaults {
         return sb.toString()
     }
 
-    fun attachFrameToRequest(request: InferenceRequest, frame: RgbaImage): InferenceRequest = if (frame.format == FrameMemoryHelper.FORMAT_JPEG) {
-        FrameMemoryHelper.attachCompressed(
-            request,
-            frame.pixels,
-            frame.width,
-            frame.height,
-            FrameMemoryHelper.FORMAT_JPEG,
-        )
-    } else {
-        FrameMemoryHelper.attach(request, frame.pixels, frame.width, frame.height)
+    /**
+     * Client-side guard, run before any request. Returns why these frames cannot travel in one request
+     * (more than [FrameMemoryHelper.MAX_FRAMES], or over [FrameMemoryHelper.MAX_TOTAL_BYTES]), or null.
+     */
+    fun frameBudgetProblem(frames: List<RgbaImage>): String? = try {
+        FrameMemoryHelper.requireInputsWithinBudget(frames.map { it.toFrameInput() })
+        null
+    } catch (e: IllegalArgumentException) {
+        e.message ?: "The attached images are too large."
     }
 
     /**
@@ -226,11 +204,18 @@ fun VisionPlaygroundHarness(
 
     var sessionPeakRss by remember { mutableLongStateOf(0L) }
     var usedContextTokens by remember { mutableIntStateOf(estimatePlaygroundContextTokens(messages)) }
+    // False until the engine reports its own count; the estimate stands in only until then.
+    var sawEngineContext by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
     var isGenerating by remember { mutableStateOf(false) }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showAttachMenu by remember { mutableStateOf(false) }
+    val hears = PlaygroundAudio.hears(selectedModel)
+    val mic = rememberPlaygroundMic(onError = { errorMessage = it })
+    LaunchedEffect(selectedModel.id, hears) {
+        if (!hears) mic.discardAll()
+    }
 
     // Fullscreen image viewer state
     var fullscreenBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -243,54 +228,34 @@ fun VisionPlaygroundHarness(
     LaunchedEffect(messages.size) {
         if (messages.isEmpty()) {
             usedContextTokens = 0
-        } else if (!isGenerating) {
-            val estimated = estimatePlaygroundContextTokens(messages)
-            if (estimated > usedContextTokens) {
-                usedContextTokens = estimated
-            }
+            sawEngineContext = false
+        } else if (!isGenerating && !sawEngineContext) {
+            usedContextTokens = estimatePlaygroundContextTokens(messages)
         }
     }
 
     fun stageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        val plan = ImageAttachmentPicker.plan(uris, pendingAttachments.size, VisionPlaygroundDefaults.MAX_ATTACHMENTS)
         coroutineScope.launch(Dispatchers.IO) {
-            for (uri in uris) {
-                if (!ImageAttachmentHelper.canAddAttachment(pendingAttachments.size, VisionPlaygroundDefaults.MAX_ATTACHMENTS)) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(
-                            context,
-                            "Up to ${VisionPlaygroundDefaults.MAX_ATTACHMENTS} image attachments per turn.",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                    break
-                }
+            for (uri in plan.accepted) {
                 val staged = ImageAttachmentHelper.stagePickedImage(
                     context = context,
                     filesDir = context.filesDir,
                     uri = uri,
                 )
-                withContext(Dispatchers.Main) {
-                    if (ImageAttachmentHelper.canAddAttachment(pendingAttachments.size, VisionPlaygroundDefaults.MAX_ATTACHMENTS)) {
-                        pendingAttachments.add(staged)
-                    }
-                }
+                withContext(Dispatchers.Main) { pendingAttachments.add(staged) }
+            }
+            plan.message?.let { note ->
+                withContext(Dispatchers.Main) { Toast.makeText(context, note, Toast.LENGTH_LONG).show() }
             }
         }
     }
 
     val multiImagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents(),
+        contract = ImageAttachmentPicker.contract(),
     ) { uris: List<Uri> ->
         stageUris(uris)
-    }
-
-    val singleImagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent(),
-    ) { uri: Uri? ->
-        if (uri != null) {
-            stageUris(listOf(uri))
-        }
     }
 
     fun attachSampleCard() {
@@ -332,7 +297,7 @@ fun VisionPlaygroundHarness(
     fun sendMessage() {
         val rawPrompt = inputText.trim()
         val attachmentsSnapshot = pendingAttachments.toList()
-        if ((rawPrompt.isBlank() && attachmentsSnapshot.isEmpty()) || isGenerating) return
+        if (!PlaygroundAudio.canSend(rawPrompt, attachmentsSnapshot.size, mic.clips.size) || isGenerating || mic.isRecording) return
 
         if (bindxClient == null) {
             errorMessage = "BindX runtime daemon not connected. Ensure BindX Service is running."
@@ -340,7 +305,9 @@ fun VisionPlaygroundHarness(
         }
 
         errorMessage = null
-        val effectiveUserText = VisionPlaygroundDefaults.effectivePrompt(rawPrompt, attachmentsSnapshot.size)
+        val clips = mic.takeAll()
+        val clipsMs = PlaygroundAudio.totalMs(clips)
+        val effectiveUserText = VisionPlaygroundDefaults.effectivePrompt(rawPrompt, attachmentsSnapshot.size, clips.size)
         inputText = ""
         pendingAttachments.clear()
 
@@ -349,6 +316,8 @@ fun VisionPlaygroundHarness(
             role = ChatRole.USER,
             text = effectiveUserText,
             attachments = attachmentsSnapshot,
+            audioClips = clips.size,
+            audioMs = clipsMs,
         )
         messages.add(userMessage)
 
@@ -366,16 +335,29 @@ fun VisionPlaygroundHarness(
 
         val maxEdge = selectedModel.maxImageEdge.takeIf { it > 0 } ?: RgbaFrame.MAX_PATCH_EDGE
         val turnBaseEstimate = estimatePlaygroundContextTokens(messages)
-        if (turnBaseEstimate > usedContextTokens) {
-            usedContextTokens = turnBaseEstimate
+        if (!sawEngineContext) usedContextTokens = turnBaseEstimate
+
+        fun failAssistant(text: String) {
+            if (assistantIdx in messages.indices) {
+                messages[assistantIdx] = messages[assistantIdx].copy(text = text, isStreaming = false)
+            }
+            isGenerating = false
         }
 
         isGenerating = true
         activeJob = coroutineScope.launch {
             val startTime = System.currentTimeMillis()
             var firstTokenTime = 0L
+            var pieces = 0
             var totalTokensGenerated = 0
+            var contextBaseline = -1
+            var contextGenerated = 0
             val accumulated = StringBuilder()
+            val tracker = PlaygroundTurnTracker(startTime)
+            messages.applyTurnClock(assistantIdx, tracker)
+            onTelemetryUpdate(
+                PlaygroundTelemetry(peakRssMb = sessionPeakRss, isRunning = true, contextTokens = usedContextTokens, phase = tracker.phase),
+            )
 
             fun emitLiveTelemetry(now: Long = System.currentTimeMillis()): PlaygroundTelemetry {
                 val liveTtft = if (firstTokenTime > 0L) (firstTokenTime - startTime).coerceAtLeast(1L) else 0L
@@ -389,8 +371,8 @@ fun VisionPlaygroundHarness(
                 if (currentRss > sessionPeakRss) {
                     sessionPeakRss = currentRss
                 }
-                val liveCtx = maxOf(usedContextTokens, turnBaseEstimate + totalTokensGenerated)
-                usedContextTokens = liveCtx
+                // The engine's count is the gauge. The estimate only runs ahead of the first engine value.
+                if (!sawEngineContext) usedContextTokens = turnBaseEstimate + totalTokensGenerated
                 return PlaygroundTelemetry(
                     ttftMs = liveTtft,
                     tokPerSec = liveTps,
@@ -398,343 +380,181 @@ fun VisionPlaygroundHarness(
                     durationMs = liveDuration,
                     peakRssMb = sessionPeakRss,
                     isRunning = true,
-                    contextTokens = liveCtx,
+                    contextTokens = usedContextTokens,
+                    phase = TurnPhase.GENERATE,
                 ).also(onTelemetryUpdate)
             }
 
             try {
-                if (attachmentsSnapshot.size <= 1) {
-                    // Single image (or follow-up text turn in vision session)
-                    val frame: RgbaImage? = if (attachmentsSnapshot.size == 1) {
-                        val att = attachmentsSnapshot.first()
-                        try {
-                            withContext(Dispatchers.IO) {
-                                ImageFrameLoader.load(context, Uri.parse(att.uriString), maxEdge)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            errorMessage = "Could not decode image ${att.name}: ${e.message}"
-                            if (assistantIdx in messages.indices) {
-                                messages[assistantIdx] = messages[assistantIdx].copy(
-                                    text = "[Error: Could not decode attached image ${att.name}]",
-                                    isStreaming = false,
-                                )
-                            }
-                            isGenerating = false
-                            return@launch
+                // Every attached image goes in ONE request, so the model sees them together.
+                val frames = mutableListOf<RgbaImage>()
+                for (att in attachmentsSnapshot) {
+                    try {
+                        frames += withContext(Dispatchers.IO) {
+                            ImageFrameLoader.load(context, Uri.parse(att.uriString), maxEdge)
                         }
-                    } else {
-                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        errorMessage = "Could not decode image ${att.name}: ${e.message}"
+                        failAssistant("[Error: Could not decode attached image ${att.name}]")
+                        return@launch
                     }
-
-                    val fullPrompt = VisionPlaygroundDefaults.buildVisionTurnPrompt(
-                        history = priorHistory,
-                        currentPrompt = effectiveUserText,
-                        attachmentCount = attachmentsSnapshot.size,
-                    )
-
-                    var request = InferenceRequest(
-                        requestId = UUID.randomUUID().toString(),
-                        prompt = fullPrompt,
-                        modality = if (frame != null) Modality.VISION else Modality.TEXT_LLM,
-                        preferredModelId = selectedModel.id,
-                        textParams = TextGenerationParams(
-                            maxTokens = 2048,
-                            temperature = 0.4f,
-                            applyChatTemplate = true,
-                        ),
-                        executionMode = ExecutionMode.INTERACTIVE,
-                    )
-                    if (frame != null) {
-                        request = VisionPlaygroundDefaults.attachFrameToRequest(request, frame)
-                    }
-
-                    bindxClient.streamEvents(request)
-                        .catch { e ->
-                            isGenerating = false
-                            if (assistantIdx in messages.indices) {
-                                messages[assistantIdx] = messages[assistantIdx].copy(
-                                    text = accumulated.toString() + "\n[Error: ${e.message}]",
-                                    isStreaming = false,
-                                )
-                            }
-                        }
-                        .collect { event ->
-                            when (event) {
-                                is InferenceEvent.Token -> {
-                                    if (firstTokenTime == 0L) {
-                                        firstTokenTime = System.currentTimeMillis()
-                                    }
-                                    totalTokensGenerated++
-                                    accumulated.append(event.text)
-                                    val liveTelemetry = emitLiveTelemetry()
-                                    applyStreamingTokenUpdate(
-                                        messages = messages,
-                                        assistantIdx = assistantIdx,
-                                        rawAccumulated = accumulated.toString(),
-                                        telemetry = liveTelemetry,
-                                    )
-                                }
-
-                                is InferenceEvent.ContextTokens -> {
-                                    if (event.contextTokens > 0) usedContextTokens = event.contextTokens
-                                }
-
-                                is InferenceEvent.Prefill -> {
-                                    if (event.promptTokens > usedContextTokens) usedContextTokens = event.promptTokens
-                                }
-
-                                is InferenceEvent.Complete -> {
-                                    val resolvedCtx = maxOf(
-                                        usedContextTokens,
-                                        event.stats?.contextTokens ?: 0,
-                                        turnBaseEstimate + estimateTextTokens(accumulated.toString()),
-                                    )
-                                    usedContextTokens = resolvedCtx
-                                    sessionPeakRss = finalizeStreamedAssistantTurn(
-                                        context = context,
-                                        messages = messages,
-                                        assistantIdx = assistantIdx,
-                                        rawAccumulated = accumulated.toString(),
-                                        startTime = startTime,
-                                        firstTokenTime = firstTokenTime,
-                                        tokenCount = totalTokensGenerated,
-                                        stats = event.stats,
-                                        previousPeakRss = sessionPeakRss,
-                                        onTelemetryUpdate = onTelemetryUpdate,
-                                        contextTokens = resolvedCtx,
-                                    )
-                                    isGenerating = false
-                                }
-
-                                is InferenceEvent.Error -> {
-                                    if (assistantIdx in messages.indices) {
-                                        messages[assistantIdx] = messages[assistantIdx].copy(
-                                            text = accumulated.toString() + "\n[Inference Error: ${event.message}]",
-                                            isStreaming = false,
-                                        )
-                                    }
-                                    isGenerating = false
-                                }
-
-                                else -> Unit
-                            }
-                        }
-                } else {
-                    // Multi-file image attachment flow:
-                    // Step 1: Transcribe/describe each image via Lane 3 FrameMemoryHelper
-                    val transcriptions = mutableListOf<Pair<String, String>>()
-                    for (att in attachmentsSnapshot) {
-                        val frame = try {
-                            withContext(Dispatchers.IO) {
-                                ImageFrameLoader.load(context, Uri.parse(att.uriString), maxEdge)
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            errorMessage = "Could not decode image ${att.name}: ${e.message}"
-                            if (assistantIdx in messages.indices) {
-                                messages[assistantIdx] = messages[assistantIdx].copy(
-                                    text = "[Error: Could not decode image ${att.name}]",
-                                    isStreaming = false,
-                                )
-                            }
-                            isGenerating = false
-                            return@launch
-                        }
-
-                        val singleImageBuilder = StringBuilder()
-                        var req = InferenceRequest(
-                            requestId = UUID.randomUUID().toString(),
-                            prompt = "Describe this picture and transcribe any visible text.",
-                            systemPrompt = VisionPlaygroundDefaults.DESCRIBE_ONE_PICTURE_SYSTEM,
-                            modality = Modality.VISION,
-                            preferredModelId = selectedModel.id,
-                            textParams = TextGenerationParams(
-                                maxTokens = 512,
-                                temperature = 0.3f,
-                                applyChatTemplate = true,
-                            ),
-                            executionMode = ExecutionMode.INTERACTIVE,
-                        )
-                        req = VisionPlaygroundDefaults.attachFrameToRequest(req, frame)
-
-                        var stepError: String? = null
-                        bindxClient.streamEvents(req)
-                            .catch { e -> stepError = e.message ?: "Vision pass failed" }
-                            .collect { event ->
-                                when (event) {
-                                    is InferenceEvent.ContextTokens -> {
-                                        if (event.contextTokens > usedContextTokens) {
-                                            usedContextTokens = event.contextTokens
-                                        }
-                                    }
-
-                                    is InferenceEvent.Token -> {
-                                        if (firstTokenTime == 0L) {
-                                            firstTokenTime = System.currentTimeMillis()
-                                        }
-                                        totalTokensGenerated++
-                                        singleImageBuilder.append(event.text)
-                                        val liveTelemetry = emitLiveTelemetry()
-                                        val cleanStreamingDesc = stripThoughtTagsFromDescription(
-                                            raw = singleImageBuilder.toString(),
-                                            isStreaming = true,
-                                        )
-                                        val partialList = if (cleanStreamingDesc.isNotEmpty()) {
-                                            transcriptions + (att.name to cleanStreamingDesc)
-                                        } else {
-                                            transcriptions
-                                        }
-                                        val thinkingPreview = VisionPlaygroundDefaults.formatPerImageThinking(
-                                            perImageTranscriptions = partialList,
-                                        )
-                                        if (assistantIdx in messages.indices) {
-                                            messages[assistantIdx] = messages[assistantIdx].copy(
-                                                thinkingText = thinkingPreview.ifBlank { null },
-                                                isStillThinking = false,
-                                                isStreaming = true,
-                                                telemetry = liveTelemetry,
-                                            )
-                                        }
-                                    }
-
-                                    is InferenceEvent.Error -> {
-                                        stepError = event.message
-                                    }
-
-                                    else -> Unit
-                                }
-                            }
-
-                        if (stepError != null) {
-                            if (assistantIdx in messages.indices) {
-                                messages[assistantIdx] = messages[assistantIdx].copy(
-                                    text = "[Inference Error on ${att.name}: $stepError]",
-                                    isStillThinking = false,
-                                    isStreaming = false,
-                                )
-                            }
-                            isGenerating = false
-                            return@launch
-                        }
-
-                        val cleanedDesc = stripThoughtTagsFromDescription(
-                            raw = singleImageBuilder.toString(),
-                            isStreaming = false,
-                        )
-                        transcriptions.add(att.name to cleanedDesc)
-                    }
-
-                    val completedThinking = VisionPlaygroundDefaults.formatPerImageThinking(transcriptions)
-                    val synthesisPrompt = VisionPlaygroundDefaults.buildMultiImageSynthesisPrompt(
-                        userPrompt = effectiveUserText,
-                        perImageTranscriptions = transcriptions,
-                    )
-
-                    val synthRequest = InferenceRequest(
-                        requestId = UUID.randomUUID().toString(),
-                        prompt = synthesisPrompt,
-                        modality = Modality.TEXT_LLM,
-                        preferredModelId = selectedModel.id,
-                        textParams = TextGenerationParams(
-                            maxTokens = 1536,
-                            temperature = 0.5f,
-                            applyChatTemplate = true,
-                        ),
-                        executionMode = ExecutionMode.INTERACTIVE,
-                    )
-
-                    bindxClient.streamEvents(synthRequest)
-                        .catch { e ->
-                            // If pure vision model doesn't run a separate text synthesis pass, surface per-image transcriptions directly
-                            val fallbackAnswer = transcriptions.mapIndexed { idx, (_, desc) ->
-                                "**Image ${idx + 1}:**\n$desc"
-                            }.joinToString("\n\n")
-                            if (assistantIdx in messages.indices) {
-                                messages[assistantIdx] = messages[assistantIdx].copy(
-                                    text = fallbackAnswer.ifBlank { "[Error: ${e.message}]" },
-                                    thinkingText = completedThinking,
-                                    isStillThinking = false,
-                                    isStreaming = false,
-                                )
-                            }
-                            isGenerating = false
-                        }
-                        .collect { event ->
-                            when (event) {
-                                is InferenceEvent.Token -> {
-                                    if (firstTokenTime == 0L) {
-                                        firstTokenTime = System.currentTimeMillis()
-                                    }
-                                    totalTokensGenerated++
-                                    accumulated.append(event.text)
-                                    val liveTelemetry = emitLiveTelemetry()
-                                    applyStreamingTokenUpdate(
-                                        messages = messages,
-                                        assistantIdx = assistantIdx,
-                                        rawAccumulated = accumulated.toString(),
-                                        telemetry = liveTelemetry,
-                                        overrideThinking = completedThinking,
-                                    )
-                                }
-
-                                is InferenceEvent.ContextTokens -> {
-                                    if (event.contextTokens > usedContextTokens) usedContextTokens = event.contextTokens
-                                }
-
-                                is InferenceEvent.Prefill -> {
-                                    if (event.promptTokens > usedContextTokens) usedContextTokens = event.promptTokens
-                                }
-
-                                is InferenceEvent.Complete -> {
-                                    val fallbackAnswer = transcriptions.mapIndexed { idx, (_, desc) ->
-                                        "**Image ${idx + 1}:**\n$desc"
-                                    }.joinToString("\n\n")
-                                    val resolvedCtx = maxOf(
-                                        usedContextTokens,
-                                        event.stats?.contextTokens ?: 0,
-                                        turnBaseEstimate + estimateTextTokens(synthesisPrompt) + estimateTextTokens(accumulated.toString()),
-                                    )
-                                    usedContextTokens = resolvedCtx
-                                    sessionPeakRss = finalizeStreamedAssistantTurn(
-                                        context = context,
-                                        messages = messages,
-                                        assistantIdx = assistantIdx,
-                                        rawAccumulated = accumulated.toString(),
-                                        startTime = startTime,
-                                        firstTokenTime = firstTokenTime,
-                                        tokenCount = totalTokensGenerated,
-                                        stats = event.stats,
-                                        previousPeakRss = sessionPeakRss,
-                                        onTelemetryUpdate = onTelemetryUpdate,
-                                        overrideThinking = completedThinking,
-                                        fallbackAnswer = fallbackAnswer,
-                                        contextTokens = resolvedCtx,
-                                    )
-                                    isGenerating = false
-                                }
-
-                                is InferenceEvent.Error -> {
-                                    val fallbackAnswer = transcriptions.mapIndexed { idx, (_, desc) ->
-                                        "**Image ${idx + 1}:**\n$desc"
-                                    }.joinToString("\n\n")
-                                    if (assistantIdx in messages.indices) {
-                                        messages[assistantIdx] = messages[assistantIdx].copy(
-                                            text = fallbackAnswer.ifBlank { "[Inference Error: ${event.message}]" },
-                                            thinkingText = completedThinking,
-                                            isStillThinking = false,
-                                            isStreaming = false,
-                                        )
-                                    }
-                                    isGenerating = false
-                                }
-
-                                else -> Unit
-                            }
-                        }
                 }
+                if (frames.isNotEmpty()) {
+                    val budgetProblem = VisionPlaygroundDefaults.frameBudgetProblem(frames)
+                    if (budgetProblem != null) {
+                        errorMessage = "These images are too large to send together: $budgetProblem"
+                        failAssistant("[Error: These images are too large to send together ($budgetProblem). Remove some or use smaller ones.]")
+                        return@launch
+                    }
+                }
+
+                val fullPrompt = VisionPlaygroundDefaults.buildVisionTurnPrompt(
+                    history = priorHistory,
+                    currentPrompt = effectiveUserText,
+                    attachmentCount = attachmentsSnapshot.size,
+                    audioCount = clips.size,
+                )
+
+                var request = InferenceRequest(
+                    requestId = UUID.randomUUID().toString(),
+                    prompt = fullPrompt,
+                    modality = if (frames.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
+                    preferredModelId = selectedModel.id,
+                    textParams = TextGenerationParams(
+                        maxTokens = 2048,
+                        temperature = 0.4f,
+                        applyChatTemplate = true,
+                    ),
+                    executionMode = ExecutionMode.INTERACTIVE,
+                )
+                if (frames.isNotEmpty()) {
+                    request = FrameMemoryHelper.attachFrames(request, frames.map { it.toFrameInput() })
+                }
+                if (clips.isNotEmpty()) {
+                    request = try {
+                        PlaygroundAudio.withAudio(request, clips)
+                    } catch (e: IllegalArgumentException) {
+                        FrameMemoryHelper.closeAll(request.frameMemories)
+                        errorMessage = "Audio not sent: ${e.message}"
+                        failAssistant("[Error: audio not sent: ${e.message}]")
+                        return@launch
+                    }
+                    android.util.Log.i(
+                        "PlaygroundMic",
+                        "TEST_PLAYGROUND_AUDIO_SEND harness=vision model=${selectedModel.id} clips=${clips.size} ms=$clipsMs images=${frames.size} promptChars=${effectiveUserText.length}",
+                    )
+                }
+
+                bindxClient.streamEvents(request)
+                    .catch { e ->
+                        isGenerating = false
+                        if (assistantIdx in messages.indices) {
+                            messages[assistantIdx] = messages[assistantIdx].copy(
+                                text = accumulated.toString() + "\n[Error: ${e.message}]",
+                                isStreaming = false,
+                            )
+                        }
+                    }
+                    .collect { event ->
+                        when (event) {
+                            is InferenceEvent.Routing -> {
+                                if (tracker.onRouted(System.currentTimeMillis())) messages.applyTurnClock(assistantIdx, tracker)
+                            }
+
+                            is InferenceEvent.StatusUpdate -> {
+                                if (tracker.onStatus(event.statusCode, System.currentTimeMillis())) {
+                                    messages.applyTurnClock(assistantIdx, tracker)
+                                    onTelemetryUpdate(
+                                        PlaygroundTelemetry(
+                                            peakRssMb = sessionPeakRss,
+                                            isRunning = true,
+                                            contextTokens = usedContextTokens,
+                                            phase = tracker.phase,
+                                        ),
+                                    )
+                                }
+                            }
+
+                            is InferenceEvent.Prefill -> {
+                                tracker.onPrefill(event.promptTokens, System.currentTimeMillis())
+                                messages.applyTurnClock(assistantIdx, tracker)
+                            }
+
+                            is InferenceEvent.Token -> {
+                                if (firstTokenTime == 0L) {
+                                    firstTokenTime = System.currentTimeMillis()
+                                }
+                                if (tracker.onFirstToken(firstTokenTime)) messages.applyTurnClock(assistantIdx, tracker)
+                                pieces++
+                                totalTokensGenerated = TokenCounts.liveRateTokens(pieces, contextGenerated)
+                                accumulated.append(event.text)
+                                val liveTelemetry = emitLiveTelemetry()
+                                applyStreamingTokenUpdate(
+                                    messages = messages,
+                                    assistantIdx = assistantIdx,
+                                    rawAccumulated = accumulated.toString(),
+                                    telemetry = liveTelemetry,
+                                )
+                            }
+
+                            is InferenceEvent.ContextTokens -> {
+                                if (event.contextTokens > 0) {
+                                    sawEngineContext = true
+                                    usedContextTokens = event.contextTokens
+                                    if (contextBaseline < 0) contextBaseline = event.contextTokens
+                                    contextGenerated = (event.contextTokens - contextBaseline).coerceAtLeast(0)
+                                    totalTokensGenerated = TokenCounts.liveRateTokens(pieces, contextGenerated)
+                                }
+                            }
+
+                            is InferenceEvent.Complete -> {
+                                val engineContext = event.stats?.contextTokens ?: 0
+                                if (engineContext > 0) {
+                                    sawEngineContext = true
+                                    usedContextTokens = engineContext
+                                }
+                                val resolvedCtx = if (sawEngineContext) {
+                                    usedContextTokens
+                                } else {
+                                    turnBaseEstimate + estimateTextTokens(accumulated.toString())
+                                }
+                                usedContextTokens = resolvedCtx
+                                // The final count is stats.completionTokens; the live count is the fallback.
+                                sessionPeakRss = finalizeStreamedAssistantTurn(
+                                    context = context,
+                                    messages = messages,
+                                    assistantIdx = assistantIdx,
+                                    rawAccumulated = accumulated.toString(),
+                                    startTime = startTime,
+                                    firstTokenTime = firstTokenTime,
+                                    tokenCount = totalTokensGenerated,
+                                    stats = event.stats,
+                                    previousPeakRss = sessionPeakRss,
+                                    onTelemetryUpdate = onTelemetryUpdate,
+                                    contextTokens = resolvedCtx,
+                                    contextCapacity = selectedModel.contextWindow,
+                                    imagesSent = frames.size,
+                                    audioSent = clips.size,
+                                    audioMsSent = clipsMs,
+                                )
+                                isGenerating = false
+                            }
+
+                            is InferenceEvent.Error -> {
+                                if (assistantIdx in messages.indices) {
+                                    messages[assistantIdx] = messages[assistantIdx].copy(
+                                        text = accumulated.toString() + "\n[Inference Error: ${event.message}]",
+                                        isStreaming = false,
+                                    )
+                                }
+                                isGenerating = false
+                            }
+
+                            else -> Unit
+                        }
+                    }
             } finally {
                 isGenerating = false
             }
@@ -753,12 +573,14 @@ fun VisionPlaygroundHarness(
                     } else {
                         "${pendingAttachments.size} image(s) staged • up to ${VisionPlaygroundDefaults.MAX_ATTACHMENTS} images/turn"
                     },
+                    onCopyMetrics = { copyPlaygroundMetrics(context, messages) },
                     onClearHistory = {
                         stopGeneration()
                         messages.clear()
                         pendingAttachments.clear()
                         usedContextTokens = 0
-                        onTelemetryUpdate(PlaygroundTelemetry())
+                        sawEngineContext = false
+                        onTelemetryUpdate(PlaygroundTelemetry(sessionTurns = emptyList()))
                     },
                 )
             }
@@ -801,7 +623,7 @@ fun VisionPlaygroundHarness(
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(
-                                onClick = { multiImagePickerLauncher.launch("image/*") },
+                                onClick = { multiImagePickerLauncher.launch(ImageAttachmentPicker.MIME) },
                                 border = BorderStroke(1.dp, Color(0xFF8B5CF6)),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC4B5FD)),
                                 shape = RoundedCornerShape(10.dp),
@@ -839,12 +661,14 @@ fun VisionPlaygroundHarness(
                             .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        for (msg in messages) {
+                        for ((index, msg) in messages.withIndex()) {
                             key(msg.id) {
                                 if (msg.role == ChatRole.USER) {
+                                    val reply = messages.getOrNull(index + 1)?.takeIf { it.role == ChatRole.ASSISTANT }
                                     UserMessageBubble(
-                                        text = msg.text,
+                                        text = PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
                                         attachments = msg.attachments,
+                                        captionSlot = { PlaygroundReadCaption(reply) },
                                         onImageClick = { bmp, title, specs ->
                                             fullscreenBitmap = bmp
                                             fullscreenTitle = title
@@ -858,12 +682,13 @@ fun VisionPlaygroundHarness(
                                         thinkingText = msg.thinkingText,
                                         isGenerating = msg.isStreaming,
                                         isStillThinking = msg.isStillThinking,
-                                        ttftMs = msg.telemetry?.ttftMs ?: 0L,
-                                        tokensPerSec = msg.telemetry?.tokPerSec ?: 0.0,
-                                        totalTokens = msg.telemetry?.totalTokens ?: 0,
-                                        durationMs = msg.telemetry?.durationMs ?: 0L,
+                                        ttftMs = msg.telemetry?.ttftMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
+                                        tokensPerSec = msg.telemetry?.tokPerSec?.takeIf { msg.showsBubbleFooter() } ?: 0.0,
+                                        totalTokens = msg.telemetry?.totalTokens?.takeIf { msg.showsBubbleFooter() } ?: 0,
+                                        durationMs = msg.telemetry?.durationMs?.takeIf { msg.showsBubbleFooter() } ?: 0L,
                                         modalityIcon = Icons.Default.Visibility,
                                         modalityTint = Color(0xFF8B5CF6),
+                                        captionSlot = { PlaygroundTurnCaption(msg) },
                                     )
                                 }
                             }
@@ -925,23 +750,29 @@ fun VisionPlaygroundHarness(
                 },
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+            if (hears) PlaygroundAudioChips(mic)
 
-            // Bottom Input Composer Dock with multi-image picker button
-            PlaygroundComposerDock(
-                inputText = inputText,
-                onInputChange = { inputText = it },
-                placeholderText = when {
-                    isGenerating -> "Evaluating visual input…"
-                    pendingAttachments.isNotEmpty() -> "Ask about ${pendingAttachments.size} attached image(s)…"
-                    else -> "Attach image(s) or ask ${selectedModel.displayName}…"
-                },
-                isGenerating = isGenerating,
-                canSend = inputText.isNotBlank() || pendingAttachments.isNotEmpty(),
+            // The shared composer (bindx-common), the same pill as Spoke's, with the image picker leading.
+            ChatComposer(
+                text = inputText,
+                onTextChange = { inputText = it },
+                state = ComposerState(
+                    idlePlaceholder = when {
+                        isGenerating -> "Evaluating visual input..."
+                        pendingAttachments.isNotEmpty() -> "Ask about ${pendingAttachments.size} attached image(s)..."
+                        else -> "Attach image(s) or ask ${selectedModel.displayName}..."
+                    },
+                    isGenerating = isGenerating,
+                    isRecording = mic.isRecording,
+                    hasStagedInput = pendingAttachments.isNotEmpty() || mic.clips.isNotEmpty(),
+                ),
                 onSend = { sendMessage() },
                 onStop = { stopGeneration() },
-                sendButtonColor = Color(0xFF8B5CF6),
-                sendIconTint = Color.White,
-                leadingSlot = {
+                mic = if (hears) mic.composerMic(enabled = !isGenerating) else null,
+                accent = Color(0xFF8B5CF6),
+                maxLines = 4,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                leading = {
                     Box {
                         IconButton(
                             onClick = { showAttachMenu = true },
@@ -974,30 +805,16 @@ fun VisionPlaygroundHarness(
                             onDismissRequest = { showAttachMenu = false },
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Pick Multiple Images") },
+                                text = { Text("Pick Images") },
                                 onClick = {
                                     showAttachMenu = false
-                                    multiImagePickerLauncher.launch("image/*")
+                                    multiImagePickerLauncher.launch(ImageAttachmentPicker.MIME)
                                 },
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Default.Collections,
                                         contentDescription = null,
                                         tint = Color(0xFF8B5CF6),
-                                    )
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Pick Single Image") },
-                                onClick = {
-                                    showAttachMenu = false
-                                    singleImagePickerLauncher.launch("image/*")
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Image,
-                                        contentDescription = null,
-                                        tint = Color(0xFF64B5F6),
                                     )
                                 },
                             )

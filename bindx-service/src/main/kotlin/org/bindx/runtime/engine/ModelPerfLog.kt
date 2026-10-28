@@ -79,11 +79,13 @@ object ModelPerfLog {
         genDurationMs: Long,
         coldLoad: Boolean,
         splicedBytes: Long = 0L,
+        finishReason: String? = null,
     ): String = "{" +
         "\"loadDurationMs\":$loadDurationMs," +
         "\"ttftMs\":$ttftMs," +
         "\"genDurationMs\":$genDurationMs," +
         "\"coldLoad\":$coldLoad," +
         "\"splicedBytes\":$splicedBytes" +
+        (finishReason?.let { ",\"finishReason\":\"$it\"" } ?: "") +
         "}"
 }

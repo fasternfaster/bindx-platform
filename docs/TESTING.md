@@ -103,13 +103,13 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     adb shell am broadcast -a org.bindx.TEST_IPC_003 -n org.bindx.runtime/.service.TestControlReceiver
     ```
     *Assertions:* 3840x2160 `PROT_READ` map was direct and read-only; 8x8 frame crossed Binder (`FRAME_MAPPED`, `TEST_IPC_003_SUCCESS`).
-* **Future Scope (`IPC-03.3`, Not Implemented):**
-  * `BXF2` (`0x42584632`) represents a count plus packed `BXF1` frames in a single region.
-  * One region holds up to 331,776,000 pixel bytes.
-  * A frame larger than 3840×2160 is accepted at its own size when it fits within the region budget.
-  * A frame larger than the region is downscaled to fit and the call succeeds.
-  * A longer list of frames continues across subsequent requests within that conversation.
-
+* **Multi-image requests (`IPC-03.3`, `List<SharedMemory>`; JVM-verified, device open):**
+  * One `BXF1` region per image. There is no `BXF2` container; the earlier plan for one packed region was replaced by the list.
+  * JVM: `:bindx-open:spec:test` (`FrameMemoryHelperTest`: order, 10 accepted and 11 refused, empty list, 42 MiB total refused before any region is made, bad headers, attaching twice) and `FrameMemoryTest.testThreeFramesKeepOrderAndEachMapsToItsOwnBytes`, `testMoreThanTenFramesAreRefused`, `testTotalOverBudgetIsRefusedBeforeAnyRegionIsMade`.
+  * Audit: `AuditRetentionAttachmentTest.testPersistThreeFramesWritesOneFilePerImageInOrder` (`req_<id>.jpg`, `req_<id>_1.jpg`, `req_<id>_2.jpg`) and `TextInferencePathHandoffTest` (one `![Attached Image](...)` line per image).
+  * Emulator: `TEST_IPC_003` now sends three 8x8 frames in one Binder request, so the daemon receives several descriptors; expect `FRAME_MAPPED #0`, `#1`, `#2` and `TEST_IPC_003_SUCCESS`.
+  * Limits: more than 10 images or more than 42 MiB in total is refused with `ERROR_BAD_REQUEST` on the client, the daemon, and the worker.
+  * A longer list does not continue across requests; the user removes pictures.
 ---
 
 ### <a id="3-native-engine--hardware-alignment-test-cases-eng" name="3-native-engine--hardware-alignment-test-cases-eng"></a><a id="3-native-engine-hardware-alignment-test-cases-eng" name="3-native-engine-hardware-alignment-test-cases-eng"></a>3. Native Engine & Hardware Alignment Test Cases (`ENG`)
@@ -194,6 +194,8 @@ Testing spans three progressive gates: Local Host Unit Tests, IPC Mock Suite, an
     adb shell am broadcast -a org.bindx.runtime.ACTION_TEST_INFERENCE --es modelId '<id>' --es prompt 'What is in this image?' --ez frame true -p org.bindx.runtime
     ```
   * Assert logcat emits: `TEST_VIS_01_4_FRAME`, `TEST_VIS_01_4_INGEST`, and `TEST_VIS_01_4_EVAL`.
+  * Several images in one pass: add `--ei frames 3` (three 8x8 test images, in one request). Assert `TEST_VIS_01_4_FRAME count=3 ...`, one `FRAME_MAPPED #n` per image in the daemon or worker log, and, on a `.litertlm` model, `TEST_LITERT_IMAGE_COUNT 3`. On a GGUF model the log shows one media marker per image and a single `mtmd_tokenize` call. *Status:* JVM and native build verified; on-device multi-image answer open.
+  * Real photos: attach three photos of the same face in Spoke and ask whether the same person is in each. The answer must refer to all three. Follow-ups cannot see the pictures again (Sprint 22 Task 8, open).
   * Assert a model lacking a projector emits `TEST_VIS_01_4_NO_PROJECTOR`.
   * *Status:* Emulator lacks paired `mmproj`; physical device test open.
 

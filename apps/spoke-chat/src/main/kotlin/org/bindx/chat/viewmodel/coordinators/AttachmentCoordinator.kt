@@ -8,9 +8,12 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
+import org.bindx.runtime.common.attachment.ImageAttachmentPicker
 
 class AttachmentCoordinator(
     private val context: Context,
@@ -89,6 +92,22 @@ class AttachmentCoordinator(
         val mime = ImageAttachmentHelper.inferMimeType(context, uri, name)
         val (kind, label) = ImageAttachmentHelper.resolveImageSource(context, uri, fromCamera)
         handleImageInternal(uri.toString(), name, mime, kind, label)
+    }
+
+    /**
+     * Stages every image from one multi-select pick in a single pass (`VIS-01.4`), capped at the per-turn limit by
+     * the shared [ImageAttachmentPicker]. Copies run off the main thread; a "staged N of 10" note shows when the
+     * pick did not fully fit.
+     */
+    suspend fun handleImageUris(uris: List<Uri>) {
+        val plan = ImageAttachmentPicker.plan(uris, pendingAttachments.size, ConversationEngine.MAX_ATTACHMENTS)
+        withContext(Dispatchers.IO) { plan.accepted.forEach { handleImageUri(it) } }
+        val note = plan.message ?: return
+        withContext(Dispatchers.Main) {
+            try {
+                Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {}
+        }
     }
 
     fun handleImageInternal(

@@ -67,6 +67,8 @@ import org.bindx.runtime.common.audio.AudioMetadata
 import org.bindx.runtime.common.audio.DecodedAudio
 import org.bindx.runtime.common.audio.MicAudioRecorder
 import org.bindx.runtime.common.ui.audio.AudioWaveformVisualizer
+import org.bindx.runtime.common.ui.chat.SnippetCapture
+import org.bindx.runtime.common.ui.chat.SnippetCaptureText
 
 enum class SttInputMode(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     SNIPPET("Snippet Record", Icons.Default.Mic),
@@ -1144,146 +1146,95 @@ fun SttPlaygroundHarness(
         // ── Active Mode Controls ──
         when (inputMode) {
             SttInputMode.SNIPPET -> {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF161B22)),
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFF30363D)),
+                // The STT Playground's snippet capture card (bindx-common); its graph is the shared LiveWaveform.
+                val platformRecognizer = selectedModel.id == "platform-speech-recognizer"
+                SnippetCapture(
+                    isRecording = isRecording,
+                    rmsLevel = liveRmsLevel,
+                    elapsedSec = recordingDurationSec,
+                    maxSec = 30,
+                    onToggle = {
+                        if (isRecording) {
+                            stopSnippetRecording()
+                        } else {
+                            startSnippetRecording()
+                        }
+                    },
+                    title = if (platformRecognizer) "Platform Voice Recognizer" else SnippetCaptureText.TITLE,
                     modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (selectedModel.id == "platform-speech-recognizer") "Platform Voice Recognizer" else "Snippet Capture (16 kHz Mono)",
-                                color = Color(0xFFAAAAAA),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f, fill = false),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (selectedModel.id != "platform-speech-recognizer") {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = "Auto-transcribe",
-                                        color = Color(0xFF888888),
-                                        fontSize = 11.sp,
-                                    )
-                                    Switch(
-                                        checked = autoTranscribeSnippet,
-                                        onCheckedChange = { autoTranscribeSnippet = it },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color(0xFF00E676),
-                                            checkedTrackColor = Color(0xFF1B3828),
-                                        ),
-                                    )
-                                }
-                            } else {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF00E676).copy(alpha = 0.15f),
-                                ) {
-                                    Text(
-                                        text = "Live Stream",
-                                        color = Color(0xFF00E676),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                    headerTrailing = {
+                        if (!platformRecognizer) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Auto-transcribe",
+                                    color = Color(0xFF888888),
+                                    fontSize = 11.sp,
+                                )
+                                Switch(
+                                    checked = autoTranscribeSnippet,
+                                    onCheckedChange = { autoTranscribeSnippet = it },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color(0xFF00E676),
+                                        checkedTrackColor = Color(0xFF1B3828),
+                                    ),
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF00E676).copy(alpha = 0.15f),
+                            ) {
+                                Text(
+                                    text = "Live Stream",
+                                    color = Color(0xFF00E676),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
                             }
                         }
-
-                        // Waveform Visualizer
-                        AudioWaveformVisualizer(
-                            rmsLevel = liveRmsLevel,
-                            isActive = isRecording,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(64.dp),
-                            activeColor = Color(0xFF00E676),
-                        )
-
-                        // Action Buttons: Record / Stop
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    },
+                    actions = {
+                        if (currentAudioBytes != null && !isRecording) {
                             Button(
                                 onClick = {
-                                    if (isRecording) {
-                                        stopSnippetRecording()
-                                    } else {
-                                        startSnippetRecording()
+                                    currentAudioBytes?.let {
+                                        transcribeAudioWav(it, currentDecodedAudio?.durationSeconds ?: 1.0)
                                     }
                                 },
+                                enabled = !isTranscribing,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isRecording) Color(0xFFEF4444) else Color(0xFF00E676),
-                                    contentColor = Color.Black,
+                                    containerColor = Color(0xFF3B82F6),
+                                    contentColor = Color.White,
+                                    disabledContainerColor = Color(0xFF2A2A2A),
                                 ),
                                 shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f),
                             ) {
-                                Icon(
-                                    imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (isRecording) "Stop (${recordingDurationSec}s / 30s)" else "Record Snippet",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                )
-                            }
-
-                            if (currentAudioBytes != null && !isRecording) {
-                                Button(
-                                    onClick = {
-                                        currentAudioBytes?.let {
-                                            transcribeAudioWav(it, currentDecodedAudio?.durationSeconds ?: 1.0)
-                                        }
-                                    },
-                                    enabled = !isTranscribing,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF3B82F6),
-                                        contentColor = Color.White,
-                                        disabledContainerColor = Color(0xFF2A2A2A),
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
-                                ) {
-                                    if (isTranscribing) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            modifier = Modifier.size(14.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Transcribing…", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Translate,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Transcribe", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                    }
+                                if (isTranscribing) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Transcribing...", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Translate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Transcribe", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
-
-                        if (selectedModel.id == "platform-speech-recognizer") {
+                    },
+                    footer = if (platformRecognizer) {
+                        {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = Color(0xFF00E676).copy(alpha = 0.08f),
@@ -1302,7 +1253,7 @@ fun SttPlaygroundHarness(
                                         modifier = Modifier.size(13.dp),
                                     )
                                     Text(
-                                        text = "Processes in real-time (~1.0× RTF): captures live speech audio stream with silence detection.",
+                                        text = "Processes in real-time (~1.0\u00D7 RTF): captures live speech audio stream with silence detection.",
                                         color = Color(0xFFB0B0B0),
                                         fontSize = 10.sp,
                                         lineHeight = 13.sp,
@@ -1310,8 +1261,10 @@ fun SttPlaygroundHarness(
                                 }
                             }
                         }
-                    }
-                }
+                    } else {
+                        null
+                    },
+                )
             }
 
             SttInputMode.FILE -> {

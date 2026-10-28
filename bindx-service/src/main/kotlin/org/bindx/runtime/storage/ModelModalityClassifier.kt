@@ -9,7 +9,8 @@ import org.json.JSONObject
  * Extracted from [SafModelLoader]. Behavior unchanged.
  */
 internal object ModelModalityClassifier {
-    const val CLASSIFICATION_SCHEMA = 2
+    // 3: a GGUF whose mmproj has an audio encoder is tagged STT (speech-in); bumping rescans on upgrade.
+    const val CLASSIFICATION_SCHEMA = 3
 
     fun sidecarLookupKeys(
         id: String,

@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
+import org.bindx.runtime.common.stats.TurnMetrics
+import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 
 data class PlaygroundTelemetry(
@@ -38,6 +41,12 @@ data class PlaygroundTelemetry(
     val peakRssMb: Long = 0L,
     val isRunning: Boolean = false,
     val contextTokens: Int = 0,
+    /** Every phase number the runtime reported for the turn. Set when the turn finishes, null for a modality that has none. */
+    val metrics: TurnMetrics? = null,
+    /** Phase the running turn is in, null when idle. */
+    val phase: TurnPhase? = null,
+    /** Metrics of every finished turn in the session, for the panel's averages. Null leaves the last list showing. */
+    val sessionTurns: List<TurnMetrics>? = null,
 )
 
 @Composable
@@ -280,7 +289,9 @@ fun TestWorkspaceSection(
                 border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
+                if (selectedModel?.modality == Modality.TEXT_LLM || selectedModel?.modality == Modality.VISION) {
+                    PlaygroundMetricsPanel(telemetry = telemetry)
+                } else Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp, vertical = 10.dp),

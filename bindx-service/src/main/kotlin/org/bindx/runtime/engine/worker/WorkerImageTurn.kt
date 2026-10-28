@@ -106,10 +106,21 @@ internal class WorkerImageTurn(
             // Inpaint/img2img inputs as the pipeline saw them (512x512), kept for the Inspector.
             var editSource: IntArray? = null
             var editMask: IntArray? = null
+            if (request.frameMemories.size > 1) {
+                fail(
+                    writer,
+                    events,
+                    BindXError.ERROR_BAD_REQUEST,
+                    "${spec.displayName} takes one source image, but the request carried ${request.frameMemories.size}.",
+                )
+                writer = null
+                return
+            }
+            val sourceMemory = request.frameMemories.singleOrNull()
             val bitmap = if (inpaintDir != null) {
-                val source = request.frameMemory?.let { readFrame512(it) }
+                val source = sourceMemory?.let { readFrame512(it) }
                 if (source == null) {
-                    fail(writer, events, BindXError.ERROR_NOT_FOUND, "${spec.displayName} needs a source image on frameMemory.")
+                    fail(writer, events, BindXError.ERROR_NOT_FOUND, "${spec.displayName} needs a source image on frameMemories.")
                     writer = null
                     return
                 }
@@ -353,7 +364,7 @@ internal class WorkerImageTurn(
                         negativePrompt = negativePrompt.ifBlank { null },
                         inspectAllSteps = inspectAllSteps,
                         seedRandom = wasRandomSeed,
-                        strength = if (inpaintDir != null && request.frameMemory != null) strength else 0f,
+                        strength = if (inpaintDir != null && sourceMemory != null) strength else 0f,
                     ),
                 ),
             )

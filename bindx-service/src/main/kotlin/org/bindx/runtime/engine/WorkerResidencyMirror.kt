@@ -1,48 +1,85 @@
 package org.bindx.runtime.engine
 
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import org.bindx.core.Modality
 
 /**
- * Daemon-side mirror of worker residency. Hub chrome reads these flags.
- * Idle status does not clear them. TEXT stays on [LifecycleManager].
+ * Daemon-side mirror of worker residency. Hub chrome, keep-warm, and the Spoke parking strip
+ * read these flags. Idle status does not clear them. TEXT stays on [LifecycleManager].
  */
 class WorkerResidencyMirror {
     val stt = AtomicBoolean(false)
     val tts = AtomicBoolean(false)
     val image = AtomicBoolean(false)
 
+    /** The diffusion model the worker holds, named in the keep-warm notification. */
+    val imageModelId = AtomicReference<String?>(null)
+
+    /** STT or TTS loaded in the worker. IMAGE goes through [markImage]; TEXT is not tracked here. */
     fun mark(kind: String) {
         when (kind.uppercase()) {
-            "STT" -> stt.set(true)
-            "TTS" -> tts.set(true)
-            "IMAGE" -> image.set(true)
+            ResidencyEviction.STT -> stt.set(true)
+            ResidencyEviction.TTS -> tts.set(true)
+            else -> throw IllegalArgumentException("mark($kind): IMAGE uses markImage, TEXT is LifecycleManager's")
         }
+    }
+
+    fun markImage(modelId: String) {
+        imageModelId.set(modelId)
+        image.set(true)
     }
 
     /** TEXT is intentionally a no-op. ALL clears every flag this mirror owns. */
     fun clearKind(kind: String) {
         when (kind.uppercase()) {
-            "STT" -> stt.set(false)
-            "TTS" -> tts.set(false)
-            "IMAGE" -> image.set(false)
+            ResidencyEviction.STT -> stt.set(false)
+            ResidencyEviction.TTS -> tts.set(false)
+            ResidencyEviction.IMAGE -> {
+                image.set(false)
+                imageModelId.set(null)
+            }
             "ALL" -> clear()
         }
     }
 
+    /** Worker engines resident besides text, as [ResidencyEviction] kinds. */
+    fun residentKinds(): Set<String> = buildSet {
+        if (image.get()) add(ResidencyEviction.IMAGE)
+        if (stt.get()) add(ResidencyEviction.STT)
+        if (tts.get()) add(ResidencyEviction.TTS)
+    }
+
     /**
-     * ENG-07.3 idle and text eviction: LLM, Piper, and STT.
-     * IMAGE stays. A memory trim is what releases diffusion.
+     * Modality codes for IBindXService.getResidentModalities: the warm text model ([textLoaded],
+     * owned by [LifecycleManager]) plus the worker engines this mirror tracks.
      */
-    fun releaseForTextLifecycle(unloadResident: (String) -> Unit) {
-        listOf("TEXT", "TTS", "STT").forEach { kind ->
-            unloadResident(kind)
-            clearKind(kind)
+    fun residentModalities(textLoaded: Boolean): List<String> = buildList {
+        if (textLoaded) add(Modality.TEXT_LLM)
+        if (image.get()) add(Modality.TEXT_TO_IMAGE)
+        if (stt.get()) add(Modality.STT)
+        if (tts.get()) add(Modality.TTS)
+    }
+
+    /**
+     * Keep-warm notification text naming every resident, text first:
+     * "gemma-4-E2B-it + sd15-qnn kept ready". Nothing resident fails fast.
+     */
+    fun keptReadyLabel(textModelId: String?): String {
+        val names = buildList {
+            if (textModelId != null) add(textModelId)
+            if (image.get()) add(imageModelId.get() ?: error("IMAGE resident without a model id"))
+            if (stt.get()) add("speech-to-text")
+            if (tts.get()) add("voice")
         }
+        check(names.isNotEmpty()) { "keptReadyLabel with nothing resident" }
+        return names.joinToString(" + ") + " kept ready"
     }
 
     fun clear() {
         stt.set(false)
         tts.set(false)
         image.set(false)
+        imageModelId.set(null)
     }
 }

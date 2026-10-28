@@ -21,7 +21,19 @@ class LlamaEngine(
                 Log.w(TAG, "bindx_llama library not found; running in host/mock mode.")
             }
         }
+
+        /**
+         * "Name (description)" of the GPU device the native llama.cpp build registered
+         * (Adreno OpenCL on a phone), or null when there is none. No kernel compile.
+         */
+        @JvmStatic
+        external fun gpuDeviceNameNative(): String?
     }
+
+    /** Why the last [loadModel] returned false, when Kotlin knows. Null otherwise. */
+    @Volatile
+    var lastLoadError: String? = null
+        private set
 
     private var mockLoaded = false
     private var mockSize = 0L
@@ -67,6 +79,8 @@ class LlamaEngine(
 
     @Suppress("unused")
     private fun nativeTurnPrefill(promptTokens: Int, prefillMs: Long) {
+        // The prompt is read. The next count is where generation starts, so it must not be coalesced away.
+        contextBeats.forceNext()
         prefillBeat?.invoke(promptTokens, prefillMs)
     }
 
@@ -76,18 +90,48 @@ class LlamaEngine(
         completionTokens: Int,
         contextTokens: Int,
         prefillMs: Long,
+        finishCode: Int,
+        imageCount: Int,
+        imageTokens: Int,
+        imagePreprocessMs: Long,
+        imageEncodeMs: Long,
+        audioTokens: Int,
+        audioEncodeMs: Long,
     ) {
         turnCounts = EngineTurnCounts(
             promptTokens = promptTokens,
             completionTokens = completionTokens,
             contextTokens = contextTokens,
             prefillMs = prefillMs,
+            finishReason = EngineTurnCounts.finishReasonOf(finishCode),
+            media = MediaReadCounts(imageCount, imageTokens, imagePreprocessMs, imageEncodeMs, audioTokens, audioEncodeMs),
         )
+        // Beats inside the coalescing interval are dropped, so the last tokens of a reply would
+        // never reach the gauge. The turn total always goes out.
+        contextBeats.finish(contextTokens)?.let { contextBeat?.invoke(it) }
     }
 
     init {
         context?.applicationInfo?.nativeLibraryDir?.let {
             initEnvironment(it)
+        }
+        context?.let { configureKernelCache(it) }
+    }
+
+    /**
+     * Points the OpenCL program-binary cache at a durable directory before the first GPU load,
+     * so the second launch loads kernel binaries instead of compiling them. See [LlamaGpuSupport.kernelCacheDir].
+     */
+    private fun configureKernelCache(appContext: Context) {
+        val dir = LlamaGpuSupport.kernelCacheDir(appContext.filesDir)
+        if (!dir.isDirectory && !dir.mkdirs()) {
+            Log.e(TAG, "KERNEL_CACHE cannot create ${dir.absolutePath}. OpenCL kernels compile from source on every GPU load.")
+            return
+        }
+        try {
+            setKernelCacheDirNative(dir.absolutePath)
+        } catch (_: UnsatisfiedLinkError) {
+            // Host/mock mode: no native library, no OpenCL.
         }
     }
 
@@ -98,19 +142,43 @@ class LlamaEngine(
     ): Boolean {
         activeConfig = params
         residentProjectorUri = null
-        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount)
-        if (!textOk) return false
+        lastLoadError = null
+        val useGpu =
+            when (params.accelerationPreference) {
+                AccelerationPreference.PREFER_GPU -> true
+                AccelerationPreference.PREFER_NPU -> {
+                    lastLoadError = "NPU is not available for GGUF models. Choose Auto, GPU or CPU Only in Model Tuning."
+                    Log.e(TAG, "GPU_OFFLOAD $lastLoadError")
+                    closeFd(fd)
+                    return false
+                }
+                // AUTO and CPU_ONLY run on the CPU. GPU is opt-in until it is benchmarked.
+                else -> false
+            }
+        if (useGpu && LlamaGpuSupport.deviceName() == null) {
+            lastLoadError = "GPU (Adreno OpenCL) is not available for GGUF on this device. " +
+                "Choose Auto or CPU Only in Model Tuning."
+            Log.e(TAG, "GPU_OFFLOAD $lastLoadError")
+            closeFd(fd)
+            return false
+        }
+        val textOk = loadModel(null, fd, fileSize, params.contextLength, params.threadCount, useGpu)
+        if (!textOk) {
+            if (useGpu) lastLoadError = "GPU load failed. See logcat tag BindXLlama (GPU_OFFLOAD, ggml_opencl)."
+            return false
+        }
         val projector = params.projectorUri
         if (projector.isNullOrBlank()) return true
-        val projectorOk = loadProjector(projector)
+        val projectorOk = registerProjector(projector)
         if (projectorOk) residentProjectorUri = projector
         return projectorOk
     }
 
     fun loadedProjectorUri(): String? = residentProjectorUri
 
-    fun isMmprojResident(): Boolean = try {
-        isMmprojResidentNative()
+    /** True when a paired mmproj is registered. Its vision encoder is built on the first image turn. */
+    fun hasVisionProjector(): Boolean = try {
+        hasVisionProjectorNative()
     } catch (_: UnsatisfiedLinkError) {
         false
     }
@@ -140,15 +208,17 @@ class LlamaEngine(
     }
 
     /**
-     * Opens the paired mmproj GGUF and initializes libmtmd. A failure unloads the text model.
+     * Registers the paired mmproj GGUF with the native engine. Nothing is parsed or uploaded here: the
+     * libmtmd vision encoder is built lazily on the first image turn, and a failure there fails that turn.
+     * A failure to open or register the file unloads the text model.
      * A readable file path is passed through. A content URI is a detached fd, mapped in native
      * code as `/proc/self/fd/N` because mtmd only accepts a path.
      */
-    private fun loadProjector(uriString: String): Boolean {
+    private fun registerProjector(uriString: String): Boolean {
         val uri = Uri.parse(uriString)
         val filePath = if (uri.scheme == "file" || uri.scheme == null) uri.path else null
         if (filePath != null && File(filePath).canRead()) {
-            return finishProjectorLoad(loadMmproj(filePath, -1))
+            return finishProjectorLoad(registerMmproj(filePath, -1))
         }
         val loaderContext = context
         if (loaderContext == null) {
@@ -164,14 +234,14 @@ class LlamaEngine(
                 unload()
                 return false
             }
-        return finishProjectorLoad(loadMmproj(null, fd))
+        return finishProjectorLoad(registerMmproj(null, fd))
     }
 
-    private fun loadMmproj(
+    private fun registerMmproj(
         path: String?,
         fd: Int,
     ): Boolean = try {
-        loadMmprojNative(path, fd)
+        registerMmprojNative(path, fd)
     } catch (_: UnsatisfiedLinkError) {
         if (fd >= 0) {
             try {
@@ -182,6 +252,15 @@ class LlamaEngine(
             }
         }
         false
+    }
+
+    /** The native loader closes the model fd itself. Paths that return before it runs must close it. */
+    private fun closeFd(fd: Int) {
+        if (fd < 0) return
+        try {
+            android.os.ParcelFileDescriptor.adoptFd(fd).close()
+        } catch (_: Exception) {
+        }
     }
 
     private fun finishProjectorLoad(ok: Boolean): Boolean {
@@ -197,8 +276,9 @@ class LlamaEngine(
         fileSize: Long,
         nCtx: Int = 4096,
         nThreads: Int = 4,
+        useGpu: Boolean = false,
     ): Boolean = try {
-        loadModelNative(path, fd, fileSize, nCtx, nThreads)
+        loadModelNative(path, fd, fileSize, nCtx, nThreads, useGpu)
     } catch (_: UnsatisfiedLinkError) {
         mockLoaded = true
         mockSize = fileSize
@@ -210,10 +290,15 @@ class LlamaEngine(
         fileSize: Long,
         nCtx: Int = 4096,
         nThreads: Int = 4,
-    ): Boolean = loadModel(null, fd, fileSize, nCtx, nThreads)
+        useGpu: Boolean = false,
+    ): Boolean = loadModel(null, fd, fileSize, nCtx, nThreads, useGpu)
 
     /**
      * Generate tokens with Edge Gallery–class sampling params.
+     * [images] are all evaluated in one prompt, one media marker each, in the order given.
+     * [audio] clips (16 kHz mono float32, speech-in) follow the images, one media marker each, in
+     * recorded order. The first audio turn loads the mmproj's audio encoder; an mmproj without one fails
+     * the turn. A turn with audio is never a warm suffix.
      */
     fun generate(
         prompt: String,
@@ -221,30 +306,33 @@ class LlamaEngine(
         temperature: Float = 0.8f,
         topK: Int = 40,
         topP: Float = 0.95f,
-        frame: ByteBuffer? = null,
-        frameWidth: Int = 0,
-        frameHeight: Int = 0,
+        images: List<VisionImage> = emptyList(),
         applyChatTemplate: Boolean = true,
         maxThoughtTokens: Int = -1,
         warmSuffix: Boolean = false,
         listener: TokenListener,
+        audio: List<AudioClip> = emptyList(),
     ): Boolean = try {
         resetTurnCounts()
+        require(audio.isEmpty() || !warmSuffix) { "A speech-in turn reads the whole prompt; it cannot be a warm suffix." }
         generateTokens(
             prompt,
             maxTokens,
             temperature,
             topK,
             topP,
-            frame,
-            frameWidth,
-            frameHeight,
+            Array(images.size) { images[it].pixels },
+            IntArray(images.size) { images[it].width },
+            IntArray(images.size) { images[it].height },
+            Array(audio.size) { audio[it].samples },
+            IntArray(audio.size) { audio[it].sampleCount },
             applyChatTemplate,
             maxThoughtTokens,
             warmSuffix,
             listener,
         )
-    } catch (_: UnsatisfiedLinkError) {
+    } catch (e: UnsatisfiedLinkError) {
+        if (audio.isNotEmpty()) throw e
         val tokens = "On-device AI response for: $prompt".split(" ")
         for (t in tokens) {
             if (!listener.onToken("$t ")) break
@@ -306,12 +394,15 @@ class LlamaEngine(
 
     private external fun setNativeLibraryDirNative(nativeLibraryDir: String)
 
+    private external fun setKernelCacheDirNative(dir: String)
+
     private external fun loadModelNative(
         path: String?,
         fileDescriptor: Int,
         fileSize: Long,
         nCtx: Int,
         nThreads: Int,
+        useGpu: Boolean,
     ): Boolean
 
     fun getChatTemplate(): String? = try {
@@ -322,12 +413,12 @@ class LlamaEngine(
 
     private external fun getChatTemplateNative(): String?
 
-    private external fun loadMmprojNative(
+    private external fun registerMmprojNative(
         path: String?,
         fileDescriptor: Int,
     ): Boolean
 
-    private external fun isMmprojResidentNative(): Boolean
+    private external fun hasVisionProjectorNative(): Boolean
 
     private external fun generateTokens(
         prompt: String,
@@ -335,9 +426,11 @@ class LlamaEngine(
         temperature: Float,
         topK: Int,
         topP: Float,
-        frame: ByteBuffer?,
-        frameWidth: Int,
-        frameHeight: Int,
+        frames: Array<ByteBuffer>,
+        frameWidths: IntArray,
+        frameHeights: IntArray,
+        audioClips: Array<ByteBuffer>,
+        audioSampleCounts: IntArray,
         applyChatTemplate: Boolean,
         maxThoughtTokens: Int,
         warmSuffix: Boolean,

@@ -10,6 +10,21 @@ import org.bindx.core.Modality
 object ConversationEngine {
     const val MAX_ATTACHMENTS: Int = 10
 
+    /** Reply cap for a turn with no pictures. */
+    const val TEXT_MAX_TOKENS: Int = 1024
+
+    /**
+     * Reply cap for a turn that sends pictures. The model describes each picture in its thinking section before
+     * it answers, so three or four pictures spent the whole 1024 cap and cut the answer off. 4096 leaves room for
+     * the description and the answer, and fits the 16384-token window beside a ten-picture prompt.
+     */
+    const val PICTURE_TURN_MAX_TOKENS: Int = 4096
+
+    fun maxTokensFor(sendsPictures: Boolean): Int = if (sendsPictures) PICTURE_TURN_MAX_TOKENS else TEXT_MAX_TOKENS
+
+    /** The engine ended a reply because it reached the max-token cap. */
+    const val FINISH_LENGTH: String = "LENGTH"
+
     const val DESCRIBE_IMAGE_IN_THINKING: String =
         "A picture is attached. In the thinking section, describe the whole picture in a few sentences: " +
             "the subject, the setting, and what is visible. Do not answer the user there. " +
@@ -18,7 +33,19 @@ object ConversationEngine {
     const val DESCRIBE_ONE_PICTURE: String =
         "Describe this picture. The description is the whole reply."
 
-    enum class PhotoPath { NONE, LINKED_SINGLE, DESCRIBE_THEN_ANSWER }
+    const val DESCRIBE_IMAGES_IN_THINKING: String =
+        "Several pictures are attached, in order. In the thinking section, describe each picture in a " +
+            "sentence or two (picture 1, picture 2, and so on) and note what the pictures share or how they differ. " +
+            "Do not answer the user there. After thinking, answer only the user's question."
+
+    /**
+     * How a turn's pictures reach the model.
+     * - NONE: no pictures.
+     * - NATIVE: the chat model sees images; every picture goes in one request and one pass.
+     * - DESCRIBE_THEN_ANSWER: the chat model is text-only (or the user unlinked it from vision), so the
+     *   separate vision model describes each picture and the chat model answers from the text.
+     */
+    enum class PhotoPath { NONE, NATIVE, DESCRIBE_THEN_ANSWER }
 
     fun isAllInOne(model: ModelOption): Boolean = hasText(model) && hasVision(model)
 
@@ -28,8 +55,14 @@ object ConversationEngine {
 
     fun isVisionCapable(model: ModelOption): Boolean = hasVision(model)
 
-    /** Speech-in can link when this engine is the kind of model whose projector reports audio. */
-    fun canLinkSpeechIn(model: ModelOption): Boolean = isAllInOne(model)
+    /**
+     * Speech-in can link when the chat model hears: a text model whose catalog row carries the STT tag
+     * (a Gemma 4 GGUF whose mmproj has an audio encoder, or a LiteRT bundle built with one).
+     */
+    fun canLinkSpeechIn(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.STT)
+
+    /** Bubble heading of a turn that carried [clipCount] speech-in clips to [modelName]. */
+    fun speechInHeading(modelName: String, clipCount: Int): String = "$modelName \u00b7 Speech-in (audio\u00d7$clipCount)"
 
     fun canAddAttachment(currentCount: Int): Boolean = currentCount < MAX_ATTACHMENTS
 
@@ -53,8 +86,19 @@ object ConversationEngine {
 
     fun photoPath(imageCount: Int, visionLinked: Boolean, centerSeesImages: Boolean): PhotoPath = when {
         imageCount <= 0 -> PhotoPath.NONE
-        visionLinked && centerSeesImages && imageCount == 1 -> PhotoPath.LINKED_SINGLE
+        visionLinked && centerSeesImages -> PhotoPath.NATIVE
         else -> PhotoPath.DESCRIBE_THEN_ANSWER
+    }
+
+    /**
+     * Same as [photoPath], for a turn whose own message may carry no picture. When the model sees pictures
+     * natively, every picture earlier on the branch goes with the turn, so a follow-up question can use them.
+     * A describe-then-answer pair keeps earlier pictures as the text its earlier replies already carry.
+     */
+    fun photoPath(turnImages: Int, branchImages: Int, visionLinked: Boolean, centerSeesImages: Boolean): PhotoPath = when {
+        turnImages > 0 -> photoPath(turnImages, visionLinked, centerSeesImages)
+        branchImages > 0 && visionLinked && centerSeesImages -> PhotoPath.NATIVE
+        else -> PhotoPath.NONE
     }
 
     /**
@@ -72,10 +116,17 @@ object ConversationEngine {
     }
 
     /** System text for a turn. The describe line is only for a turn that sends pictures to the engine. */
-    fun systemText(base: String, describeImage: Boolean): String {
+    fun systemText(base: String, describeImage: Boolean, imageCount: Int = 1, earlierImages: Int = 0): String {
         if (!describeImage) return base
         val trimmed = base.trim()
-        return if (trimmed.isEmpty()) DESCRIBE_IMAGE_IN_THINKING else "$trimmed\n\n$DESCRIBE_IMAGE_IN_THINKING"
+        val describe = if (imageCount > 1) DESCRIBE_IMAGES_IN_THINKING else DESCRIBE_IMAGE_IN_THINKING
+        val instruction = if (earlierImages > 0) {
+            "The first $earlierImages pictures were attached earlier in this conversation. " +
+                "Describe only the last $imageCount, the ones attached to this message. $describe"
+        } else {
+            describe
+        }
+        return if (trimmed.isEmpty()) instruction else "$trimmed\n\n$instruction"
     }
 
     fun withPictureDescriptions(prompt: String, descriptions: String): String = "Picture descriptions:\n$descriptions\n\n$prompt"

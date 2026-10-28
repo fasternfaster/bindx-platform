@@ -62,10 +62,11 @@ class RgbaFrameTest {
                 prompt = "what is this",
                 modality = Modality.TEXT_LLM,
             )
-        FrameMemoryHelper.attach(req, rgba, 1, 1).frameMemory!!.close()
-        val attached = FrameMemoryHelper.attach(req, rgba, 1, 1)
+        val input = FrameMemoryHelper.FrameInput(rgba, 1, 1)
+        FrameMemoryHelper.closeAll(FrameMemoryHelper.attachFrames(req, listOf(input)).frameMemories)
+        val attached = FrameMemoryHelper.attachFrames(req, listOf(input))
         assertEquals("what is this", attached.prompt)
-        FrameMemoryHelper.map(attached.frameMemory!!).use { frame ->
+        FrameMemoryHelper.map(attached.frameMemories.single()).use { frame ->
             assertEquals(1, frame.width)
             assertEquals(1, frame.height)
             assertTrue(frame.pixels.isDirect)
@@ -103,9 +104,12 @@ class RgbaFrameTest {
             prompt = "look at this compressed photo",
             modality = Modality.VISION,
         )
-        val attached = FrameMemoryHelper.attachCompressed(req, jpegHeader, 1024, 768, FrameMemoryHelper.FORMAT_JPEG)
+        val attached = FrameMemoryHelper.attachFrames(
+            req,
+            listOf(RgbaImage(java.nio.ByteBuffer.wrap(jpegHeader), 1024, 768, FrameMemoryHelper.FORMAT_JPEG).toFrameInput()),
+        )
         try {
-            FrameMemoryHelper.map(attached.frameMemory!!).use { mapped ->
+            FrameMemoryHelper.map(attached.frameMemories.single()).use { mapped ->
                 assertEquals(1024, mapped.width)
                 assertEquals(768, mapped.height)
                 assertEquals(FrameMemoryHelper.FORMAT_JPEG, mapped.format)
@@ -117,7 +121,30 @@ class RgbaFrameTest {
                 assertEquals(0xE0.toByte(), readBack[3])
             }
         } finally {
-            attached.frameMemory?.close()
+            FrameMemoryHelper.closeAll(attached.frameMemories)
+        }
+    }
+
+    @Test
+    fun threeLoadedImagesTravelInOneRequestInOrder() {
+        val images = (1..3).map { n ->
+            val buf = ByteBuffer.allocateDirect(4)
+            RgbaFrame.packArgbToRgba(intArrayOf(0xFF000000.toInt() or (n * 0x10)), buf)
+            RgbaImage(buf, 1, 1, FrameMemoryHelper.FORMAT_RGBA_8888)
+        }
+        val req = InferenceRequest(requestId = UUID.randomUUID().toString(), prompt = "same face?", modality = Modality.VISION)
+        val attached = FrameMemoryHelper.attachFrames(req, images.map { it.toFrameInput() })
+        try {
+            assertEquals(3, attached.frameMemories.size)
+            FrameMemoryHelper.mapAll(attached.frameMemories).use { mapped ->
+                for (i in 0 until 3) {
+                    val bytes = ByteArray(4)
+                    mapped[i].pixels.get(bytes)
+                    assertEquals((i + 1) * 0x10, bytes[2].toInt() and 0xFF)
+                }
+            }
+        } finally {
+            FrameMemoryHelper.closeAll(attached.frameMemories)
         }
     }
 }

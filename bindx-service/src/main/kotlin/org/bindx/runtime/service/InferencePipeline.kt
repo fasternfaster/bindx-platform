@@ -61,13 +61,13 @@ class InferencePipeline(
         scope: CoroutineScope,
         onInferenceStarted: () -> Unit = {},
         onInferenceFinished: () -> Unit = {},
-        frame: FrameMemoryHelper.MappedFrame? = null,
+        frames: FrameMemoryHelper.MappedFrames? = null,
         tokenPipe: ParcelFileDescriptor? = null,
     ) {
         val piped = PipedCallback(callback, tokenPipe)
         // 1. Check Modality Kill-Switch
         if (!app.lifecycleManager.checkModalityAllowed(request.modality)) {
-            frame?.close()
+            frames?.close()
             piped.onError(
                 BindXError.ERROR_MODALITY_DISABLED,
                 "Modality ${request.modality} is disabled by user policy.",
@@ -77,7 +77,7 @@ class InferencePipeline(
 
         // 2. Check App Allowed Modality
         if (!appInfo.allowsModality(request.modality)) {
-            frame?.close()
+            frames?.close()
             piped.onError(
                 BindXError.ERROR_FORBIDDEN,
                 "Application is not authorized for modality: ${request.modality}",
@@ -92,7 +92,7 @@ class InferencePipeline(
         )
         val canonicalRequest = if (request.sessionId == canonicalSessionId) request else request.copy(sessionId = canonicalSessionId)
 
-        TurnHeartbeat.turnStarted(appInfo.appName)
+        TurnHeartbeat.turnStarted(TurnHeartbeat.CallingApp(appInfo.packageName, appInfo.appName))
         onInferenceStarted()
 
         if (request.prompt.startsWith("__TEST_PIPE_ECHO__:")) {
@@ -124,7 +124,7 @@ class InferencePipeline(
         }
 
         if (availableModels.isEmpty() && !request.allowCloudFallback && request.modality != Modality.TTS && request.modality != Modality.TEXT_TO_IMAGE) {
-            frame?.close()
+            frames?.close()
             onInferenceFinished()
             TurnHeartbeat.turnFinished()
             consentManager.postNoModelsNotification(request.modality)
@@ -136,7 +136,7 @@ class InferencePipeline(
         }
 
         if (canonicalRequest.preferredModelId?.startsWith("platform:", ignoreCase = true) == true) {
-            frame?.close()
+            frames?.close()
             onInferenceFinished()
             TurnHeartbeat.turnFinished()
             piped.onError(
@@ -168,7 +168,7 @@ class InferencePipeline(
                 TextPipeHelper.resolveRequest(canonicalRequest)
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "Pipe resolve failed in pipeline for ${canonicalRequest.requestId}: ${e.message}", e)
-                frame?.close()
+                frames?.close()
                 onInferenceFinished()
                 TurnHeartbeat.turnFinished()
                 piped.onError(
@@ -246,14 +246,16 @@ class InferencePipeline(
                     if (!request.silent) {
                         try {
                             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                                val cachedAttachment = request.frameMemory?.let {
-                                    org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, request.requestId, it)
-                                }
-                                val finalPrompt = if (cachedAttachment != null && !request.prompt.contains("![")) {
-                                    if (request.prompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n${request.prompt}"
-                                } else {
-                                    request.prompt
-                                }
+                                val cachedAttachments = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
+                                    app,
+                                    request.requestId,
+                                    request.frameMemories,
+                                )
+                                val cachedAttachment = cachedAttachments.firstOrNull()
+                                val finalPrompt = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(
+                                    request.prompt,
+                                    cachedAttachments,
+                                )
                                 app.database.inferenceAuditDao().insertLog(
                                     InferenceAuditLog(
                                         requestId = request.requestId,
@@ -285,7 +287,7 @@ class InferencePipeline(
             } catch (e: Exception) {
                 piped.onError(BindXError.ERROR_INTERNAL, e.message ?: "Unknown error during inference")
             } finally {
-                frame?.close()
+                frames?.close()
                 deathRecipient?.let {
                     try {
                         callback.asBinder().unlinkToDeath(it, 0)
@@ -331,14 +333,13 @@ class InferencePipeline(
         }
         val auditPrompt = if (isStt) sttInput?.promptText.orEmpty() else canonicalRequest.prompt
         val ts = if (timestampMs > 0L) timestampMs else System.currentTimeMillis()
-        val cachedAttachment = canonicalRequest.frameMemory?.let {
-            org.bindx.runtime.privacy.AuditRetention.getOrPersistAttachedFrame(app, canonicalRequest.requestId, it)
-        }
-        val finalAuditPrompt = if (cachedAttachment != null && !auditPrompt.contains("![")) {
-            if (auditPrompt.isBlank()) "![Attached Image]($cachedAttachment)" else "![Attached Image]($cachedAttachment)\n\n$auditPrompt"
-        } else {
-            auditPrompt
-        }
+        val cachedAttachments = AuditRetention.persistAttachedFrames(
+            app,
+            canonicalRequest.requestId,
+            canonicalRequest.frameMemories,
+        )
+        val cachedAttachment = cachedAttachments.firstOrNull()
+        val finalAuditPrompt = AuditRetention.promptWithAttachments(auditPrompt, cachedAttachments)
         app.database.inferenceAuditDao().insertLog(
             InferenceAuditLog(
                 requestId = canonicalRequest.requestId.ifBlank { "client_${System.currentTimeMillis()}" },

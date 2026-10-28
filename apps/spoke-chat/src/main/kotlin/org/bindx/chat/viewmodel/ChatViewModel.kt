@@ -29,7 +29,10 @@ import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
+import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.ui.statuschrome.parkingResidents
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
+import org.bindx.chat.ui.statuschrome.residencyRefreshDue
 import org.bindx.chat.viewmodel.coordinators.*
 import org.bindx.client.BindXClient
 import org.bindx.client.HubSttMode
@@ -209,9 +212,42 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var activeInferenceModality: String? by mutableStateOf(null)
         private set
 
-    /** IPC-01.2 phase while a turn is in flight. Null uses the client parking derivation. */
-    var hubParkingStatus: HubParkingStatus? by mutableStateOf(null)
+    /** IPC-01.2 phase while a turn is in flight. Null: the strip shows worker residency only. */
+    private var hubParkingState: HubParkingStatus? by mutableStateOf(null)
+
+    /**
+     * In-flight Hub phase. Every phase change re-reads worker residency at once, so a model
+     * the Hub evicted to stage this turn (ENG-07.3) leaves the strip when it goes.
+     */
+    var hubParkingStatus: HubParkingStatus?
+        get() = hubParkingState
+        private set(value) {
+            val due = residencyRefreshDue(hubParkingState, value)
+            hubParkingState = value
+            if (due) viewModelScope.launch { refreshResidentModalities() }
+        }
+
+    /** Modalities with an engine loaded in a live Hub inference worker (parking strip). */
+    var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
         private set
+
+    /**
+     * Reads Hub worker residency. A failed read is logged and shows no icons: an unknown
+     * residency is never drawn as loaded.
+     */
+    suspend fun refreshResidentModalities() {
+        val client = hubCoordinator.hubClient
+        if (client == null) {
+            residentModalities = emptySet()
+            return
+        }
+        residentModalities = try {
+            parkingResidents(withContext(Dispatchers.IO) { client.getResidentModalities() })
+        } catch (e: Exception) {
+            Log.e("SpokeChat", "TEST_SPOKE_RESIDENCY_FAILED ${e.javaClass.simpleName}: ${e.message}")
+            emptySet()
+        }
+    }
 
     // Settings - explicit types
     var showSettingsSheet: Boolean by mutableStateOf(false)
@@ -236,11 +272,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var composerField by mutableStateOf(TextFieldValue(""))
     val composerText: String get() = composerField.text
 
-    /** Snapshot of composer text when the current dictation press started (for live partials). */
-    private var dictationBaseText: String? = null
-        private set
-
-    /** Include dictation audio with Send when the center model reports audio support. */
+    /** Attach the raw dictation recording to the chat turn (separate from integrated speech-in transcription). */
     var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
         private set
 
@@ -274,7 +306,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Local speech-in: Hub STT pack OR linked multimodal (Gemma) audio tensor path — not Sys/platform. */
     val hasLocalStt: Boolean get() = usesHubStt || hubCoordinator.sttLinked
-    val hubHasSttCapability: Boolean get() = hubCoordinator.hubClient?.hasCapability(Modality.STT) == true
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
 
     init {
@@ -460,24 +491,45 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         if (count < 0) return
         suffixCountJob?.cancel()
         liveContextTokens = count
+        logGauge("engine_publish", "count=$count")
+    }
+
+    /** One line each time the gauge value is set from somewhere other than a live beat. */
+    private fun logGauge(source: String, detail: String) {
+        Log.i(
+            TAG,
+            "TEST_SPOKE_CTX_GAUGE source=$source tokens=$liveContextTokens " +
+                "max=${selectedTextModel?.contextWindow} model=${selectedTextModel?.name} $detail " +
+                InferenceCoordinator.describeStoredContext(sessionCoordinator.conversationTree),
+        )
     }
 
     private fun requestSuffixCount() {
         suffixCountJob?.cancel()
+        // The engine's own total for the last reply wins. The text count is only the estimate before one exists.
+        val stored = InferenceCoordinator.storedContextTokens(sessionCoordinator.conversationTree)
+        if (stored > 0) {
+            liveContextTokens = stored
+            logGauge("stored", "")
+            return
+        }
         val text = InferenceCoordinator.contextSuffixForCount(
             sessionCoordinator.conversationTree,
             promptCoordinator.effectiveSystemPromptForRequest(),
         )
         if (text.isBlank()) {
             liveContextTokens = 0
+            logGauge("none_blank_thread", "")
             return
         }
+        logGauge("estimate_pending", "storedWas0 suffixChars=${text.length}")
         val client = hubCoordinator.hubClient
         suffixCountJob = viewModelScope.launch {
             val count = withContext(Dispatchers.IO) {
                 client?.countContextSuffix(text) ?: -1
             }
             if (count >= 0) liveContextTokens = count
+            logGauge(if (count >= 0) "estimate" else "estimate_failed", "count=$count")
         }
     }
 
@@ -485,6 +537,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
     fun handleDocumentUri(uri: android.net.Uri) = attachmentCoordinator.handleDocumentUri(uri)
     fun handleImageUri(uri: android.net.Uri, fromCamera: Boolean = false) = attachmentCoordinator.handleImageUri(uri, fromCamera)
+    fun handleImageUris(uris: List<android.net.Uri>) {
+        viewModelScope.launch { attachmentCoordinator.handleImageUris(uris) }
+    }
     fun noteLeavingForCapture() = voiceCoordinator.noteLeavingForCapture()
     fun cancelLeavingForCapture() = voiceCoordinator.cancelLeavingForCapture()
 
@@ -512,35 +567,20 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun wireDictationStaging() {
+        // Sprint 22 Task 15: nothing is written into the composer while recording or transcribing (no live
+        // partial, no placeholder), so text the user types meanwhile is never overwritten.
         voiceCoordinator.onDictationStaged = { staged, wav ->
-            // Uses dictationBaseText so live partials are replaced (not double-appended).
-            if (staged.isNotBlank()) {
-                appendComposerDictation(staged)
-            } else {
-                dictationBaseText = null
-            }
+            insertComposerDictation(staged)
             if (wav != null) {
                 attachmentCoordinator.attachDictationWav(wav)
             }
         }
-        voiceCoordinator.onDictationPartial = { partial ->
-            val base = dictationBaseText ?: composerText.also { dictationBaseText = it }
-            setComposerAtEnd(mergeDictation(base, partial))
+        voiceCoordinator.onDictationFailed = { message ->
+            // Recording or transcription failed: the composer stays as it is; say why.
+            Log.w("SpokeChat", "TEST_DICTATION_FAILED $message")
+            Toast.makeText(getApplication(), "Dictation: $message", Toast.LENGTH_LONG).show()
         }
-    }
-
-    private fun mergeDictation(base: String, addition: String): String {
-        val trimmed = addition.trim()
-        if (trimmed.isEmpty()) return base
-        return when {
-            base.isBlank() -> trimmed
-            base.isNotEmpty() && base.last().isWhitespace() -> base + trimmed
-            else -> base + " " + trimmed
-        }
-    }
-
-    private fun setComposerAtEnd(text: String) {
-        composerField = TextFieldValue(text, selection = TextRange(text.length))
+        voiceCoordinator.onDictationPartial = null
     }
 
     // Voice delegation with privacy
@@ -553,24 +593,23 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Composer mic: Gboard-style hold-for-review (stages text + clip; no auto-send). */
     fun toggleDictation(hasMicPermission: Boolean, requestPermission: () -> Unit) {
-        if (!isDictating && !isTranscribingDictation) {
-            dictationBaseText = composerText
-        }
         privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
             voiceCoordinator.toggleDictation(isHubInstalled, hasMicPermission, requestPermission)
         }
         showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
     }
 
-    fun appendComposerDictation(text: String) {
-        val base = dictationBaseText ?: composerText
-        dictationBaseText = null
-        val merged = mergeDictation(base, text)
-        if (merged != composerText) {
-            setComposerAtEnd(merged)
-        } else {
-            setComposerAtEnd(composerText) // still move cursor to end of transcribed region
-        }
+    /** Cancel the dictation transcription (the composer status line); the same as tapping the pulsing mic. */
+    fun cancelDictationTranscription() {
+        voiceCoordinator.cancelDictationTranscription()
+    }
+
+    /** [text] inserted at the composer's caret, or over its selection; the caret goes after it. */
+    fun insertComposerDictation(text: String) {
+        val field = composerField
+        val inserted = DictationComposer.insert(field.text, field.selection.start, field.selection.end, text) ?: return
+        composerField = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor))
+        Log.i("SpokeChat", "TEST_DICTATION_INSERTED chars=${text.trim().length} at=${field.selection.min}")
     }
 
     fun updateComposerText(value: String) {
@@ -585,10 +624,6 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateComposerField(value: TextFieldValue) {
         composerField = value
-        // User edited mid-dictation — re-base live partials on the new draft.
-        if (isDictating || isTranscribingDictation) {
-            dictationBaseText = value.text
-        }
     }
 
     fun updateIncludeDictationAudio(enabled: Boolean) {
@@ -738,10 +773,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         voiceCoordinator.audioAssistant?.stopPlayback()
         voicePlaybackCoordinator.stop()
         ttsPlayingNodeId = null
-        if (!includeDictationAudio) {
-            sessionCoordinator.pendingAttachments.removeAll {
-                it.sourceKind == "dictation" || it.mimeType.startsWith("audio/")
-            }
+        // The toggle only decides whether the raw recording rides on the chat turn. With integrated speech-in the
+        // recording was already transcribed into the composer by the linked model (SpeechInTranscription).
+        sessionCoordinator.pendingAttachments.removeAll {
+            org.bindx.chat.audio.SpeechInClips.strippedOnSend(it, includeDictationAudio)
         }
         inferenceOrchestrator.sendMessage(
             rawPrompt = rawPrompt,

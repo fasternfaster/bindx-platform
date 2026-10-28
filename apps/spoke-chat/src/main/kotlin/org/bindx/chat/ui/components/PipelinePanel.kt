@@ -143,13 +143,14 @@ fun PipelinePanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "Include dictation audio on Send",
+                            "Also attach the recording to the message",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "Audio is limited to 30 seconds per clip. Off sends text alone.",
+                            "Raw audio on the chat turn, for sounds as well as words (30 s per clip). " +
+                                "Integrated speech-in transcribes every recording either way; off sends the transcript alone.",
                             color = Color(0xFF94A3B8),
                             fontSize = 11.sp,
                         )

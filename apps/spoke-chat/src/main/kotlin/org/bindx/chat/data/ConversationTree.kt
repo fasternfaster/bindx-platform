@@ -161,6 +161,14 @@ class ConversationTree(
                 if (child != null && child.sender == "AI") {
                     displayNode.promptTokens = child.promptTokens
                     displayNode.prefillMs = child.prefillMs
+                    // The Read clock lives under the user's bubble but is driven by the reply's phase marks.
+                    displayNode.bubbleWaitStartedAtMs = child.bubbleWaitStartedAtMs
+                    displayNode.bubbleReadStartedAtMs = child.bubbleReadStartedAtMs
+                    displayNode.bubbleGenerateStartedAtMs = child.bubbleGenerateStartedAtMs
+                    displayNode.bubbleHadLoad = child.bubbleHadLoad
+                    displayNode.bubbleReadEndedAtMs = child.bubbleReadEndedAtMs
+                    displayNode.bubbleAnswered = child.bubbleAnswered
+                    displayNode.bubbleTurnLive = child.isGenerating
                 }
             }
             result.add(

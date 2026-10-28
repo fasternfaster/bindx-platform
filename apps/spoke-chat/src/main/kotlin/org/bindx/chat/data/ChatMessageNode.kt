@@ -66,14 +66,35 @@ data class MessageNode(
     var completionTokens: Int = 0,
     /** Time spent evaluating [promptTokens]. 0 when the engine did not publish it. */
     var prefillMs: Long = 0L,
+    /**
+     * Tokens held in the engine session after this reply, as the engine published them. 0 when the
+     * engine published none. The gauge restores it on a branch switch or reload.
+     */
+    var contextTokens: Int = 0,
+    /**
+     * Why the engine ended this reply: "STOP" (it finished) or "LENGTH" (it hit the max-token cap and the
+     * text is cut off). Null when the engine did not say, such as a reply saved before this field existed.
+     */
+    var finishReason: String? = null,
     /** In-bubble load-timer start. Zero when this turn is not waiting. Not persisted. */
     var bubbleWaitStartedAtMs: Long = 0L,
-    /** When the load time froze and generation started. Zero while still loading. Not persisted. */
+    /** When a real load ended and the prompt read began. Zero when nothing loaded or still loading. Not persisted. */
+    var bubbleReadStartedAtMs: Long = 0L,
+    /** When the read ended and generation started. Zero while still loading or reading. Not persisted. */
     var bubbleGenerateStartedAtMs: Long = 0L,
     /** This attempt saw a load phase. Not persisted. */
     var bubbleHadLoad: Boolean = false,
+    /** When the engine said it had read the prompt. Zero while reading or when the runtime sends no such event. Not persisted. */
+    var bubbleReadEndedAtMs: Long = 0L,
+    /** The runtime has sent something for this attempt, so Load or Read may show. Not persisted. */
+    var bubbleAnswered: Boolean = false,
     /** Tokens streamed on this attempt. The live line samples this. Not persisted. */
     var bubbleTokensSent: Int = 0,
+    /**
+     * Set only on the user row of the display thread: the reply under it is still running, so the live Read
+     * clock may tick. Not persisted.
+     */
+    var bubbleTurnLive: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -94,6 +115,8 @@ data class MessageNode(
         put("promptTokens", promptTokens)
         put("completionTokens", completionTokens)
         put("prefillMs", prefillMs)
+        put("contextTokens", contextTokens)
+        put("finishReason", finishReason ?: JSONObject.NULL)
 
         val childrenArr = JSONArray()
         for (c in childrenIds) childrenArr.put(c)
@@ -143,6 +166,8 @@ data class MessageNode(
                 promptTokens = obj.optInt("promptTokens", 0),
                 completionTokens = obj.optInt("completionTokens", 0),
                 prefillMs = obj.optLong("prefillMs", 0L),
+                contextTokens = obj.optInt("contextTokens", 0),
+                finishReason = if (obj.isNull("finishReason")) null else obj.optString("finishReason").ifBlank { null },
             )
         }
     }

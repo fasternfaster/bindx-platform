@@ -95,4 +95,46 @@ class FormatAccelerationOptionsTest {
             allowedAccelerationPreferences(format),
         )
     }
-}
+
+    @Test
+    fun `GGUF offers GPU only when an OpenCL device is present`() {
+        assertEquals(
+            setOf(
+                AccelerationPreference.AUTO,
+                AccelerationPreference.PREFER_GPU,
+                AccelerationPreference.CPU_ONLY,
+            ),
+            allowedAccelerationPreferences("GGUF", ggufGpuAvailable = true),
+        )
+        assertEquals(
+            setOf(AccelerationPreference.AUTO, AccelerationPreference.CPU_ONLY),
+            allowedAccelerationPreferences("GGUF", ggufGpuAvailable = false),
+        )
+        assertNull(unavailableAccelerationReason(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = true))
+    }
+
+    @Test
+    fun `GGUF never offers NPU and says so`() {
+        val reason = unavailableAccelerationReason(AccelerationPreference.PREFER_NPU, "GGUF", ggufGpuAvailable = true)
+        assertTrue(reason!!.contains("NPU"))
+        assertEquals(
+            AccelerationPreference.AUTO,
+            clampAccelerationForFormat(AccelerationPreference.PREFER_NPU, "GGUF", ggufGpuAvailable = true),
+        )
+    }
+
+    @Test
+    fun `GGUF GPU choice survives the clamp only when the GPU exists`() {
+        assertEquals(
+            AccelerationPreference.PREFER_GPU,
+            clampAccelerationForFormat(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = true),
+        )
+        assertEquals(
+            AccelerationPreference.AUTO,
+            clampAccelerationForFormat(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = false),
+        )
+        assertTrue(
+            unavailableAccelerationReason(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = false)!!
+                .contains("OpenCL"),
+        )
+    }}

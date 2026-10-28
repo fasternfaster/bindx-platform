@@ -90,4 +90,7 @@ class RgbaImage(
     val width: Int,
     val height: Int,
     val format: Int = FrameMemoryHelper.FORMAT_JPEG,
-)
+) {
+    /** The shape `FrameMemoryHelper.attachFrames` takes. The buffer is shared, not copied. */
+    fun toFrameInput(): FrameMemoryHelper.FrameInput = FrameMemoryHelper.FrameInput(pixels, width, height, format)
+}

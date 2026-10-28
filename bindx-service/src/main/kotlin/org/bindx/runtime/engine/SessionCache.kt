@@ -1,10 +1,17 @@
 package org.bindx.runtime.engine
 
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+
 /**
  * RT-04.6 session slot decision. Pure: no engine, no Room, no disk.
  * A warm hit extends the stored turns by one user turn. Anything else prefills the whole prompt.
+ *
+ * A turn that carried images is stored with a leading [SessionRole.MEDIA] turn whose text is the media key
+ * (a digest of the pixels and the system text). The images live in the KV as embeddings, so a follow-up may
+ * reuse that KV only when it carries the very same images again. A different key, or none, is a full prefill.
  */
-enum class SessionRole { SYSTEM, USER, ASSISTANT }
+enum class SessionRole { MEDIA, SYSTEM, USER, ASSISTANT }
 
 data class SessionTurn(val role: SessionRole, val text: String)
 
@@ -68,9 +75,28 @@ object SessionCache {
         return turns
     }
 
-    fun decide(stored: List<SessionTurn>, prompt: String): SlotDecision {
+    private fun mediaTurns(mediaKey: String): List<SessionTurn> =
+        if (mediaKey.isEmpty()) emptyList() else listOf(SessionTurn(SessionRole.MEDIA, mediaKey))
+
+    /**
+     * Digest the images of a turn into a [mediaKey]. Empty when there are no images.
+     * Each image counts its size and every byte, so a different crop or a re-encode is a different key.
+     * The system text is left out: it carries a per-turn picture instruction that changes between turns of
+     * one conversation, and a text-only slot ignores it as well.
+     */
+    fun mediaKey(images: List<ByteBuffer>, widths: List<Int>, heights: List<Int>): String {
+        if (images.isEmpty()) return ""
+        val digest = MessageDigest.getInstance("SHA-256")
+        for (index in images.indices) {
+            digest.update("|${widths[index]}x${heights[index]}|".toByteArray(Charsets.UTF_8))
+            digest.update(images[index].duplicate())
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun decide(stored: List<SessionTurn>, prompt: String, mediaKey: String = ""): SlotDecision {
         if (stored.isEmpty()) return SlotDecision.FullPrefill
-        val parsed = parseSpokePrompt(prompt)
+        val parsed = mediaTurns(mediaKey) + parseSpokePrompt(prompt)
         if (parsed.size != stored.size + 1) return SlotDecision.FullPrefill
         val samePrefix = parsed.dropLast(1).zip(stored).all { (next, kept) ->
             next.role == kept.role && next.text == kept.text
@@ -80,7 +106,8 @@ object SessionCache {
         return SlotDecision.WarmSuffix(added.text)
     }
 
-    fun committedTurns(prompt: String, assistantRaw: String): List<SessionTurn> = parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
+    fun committedTurns(prompt: String, assistantRaw: String, mediaKey: String = ""): List<SessionTurn> =
+        mediaTurns(mediaKey) + parseSpokePrompt(prompt) + SessionTurn(SessionRole.ASSISTANT, assistantText(assistantRaw))
 
     /**
      * Prompt the worker should prefill.
@@ -107,8 +134,6 @@ object SessionCache {
 
     /** Rough RAM for a second LiteRT conversation. Two kilobytes per context token. */
     fun litertSlotBytes(contextTokens: Int): Long = contextTokens.coerceAtLeast(512).toLong() * 2048L
-
-    fun suffixText(userText: String): String = "\n\nUser: $userText"
 }
 
 /**
@@ -218,10 +243,10 @@ class SessionSlotMemory {
         }
     }
 
-    fun decide(prompt: String): SlotDecision = SessionCache.decide(activeTurns, prompt)
+    fun decide(prompt: String, mediaKey: String = ""): SlotDecision = SessionCache.decide(activeTurns, prompt, mediaKey)
 
-    fun commit(prompt: String, assistantRaw: String) {
-        activeTurns = SessionCache.committedTurns(prompt, assistantRaw)
+    fun commit(prompt: String, assistantRaw: String, mediaKey: String = "") {
+        activeTurns = SessionCache.committedTurns(prompt, assistantRaw, mediaKey)
     }
 
     fun parkedCount(): Int = parked.size

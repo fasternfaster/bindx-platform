@@ -72,6 +72,38 @@ internal class HubBatchStt(
     /** In-flight Whisper STT. Not cancelled when the mic stops. */
     internal var transcribeJob: Job? = null
 
+    /** Ticket of the running transcription; [cancelTranscription] retires it so late results are dropped. */
+    internal val gate = TranscriptionGate()
+
+    /**
+     * Cancel the running transcription (Whisper batch or linked speech-in) from the main thread. The ticket is
+     * retired first, so nothing this transcription posts afterwards reaches the host. Cancelling the job closes
+     * the streamEvents flow, and the SDK sends cancelInference(requestId) to the daemon, which stops the
+     * worker's generation. Returns true when a transcription was running.
+     */
+    fun cancelTranscription(): Boolean {
+        val wasRunning = gate.cancel()
+        host.hubDiscarded = true
+        host.hubRecording = false
+        listenJob?.cancel()
+        listenJob = null
+        transcribeJob?.cancel()
+        transcribeJob = null
+        host.onHubStatusUpdate(0, null)
+        Log.i(TAG, "TEST_STT_THROWAWAY_CANCELLED wasRunning=$wasRunning")
+        return wasRunning
+    }
+
+    /** Post [block] on the main thread only if [ticket] is still live (null: not gated). */
+    private suspend fun deliver(ticket: Long?, block: () -> Unit) = withContext(Dispatchers.Main) {
+        if (ticket == null || gate.admits(ticket)) {
+            if (ticket != null) gate.close(ticket)
+            block()
+        } else {
+            Log.i(TAG, "TEST_STT_LATE_RESULT_DROPPED ticket=$ticket")
+        }
+    }
+
     /**
      * Record a full utterance on a private AudioRecord, then transcribe it.
      * [HubStreamingStt.start] is the live Sherpa path; this is the Whisper fallback.
@@ -82,7 +114,7 @@ internal class HubBatchStt(
      * No Whisper — stages dictation.wav for Gemma (or Inspector) without platform STT.
      * Platform SpeechRecognizer auto-endpoints early and often yields empty WAV.
      */
-    fun startCaptureOnly() {
+    fun startCaptureOnly(transcribeWithLinkedModel: Boolean) {
         host.discardHubSttRecord()
         host.stopListeningInternal()
         val preroll = host.bargePreroll ?: host.bargeRingSnapshot()
@@ -107,6 +139,11 @@ internal class HubBatchStt(
                 val ok = wav != null && wav.size > 44
                 val dur = (System.currentTimeMillis() - host.speechStartTime).coerceAtLeast(1L)
                 Log.i(TAG, "Capture-only done heard=$heard wav=${wav?.size ?: 0}B dur=${dur}ms")
+                if (ok && transcribeWithLinkedModel) {
+                    // Integrated speech-in: the recording goes by itself to the linked text model for a transcript.
+                    transcribeLinked(wav!!, dur)
+                    return@launch
+                }
                 submitCaptureOnlyAudit(wav, ok, dur)
                 withContext(Dispatchers.Main) {
                     if (ok) {
@@ -281,12 +318,13 @@ internal class HubBatchStt(
     }
 
     suspend fun transcribe(dataUri: String, fromTest: Boolean, partialOnly: Boolean = false) {
+        val ticket = if (partialOnly) null else gate.open()
         val client = hubClientProvider?.invoke()
         if (client == null) {
             if (partialOnly) return
             val msg = "BindXClient not bound"
             Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
-            withContext(Dispatchers.Main) { host.onError(msg) }
+            deliver(ticket) { host.onError(msg) }
             return
         }
         val session = host.auditSessionId
@@ -346,14 +384,15 @@ internal class HubBatchStt(
                 return
             }
             Log.e(TAG, if (fromTest) "TEST_CHAT_STT_FAILED: $msg" else "Hub STT failed: $msg")
-            withContext(Dispatchers.Main) { host.onError(msg) }
+            deliver(ticket) { host.onError(msg) }
             return
         }
         if (failed != null) {
             withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
             if (partialOnly) return
             Log.e(TAG, if (fromTest) "TEST_CHAT_STT_FAILED: $failed" else "Hub STT failed: $failed")
-            withContext(Dispatchers.Main) { host.onError(failed!!) }
+            val message = failed!!
+            deliver(ticket) { host.onError(message) }
             return
         }
         val transcript = buf.toString().trim()
@@ -363,7 +402,7 @@ internal class HubBatchStt(
             if (partialOnly) return
             val msg = "empty transcript after ${dur}ms"
             Log.e(TAG, "TEST_CHAT_STT_FAILED: $msg")
-            withContext(Dispatchers.Main) { host.onError("No speech recognized.") }
+            deliver(ticket) { host.onError("No speech recognized.") }
             return
         }
         if (partialOnly) {
@@ -378,10 +417,120 @@ internal class HubBatchStt(
             TAG,
             "TEST_CHAT_STT_SUCCESS: session=$session dur=${dur}ms transcript='$transcript'",
         )
-        withContext(Dispatchers.Main) {
+        deliver(ticket) {
             host.onHubStatusUpdate(0, null)
             host.onSpeechPartial(transcript)
             host.onSpeechResult(transcript)
+        }
+    }
+
+    /**
+     * Integrated speech-in (Sprint 22 Task 15): [wav] goes to the linked text model as a silent STT
+     * transcription with thinking off ([SpeechInTranscription]). The transcript reaches the composer through
+     * [Host.onSpeechResult] like a separate STT model's; a failure reaches [Host.onError] and nothing is staged.
+     * One STT audit row records the recording and the transcript (the daemon writes none for a silent turn).
+     */
+    private suspend fun transcribeLinked(wav: ByteArray, captureMs: Long) {
+        val ticket = gate.open()
+        val modelId = host.preferredSttModelId()?.takeIf { it.isNotBlank() }
+        val client = hubClientProvider?.invoke()
+        val problem = when {
+            modelId == null -> "Integrated speech-in has no text model to transcribe with."
+            client == null -> "BindXClient not bound"
+            else -> null
+        }
+        if (problem != null) {
+            Log.e(TAG, "TEST_STT_THROWAWAY_FAIL $problem")
+            recordTranscriptionAudit(wav, modelId, null, problem, captureMs)
+            deliver(ticket) { host.onError(problem) }
+            return
+        }
+        val requestId = UUID.randomUUID().toString()
+        val t0 = System.currentTimeMillis()
+        val buf = StringBuilder()
+        var failed: String? = null
+        try {
+            val clips = SpeechInTranscription.clips(wav)
+            Log.i(
+                TAG,
+                "TEST_STT_THROWAWAY_REQUEST requestId=$requestId model=$modelId clips=${clips.size} " +
+                    "wav=${wav.size}B thinking=off prompt='${SpeechInTranscription.PROMPT}'",
+            )
+            val request = org.bindx.core.AudioMemoryHelper.attachAudio(
+                SpeechInTranscription.request(requestId, modelId!!),
+                clips,
+            )
+            client!!.streamEvents(request).collect { event ->
+                when (event) {
+                    is InferenceEvent.StatusUpdate -> withContext(Dispatchers.Main) {
+                        host.onHubStatusUpdate(event.statusCode, event.detailMessage)
+                    }
+
+                    is InferenceEvent.Token -> buf.append(event.text)
+                    is InferenceEvent.Error -> failed = event.message
+                    else -> Unit
+                }
+            }
+        } catch (e: CancellationException) {
+            Log.i(TAG, "TEST_STT_THROWAWAY_CANCELLED requestId=$requestId model=$modelId")
+            throw e
+        } catch (e: Exception) {
+            failed = e.message ?: "Speech-in transcription failed."
+        }
+        if (!gate.admits(ticket)) {
+            Log.i(TAG, "TEST_STT_LATE_RESULT_DROPPED requestId=$requestId model=$modelId")
+            return
+        }
+        withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
+        val ms = System.currentTimeMillis() - t0
+        val transcript = if (failed != null) null else try {
+            SpeechInTranscription.transcript(buf.toString())
+        } catch (e: IllegalArgumentException) {
+            failed = e.message
+            null
+        } catch (e: IllegalStateException) {
+            failed = e.message
+            null
+        }
+        if (transcript == null) {
+            val msg = failed ?: "Speech-in transcription failed."
+            Log.e(TAG, "TEST_STT_THROWAWAY_FAIL requestId=$requestId model=$modelId ms=$ms $msg")
+            recordTranscriptionAudit(wav, modelId, null, msg, captureMs + ms)
+            deliver(ticket) { host.onError(msg) }
+            return
+        }
+        Log.i(TAG, "TEST_STT_THROWAWAY_SUCCESS requestId=$requestId model=$modelId ms=$ms chars=${transcript.length}")
+        recordTranscriptionAudit(wav, modelId, transcript, null, captureMs + ms)
+        deliver(ticket) {
+            host.onSpeechPartial(transcript)
+            host.onSpeechResult(transcript)
+        }
+    }
+
+    private suspend fun recordTranscriptionAudit(
+        wav: ByteArray,
+        modelId: String?,
+        transcript: String?,
+        error: String?,
+        durationMs: Long,
+    ) {
+        val client = hubClientProvider?.invoke() ?: return
+        val route = SpeechInTranscription.ROUTE + " (" + (modelId ?: "no model") + ")" + if (error != null) " [failed]" else ""
+        try {
+            client.recordSpokeAudit(
+                prompt = "data:audio/wav;base64," + Base64.encodeToString(wav, Base64.NO_WRAP),
+                responseText = transcript ?: "[ERROR] $error",
+                modality = Modality.STT,
+                sessionId = host.auditSessionId,
+                routeUsed = route,
+                durationMs = durationMs,
+                promptTokens = 0,
+                completionTokens = 1,
+                timestampMs = host.speechStartTime.takeIf { it > 0L } ?: System.currentTimeMillis(),
+            )
+            Log.i(TAG, "STT transcription audit session=${host.auditSessionId} wav=${wav.size}B route=$route")
+        } catch (e: Exception) {
+            Log.w(TAG, "STT transcription audit failed: ${e.message}")
         }
     }
 

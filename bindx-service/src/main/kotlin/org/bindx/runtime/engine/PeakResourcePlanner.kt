@@ -31,8 +31,13 @@ data class PeakEstimate(
 ) {
     val totalBytes: Long get() = weightBytes + kvBytes + workspaceBytes + projectorBytes + cachedBinaryBytes
 
-    fun describe(): String = "peak=${mb(totalBytes)}MB (weights=${mb(weightBytes)} kv=${mb(kvBytes)} workspace=${mb(workspaceBytes)} " +
-        "projector=${mb(projectorBytes)} caches=${mb(cachedBinaryBytes)})"
+    /**
+     * Every figure but weights and caches is a heuristic, never a measurement: kv is nCtx x ~56 KB per GB of
+     * weight file per token (a dense full-attention model), so an SWA / shared-KV model such as Gemma 4 really
+     * uses far less. The real KV size is in the worker log (llama_kv_cache ... size). The label says so.
+     */
+    fun describe(): String = "estimated peak=${mb(totalBytes)}MB (weights=${mb(weightBytes)} est.kv=${mb(kvBytes)} " +
+        "est.workspace=${mb(workspaceBytes)} est.projector=${mb(projectorBytes)} caches=${mb(cachedBinaryBytes)})"
 }
 
 object PeakResourcePredictor {
@@ -221,6 +226,9 @@ fun textLoadAccelerator(format: ModelFormat, preference: AccelerationPreference)
         AccelerationPreference.PREFER_NPU -> LoadAccelerator.NPU
         else -> LoadAccelerator.GPU
     }
+
+    // GGUF runs on the Adreno GPU through llama.cpp OpenCL only when the user chose GPU. Auto stays CPU.
+    ModelFormat.GGUF -> if (preference == AccelerationPreference.PREFER_GPU) LoadAccelerator.GPU else LoadAccelerator.CPU
 
     else -> LoadAccelerator.CPU
 }
