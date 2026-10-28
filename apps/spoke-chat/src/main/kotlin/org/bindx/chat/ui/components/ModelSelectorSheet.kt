@@ -24,6 +24,11 @@ import org.bindx.chat.R
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import org.bindx.runtime.common.ui.TtsOptionsDialog
 
 data class ModelOption(
     val id: String,
@@ -41,6 +46,7 @@ data class ModelOption(
     val maxImageEdge: Int = 1024,
     /** For STT: streaming | batch | empty (platform). */
     val sttMode: String = "",
+    val voices: List<String> = emptyList(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +82,7 @@ fun ModelSelectorSheet(
     val ttsModels = availableModels.filter { it.modality == Modality.TTS }
     val sttModels = availableModels.filter { it.modality == Modality.STT }
     val hubHasStt = hubHasSttCapability || sttModels.isNotEmpty()
+    var tuningVoice by remember { mutableStateOf<ModelOption?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -358,33 +365,56 @@ fun ModelSelectorSheet(
                                                 fontSize = 14.sp,
                                             )
                                             Spacer(modifier = Modifier.height(2.dp))
+                                            val engineLabel = if (voice.id.contains("phonon", ignoreCase = true)) {
+                                                "Phonon Flow-Matching • 24 kHz • ${voice.sizeText}"
+                                            } else {
+                                                "Piper VITS • 22.05 kHz • ${voice.sizeText}"
+                                            }
                                             Text(
-                                                text = "Piper VITS • 22.05 kHz • ${voice.sizeText}",
+                                                text = engineLabel,
                                                 fontSize = 12.sp,
                                                 color = Color(0xFFB0BEC5),
                                             )
                                         }
                                     }
 
-                                    if (isVoiceSelected) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = Color(0xFF00E676).copy(alpha = 0.2f),
-                                        ) {
-                                            Text(
-                                                text = "ACTIVE",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color(0xFF00E676),
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            )
-                                        }
-                                    } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedButton(
-                                            onClick = { onSelectVoice(voice.id) },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                            onClick = { tuningVoice = voice },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            modifier = Modifier.height(28.dp),
                                         ) {
-                                            Text("Select", fontSize = 11.sp, color = Color(0xFF81C784))
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = "Options",
+                                                tint = Color(0xFF4DD0A7),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Options", fontSize = 10.sp, color = Color(0xFF4DD0A7))
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        if (isVoiceSelected) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color(0xFF00E676).copy(alpha = 0.2f),
+                                            ) {
+                                                Text(
+                                                    text = "ACTIVE",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFF00E676),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        } else {
+                                            OutlinedButton(
+                                                onClick = { onSelectVoice(voice.id) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(28.dp),
+                                            ) {
+                                                Text("Select", fontSize = 11.sp, color = Color(0xFF81C784))
+                                            }
                                         }
                                     }
                                 }
@@ -558,6 +588,18 @@ fun ModelSelectorSheet(
                     }
                 }
             }
+        }
+
+        if (tuningVoice != null) {
+            val v = tuningVoice!!
+            TtsOptionsDialog(
+                context = androidx.compose.ui.platform.LocalContext.current,
+                modelId = v.id,
+                modelDisplayName = v.name,
+                availableVoicePrompts = v.voices.ifEmpty { listOf("Default (US)") },
+                isPhononModel = v.id.contains("phonon", ignoreCase = true),
+                onDismiss = { tuningVoice = null },
+            )
         }
     }
 }

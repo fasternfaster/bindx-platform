@@ -160,6 +160,10 @@ class BindXService : Service() {
                         if (m.modality == Modality.STT) {
                             put("sttMode", resolveSttMode(m))
                         }
+                        if (m.modality == Modality.TTS || m.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TTS, ignoreCase = true) }) {
+                            val voices = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(m.modelId, m.fileUriString)
+                            put("voices", JSONArray(org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(voices)))
+                        }
                     },
                 )
             }

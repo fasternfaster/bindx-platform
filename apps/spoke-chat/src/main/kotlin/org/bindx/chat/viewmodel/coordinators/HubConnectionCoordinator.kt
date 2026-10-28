@@ -183,6 +183,7 @@ class HubConnectionCoordinator(
                             modalitiesCsv = m.modalitiesCsv,
                             maxImageEdge = m.maxImageEdge,
                             sttMode = resolvedStt.json,
+                            voices = m.voices,
                         ),
                     )
                 }
@@ -247,13 +248,19 @@ class HubConnectionCoordinator(
                     selectedVisionModelId = null
                 }
 
-                // 3. TTS voice selection
-                if (ttsModels.isNotEmpty()) {
-                    val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
-                    preferredTtsVoice =
-                        matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
-                } else {
-                    preferredTtsVoice = null
+                // 3. TTS voice selection — preserve platform row; otherwise prefer installed BindX pack.
+                when {
+                    SpeechInCatalog.isPlatformTts(preferredTtsVoice) -> {
+                        // keep platform voice
+                    }
+                    ttsModels.isNotEmpty() -> {
+                        val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
+                        preferredTtsVoice =
+                            matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
+                    }
+                    else -> {
+                        preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID
+                    }
                 }
 
                 // 4. STT selection — preserve platform row; otherwise prefer installed BindX pack.

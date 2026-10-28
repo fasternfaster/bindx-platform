@@ -7,7 +7,10 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
+import org.bindx.runtime.common.ui.TtsRuleOptions
+import org.bindx.chat.engine.SpeechInCatalog
 import java.util.Locale
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,7 @@ import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import java.util.UUID
 
 /**
@@ -65,6 +69,41 @@ internal class TtsPlayback(
 
     companion object {
         internal const val INTER_SENTENCE_PAUSE_MS = 300L
+
+        internal fun shouldApplyInterSentencePause(voice: String?): Boolean {
+            if (voice == null) return true
+            return !voice.contains("phonon", ignoreCase = true)
+        }
+
+        internal fun groupChunksForSynthesis(
+            chunks: List<String>,
+            firstChunkMaxChars: Int = 180,
+            subsequentMaxChars: Int = firstChunkMaxChars,
+        ): List<String> {
+            if (chunks.size <= 1) return chunks
+            val grouped = mutableListOf<String>()
+            var current = StringBuilder()
+            var currentPiper = true
+
+            for (chunk in chunks) {
+                val isPiper = SpeechTextSanitizer.isPiperSupported(chunk)
+                val limit = if (grouped.isEmpty()) firstChunkMaxChars else subsequentMaxChars
+                if (current.isEmpty()) {
+                    current.append(chunk)
+                    currentPiper = isPiper
+                } else if (isPiper == currentPiper && current.length + 1 + chunk.length <= limit) {
+                    current.append(" ").append(chunk)
+                } else {
+                    grouped.add(current.toString())
+                    current = StringBuilder(chunk)
+                    currentPiper = isPiper
+                }
+            }
+            if (current.isNotEmpty()) {
+                grouped.add(current.toString())
+            }
+            return grouped
+        }
     }
 
     var onPlaybackStateChanged: ((TtsPlaybackState) -> Unit)? = null
@@ -99,6 +138,69 @@ internal class TtsPlayback(
         override fun onStart(utteranceId: String?) {}
         override fun onDone(utteranceId: String?) {}
         override fun onError(utteranceId: String?) {}
+    }
+
+    private fun getUtteranceCacheFile(
+        cleanText: String,
+        preferredVoice: String?,
+        options: TtsRuleOptions?,
+    ): File {
+        val cacheDir = File(context.cacheDir, "tts_utterance_cache").apply { mkdirs() }
+        val rawKey = "${preferredVoice.orEmpty()}|${options?.preset.orEmpty()}|${options?.voicePrompt.orEmpty()}|$cleanText"
+        val hash = try {
+            val md = java.security.MessageDigest.getInstance("MD5")
+            val digest = md.digest(rawKey.toByteArray(Charsets.UTF_8))
+            digest.joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) {
+            rawKey.hashCode().toString()
+        }
+        return File(cacheDir, "utt_$hash.wav")
+    }
+
+    private fun pruneUtteranceCacheIfNeeded() {
+        try {
+            val cacheDir = File(context.cacheDir, "tts_utterance_cache")
+            if (!cacheDir.exists()) return
+            val files = cacheDir.listFiles { f -> f.isFile && f.name.endsWith(".wav") } ?: return
+            if (files.size > 50) {
+                files.sortedBy { it.lastModified() }
+                    .take(files.size - 40)
+                    .forEach { it.delete() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "pruneUtteranceCache failed: ${e.message}")
+        }
+    }
+
+    private fun wrapWav(pcm: ByteArray, sampleRate: Int): ByteArray {
+        val dataSize = pcm.size
+        val out = ByteArray(44 + dataSize)
+        fun putStr(o: Int, s: String) { for (i in s.indices) out[o + i] = s[i].code.toByte() }
+        fun putInt(o: Int, v: Int) {
+            out[o] = (v and 0xff).toByte()
+            out[o + 1] = ((v shr 8) and 0xff).toByte()
+            out[o + 2] = ((v shr 16) and 0xff).toByte()
+            out[o + 3] = ((v shr 24) and 0xff).toByte()
+        }
+        fun putShort(o: Int, v: Int) {
+            out[o] = (v and 0xff).toByte()
+            out[o + 1] = ((v shr 8) and 0xff).toByte()
+        }
+        putStr(0, "RIFF")
+        putInt(4, 36 + dataSize)
+        putStr(8, "WAVE")
+        putStr(12, "fmt ")
+        putInt(16, 16)
+        putShort(20, 1)
+        putShort(22, 1)
+        putInt(24, sampleRate)
+        putInt(28, sampleRate * 2)
+        putShort(32, 2)
+        putShort(34, 16)
+        putStr(36, "data")
+        putInt(40, dataSize)
+        System.arraycopy(pcm, 0, out, 44, dataSize)
+        return out
     }
 
     init {
@@ -159,16 +261,52 @@ internal class TtsPlayback(
     }
 
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
-        // Synth text ≠ display text: strip markdown/symbols before Piper/platform TTS.
-        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text)
+        // Synth text != display text: strip markdown/symbols before Piper/platform TTS according to tuned rules.
+        val ttsOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text, ttsOptions)
 
         if (cleanText.isEmpty()) {
             onDone?.invoke()
             return
         }
 
-        val chunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
-        beginUtterance(preferredVoice, onDone, seedText = cleanText)
+        val cacheFile = getUtteranceCacheFile(cleanText, preferredVoice, ttsOptions)
+        if (cacheFile.exists() && cacheFile.length() > 44) {
+            Log.i(TAG, "Utterance cache hit (${cacheFile.length()} bytes): ${cacheFile.name} for voice=$preferredVoice")
+            lastSpeakText = cleanText
+            lastPreferredVoice = preferredVoice
+            lastOnDone = onDone
+            isTtsPaused = false
+            host.stopBargeInMonitor()
+            val myGeneration = synchronized(host.lock) {
+                ++ttsGeneration
+                stopSpeakingLocked(bumpGeneration = false, clearCache = true)
+                ttsGeneration
+            }
+            host.abandonTtsAudioFocus()
+            notifyPlayback(TtsPlaybackState.LOADING)
+            ttsJob = scope.launch {
+                try {
+                    lastWavFile = cacheFile
+                    if (myGeneration != ttsGeneration) return@launch
+                    playWavAndAwait(cacheFile, onDone, myGeneration)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (myGeneration != ttsGeneration) return@launch
+                    Log.w(TAG, "Cached WAV play failed: ${e.message}; falling back to platform TTS")
+                    speakWithPlatformTts(cleanText, onDone)
+                }
+            }
+            return
+        }
+
+        val isPhonon = preferredVoice?.contains("phonon", ignoreCase = true) == true
+        val firstLimit = if (isPhonon) 120 else 180
+        val subsequentLimit = if (isPhonon) 130 else 180
+        val rawChunks = SpeechTextSanitizer.splitSentencesAndScripts(cleanText).ifEmpty { listOf(cleanText) }
+        val chunks = groupChunksForSynthesis(rawChunks, firstLimit, subsequentLimit)
+        beginUtterance(preferredVoice, onDone, seedText = cleanText, cleanUtteranceText = cleanText, ttsOptions = ttsOptions)
         val inbox = chunkInbox
         if (inbox == null) {
             // Platform TTS path already started in beginUtterance
@@ -266,7 +404,13 @@ internal class TtsPlayback(
         }
     }
 
-    private fun beginUtterance(preferredVoice: String?, onDone: (() -> Unit)?, seedText: String?) {
+    private fun beginUtterance(
+        preferredVoice: String?,
+        onDone: (() -> Unit)?,
+        seedText: String?,
+        cleanUtteranceText: String? = null,
+        ttsOptions: TtsRuleOptions? = null,
+    ) {
         lastSpeakText = seedText
         lastPreferredVoice = preferredVoice
         lastOnDone = onDone
@@ -292,14 +436,15 @@ internal class TtsPlayback(
         }
         Log.i(TAG, "utterance start: client=$client, hasOnDeviceTts=$hasOnDeviceTts, voice=$preferredVoice, gen=$myGeneration")
 
-        if (!hasOnDeviceTts) {
+        val isPlatform = SpeechInCatalog.isPlatformTts(preferredVoice)
+        if (isPlatform || !hasOnDeviceTts) {
             chunkInbox = null
             val text = seedText
             if (!text.isNullOrBlank()) {
                 speakWithPlatformTts(text, onDone)
             } else {
-                // Streaming without Piper: finishSpeakQueue will play lastSpeakText.
-                Log.i(TAG, "No on-device TTS; will use platform engine when queue finishes")
+                // Streaming without Piper / on platform: finishSpeakQueue will play lastSpeakText.
+                Log.i(TAG, "Platform voice selected or no on-device TTS; will use platform engine when queue finishes")
             }
             return
         }
@@ -309,7 +454,7 @@ internal class TtsPlayback(
         flushPendingSpeakChunks()
         ttsJob = scope.launch {
             try {
-                consumeChunksAndPlay(inbox, client, preferredVoice, onDone, myGeneration)
+                consumeChunksAndPlay(inbox, client, preferredVoice, onDone, myGeneration, cleanUtteranceText, ttsOptions)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -348,8 +493,13 @@ internal class TtsPlayback(
         preferredVoice: String?,
         onDone: (() -> Unit)?,
         myGeneration: Long,
+        cleanUtteranceText: String? = null,
+        ttsOptions: TtsRuleOptions? = null,
     ) {
-        val playQueue = Channel<PlaybackItem>(Channel.UNLIMITED)
+        val playQueue = Channel<PlaybackItem>(capacity = 2)
+        val pcmAccumulator = ByteArrayOutputStream()
+        var detectedSampleRate = 24000
+        var anyFallback = false
         val producer = scope.launch {
             var index = 0
             try {
@@ -391,11 +541,12 @@ internal class TtsPlayback(
         synthProducerJob = producer
         var played = 0
         var lastItemWasSentenceEnd = false
+        var fallbackNotified = false
         try {
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
                 if (myGeneration != ttsGeneration) return
-                if (played > 0 && lastItemWasSentenceEnd) {
+                if (played > 0 && lastItemWasSentenceEnd && shouldApplyInterSentencePause(preferredVoice)) {
                     kotlinx.coroutines.delay(INTER_SENTENCE_PAUSE_MS)
                     if (myGeneration != ttsGeneration) return
                 }
@@ -404,10 +555,38 @@ internal class TtsPlayback(
                         played++
                         lastItemWasSentenceEnd = isSentenceEnding(item.chunkText)
                         Log.i(TAG, "TTS play chunk $played (prefetch may already be synthing next)")
+                        try {
+                            val base64Data = item.dataUri.substringAfter("base64,")
+                            val audioBytes = Base64.decode(base64Data, Base64.DEFAULT)
+                            val decoded = VoipSessionManager.decodeWavPcm16Mono(audioBytes)
+                            if (decoded != null) {
+                                val (rawPcm, rate) = decoded
+                                detectedSampleRate = rate
+                                if (pcmAccumulator.size() > 0 && lastItemWasSentenceEnd && shouldApplyInterSentencePause(preferredVoice)) {
+                                    val silenceBytes = ByteArray((rate * 2 * 0.15).toInt())
+                                    pcmAccumulator.write(silenceBytes)
+                                }
+                                pcmAccumulator.write(rawPcm)
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Accumulating chunk PCM failed: ${e.message}")
+                        }
                         playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
                     }
                     is PlaybackItem.Fallback -> {
+                        anyFallback = true
                         if (myGeneration == ttsGeneration) {
+                            if (!fallbackNotified) {
+                                fallbackNotified = true
+                                val detectedLang = SpeechTextSanitizer.detectLanguageLocale(item.text).displayLanguage.takeIf { it.isNotBlank() } ?: "non-English"
+                                host.postToMain {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Using system TTS for $detectedLang speech",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
                             played++
                             lastItemWasSentenceEnd = isSentenceEnding(item.text)
                             Log.i(TAG, "TTS play fallback chunk $played via platform TextToSpeech ('${item.text.take(30)}...')")
@@ -420,6 +599,26 @@ internal class TtsPlayback(
             producer.cancel()
             if (synthProducerJob === producer) {
                 synthProducerJob = null
+            }
+        }
+        if (myGeneration == ttsGeneration && !anyFallback && pcmAccumulator.size() > 0 && !cleanUtteranceText.isNullOrBlank()) {
+            try {
+                val fullPcm = pcmAccumulator.toByteArray()
+                val fullWav = wrapWav(fullPcm, detectedSampleRate)
+                val targetFile = getUtteranceCacheFile(cleanUtteranceText, preferredVoice, ttsOptions)
+                val tmpFile = File.createTempFile("utt_save_", ".tmp", context.cacheDir)
+                tmpFile.writeBytes(fullWav)
+                if (tmpFile.renameTo(targetFile)) {
+                    Log.i(TAG, "Saved full utterance WAV cache: ${targetFile.name} (${fullWav.size} bytes)")
+                    lastWavFile = targetFile
+                    pruneUtteranceCacheIfNeeded()
+                } else {
+                    targetFile.writeBytes(fullWav)
+                    tmpFile.delete()
+                    lastWavFile = targetFile
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed saving utterance WAV cache: ${e.message}")
             }
         }
         if (myGeneration == ttsGeneration) {
@@ -499,10 +698,13 @@ internal class TtsPlayback(
         val audioBuffer = StringBuilder()
         var sawToken = false
         // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
+        val voiceOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        val voicePrompt = voiceOptions?.voicePrompt?.takeIf { it.isNotBlank() }
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = host.auditSessionId,
             prompt = chunk,
+            systemPrompt = voicePrompt,
             modality = Modality.TTS,
             preferredModelId = preferredVoice,
             executionMode = ExecutionMode.INTERACTIVE,
@@ -569,7 +771,7 @@ internal class TtsPlayback(
                 return
             }
 
-            lastWavFile?.takeIf { it != tempFile }?.delete()
+            lastWavFile?.takeIf { it != tempFile && it.parentFile?.name != "tts_utterance_cache" }?.delete()
             lastWavFile = tempFile
             Log.i(TAG, "Playing on-device neural WAV audio (${audioBytes.size} bytes)")
             Log.i(
@@ -627,8 +829,8 @@ internal class TtsPlayback(
                     Log.w(TAG, "AudioTrack write failed ($written)")
                     return@withContext false
                 }
-                // Brief settle so the last buffer drains
-                kotlinx.coroutines.delay(40)
+                // Brief settle so the last buffer drains completely through the speaker
+                kotlinx.coroutines.delay(200)
                 true
             } catch (e: Exception) {
                 Log.w(TAG, "VoIP AudioTrack play failed: ${e.message}")
@@ -878,20 +1080,6 @@ internal class TtsPlayback(
     fun restartSpeaking(onDone: (() -> Unit)? = null) {
         if (onDone != null) lastOnDone = onDone
         val done = lastOnDone
-        val wav = lastWavFile
-        val generation = synchronized(host.lock) {
-            if (wav != null && wav.exists()) {
-                ++ttsGeneration
-                stopSpeakingLocked(bumpGeneration = false, clearCache = false)
-                ttsGeneration
-            } else {
-                null
-            }
-        }
-        if (generation != null && wav != null && wav.exists()) {
-            startMediaPlayer(wav, done, generation)
-            return
-        }
         val text = lastSpeakText ?: return
         speak(text, lastPreferredVoice, done)
     }
@@ -927,7 +1115,10 @@ internal class TtsPlayback(
             textToSpeech?.stop()
         } catch (_: Exception) {}
         if (clearCache) {
-            lastWavFile?.delete()
+            val f = lastWavFile
+            if (f != null && f.parentFile?.name != "tts_utterance_cache") {
+                f.delete()
+            }
             lastWavFile = null
         }
     }

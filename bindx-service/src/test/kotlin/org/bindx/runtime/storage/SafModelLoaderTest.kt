@@ -10,6 +10,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.io.path.createTempDirectory
 import org.bindx.core.Modality
+import org.bindx.core.ModelTier
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -695,6 +696,107 @@ class SafModelLoaderTest {
             assertEquals(9L, model.sizeBytes)
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanDirectory with phonon manifest pack indexes as atomic TEXT_TO_SPEECH model without orphan subgraphs`() {
+        val rootDir = createTempDirectory("bindx-manifest-scan").toFile()
+        try {
+            val packDir = File(rootDir, "phonon-31m-en").apply { mkdirs() }
+            val voicesDir = File(packDir, "voices").apply { mkdirs() }
+
+            File(packDir, "manifest.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "phonon-31m-en",
+                  "display_name": "Phonon 31M (Flow-Matching)",
+                  "modality": "TEXT_TO_SPEECH",
+                  "tier": "NANO",
+                  "engine": "PHONON_ONNX",
+                  "sample_rate": 24000,
+                  "entry_points": {
+                    "flow_lm": "flow_lm.onnx",
+                    "mimi_decoder": "mimi_decoder.onnx",
+                    "tokenizer": "tokenizer.json",
+                    "default_voice": "voices/default-voice.safetensors"
+                  },
+                  "voices_dir": "voices",
+                  "ram_required_mb": 140,
+                  "hardware_target": "CPU_NEON"
+                }
+                """.trimIndent(),
+            )
+            File(packDir, "flow_lm.onnx").writeBytes(ByteArray(100) { 1 })
+            File(packDir, "mimi_decoder.onnx").writeBytes(ByteArray(50) { 2 })
+            File(packDir, "tokenizer.json").writeBytes(ByteArray(20) { 3 })
+            File(packDir, "config.json").writeBytes(ByteArray(10) { 4 })
+            File(voicesDir, "default-voice.safetensors").writeBytes(ByteArray(30) { 5 })
+
+            // Unrelated model next to the pack
+            File(rootDir, "tiny.gguf").writeBytes(byteArrayOf(0, 1, 2))
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            // Exactly 2 models: phonon-31m-en and tiny.gguf; subgraphs must be suppressed
+            assertEquals(2, models.size)
+            val phonon = models.firstOrNull { it.modelId == "phonon-31m-en" }
+            assertNotNull(phonon)
+            assertEquals("Phonon 31M (Flow-Matching)", phonon!!.displayName)
+            assertEquals(Modality.TTS, phonon.modality)
+            assertEquals(ModelTier.NANO, phonon.tier)
+            assertTrue(phonon.isAvailable)
+            assertTrue(phonon.hasSidecar)
+            assertEquals(Modality.TTS, phonon.modalitiesCsv)
+            assertTrue("Total size must include all files in pack", phonon.sizeBytes >= 210L)
+
+            // Assert no orphan subgraphs leaked
+            assertNull(models.firstOrNull { it.modelId.contains("flow_lm") })
+            assertNull(models.firstOrNull { it.modelId.contains("mimi_decoder") })
+            assertNull(models.firstOrNull { it.modelId.contains("default-voice") })
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `scanDirectory with incomplete manifest pack marks isAvailable false with missing components in displayName`() {
+        val rootDir = createTempDirectory("bindx-manifest-incomplete-scan").toFile()
+        try {
+            val packDir = File(rootDir, "phonon-40m").apply { mkdirs() }
+            File(packDir, "manifest.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "phonon-40m",
+                  "display_name": "Phonon 40M",
+                  "modality": "TEXT_TO_SPEECH",
+                  "tier": "NANO",
+                  "engine": "PHONON_ONNX",
+                  "sample_rate": 24000,
+                  "entry_points": {
+                    "flow_lm": "flow_lm.onnx",
+                    "mimi_decoder": "mimi_decoder.onnx"
+                  }
+                }
+                """.trimIndent(),
+            )
+            File(packDir, "flow_lm.onnx").writeBytes(ByteArray(100) { 1 })
+            // Missing mimi_decoder.onnx
+
+            val loader = SafModelLoader(mockk<Context>(relaxed = true))
+            val models = loader.scanDirectory(rootDir)
+
+            assertEquals(1, models.size)
+            val phonon = models[0]
+            assertEquals("phonon-40m", phonon.modelId)
+            assertFalse(phonon.isAvailable)
+            assertEquals(Modality.UNCLASSIFIED, phonon.modality)
+            assertTrue(phonon.displayName.contains("missing mimi_decoder.onnx"))
+        } finally {
+            rootDir.deleteRecursively()
         }
     }
 }

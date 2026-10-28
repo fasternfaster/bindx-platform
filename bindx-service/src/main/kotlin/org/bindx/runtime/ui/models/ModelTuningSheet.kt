@@ -56,6 +56,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.TtsOptionsContent
+import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.common.ui.TtsRuleOptions
 import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.AccelerationPreference
@@ -127,6 +130,16 @@ fun ModelTuningSheet(
     val isVision = remember(selectedModality, model.modality, model.modalitiesCsv) {
         val m = selectedModality.ifBlank { model.modality }.uppercase()
         m == Modality.VISION || model.modalitiesCsv.split(',', ';', '|').any { it.trim().uppercase() == Modality.VISION }
+    }
+
+    val isTts = remember(selectedModality, model.modality, model.modelId) {
+        val m = selectedModality.ifBlank { model.modality }.uppercase()
+        m == Modality.TTS || m == "TEXT_TO_SPEECH" ||
+            model.modelId.contains("phonon", ignoreCase = true) ||
+            model.modelId.contains("piper", ignoreCase = true)
+    }
+    var ttsOptions by remember(model.modelId) {
+        mutableStateOf(TtsOptionsPrefs.load(app, model.modelId))
     }
 
     var visionMaxEdge by remember {
@@ -388,7 +401,7 @@ fun ModelTuningSheet(
                             sidecarNames = sidecarNames,
                             contextWindow = model.contextWindow,
                         )
-                        if (!isTextToImage) {
+                        if (!isTextToImage && !isTts) {
                             ModelContextKnob(
                                 contextSize = contextSize,
                                 onContextSizeChange = { contextSize = it },
@@ -410,7 +423,7 @@ fun ModelTuningSheet(
                                 onSelected = { selectedAccel = it },
                                 modelFormat = modelFormat,
                             )
-                        } else {
+                        } else if (isTextToImage) {
                             // Dedicated NPU Card (IMG-01.2.2)
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -555,6 +568,18 @@ fun ModelTuningSheet(
                                 }
                             }
                         }
+                        if (isTts) {
+                            val availableVoices = remember(model.modelId) {
+                                val discovered = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(model.modelId, model.fileUriString)
+                                org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(discovered)
+                            }
+                            TtsOptionsContent(
+                                options = ttsOptions,
+                                onOptionsChanged = { ttsOptions = it },
+                                availableVoicePrompts = availableVoices,
+                                isPhononModel = model.modelId.contains("phonon", ignoreCase = true),
+                            )
+                        }
                         ModelRamFootprintCard(ram)
                         ModelTuningPrivacyNote()
                     }
@@ -644,6 +669,10 @@ fun ModelTuningSheet(
                                 visionMaxEdgeImportant = false
                             }
 
+                            if (isTts) {
+                                ttsOptions = TtsRuleOptions.fromPreset("Casual")
+                            }
+
                             Toast.makeText(app, "Reset to defaults", Toast.LENGTH_SHORT).show()
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -695,6 +724,10 @@ fun ModelTuningSheet(
                                 editor
                                     .putInt(ModelTuningPrefs.visionMaxEdgeKey(model.modelId), visionMaxEdge)
                                     .putBoolean(ModelTuningPrefs.visionMaxEdgeImportantKey(model.modelId), visionMaxEdgeImportant)
+                            }
+
+                            if (isTts) {
+                                TtsOptionsPrefs.save(app, model.modelId, ttsOptions)
                             }
                             editor.apply()
 

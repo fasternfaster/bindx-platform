@@ -39,6 +39,7 @@ import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.viewmodel.ChatViewModel
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.TtsOptionsDialog
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +59,7 @@ fun ChatScreen(
 
     var showModelSheet by remember { mutableStateOf(false) }
     var pickingSlot by remember { mutableStateOf<PipelineSlot?>(null) }
+    var ttsOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
@@ -483,6 +485,7 @@ fun ChatScreen(
                         showDictationAudioToggle = viewModel.selectedTextModel?.let { ConversationEngine.canLinkSpeechIn(it) } == true,
                         includeDictationAudio = viewModel.includeDictationAudio,
                         onIncludeDictationAudioChange = { viewModel.updateIncludeDictationAudio(it) },
+                        onTtsOptions = { ttsOptionsModel = it },
                     )
                     val slot = pickingSlot
                     if (slot != null) {
@@ -569,9 +572,23 @@ fun ChatScreen(
                                     pickingSlot = null
                                 },
                                 onDismiss = { pickingSlot = null },
+                                onTtsOptions = { ttsOptionsModel = it },
                             )
                         }
                     }
+                }
+
+                val ttsTarget = ttsOptionsModel
+                if (ttsTarget != null) {
+                    val isPhonon = ttsTarget.id.contains("phonon", ignoreCase = true) || ttsTarget.name.contains("phonon", ignoreCase = true)
+                    TtsOptionsDialog(
+                        context = context,
+                        modelId = ttsTarget.id,
+                        modelDisplayName = ttsTarget.name,
+                        availableVoicePrompts = ttsTarget.voices.ifEmpty { listOf("Default (US)") },
+                        isPhononModel = isPhonon,
+                        onDismiss = { ttsOptionsModel = null },
+                    )
                 }
 
                 // Conversation Branching: Inline Edit Prompt Dialog

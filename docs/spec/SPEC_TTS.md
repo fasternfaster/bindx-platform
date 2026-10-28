@@ -144,7 +144,7 @@ These rules protect basic linguistic integrity and prevent catastrophic misinter
 
 ## TTS-02 Configurable Pronunciation Rules & User Settings Flags
 ###### req-tts-02
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-02) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Configurable user preference settings flags and preset profiles (Casual/Social, Developer/Code, Screen Reader/Accessibility).
 **Summary:** Contextual Pronunciation User Preferences & Presets
@@ -154,7 +154,7 @@ Different listening contexts require different handling. These rules are exposed
 
 ### TTS-02.1 Leetspeak Decoding Mode
 ###### req-tts-02-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-In%20Progress-dbab09)](../TRACE.md#req-tts-02-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** `leetspeak_decoding_mode`: `smart_verify` (default), `aggressive`, `verbatim_spell`.
 **Summary:** Leetspeak Decoding Mode Settings Flag
@@ -165,7 +165,7 @@ Controls how the engine interprets alphanumeric substitutions within words (e.g.
 
 ### TTS-02.2 Identifier Casing Behavior
 ###### req-tts-02-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-02-2) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** `identifier_casing_behavior`: `split_and_read`, `verbatim_code` for camelCase and snake_case.
 **Summary:** Identifier Casing Spoken Behavior Flag
@@ -175,7 +175,7 @@ Controls the vocalization of programming identifiers formatted in `camelCase`, `
 
 ### TTS-02.3 All-Caps Acronym Strategy
 ###### req-tts-02-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-02-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** `all_caps_acronym_strategy`: `pronounce_phonetic_fallback`, `always_spell_unknown`.
 **Summary:** All-Caps Acronym Pronunciation Strategy Flag
@@ -218,7 +218,7 @@ Controls the interpretation of textual emoticons and ASCII art:
 
 ### TTS-02.7 Numeric Grouping Format
 ###### req-tts-02-7
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-7) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-02-7) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** `numeric_grouping_format`: `cardinal`, `paired_digits` / `year`, `individual_digits`.
 **Summary:** Numeric Grouping Spoken Format Flag
@@ -229,7 +229,7 @@ Controls the verbalization format for multi-digit numbers:
 
 ### TTS-02.8 Spoken Persona Presets Matrix
 ###### req-tts-02-8
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-02-8) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-02-8) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Preset profiles bundling settings flags for Casual/Social, Developer/Code, and Accessibility (Screen Reader).
 To simplify user configuration, the platform groups individual flags into 3 canonical preset profiles:
@@ -291,7 +291,7 @@ Offline neural speech synthesis in BindX operates as a pure transform engine ($\
 ###### req-tts-03-4
 [![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-03-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Modular multi-language G2P dictionaries and multi-model Piper dispatching for non-English scripts.
+**Notes:** Modular multi-language offline synthesis. Russian VITS planned via Sherpa-ONNX in EPIC_SPEECH_TEXT.md; non-Russian/non-Latin currently routes to platform TTS.
 *   **Multi-Language Neural TTS & Script Model/Dictionary Support ([`TTS-03.4`](#req-tts-03-4)):** Extends on-device neural speech synthesis beyond English by supporting modular multi-language G2P dictionaries and language-specific Piper models/phoneme maps (e.g., Russian Cyrillic, CJK, Arabic). Enables dynamic dictionary switching or multi-model runtime dispatching so non-Latin scripts synthesize through local neural ONNX models without degrading to platform `TextToSpeech` fallback.
 *   **Permission revoke / re-ask ([`SEC-07`](SPEC_SEC.md#req-sec-07)):** Switching from platform TTS onto a BindX Piper voice uses the SDK ask-again / had-granted-then-revoked path; apps degrade via the regular SDK callback only. See [`SPEC_SEC.md`](SPEC_SEC.md#req-sec-07).
 
@@ -415,7 +415,7 @@ Evaluates modularizing BindX's comprehensive offline speech sanitization and lin
 
 ## TTS-06 Flow-Matching Neural Speech Synthesis (Phonon Class)
 ###### req-tts-06
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-06) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Second speech engine family beside Piper; perf target is fixed by the emulator spike, not asserted here.
 **Summary:** Flow-Matching Neural Speech Synthesis
@@ -425,7 +425,7 @@ A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) run
 
 ### TTS-06.1 Multi-Graph Model Pack & Export Contract
 ###### req-tts-06-1
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-1) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-06-1) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Graph split follows the sherpa-style layout: `text_conditioner`, `lm_main`, `lm_flow`, `encoder`, `decoder`.
 **Summary:** Multi-Graph Model Pack & Export Contract
@@ -433,7 +433,7 @@ A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) run
 
 ### TTS-06.2 State Residency Across Sentence Chunks
 ###### req-tts-06-2
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-2) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-06-2) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Flow-matching equivalent of warm `OrtSession` residency.
 **Summary:** State Residency Across Sentence Chunks
@@ -441,7 +441,7 @@ A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) run
 
 ### TTS-06.3 Voice & Prompt Asset Contract
 ###### req-tts-06-3
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-3) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-06-3) ![](https://img.shields.io/badge/-CI%20Suite-2ea44f)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
 **Notes:** Apache 2.0 assets only (`phonon-31m-en`); CC BY-NC variants are excluded from the product.
 **Summary:** Voice & Prompt Asset Contract
@@ -449,9 +449,9 @@ A flow-matching / autoregressive-predictor engine (Phonon, Pocket-TTS class) run
 
 ### TTS-06.4 Per-Engine Backend & Perf Target
 ###### req-tts-06-4
-[![](https://img.shields.io/badge/-Future-6e7681)](../TRACE.md#req-tts-06-4) ![](https://img.shields.io/badge/-Unverified-cf222e)
+[![](https://img.shields.io/badge/-Shipped-2ea44f)](../TRACE.md#req-tts-06-4) ![](https://img.shields.io/badge/-Manual%20Test-e3b341)
 **Tests:** [`TC-ENG-006`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng), [`TC-ENG-007`](../TESTING.md#3-native-engine--hardware-alignment-test-cases-eng)
-**Notes:** Numbers are recorded from the emulator spike before this line is written.
+**Notes:** Phonon 31M/40M Euler loop running in-worker on ARM CPU; 24 kHz continuous streaming. Phone verified on Galaxy S25.
 **Summary:** Per-Engine Backend & Perf Target
 *   **Per-Engine Backend & Perf Target (`TTS-06.4`):** Each engine family carries its own real-time factor target and its own footprint constant in the memory governor. The Piper target and `PIPER_FOOTPRINT_BYTES` are unchanged; a flow-matching family is admitted through `PermissibleFootprint` on its own constant, and must keep the [`TTS-04`](#req-tts-04) `DEGRADED` path reachable, which requires a CPU fallback.
 

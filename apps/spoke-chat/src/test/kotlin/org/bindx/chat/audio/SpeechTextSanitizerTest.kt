@@ -364,6 +364,139 @@ class SpeechTextSanitizerTest {
         assertFalse(clean.contains("---"))
         assertFalse(clean.contains(":---"))
     }
-}
 
+    @Test
+    fun sanitizesMarkdownHeadingsAndNumberedLists() {
+        val markdown = """
+            ### Key Concepts:
+            1. **Change in Speed:** Light travels at different speeds.
+            2. **Bending:** Ray bends at the point.
+
+            ### Simple Example:
+            When you look at a straw.
+        """.trimIndent()
+
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(markdown)
+        assertTrue(clean.contains("Key Concepts: One, Change in Speed: Light travels at different speeds."))
+        assertTrue(clean.contains("Two, Bending: Ray bends at the point."))
+        assertTrue(clean.contains("Simple Example: When you look at a straw."))
+
+        val chunks = SpeechTextSanitizer.splitSentences(clean)
+        assertEquals(3, chunks.size)
+        assertEquals("Key Concepts: One, Change in Speed: Light travels at different speeds.", chunks[0])
+        assertEquals("Two, Bending: Ray bends at the point.", chunks[1])
+        assertEquals("Simple Example: When you look at a straw.", chunks[2])
+    }
+
+    @Test
+    fun regressionTestParenthesesBeforePeriodAndPunctuationCollision() {
+        val markdown = """
+            Refraction is the phenomenon where light **bends or changes direction** when it passes from one medium to another (for example, from air into water, or glass).
+
+            ### Key Concepts:
+            1. **Change in Speed:** Light travels at different speeds through different materials (media). When light enters a new medium, its speed changes, causing it to slow down or speed up.
+            2. **Bending:** Because the speed of light is different in each layer, the path of the light ray bends at the point where it enters and exits a new medium.
+
+            ### Simple Example:
+            When you look at a straw in a glass of water, the straw appears bent or "broken" because light rays bend as they travel from the water into the air.
+
+            **In summary:** Refraction is essentially a change in direction of light caused by its interaction with different materials.
+        """.trimIndent()
+
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(markdown)
+        assertTrue(clean.contains("materials. Media."))
+        assertFalse(clean.contains("materials, media."))
+        assertFalse(clean.contains(", media,."))
+        assertFalse(clean.contains("media, ."))
+        assertFalse(clean.contains(",."))
+        assertFalse(clean.contains(", ."))
+        assertFalse(clean.contains(".."))
+
+        val sentences = SpeechTextSanitizer.splitSentences(clean)
+        val grouped = TtsPlayback.groupChunksForSynthesis(sentences)
+        assertTrue(grouped.isNotEmpty())
+    }
+
+    @Test
+    fun testDottedIdentifierNormalization() {
+        val raw = "Use java.lang.reflect.Method to inspect the runtime class."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("Use java dot lang dot reflect dot Method to inspect the runtime class.", clean)
+
+        val codeRaw = "Inspect `java.lang.reflect.Method` and `android.os.Bundle`."
+        val codeClean = SpeechTextSanitizer.sanitizeForSpeech(codeRaw)
+        assertEquals("Inspect java dot lang dot reflect dot Method and android dot os dot Bundle.", codeClean)
+    }
+
+    @Test
+    fun testLatinAbbreviationsNormalization() {
+        val raw = "Pass parameters, e.g. int and String, i.e. primitives and objects."
+        val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
+        assertEquals("Pass parameters, for example int and String, that is primitives and objects.", clean)
+    }
+
+    @Test
+    fun testDeveloperPresetNormalization() {
+        val devOptions = org.bindx.runtime.common.ui.TtsRuleOptions.fromPreset("Developer")
+        val clean = SpeechTextSanitizer.sanitizeForSpeech("Call java.lang.reflect.Method now.", devOptions)
+        assertEquals("Call java dot lang dot reflect dot Method now.", clean)
+
+        val noneOptions = org.bindx.runtime.common.ui.TtsRuleOptions.fromPreset("None")
+        val cleanNone = SpeechTextSanitizer.sanitizeForSpeech("Call java.lang.reflect.Method now.", noneOptions)
+        assertEquals("Call java.lang.reflect.Method now.", cleanNone)
+    }
+
+    @Test
+    fun testCamelCaseAndSnakeCaseSplitting() {
+        // Snake case splitting
+        assertEquals("get user id", SpeechTextSanitizer.sanitizeForSpeech("get_user_id"))
+        assertEquals("MAX BUFFER SIZE", SpeechTextSanitizer.sanitizeForSpeech("MAX_BUFFER_SIZE"))
+
+        // CamelCase & PascalCase splitting
+        assertEquals("parse Token String", SpeechTextSanitizer.sanitizeForSpeech("parseTokenString"))
+
+        // CamelCase & PascalCase pure regex splitting
+        assertEquals("Tts Playback", SpeechTextSanitizer.sanitizeForSpeech("TtsPlayback"))
+        assertEquals("Sherpa Stt Engine", SpeechTextSanitizer.sanitizeForSpeech("SherpaSttEngine"))
+        assertEquals("Voip Session Manager", SpeechTextSanitizer.sanitizeForSpeech("VoipSessionManager"))
+
+        // Package + Class pure regex splitting
+        assertEquals(
+            "org dot bindx dot chat dot Tts Playback",
+            SpeechTextSanitizer.sanitizeForSpeech("org.bindx.chat.TtsPlayback")
+        )
+
+        // Multiple acronyms in prose
+        assertEquals(
+            "Use AIDL and IPC for communication.",
+            SpeechTextSanitizer.sanitizeForSpeech("Use AIDL and IPC for communication.")
+        )
+    }
+@Test
+    fun parenthesesConvertToPeriodsWithoutDoubleDots() {
+        val midSentence = SpeechTextSanitizer.sanitizeForSpeech("The model (especially the 40m version) sounds great.")
+        assertEquals("The model. Especially the 40m version. Sounds great.", midSentence)
+        assertFalse(midSentence.contains(".."))
+
+        val endSentencePeriodAfter = SpeechTextSanitizer.sanitizeForSpeech("The model sounds great (especially the 40m version).")
+        assertEquals("The model sounds great. Especially the 40m version.", endSentencePeriodAfter)
+        assertFalse(endSentencePeriodAfter.contains(".."))
+
+        val endSentencePeriodInside = SpeechTextSanitizer.sanitizeForSpeech("The model sounds great (especially the 40m version.)")
+        assertEquals("The model sounds great. Especially the 40m version.", endSentencePeriodInside)
+        assertFalse(endSentencePeriodInside.contains(".."))
+
+        val startSentence = SpeechTextSanitizer.sanitizeForSpeech("(For example) this is a test.")
+        assertEquals("For example. This is a test.", startSentence)
+        assertFalse(startSentence.contains(".."))
+
+        val acronym = SpeechTextSanitizer.sanitizeForSpeech("Central Processing Unit (CPU) is fast.")
+        assertEquals("Central Processing Unit CPU is fast.", acronym)
+        assertFalse(acronym.contains(".."))
+
+        val withEllipses = SpeechTextSanitizer.sanitizeForSpeech("Wait... (really?) yes.")
+        assertEquals("Wait. Really? Yes.", withEllipses)
+        assertFalse(withEllipses.contains(".."))
+    }
+}
 

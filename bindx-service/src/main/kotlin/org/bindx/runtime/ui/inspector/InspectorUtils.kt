@@ -259,8 +259,8 @@ fun coalesceSessionLogsForChat(
                 }
                 val last = out.lastOrNull()
                 if (last is ChatDisplayTurn.TextTurn) {
-                    // Attach / append TTS onto the preceding text turn (same chat session)
-                    out[out.lastIndex] = last.copy(ttsChunks = last.ttsChunks + group)
+                    // Replace TTS with the latest playback run for this text turn (prevents unbounded accumulation)
+                    out[out.lastIndex] = last.copy(ttsChunks = group)
                 } else if (!hideVoiceChrome) {
                     out.add(ChatDisplayTurn.VoiceTurn(group))
                 }

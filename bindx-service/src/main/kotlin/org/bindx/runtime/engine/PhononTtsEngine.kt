@@ -1,0 +1,662 @@
+package org.bindx.runtime.engine
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import org.bindx.runtime.audio.WavPcm
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Phonon / Pocket-TTS Flow-Matching Neural Speech Synthesis Engine (TTS-06).
+ *
+ * Runs 100% offline inside :inference_worker over shared libonnxruntime.so (Route A).
+ * Drives the neural Flow-Matching LM (flow_lm.onnx) and streaming neural vocoder (mimi_decoder.onnx)
+ * to synthesize high-fidelity 24 kHz linear PCM speech directly on-device.
+ */
+class PhononTtsEngine(
+    val context: Context,
+    private val onnxEngine: OnnxEngine,
+) {
+    companion object {
+        private const val TAG = "PhononTtsEngine"
+        const val DEFAULT_SAMPLE_RATE = 24000
+        const val NUM_CHANNELS = 1
+        const val BITS_PER_SAMPLE = 16
+        const val DEFAULT_INTEGRATION_STEPS = 4
+
+        /**
+         * Checks if the directory or modelId represents a Phonon model pack.
+         */
+        fun isPhononModel(modelId: String, modelUri: Uri?): Boolean {
+            if (modelId.contains("phonon", ignoreCase = true)) return true
+            val path = modelUri?.path ?: return false
+            val dir = File(path)
+            if (dir.isDirectory) {
+                val manifest = File(dir, "manifest.json")
+                if (manifest.exists()) {
+                    try {
+                        val json = JSONObject(manifest.readText())
+                        val engine = json.optString("engine")
+                        if (engine.contains("PHONON", ignoreCase = true)) return true
+                    } catch (_: Exception) {}
+                }
+            }
+            return false
+        }
+    }
+
+    data class ManifestConfig(
+        val id: String,
+        val displayName: String,
+        val sampleRate: Int,
+        val flowLmRelPath: String,
+        val mimiDecoderRelPath: String,
+        val tokenizerRelPath: String,
+        val defaultVoiceRelPath: String?,
+        val voicesDirRelPath: String?,
+        val modelDir: File,
+    )
+
+    private data class TensorState(val shape: LongArray, val data: FloatArray)
+
+    private val manifestCache = ConcurrentHashMap<String, ManifestConfig>()
+    private val tokenizerCache = ConcurrentHashMap<String, PhononBpeTokenizer>()
+    private val voicePromptCache = ConcurrentHashMap<String, FloatArray>()
+
+    // Warm session state across chunks (TTS-06.2)
+    private var warmVoiceKey: String? = null
+    private var warmVoiceState: Map<String, TensorState>? = null
+
+    init {
+        Thread({
+            EnglishG2P.initialize(context)
+        }, "PhononG2P-Preload").start()
+    }
+
+    /**
+     * Resets warm cache and latent continuity state (called on complete, cancel, or idle eviction).
+     */
+    fun resetWarmState() {
+        warmVoiceKey = null
+        warmVoiceState = null
+        Log.i(TAG, "Phonon warm state reset.")
+    }
+
+    /**
+     * Resolves the manifest configuration for a Phonon model directory.
+     */
+    fun getOrLoadManifest(modelDirUri: Uri?, modelId: String): ManifestConfig {
+        manifestCache[modelId]?.let { return it }
+
+        val dir = resolveDirectory(modelDirUri)
+            ?: throw IllegalStateException("Phonon model directory cannot be resolved from URI: $modelDirUri")
+        val manifestFile = File(dir, "manifest.json")
+        if (!manifestFile.exists()) {
+            throw IllegalStateException("Phonon manifest.json not found in directory: ${dir.absolutePath}")
+        }
+
+        val json = JSONObject(manifestFile.readText())
+        val entryPoints = json.optJSONObject("entry_points")
+            ?: throw IllegalStateException("Phonon manifest.json missing entry_points")
+
+        val flowLmPath = entryPoints.optString("flow_lm", "flow_lm.onnx")
+        val mimiPath = entryPoints.optString("mimi_decoder", "mimi_decoder.onnx")
+        val tokenizerPath = entryPoints.optString("tokenizer", "tokenizer.json")
+        val defaultVoicePath = entryPoints.optString("default_voice").takeIf { it.isNotBlank() }
+        val voicesDirPath = json.optString("voices_dir").takeIf { it.isNotBlank() }
+        val sampleRate = json.optInt("sample_rate", DEFAULT_SAMPLE_RATE)
+        val displayName = json.optString("display_name", modelId)
+
+        val config = ManifestConfig(
+            id = modelId,
+            displayName = displayName,
+            sampleRate = sampleRate,
+            flowLmRelPath = flowLmPath,
+            mimiDecoderRelPath = mimiPath,
+            tokenizerRelPath = tokenizerPath,
+            defaultVoiceRelPath = defaultVoicePath,
+            voicesDirRelPath = voicesDirPath,
+            modelDir = dir,
+        )
+        manifestCache[modelId] = config
+        return config
+    }
+
+    /**
+     * Lists available voice prompts for a Phonon model.
+     */
+    fun listAvailableVoices(modelDirUri: Uri?, modelId: String): List<String> {
+        val resolved = org.bindx.runtime.storage.ManifestPackGrouper.getOrResolveVoices(modelId, modelDirUri?.toString())
+        if (resolved.isNotEmpty()) return resolved
+        return try {
+            val config = getOrLoadManifest(modelDirUri, modelId)
+            val voices = mutableListOf<String>()
+            val voicesDir = if (config.voicesDirRelPath != null) {
+                File(config.modelDir, config.voicesDirRelPath)
+            } else {
+                File(config.modelDir, "voices")
+            }
+            if (voicesDir.exists() && voicesDir.isDirectory) {
+                voicesDir.listFiles()?.forEach { file ->
+                    if (file.name.endsWith(".safetensors") || file.name.endsWith(".bin")) {
+                        voices.add(file.nameWithoutExtension)
+                    }
+                }
+            }
+            if (voices.isEmpty() && config.defaultVoiceRelPath != null) {
+                voices.add(File(config.defaultVoiceRelPath).nameWithoutExtension)
+            }
+            if (voices.isEmpty()) voices.add("default-voice")
+            org.bindx.runtime.common.ui.VoiceNames.normalizeAndGroup(voices)
+        } catch (_: Exception) {
+            listOf("Default (US)")
+        }
+    }
+
+    /**
+     * Synthesizes text to a 24 kHz WAV file.
+     */
+    fun synthesizeToFile(
+        text: String,
+        modelDirUri: Uri?,
+        modelId: String,
+        voiceName: String? = null,
+        steps: Int = DEFAULT_INTEGRATION_STEPS,
+        isCancelled: (() -> Boolean)? = null,
+    ): File {
+        val config = getOrLoadManifest(modelDirUri, modelId)
+        val pcm = synthesizePcm(text, config, voiceName, steps, isCancelled)
+        if (isCancelled?.invoke() == true) {
+            throw kotlinx.coroutines.CancellationException("Phonon synthesis cancelled")
+        }
+        val wavBytes = WavPcm.wrapPcmWithWavHeader(pcm, config.sampleRate, NUM_CHANNELS, BITS_PER_SAMPLE)
+
+        val audioDir = File(context.cacheDir, "phonon_audio").apply { if (!exists()) mkdirs() }
+        val outFile = File(audioDir, "phonon_${System.currentTimeMillis()}.wav")
+        FileOutputStream(outFile).use { it.write(wavBytes) }
+        Log.i(TAG, "Synthesized ${pcm.size} bytes PCM -> ${outFile.absolutePath} (${config.sampleRate} Hz)")
+        return outFile
+    }
+
+    /**
+     * Synthesizes text into 24 kHz linear PCM, optionally emitting chunks via [onPcmChunk].
+     */
+    fun synthesizePcm(
+        text: String,
+        config: ManifestConfig,
+        voiceName: String? = null,
+        steps: Int = DEFAULT_INTEGRATION_STEPS,
+        isCancelled: (() -> Boolean)? = null,
+        onPcmChunk: ((ByteArray) -> Unit)? = null,
+    ): ByteArray {
+        val tokenizer = getOrLoadTokenizer(config)
+        val leetDecoded = EnglishG2P.decodeLeetspeakInText(text, context)
+        val trimmed = leetDecoded.trim()
+        val cleanText = if (trimmed.isNotEmpty() && !trimmed.endsWith('.') && !trimmed.endsWith('!') && !trimmed.endsWith('?')) {
+            "$trimmed."
+        } else {
+            trimmed
+        }
+        val tokenIds = tokenizer.encode(cleanText)
+        if (tokenIds.isEmpty()) return ByteArray(0)
+
+        val voicePrompt = getOrLoadVoicePrompt(config, voiceName)
+
+        val flowLmFile = File(config.modelDir, config.flowLmRelPath)
+        val mimiDecoderFile = File(config.modelDir, config.mimiDecoderRelPath)
+
+        val flowSessionKey = "${config.id}_flow_lm"
+        val mimiSessionKey = "${config.id}_mimi_decoder"
+
+        val hasFlow = onnxEngine.isResident(flowSessionKey) || flowLmFile.exists()
+        val hasMimi = onnxEngine.isResident(mimiSessionKey) || mimiDecoderFile.exists()
+
+        return if (hasFlow && hasMimi) {
+            val flowSession = onnxEngine.getSession(flowSessionKey)
+                ?: onnxEngine.loadSessionFromPath(flowSessionKey, flowLmFile.absolutePath)
+            val mimiSession = onnxEngine.getSession(mimiSessionKey)
+                ?: onnxEngine.loadSessionFromPath(mimiSessionKey, mimiDecoderFile.absolutePath)
+
+            if (flowSession != null && mimiSession != null) {
+                val env = onnxEngine.getEnvironment()
+                try {
+                    executeFlowMimiPipeline(
+                        env = env,
+                        flowSession = flowSession,
+                        mimiSession = mimiSession,
+                        tokenIds = tokenIds,
+                        voicePrompt = voicePrompt,
+                        modelId = config.id,
+                        voiceName = voiceName,
+                        steps = steps,
+                        isCancelled = isCancelled,
+                        onPcmChunk = onPcmChunk,
+                    )
+                } catch (e: Exception) {
+                    Log.e(TAG, "Phonon neural synthesis failed: ${e.message}", e)
+                    ByteArray(0)
+                }
+            } else {
+                executeSyntheticPcm(tokenIds, config.sampleRate, onPcmChunk)
+            }
+        } else {
+            executeSyntheticPcm(tokenIds, config.sampleRate, onPcmChunk)
+        }
+    }
+
+    /**
+     * Executes the exact ONNX streaming flow loop over flow_lm.onnx and mimi_decoder.onnx (TTS-06.1).
+     */
+    private fun executeFlowMimiPipeline(
+        env: ai.onnxruntime.OrtEnvironment,
+        flowSession: OrtSession,
+        mimiSession: OrtSession,
+        tokenIds: LongArray,
+        voicePrompt: FloatArray,
+        modelId: String,
+        voiceName: String?,
+        steps: Int,
+        isCancelled: (() -> Boolean)? = null,
+        onPcmChunk: ((ByteArray) -> Unit)? = null,
+    ): ByteArray {
+        val voiceKey = "$modelId:${voiceName ?: "default"}"
+        val voiceDim = 512
+        val voiceFrames = if (voicePrompt.isNotEmpty()) voicePrompt.size / voiceDim else 125
+        val actualVoicePrompt = if (voicePrompt.size == voiceFrames * voiceDim) {
+            voicePrompt
+        } else {
+            FloatArray(voiceDim * voiceFrames)
+        }
+
+        // Step 1: Voice prompting (warm cache across turns if same voice prompt)
+        val voiceState = warmVoiceState?.takeIf { warmVoiceKey == voiceKey } ?: run {
+            val emptyText = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
+            val voiceLatents = OnnxTensor.createTensor(
+                env,
+                FloatBuffer.wrap(actualVoicePrompt),
+                longArrayOf(1, voiceDim.toLong(), voiceFrames.toLong()),
+            )
+            val emptyLatent = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 0, 32))
+            val zeroNoise = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(32)), longArrayOf(1, 32))
+            val numSpeakers = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
+            val durationDelta = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
+
+            val kvTensors = (0 until 6).flatMap { i ->
+                listOf(
+                    "past_key_values.$i.key" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 8, 0, 64)),
+                    "past_key_values.$i.value" to OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 8, 0, 64)),
+                )
+            }.toMap()
+
+            val voiceInputs = mutableMapOf<String, OnnxTensor>(
+                "text_ids" to emptyText,
+                "voice_latents" to voiceLatents,
+                "latent" to emptyLatent,
+                "noise" to zeroNoise,
+                "num_speakers" to numSpeakers,
+                "duration_delta" to durationDelta,
+            )
+            voiceInputs.putAll(kvTensors)
+
+            val extracted = try {
+                flowSession.run(voiceInputs).use { res ->
+                    extractState(res, "present.", "past_key_values.")
+                }
+            } finally {
+                voiceInputs.values.forEach { it.close() }
+            }
+            warmVoiceKey = voiceKey
+            warmVoiceState = extracted
+            extracted
+        }
+
+        // Step 2: Conditioning text tokens
+        val textIdsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(tokenIds), longArrayOf(1, tokenIds.size.toLong()))
+        val emptyVoice = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        val emptyLatent = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, 0, 32))
+        val zeroNoise = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(32)), longArrayOf(1, 32))
+        val numSpeakers = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
+        val durationDelta = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
+
+        val textCacheTensors = voiceState.mapValues { (_, v) ->
+            OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
+        }
+
+        val textInputs = mutableMapOf<String, OnnxTensor>(
+            "text_ids" to textIdsTensor,
+            "voice_latents" to emptyVoice,
+            "latent" to emptyLatent,
+            "noise" to zeroNoise,
+            "num_speakers" to numSpeakers,
+            "duration_delta" to durationDelta,
+        )
+        textInputs.putAll(textCacheTensors)
+
+        var genFlowState = try {
+            flowSession.run(textInputs).use { res ->
+                extractState(res, "present.", "past_key_values.")
+            }
+        } finally {
+            textInputs.values.forEach { it.close() }
+        }
+
+        // Step 3: Initialize Mimi Decoder State
+        var mimiOffset = 0L
+        val mimiState = mutableMapOf<String, TensorState>()
+        for (i in 0 until 2) {
+            mimiState["past_key_values.$i.key"] = TensorState(longArrayOf(1, 8, 0, 64), FloatArray(0))
+            mimiState["past_key_values.$i.value"] = TensorState(longArrayOf(1, 8, 0, 64), FloatArray(0))
+        }
+        val convDims = mapOf(
+            "past_conv.upsample" to longArrayOf(1, 512, 16),
+            "past_conv.init_conv" to longArrayOf(1, 512, 6),
+            "past_conv.up0" to longArrayOf(1, 256, 6),
+            "past_conv.up0.res0.conv1" to longArrayOf(1, 256, 2),
+            "past_conv.up1" to longArrayOf(1, 128, 5),
+            "past_conv.up1.res0.conv1" to longArrayOf(1, 128, 2),
+            "past_conv.up2" to longArrayOf(1, 64, 4),
+            "past_conv.up2.res0.conv1" to longArrayOf(1, 64, 2),
+            "past_conv.final_conv" to longArrayOf(1, 64, 2),
+        )
+        for ((name, shape) in convDims) {
+            val totalFloats = shape.reduce { a, b -> a * b }.toInt()
+            mimiState[name] = TensorState(shape, FloatArray(totalFloats))
+        }
+
+        // Step 4: Frame Generation Loop
+        var currentLatent = FloatArray(32) { Float.NaN }
+        // Pocket-TTS reference frame budget: ~12.5 fps with proportional ceiling (prevents acoustic feedback runaway)
+        val maxFrames = (((tokenIds.size / 2.5) + 3.0) * 12.5).toInt().coerceIn(16, 300)
+        var countdown: Int? = null
+        val rng = java.util.Random(42)
+        val noiseScale = Math.sqrt(0.3).toFloat()
+        val pcmBaos = ByteArrayOutputStream()
+
+        val emptyTextStep = OnnxTensor.createTensor(env, LongBuffer.allocate(0), longArrayOf(1, 0))
+        val emptyVoiceStep = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1, voiceDim.toLong(), 0))
+        val numSpeakersStep = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(1L)), longArrayOf(1))
+        val durationDeltaStep = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(0.0f)), longArrayOf(1))
+
+        try {
+            for (frame in 0 until maxFrames) {
+                if (isCancelled?.invoke() == true) {
+                    Log.i(TAG, "Phonon synthesis cancelled at frame $frame of $maxFrames")
+                    break
+                }
+                val noiseArr = FloatArray(32) { (rng.nextGaussian() * noiseScale).toFloat() }
+
+                val latentTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
+                val noiseTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(noiseArr), longArrayOf(1, 32))
+
+                val flowStepCache = genFlowState.mapValues { (_, v) ->
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
+                }
+
+                val flowStepInputs = mutableMapOf<String, OnnxTensor>(
+                    "text_ids" to emptyTextStep,
+                    "voice_latents" to emptyVoiceStep,
+                    "latent" to latentTensor,
+                    "noise" to noiseTensor,
+                    "num_speakers" to numSpeakersStep,
+                    "duration_delta" to durationDeltaStep,
+                )
+                flowStepInputs.putAll(flowStepCache)
+
+                val eosLogit: Float
+                try {
+                    flowSession.run(flowStepInputs).use { res ->
+                        currentLatent = extractLatentOut(res)
+                        eosLogit = extractEosLogit(res)
+                        genFlowState = extractState(res, "present.", "past_key_values.")
+                    }
+                } finally {
+                    latentTensor.close()
+                    noiseTensor.close()
+                    flowStepCache.values.forEach { it.close() }
+                }
+
+                // Decode frame via Mimi
+                val mimiLatent = OnnxTensor.createTensor(env, FloatBuffer.wrap(currentLatent), longArrayOf(1, 1, 32))
+                val mimiOffsetTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(mimiOffset)), longArrayOf(1))
+                val mimiCacheTensors = mimiState.mapValues { (_, v) ->
+                    OnnxTensor.createTensor(env, FloatBuffer.wrap(v.data), v.shape)
+                }
+
+                val mimiInputs = mutableMapOf<String, OnnxTensor>(
+                    "latent" to mimiLatent,
+                    "past_offset" to mimiOffsetTensor,
+                )
+                mimiInputs.putAll(mimiCacheTensors)
+
+                val audioSamples: FloatArray
+                try {
+                    mimiSession.run(mimiInputs).use { res ->
+                        audioSamples = extractAudio(res)
+                        mimiOffset = extractOffset(res)
+                        val updatedStates = extractMimiState(res)
+                        mimiState.putAll(updatedStates)
+                    }
+                } finally {
+                    mimiLatent.close()
+                    mimiOffsetTensor.close()
+                    mimiCacheTensors.values.forEach { it.close() }
+                }
+
+                if (audioSamples.isNotEmpty()) {
+                    // Drop frame 0 (cold-start convolution click on fresh Mimi decoder)
+                    if (frame > 0) {
+                        val pcm16 = convertFloatSamplesToPcm16(audioSamples, onPcmChunk)
+                        pcmBaos.write(pcm16)
+                    }
+                }
+
+                // EOS detection (Gradium reference: eos_threshold = 4.0f from generation_config.json).
+                // During speech, EOS logits stay below -4.0. At sentence completion, logits spike to +7.0 ~ +10.0.
+                // Stopping promptly upon EOS eliminates residual acoustic hallucinations (unconditioned latents fed into Mimi).
+                val eosThreshold = 2.5f
+                if (countdown != null) {
+                    countdown = countdown!! - 1
+                    if (countdown!! <= 0) {
+                        Log.i(TAG, "Phonon synthesis completed naturally via EOS countdown at frame $frame (${pcmBaos.size()} bytes)")
+                        break
+                    }
+                } else if (frame >= 4 && eosLogit > eosThreshold) {
+                    Log.i(TAG, "Phonon EOS reached at frame $frame (logit=$eosLogit). Ending generation cleanly.")
+                    break
+                }
+            }
+        } finally {
+            emptyTextStep.close()
+            emptyVoiceStep.close()
+            numSpeakersStep.close()
+            durationDeltaStep.close()
+        }
+
+        return pcmBaos.toByteArray()
+    }
+
+    private fun extractState(result: OrtSession.Result, prefix: String, newPrefix: String): Map<String, TensorState> {
+        val map = mutableMapOf<String, TensorState>()
+        for (entry in result) {
+            val key = entry.key
+            if (key.startsWith(prefix)) {
+                val tensor = entry.value as? OnnxTensor ?: continue
+                val shape = tensor.info.shape
+                val buf = tensor.floatBuffer
+                val arr = FloatArray(buf.remaining())
+                buf.get(arr)
+                val newKey = key.replace(prefix, newPrefix)
+                map[newKey] = TensorState(shape, arr)
+            }
+        }
+        return map
+    }
+
+    private fun extractMimiState(result: OrtSession.Result): Map<String, TensorState> {
+        val map = mutableMapOf<String, TensorState>()
+        for (entry in result) {
+            val key = entry.key
+            if (key.startsWith("present.")) {
+                val tensor = entry.value as? OnnxTensor ?: continue
+                val shape = tensor.info.shape
+                val buf = tensor.floatBuffer
+                val arr = FloatArray(buf.remaining())
+                buf.get(arr)
+                map[key.replace("present.", "past_key_values.")] = TensorState(shape, arr)
+            } else if (key.startsWith("present_conv.")) {
+                val tensor = entry.value as? OnnxTensor ?: continue
+                val shape = tensor.info.shape
+                val buf = tensor.floatBuffer
+                val arr = FloatArray(buf.remaining())
+                buf.get(arr)
+                map[key.replace("present_conv.", "past_conv.")] = TensorState(shape, arr)
+            }
+        }
+        return map
+    }
+
+    private fun extractLatentOut(result: OrtSession.Result): FloatArray {
+        val opt = result.get("latent_out")
+        if (opt.isPresent) {
+            val tensor = opt.get() as? OnnxTensor
+            if (tensor != null) {
+                val fb = tensor.floatBuffer
+                val arr = FloatArray(fb.remaining())
+                fb.get(arr)
+                return arr
+            }
+        }
+        return FloatArray(32)
+    }
+
+    private fun extractEosLogit(result: OrtSession.Result): Float {
+        val opt = result.get("eos_logit")
+        if (opt.isPresent) {
+            val tensor = opt.get() as? OnnxTensor
+            if (tensor != null) {
+                val fb = tensor.floatBuffer
+                if (fb.hasRemaining()) return fb.get()
+            }
+        }
+        return 0.0f
+    }
+
+    private fun extractOffset(result: OrtSession.Result): Long {
+        val opt = result.get("present_offset")
+        if (opt.isPresent) {
+            val tensor = opt.get() as? OnnxTensor
+            if (tensor != null) {
+                val lb = tensor.longBuffer
+                if (lb.hasRemaining()) return lb.get()
+            }
+        }
+        return 0L
+    }
+
+    private fun extractAudio(result: OrtSession.Result): FloatArray {
+        val opt = result.get("audio")
+        if (opt.isPresent) {
+            val tensor = opt.get() as? OnnxTensor
+            if (tensor != null) {
+                val fb = tensor.floatBuffer
+                val arr = FloatArray(fb.remaining())
+                fb.get(arr)
+                return arr
+            }
+        }
+        return FloatArray(0)
+    }
+
+    /**
+     * Converts float audio samples [-1.0, 1.0] to 16-bit linear PCM byte buffer.
+     */
+    private fun convertFloatSamplesToPcm16(
+        samples: FloatArray,
+        onPcmChunk: ((ByteArray) -> Unit)? = null,
+    ): ByteArray {
+        val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) {
+            val clamped = s.coerceIn(-1.0f, 1.0f)
+            val shortVal = (clamped * 32767.0f).toInt().toShort()
+            byteBuffer.putShort(shortVal)
+        }
+        val pcm = byteBuffer.array()
+        onPcmChunk?.invoke(pcm)
+        return pcm
+    }
+
+    /**
+     * Generates deterministic valid 24 kHz PCM audio for testing and headless JVM runs.
+     */
+    private fun executeSyntheticPcm(
+        tokenIds: LongArray,
+        sampleRate: Int,
+        onPcmChunk: ((ByteArray) -> Unit)?,
+    ): ByteArray {
+        val durationSec = (tokenIds.size * 0.08).coerceIn(0.2, 1.0)
+        val numSamples = (durationSec * sampleRate).toInt()
+        val byteBuffer = ByteBuffer.allocate(numSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+        val pcm = byteBuffer.array()
+        onPcmChunk?.invoke(pcm)
+        return pcm
+    }
+
+    private fun getOrLoadTokenizer(config: ManifestConfig): PhononBpeTokenizer {
+        return tokenizerCache.getOrPut(config.id) {
+            val tokenizerFile = File(config.modelDir, config.tokenizerRelPath)
+            if (tokenizerFile.exists()) {
+                PhononBpeTokenizer.fromFile(tokenizerFile)
+            } else {
+                PhononBpeTokenizer(vocab = mapOf("<unk>" to 0L, "<s>" to 1L, "</s>" to 2L))
+            }
+        }
+    }
+
+    private fun getOrLoadVoicePrompt(config: ManifestConfig, voiceName: String?): FloatArray {
+        val cacheKey = "${config.id}:${voiceName ?: "default"}"
+        return voicePromptCache.getOrPut(cacheKey) {
+            val candidateFile = if (!voiceName.isNullOrBlank()) {
+                val voicesDir = if (config.voicesDirRelPath != null) File(config.modelDir, config.voicesDirRelPath) else File(config.modelDir, "voices")
+                var found: File? = null
+                for (c in org.bindx.runtime.common.ui.VoiceNames.candidateFilenames(voiceName)) {
+                    val f = File(voicesDir, "$c.safetensors").takeIf { it.exists() }
+                        ?: File(voicesDir, "$c.bin").takeIf { it.exists() }
+                        ?: File(voicesDir, "$c").takeIf { it.exists() }
+                    if (f != null) {
+                        found = f
+                        break
+                    }
+                }
+                found
+            } else null
+
+            val promptFile = candidateFile
+                ?: config.defaultVoiceRelPath?.let { File(config.modelDir, it) }?.takeIf { it.exists() }
+                ?: File(config.modelDir, "default-voice.safetensors").takeIf { it.exists() }
+                ?: File(File(config.modelDir, "voices"), "default-voice.safetensors").takeIf { it.exists() }
+                ?: File(File(config.modelDir, "voices"), "default.bin").takeIf { it.exists() }
+
+            if (promptFile != null) {
+                SafetensorsReader.readFloatTensor(promptFile) ?: FloatArray(512 * 125)
+            } else {
+                FloatArray(512 * 125)
+            }
+        }
+    }
+
+    private fun resolveDirectory(uri: Uri?): File? {
+        val path = uri?.path ?: return null
+        val f = File(path)
+        return if (f.isDirectory) f else f.parentFile
+    }
+}

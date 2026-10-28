@@ -51,7 +51,7 @@ class OnnxEngine(
         val options = OrtSession.SessionOptions()
         try {
             val cores = Runtime.getRuntime().availableProcessors()
-            val numThreads = (cores / 2).coerceIn(2, 4)
+            val numThreads = if (cores >= 8) 6 else (cores / 2).coerceIn(2, 4)
             options.setIntraOpNumThreads(numThreads)
             options.setInterOpNumThreads(2)
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)

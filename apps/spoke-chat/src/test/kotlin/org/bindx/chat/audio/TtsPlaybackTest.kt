@@ -35,6 +35,14 @@ class TtsPlaybackTest {
     }
 
     @Test
+    fun shouldApplyInterSentencePause_bypassesForPhonon() {
+        assertFalse(TtsPlayback.shouldApplyInterSentencePause("phonon-31m-en"))
+        assertFalse(TtsPlayback.shouldApplyInterSentencePause("phonon-40m"))
+        assertTrue(TtsPlayback.shouldApplyInterSentencePause("en_US-ryan-medium"))
+        assertTrue(TtsPlayback.shouldApplyInterSentencePause(null))
+    }
+
+    @Test
     fun mixedLanguageSentenceSplitsIntoHomogeneousChunks() {
         val mixed = "The word is мир, which means peace."
         val chunks = SpeechTextSanitizer.splitSentencesAndScripts(mixed)
@@ -45,5 +53,13 @@ class TtsPlaybackTest {
         assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[0]))
         assertFalse(SpeechTextSanitizer.isPiperSupported(chunks[1]))
         assertTrue(SpeechTextSanitizer.isPiperSupported(chunks[2]))
+        assertEquals("ru", SpeechTextSanitizer.detectLanguageLocale(chunks[1]).language)
+    }
+
+    @Test
+    fun russianScriptDetectsRussianLocale() {
+        val ruText = "Привет, как твои дела?"
+        val locale = SpeechTextSanitizer.detectLanguageLocale(ruText)
+        assertEquals("ru", locale.language)
     }
 }

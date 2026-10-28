@@ -187,4 +187,49 @@ class EnglishG2PTest {
         val commaCount = tokens.count { it == 18L }
         assertEquals("IPv4 point cadence has no comma pause", 0, commaCount)
     }
+@Test
+    fun decodesLeetspeakAgainstDictionary() {
+        EnglishG2P.setWordForTesting("leet", "lˈiːt")
+        EnglishG2P.setWordForTesting("hacker", "hˈækɚ")
+        EnglishG2P.setWordForTesting("green", "ɡɹˈiːn")
+        EnglishG2P.setWordForTesting("boss", "bˈɑs")
+
+        assertEquals("leet", EnglishG2P.decodeLeetWord("1337"))
+        assertEquals("hacker", EnglishG2P.decodeLeetWord("h4ck3r"))
+        assertEquals("leet", EnglishG2P.decodeLeetWord("l33t"))
+        assertEquals("green", EnglishG2P.decodeLeetWord("gr33n"))
+        assertEquals("boss", EnglishG2P.decodeLeetWord("b0ss"))
+        assertEquals("pwned", EnglishG2P.decodeLeetWord("pwn3d"))
+        assertEquals("noob", EnglishG2P.decodeLeetWord("n00b"))
+    }
+
+    @Test
+    fun preservesShortTokensAndHexFromLeetspeak() {
+        assertNull(EnglishG2P.decodeLeetWord("3D"))
+        assertNull(EnglishG2P.decodeLeetWord("4K"))
+        assertNull(EnglishG2P.decodeLeetWord("A1"))
+        assertNull(EnglishG2P.decodeLeetWord("0x7FFF"))
+        assertNull(EnglishG2P.decodeLeetWord("#FF00AA"))
+    }
+
+    @Test
+    fun decodeLeetspeakInTextPreservesCasing() {
+        EnglishG2P.setWordForTesting("leet", "lˈiːt")
+        EnglishG2P.setWordForTesting("hacker", "hˈækɚ")
+        EnglishG2P.setWordForTesting("skills", "skˈɪlz")
+
+        val result = EnglishG2P.decodeLeetspeakInText("The 1337 H4ck3r has L33T skills.")
+        assertEquals("The leet Hacker has LEET skills.", result)
+    }
+
+    @Test
+    fun textToIpaResolvesLeetspeakPhonetically() {
+        EnglishG2P.setWordForTesting("leet", "lˈiːt")
+        EnglishG2P.setWordForTesting("hacker", "hˈækɚ")
+        EnglishG2P.setWordForTesting("is", "ˈɪz")
+
+        val ipa = EnglishG2P.textToIpa("1337 h4ck3r is")
+        assertEquals("lˈiːt hˈækɚ ˈɪz", ipa)
+    }
 }
+

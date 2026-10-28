@@ -2,6 +2,7 @@ package org.bindx.chat.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,10 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tune
+import org.bindx.core.Modality
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.chat.ui.statuschrome.ParkingModality
@@ -63,6 +68,7 @@ fun PipelinePanel(
     showDictationAudioToggle: Boolean = false,
     includeDictationAudio: Boolean = true,
     onIncludeDictationAudioChange: (Boolean) -> Unit = {},
+    onTtsOptions: ((ModelOption) -> Unit)? = null,
 ) {
     BackHandler(onBack = onDismiss)
     val centerSees = textModel?.let { ConversationEngine.seesImages(it) } == true
@@ -163,6 +169,35 @@ fun PipelinePanel(
             model = ttsModel,
             emptyLabel = "No speech-out model",
             onClick = { onPick(PipelineSlot.TTS) },
+            line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
+                {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF263238),
+                        border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
+                        modifier = Modifier.clickable { onTtsOptions(ttsModel) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Tune,
+                                contentDescription = "Options",
+                                tint = Color(0xFF4DD0A7),
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Options",
+                                color = Color(0xFF4DD0A7),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            } else null,
         )
         Spacer(Modifier.height(12.dp))
         SlotCard(
@@ -209,6 +244,8 @@ private fun SlotCard(
     emptyLabel: String,
     onClick: () -> Unit,
     linkHint: Boolean = false,
+    line1Extra: @Composable (() -> Unit)? = null,
+    line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
 ) {
     val hint: @Composable (() -> Unit)? = if (linkHint) {
@@ -243,7 +280,9 @@ private fun SlotCard(
         isSelected = true,
         onClick = onClick,
         outlineColor = modality.tint,
+        line1Extra = line1Extra,
         line2Note = hint,
+        line2Extra = line2Extra,
         below = below,
     )
 }
@@ -293,6 +332,7 @@ fun PipelinePickList(
     includedModelId: String?,
     onSelect: (ModelOption) -> Unit,
     onDismiss: () -> Unit,
+    onTtsOptions: ((ModelOption) -> Unit)? = null,
 ) {
     BackHandler(onBack = onDismiss)
     Column(
@@ -311,6 +351,8 @@ fun PipelinePickList(
         models.forEach { model ->
             val selected = model.id == selectedId || model.name == selectedId
             val included = includedModelId != null && model.id == includedModelId
+            val showOptions = onTtsOptions != null && !SpeechInCatalog.isPlatformRow(model) &&
+                (model.modality == Modality.TTS || title.equals("Speech out", ignoreCase = true))
             SpokeModelCard(
                 model = model,
                 isSelected = selected,
@@ -322,6 +364,35 @@ fun PipelinePickList(
                 },
                 detailColor = if (included) outlineColor else Color(0xFFAAAAAA),
                 detailFontWeight = if (included) FontWeight.SemiBold else FontWeight.Normal,
+                line2Extra = if (showOptions) {
+                    {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xFF263238),
+                            border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
+                            modifier = Modifier.clickable { onTtsOptions(model) },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Default.Tune,
+                                    contentDescription = "Options",
+                                    tint = Color(0xFF4DD0A7),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "Options",
+                                    color = Color(0xFF4DD0A7),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                } else null,
                 onClick = { onSelect(model) },
             )
         }
