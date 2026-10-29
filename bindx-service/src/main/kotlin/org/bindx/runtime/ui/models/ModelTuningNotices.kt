@@ -64,13 +64,34 @@ internal fun ModelCompatibilityNotice(
     }
 }
 
-/** Unclassified-modality and missing-sidecar warnings. Hidden when neither applies. */
+/**
+ * Values BindX needs that neither a sidecar JSON nor the model file supplied (Lev 2026-10-28: the sidecar is
+ * optional; warn only about what is actually missing). Modality has its own "unclassified" warning.
+ * - Text / vision models need a context window (GGUF headers carry `<arch>.context_length`).
+ * - An ONNX voice (Piper) needs its `<model>.onnx.json` voice config.
+ */
+internal fun missingRequiredMetadata(
+    hasSidecar: Boolean,
+    modality: String,
+    modalitiesCsv: String,
+    contextWindow: Int,
+    fileUriString: String,
+): List<String> {
+    if (hasSidecar) return emptyList()
+    val tags = org.bindx.runtime.common.ui.ModalityTags.of(modality, modalitiesCsv)
+    val missing = mutableListOf<String>()
+    if (("TEXT_LLM" in tags || "VISION" in tags) && contextWindow <= 0) missing += "context window"
+    if ("TTS" in tags && fileUriString.lowercase().trimEnd('/').endsWith(".onnx")) missing += "voice config (.onnx.json)"
+    return missing
+}
+
+/** Unclassified-modality and missing-metadata warnings. Hidden when neither applies. */
 @Composable
 internal fun ModelClassificationNotice(
     unclassified: Boolean,
-    missingSidecar: Boolean,
+    missingValues: List<String>,
 ) {
-    if (!unclassified && !missingSidecar) return
+    if (!unclassified && missingValues.isEmpty()) return
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2418)),
         shape = RoundedCornerShape(10.dp),
@@ -92,8 +113,8 @@ internal fun ModelClassificationNotice(
                     if (unclassified) {
                         append("This model is unavailable until you choose a modality below. ")
                     }
-                    if (missingSidecar) {
-                        append("No sidecar JSON was found next to the weights. If you downloaded files manually, add the matching .json (for example model.onnx.json beside model.onnx). BindX Manager will write this metadata automatically in a future update.")
+                    if (missingValues.isNotEmpty()) {
+                        append("Missing ${missingValues.joinToString(" and ")}: not in the model file and no sidecar JSON next to it. Add the matching .json (for example model.onnx.json beside model.onnx).")
                     }
                 },
                 fontSize = 12.sp,

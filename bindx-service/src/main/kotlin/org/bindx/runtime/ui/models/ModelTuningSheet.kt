@@ -400,7 +400,9 @@ fun ModelTuningSheet(
                         )
                         ModelClassificationNotice(
                             unclassified = unclassified,
-                            missingSidecar = !model.hasSidecar,
+                            missingValues = remember(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString) {
+                                missingRequiredMetadata(model.hasSidecar, model.modality, model.modalitiesCsv, model.contextWindow, model.fileUriString)
+                            },
                         )
                         ModelModalityField(
                             selectedModality = selectedModality,
