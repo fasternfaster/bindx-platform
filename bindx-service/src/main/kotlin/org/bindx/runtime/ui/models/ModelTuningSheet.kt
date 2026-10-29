@@ -374,6 +374,15 @@ fun ModelTuningSheet(
                             .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        // Lev 2026-10-28 20:30: modality graphic first (moved from the metadata card).
+                        if (Modality.isUsable(model.modality) || model.modalitiesCsv.isNotBlank()) {
+                            org.bindx.runtime.ui.components.ModalityFlowGraphic(
+                                tags = org.bindx.runtime.ui.components.resolveDisplayModalities(
+                                    model.modality,
+                                    model.modalitiesCsv.ifBlank { null },
+                                ),
+                            )
+                        }
                         val optReport = remember(model.fileUriString, model.hasSidecar, model.modality, selectedAccel) {
                             HardwareAssetMatrix.evaluate(
                                 modelUriOrPath = model.fileUriString,

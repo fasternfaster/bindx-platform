@@ -17,8 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.core.Modality
-import org.bindx.runtime.ui.components.ModalityFlowGraphic
-import org.bindx.runtime.ui.components.resolveDisplayModalities
 
 /** Weight file, modality chips, tier, sidecar, and native context window. */
 @Composable
@@ -40,11 +38,8 @@ internal fun ModelMetadataCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Model Specifications & Metadata", fontWeight = FontWeight.Bold, color = Color(0xFF80D8FF), fontSize = 12.sp)
             Text("• Model ID: $modelId", fontSize = 11.sp, color = Color.White)
-            // Lev 2026-10-28: the input -> modality -> output graphic is the only modality display here (no chip row).
-            if (Modality.isUsable(modality) || modalitiesCsv.isNotBlank()) {
-                Text("• Modality:", fontSize = 11.sp, color = Color(0xFFB0BEC5))
-                ModalityFlowGraphic(tags = resolveDisplayModalities(modality, modalitiesCsv.ifBlank { null }))
-            } else {
+            // Lev 2026-10-28 20:30: the input -> modality -> output graphic sits at the top of the tuning sheet.
+            if (!Modality.isUsable(modality) && modalitiesCsv.isBlank()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("• Modality: ", fontSize = 11.sp, color = Color(0xFFB0BEC5))
                     Text("Unclassified", fontSize = 11.sp, color = Color(0xFFFFCC80))
