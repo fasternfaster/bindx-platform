@@ -222,6 +222,22 @@ fun PipelinePanel(
     }
 }
 
+internal fun pickListKeys(model: ModelOption) = org.bindx.runtime.common.ui.ModelListKeys(
+    org.bindx.runtime.common.ui.ModalityTags.of(model.modality, model.modalitiesCsv),
+    model.name,
+    model.sizeBytes,
+)
+
+/** Pick-list filter + sort; platform rows (system voice / recognizer) stay first, unfiltered. */
+internal fun filterPickList(
+    models: List<ModelOption>,
+    filter: org.bindx.runtime.common.ui.ModalityFilter,
+    sort: org.bindx.runtime.common.ui.ModelSort,
+): List<ModelOption> {
+    val (platform, installed) = models.partition { SpeechInCatalog.isPlatformRow(it) }
+    return platform + org.bindx.runtime.common.ui.filterAndSortModels(installed, filter, sort, ::pickListKeys)
+}
+
 /**
  * Speech-out is coupled to an LLM when the model's own modality data lists TTS alongside other
  * modalities (an LLM that speaks through its own decoder), unlike a dedicated voice model (TTS only).
@@ -384,7 +400,11 @@ fun PipelinePickList(
         if (models.isEmpty()) {
             Text("Nothing installed for this slot.", color = Color(0xFF94A3B8), fontSize = 13.sp)
         }
-        models.forEach { model ->
+        // EPIC_MULTIMODAL_UX: same modality filter / sort bar as the Hub (shown from 4 models up).
+        val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
+        val available = org.bindx.runtime.common.ui.availableModalityFilters(models.map { pickListKeys(it).tags })
+        org.bindx.runtime.common.ui.ModalityFilterBar(state = filterState, available = available, modelCount = models.size)
+        filterPickList(models, filterState.filterIn(available), filterState.sort).forEach { model ->
             val selected = model.id == selectedId || model.name == selectedId
             val included = includedModelId != null && model.id == includedModelId
             val showOptions = onTtsOptions != null && !SpeechInCatalog.isPlatformRow(model) &&

@@ -1,0 +1,21 @@
+package org.bindx.chat.ui.components
+
+/** One installed model as Spoke shows it (pipeline slots and pick lists). */
+data class ModelOption(
+    val id: String,
+    val name: String,
+    val modality: String,
+    val tier: String,
+    val sizeText: String,
+    val isCurrent: Boolean = false,
+    val isCloud: Boolean = false,
+    val note: String = "100% On-Device • Private & Offline",
+    val sizeBytes: Long = 0L,
+    val contextWindow: Int = 0,
+    val format: String = "",
+    val modalitiesCsv: String = "",
+    val maxImageEdge: Int = 1024,
+    /** For STT: streaming | batch | empty (platform). */
+    val sttMode: String = "",
+    val voices: List<String> = emptyList(),
+)
