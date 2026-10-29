@@ -180,6 +180,7 @@ fun TestWorkspaceSection(
                     val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
                     val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
                     ModalityFilterBar(
+                        sortFirst = true,
                         state = pgFilterState,
                         available = pgFilters,
                         modelCount = models.size,

@@ -269,4 +269,28 @@ class HardwareAssetMatrixTest {
         assertFalse(report.hasSidecar)
         assertTrue(report.sidecarWarning?.contains("Missing metadata sidecar") == true)
     }
+
+    // Lev 2026-10-28: Gemma 4 GGUF tuning screen said "CPU Fallback" while running on GPU (preference only, no live backend).
+    @Test
+    fun ggufGpuPreferenceWithoutRuntimeEvidenceIsNotFallback() {
+        val gguf = "file:///sdcard/Documents/LLM Models/gemma-4-E4B-it-Q4_K_M.gguf"
+        for (pref in listOf(AccelerationPreference.PREFER_GPU, AccelerationPreference.PREFER_NPU)) {
+            val report = HardwareAssetMatrix.evaluate(modelUriOrPath = gguf, socModel = "SM8750", modality = "TEXT_LLM", preference = pref)
+            assertTrue(report.tier != OptimizationTier.SUB_OPTIMAL_FALLBACK)
+            assertTrue(!report.userMessage.contains("Compatibility Mode"))
+        }
+    }
+
+    @Test
+    fun ggufGpuRequestedButRuntimeOnCpuIsFallback() {
+        val report = HardwareAssetMatrix.evaluate(
+            modelUriOrPath = "file:///sdcard/Documents/LLM Models/gemma-4-E4B-it-Q4_K_M.gguf",
+            socModel = "SM8750",
+            modality = "TEXT_LLM",
+            activeBackend = "CPU",
+            preference = AccelerationPreference.PREFER_GPU,
+        )
+        assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
+        assertTrue(report.userMessage.contains("Compatibility Mode"))
+    }
 }

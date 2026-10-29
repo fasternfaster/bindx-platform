@@ -149,6 +149,8 @@ fun ModalityFilterBar(
     modelCount: Int,
     modifier: Modifier = Modifier,
     minModels: Int = 4,
+    /** Put the sort chip first (narrow hosts such as a dropdown menu, where the row end is off screen). */
+    sortFirst: Boolean = false,
 ) {
     if (modelCount < minModels) return
     val current = state.filterIn(available)
@@ -157,6 +159,16 @@ fun ModalityFilterBar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val sortPill = @Composable {
+            FilterPill(
+                label = "Sort: ${state.sort.label}",
+                color = Color(0xFF90A4AE),
+                selected = false,
+                description = "Sort by ${state.sort.label}",
+                onClick = { state.sort = state.sort.next() },
+            )
+        }
+        if (sortFirst) sortPill()
         available.forEach { f ->
             FilterPill(
                 label = f.label,
@@ -166,13 +178,7 @@ fun ModalityFilterBar(
                 onClick = { state.filter = f },
             )
         }
-        FilterPill(
-            label = "Sort: ${state.sort.label}",
-            color = Color(0xFF90A4AE),
-            selected = false,
-            description = "Sort by ${state.sort.label}",
-            onClick = { state.sort = state.sort.next() },
-        )
+        if (!sortFirst) sortPill()
     }
 }
 

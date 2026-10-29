@@ -90,12 +90,15 @@ object HardwareAssetMatrix {
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
         // ENG-16.1: intentional CPU_ONLY is chosen path, not cascade Fallback.
         val cpuChosen = preference == AccelerationPreference.CPU_ONLY
-        // A GGUF on the CPU is a fallback only when an accelerator was asked for or a GPU load failed over to CPU.
-        // AUTO routes GGUF to the CPU on purpose (Sprint 23: the LFM3 models read "CPU Fallback" on AUTO).
+        // A GGUF on the CPU is a fallback only when an accelerator was asked for AND the runtime reports the
+        // model actually landed on the CPU (or a GPU load failed over to CPU). AUTO routes GGUF to the CPU on
+        // purpose (Sprint 23: LFM3 read "CPU Fallback" on AUTO). A preference alone is not evidence: the tuning
+        // sheet has no live backend, so PREFER_GPU there warned for Gemma 4 GGUF running on the Adreno GPU.
+        val acceleratorRequested =
+            preference == AccelerationPreference.PREFER_GPU || preference == AccelerationPreference.PREFER_NPU
         val ggufAcceleratorMissed =
             activeBackend?.contains("CPU Fallback", ignoreCase = true) == true ||
-                preference == AccelerationPreference.PREFER_GPU ||
-                preference == AccelerationPreference.PREFER_NPU
+                (acceleratorRequested && isExplicitCpu)
 
         val tier =
             when {
