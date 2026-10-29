@@ -161,11 +161,9 @@ fun ChatTopAppBar(
                 maxContextTokens = maxContextTokens,
                 modelName = currentModelName.substringBefore(" ("),
                 onCompressContext = onCompressContext,
-                modifier = Modifier.padding(end = 2.dp),
+                modifier = Modifier.padding(end = 8.dp),
             )
-            IconButton(onClick = onNewChatClick) {
-                Icon(Icons.Default.Add, contentDescription = "New Chat", tint = Color.White)
-            }
+            // Lev 2026-10-28: no + here; New Chat lives in the left drawer. Frees room for the parking strip.
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = Color.Transparent,
