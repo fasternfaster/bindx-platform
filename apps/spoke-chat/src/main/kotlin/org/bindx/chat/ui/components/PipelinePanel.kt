@@ -223,14 +223,24 @@ fun PipelinePanel(
 }
 
 /**
+ * Speech-out is coupled to an LLM when the model's own modality data lists TTS alongside other
+ * modalities (an LLM that speaks through its own decoder), unlike a dedicated voice model (TTS only).
+ */
+internal fun hasLlmCoupledSpeechOut(model: ModelOption): Boolean {
+    val tags = org.bindx.runtime.common.ui.ModalityTags.of(model.modality, model.modalitiesCsv)
+    return "TTS" in tags && tags.size > 1
+}
+
+/**
  * Pipeline hint: coupled modalities (one multimodal model, white border in the parking strip) switch
- * faster; LFM3 speech-out is slower and less accurate than a dedicated voice (Phonon, Piper).
+ * faster; LLM-coupled speech-out is typically slower and less accurate than a dedicated voice model.
+ * Driven by modality data only; no model names in code.
  */
 internal fun pipelineHint(textModel: ModelOption?, ttsModel: ModelOption?): String {
     val coupling = "Tip: modalities on one model (white border) switch faster, with no reload between them."
-    val lfm3 = listOfNotNull(textModel, ttsModel).any { it.id.contains("LFM3", ignoreCase = true) }
-    return if (lfm3) {
-        "$coupling LFM3 speech-out is slower and less accurate than Phonon or Piper voices."
+    val coupledVoice = listOfNotNull(ttsModel, textModel).firstOrNull { hasLlmCoupledSpeechOut(it) }
+    return if (coupledVoice != null) {
+        "$coupling ${coupledVoice.name} speech-out is typically slower and less accurate than a dedicated voice model."
     } else {
         coupling
     }
