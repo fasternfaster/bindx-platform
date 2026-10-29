@@ -18,4 +18,15 @@ class SpokeModelCardHelpersTest {
         val icon = mapFormatToIcon("gguf")
         assertEquals(mapFormatToIcon("GGUF"), icon)
     }
+
+    @Test
+    fun multimodalBadgeIsWhiteAndListsEveryModality() {
+        val omni = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "TEXT_LLM", modalitiesCsv = "TEXT_LLM,VISION,VIDEO,STT,TTS")
+        org.junit.Assert.assertEquals("Multimodal" to SpokeMultimodalColor, resolveSpokeModalityBadge(omni))
+        org.junit.Assert.assertEquals(listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS"), spokeModalityTags(omni))
+        val audio = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "TEXT_LLM", modalitiesCsv = "TEXT_LLM,STT,TTS")
+        org.junit.Assert.assertEquals("Multimodal", resolveSpokeModalityBadge(audio).first)
+        val text = ModelOption(id = "m", name = "m", tier = "T1", sizeText = "1 GB", modality = "TEXT_LLM", modalitiesCsv = "TEXT_LLM")
+        org.junit.Assert.assertEquals("Text Gen", resolveSpokeModalityBadge(text).first)
+    }
 }

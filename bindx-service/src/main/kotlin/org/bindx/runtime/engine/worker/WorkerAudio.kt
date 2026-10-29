@@ -99,6 +99,21 @@ internal object SpeechInTurn {
         }
     }
 
+    /** The language a transcription asks the model's ASR preset for (Spoke speech-in is English). */
+    const val ASR_LANGUAGE = "en"
+
+    /**
+     * The prompt a transcription sends. A model with its own ASR preset (LFM2/LFM3: system "Perform ASR in
+     * English.", empty user turn) gets that preset, because the app's generic "Transcribe the audio verbatim."
+     * made LFM3-Audio/Omni describe the clip instead of transcribing it (emulator 2026-10-28). Any other model
+     * keeps the app prompt.
+     */
+    fun transcriptionPrompt(appPrompt: String, preset: Pair<String, String>?): String {
+        val system = preset?.first?.trim().orEmpty()
+        if (system.isEmpty()) return appPrompt
+        return org.bindx.runtime.engine.EnginePrompt.join(preset!!.second, system)
+    }
+
     /** Why a silent turn with clips is not a valid STT transcription, or null. Thinking must be off. */
     fun transcriptionProblem(silent: Boolean, audioCount: Int, imageCount: Int, maxThoughtTokens: Int): String? = when {
         !isTranscription(silent, audioCount) -> null

@@ -39,6 +39,7 @@ import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.engine.VisionImage
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
 import org.bindx.runtime.service.LargePromptFrame
+import org.bindx.runtime.service.VideoInGate
 import org.bindx.runtime.storage.SafModelLoader
 import org.json.JSONObject
 
@@ -138,7 +139,7 @@ internal class WorkerTextTurn(
                 return
             }
             writer = TokenPipeHelper.openWriter(outboundTokenPipe)
-            val budgetProblem = frameBudgetProblem(request.frameMemories)
+            val budgetProblem = frameBudgetProblem(request.frameMemories, request.framesAreVideo)
             if (budgetProblem != null) {
                 fail(writer, events, BindXError.ERROR_BAD_REQUEST, budgetProblem)
                 return
@@ -152,7 +153,7 @@ internal class WorkerTextTurn(
                 }
                 mapped
             }
-            val images = frames?.frames?.map { VisionImage(it.pixels, it.width, it.height) }.orEmpty()
+            val images = frames?.frames?.map { VisionImage(it.pixels, it.width, it.height, videoFrame = request.framesAreVideo) }.orEmpty()
             if (request.silent && images.isNotEmpty()) {
                 fail(writer, events, BindXError.ERROR_BAD_REQUEST, "A silent turn cannot carry images.")
                 return
@@ -222,6 +223,20 @@ internal class WorkerTextTurn(
                 }
                 Log.i(tag, "TEST_VIS_01_4_FRAME count=${images.size} ${images.joinToString(",") { "${it.width}x${it.height}" }}")
             }
+            val videoProblem = VideoInGate.engineProblem(
+                framesAreVideo = request.framesAreVideo && images.isNotEmpty(),
+                llama = activeLlama != null,
+                llamaHasProjector = activeLlama?.hasVisionProjector() == true,
+                modelName = spec.displayName,
+            )
+            if (videoProblem != null) {
+                Log.e(tag, "TEST_LFM3_VIDEO_FAIL $videoProblem")
+                fail(writer, events, BindXError.ERROR_BAD_REQUEST, videoProblem)
+                return
+            }
+            if (request.framesAreVideo && images.isNotEmpty()) {
+                Log.i(tag, "TEST_LFM3_VIDEO_WORKER frames=${images.size} model=${spec.displayName}")
+            }
             val audioEngineProblem = SpeechInTurn.engineProblem(
                 audioCount = audio.size,
                 liteRt = activeLiteRt != null,
@@ -232,6 +247,17 @@ internal class WorkerTextTurn(
             if (audioEngineProblem != null) {
                 Log.e(tag, "TEST_GEMMA_SPEECH_IN_FAIL $audioEngineProblem")
                 fail(writer, events, BindXError.ERROR_BAD_REQUEST, audioEngineProblem)
+                return
+            }
+            if (request.modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true)) {
+                val llama = activeLlama
+                if (llama == null) {
+                    fail(writer, events, BindXError.ERROR_BAD_REQUEST, "${spec.displayName} cannot speak: LFM3 speech-out runs on a GGUF model.")
+                    return
+                }
+                val pipe = writer ?: return
+                writer = null
+                speakOut(request, llama, prompt, system, spec, pipe, events, started, cold, loadDurationMs, isCancelled)
                 return
             }
             if (spec.applyChatTemplate && activeLlama != null && activeLlama.getChatTemplate() == null) {
@@ -478,6 +504,88 @@ internal class WorkerTextTurn(
         }
     }
 
+    /**
+     * LFM3 speech-out on the resident text model (counted once: chat, speech-in and speech-out share it).
+     * The chat KV is saved in RAM, cleared, and put back around the turn, like a transcription. The WAV
+     * (16-bit mono, 24 kHz) goes to the client as a data URI on Lane 2, the same shape as Piper / Phonon.
+     */
+    private fun speakOut(
+        request: InferenceRequest,
+        llama: LlamaEngine,
+        text: String,
+        voiceId: String?,
+        spec: WorkerLoadSpec,
+        pipe: TokenPipeWriter,
+        events: WorkerTurnEvents,
+        started: Long,
+        cold: Boolean,
+        loadDurationMs: Long,
+        isCancelled: () -> Boolean,
+    ) {
+        val voice = try {
+            Lfm3Voice.parse(voiceId)
+        } catch (e: IllegalArgumentException) {
+            fail(pipe, events, BindXError.ERROR_BAD_REQUEST, e.message ?: "Unknown LFM3 voice")
+            return
+        }
+        val genStarted = System.currentTimeMillis()
+        emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+        val maxFrames = Lfm3Voice.maxFrames(text)
+        Log.i(tag, "TEST_LFM3_TTS_WORKER model=${spec.modelId} voice=${voice.id} chars=${text.length} maxFrames=$maxFrames chatTurns=${slots.activeTurns.size}")
+        var frames = 0
+        val kv = object : SpeechInTurn.ThrowawayKv {
+            override fun save(): ByteArray? = llama.captureState()
+            override fun clear() = llama.clearKv()
+            override fun restore(saved: ByteArray): Boolean = restoreSilent(llama, saved)
+        }
+        val wav = try {
+            SpeechInTurn.throwaway(kv, slots, onRestoreFailed = {
+                Log.e(tag, "TEST_LFM3_TTS_RESTORE_FAILED: chat KV cleared; the next chat turn reads its whole history")
+            }) {
+                llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1) { n ->
+                    frames = n
+                    !isCancelled()
+                }
+            }
+        } catch (e: IllegalStateException) {
+            if (isCancelled()) throw CancellationException("Speech-out stopped by user")
+            Log.e(tag, "TEST_LFM3_TTS_FAIL ${e.message}")
+            fail(pipe, events, BindXError.ERROR_INTERNAL, e.message ?: "LFM3 speech-out failed")
+            return
+        }
+        val file = java.io.File(context.cacheDir, "lfm3_tts_${request.requestId.take(40).replace(Regex("[^A-Za-z0-9_-]"), "_")}.wav")
+        file.writeBytes(wav)
+        val base64 = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
+        var chunks = 0
+        pipe.writeLane2("data:audio/wav;base64,")
+        chunks++
+        var offset = 0
+        while (offset < base64.length) {
+            val end = (offset + 32768).coerceAtMost(base64.length)
+            pipe.writeLane2(base64.substring(offset, end))
+            chunks++
+            offset = end
+        }
+        val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
+        val audioMs = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 24000L
+        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs file=${file.absolutePath}")
+        emit(events, InferenceStatus.IDLE, spec, "", "", started)
+        pipe.close()
+        val promptTokens = llama.countTokens(text).coerceAtLeast(1)
+        val audit = JSONObject()
+            .put("responseText", "[LFM3 speech-out ${voice.id}: ${audioMs} ms, $frames frames]")
+            .put("audioFile", file.absolutePath)
+            .put("audioBytes", wav.size.toLong())
+            .put("completionTokens", frames.coerceAtLeast(1))
+            .put("finishReason", "STOP")
+            .put("loadDurationMs", loadDurationMs)
+            .put("ttftMs", durationMs)
+            .put("coldLoad", cold)
+            .put("voice", voice.id)
+            .toString()
+        events.onFinished(chunks, promptTokens, durationMs, audit)
+    }
+
     private fun load(engine: CompositeInferenceEngine, spec: WorkerLoadSpec): Boolean {
         val uri = Uri.parse(spec.modelUri)
         val fd = openModelFd(uri)
@@ -668,8 +776,10 @@ internal class WorkerTextTurn(
                 Log.e(tag, "TEST_STT_THROWAWAY_RESTORE_FAILED: chat KV cleared; the next chat turn reads its whole history")
             },
         ) {
+            val asrPrompt = SpeechInTurn.transcriptionPrompt(prompt, llama.asrPreset(SpeechInTurn.ASR_LANGUAGE))
+            Log.i(tag, "TEST_STT_PROMPT preset=${asrPrompt != prompt} prompt='${asrPrompt.replace("\n", "\\n")}'")
             llama.generate(
-                prompt = prompt,
+                prompt = asrPrompt,
                 maxTokens = spec.maxTokens,
                 temperature = spec.temperature,
                 topK = spec.topK,

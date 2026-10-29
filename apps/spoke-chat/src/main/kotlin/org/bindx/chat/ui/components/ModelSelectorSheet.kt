@@ -29,7 +29,13 @@ import org.bindx.chat.R
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.core.Modality
+import org.bindx.runtime.common.ui.ModalityFilterBar
+import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.ModelListKeys
 import org.bindx.runtime.common.ui.TtsOptionsDialog
+import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.rememberModalityListState
 
 data class ModelOption(
     val id: String,
@@ -84,6 +90,12 @@ fun ModelSelectorSheet(
     val sttModels = availableModels.filter { it.modality == Modality.STT }
     val hubHasStt = hubHasSttCapability || sttModels.isNotEmpty()
     var tuningVoice by remember { mutableStateOf<ModelOption?>(null) }
+    // EPIC_MULTIMODAL_UX: modality filter / sort narrows each section; empty-state warnings use the full lists.
+    val filterState = rememberModalityListState()
+    val optionKeys = { m: ModelOption -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.name, m.sizeBytes) }
+    val availableFilters = availableModalityFilters(availableModels.map { optionKeys(it).tags })
+    val activeFilter = filterState.filterIn(availableFilters)
+    fun List<ModelOption>.shown(): List<ModelOption> = filterAndSortModels(this, activeFilter, filterState.sort, optionKeys)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -118,7 +130,11 @@ fun ModelSelectorSheet(
                 color = Color(0xFF9E9E9E),
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            if (isHubInstalled) {
+                ModalityFilterBar(state = filterState, available = availableFilters, modelCount = availableModels.size)
+                Spacer(modifier = Modifier.height(6.dp))
+            }
 
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -228,7 +244,7 @@ fun ModelSelectorSheet(
                             }
                         }
                     } else {
-                        items(allInOne) { model ->
+                        items(allInOne.shown()) { model ->
                             val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
                             SpokeModelCard(
                                 model = model,
@@ -247,7 +263,7 @@ fun ModelSelectorSheet(
                         Text("TEXT", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF757575))
                         Spacer(modifier = Modifier.height(4.dp))
                     }
-                    items(textOnly) { model ->
+                    items(textOnly.shown()) { model ->
                         val isSelected = model.isCurrent || model.name == currentModelName || model.id == currentModelName
                         SpokeModelCard(
                             model = model,
@@ -317,7 +333,7 @@ fun ModelSelectorSheet(
                             }
                         }
                     } else {
-                        items(ttsModels) { voice ->
+                        items(ttsModels.shown()) { voice ->
                             val isVoiceSelected = if (currentVoiceId != null) {
                                 voice.id.equals(currentVoiceId, ignoreCase = true) ||
                                     voice.id.contains(currentVoiceId, ignoreCase = true) ||
@@ -468,7 +484,7 @@ fun ModelSelectorSheet(
                             Text("No Sherpa streaming packs installed.", fontSize = 11.sp, color = Color(0xFF757575))
                         }
                     } else {
-                        items(streamingStt, key = { "stream-" + it.id }) { model ->
+                        items(streamingStt.shown(), key = { "stream-" + it.id }) { model ->
                             SpokeModelCard(
                                 model = model,
                                 isSelected = model.id == selectedSttModelId,
@@ -498,7 +514,7 @@ fun ModelSelectorSheet(
                             Text("No Whisper batch packs installed.", fontSize = 11.sp, color = Color(0xFF757575))
                         }
                     } else {
-                        items(batchStt, key = { "batch-" + it.id }) { model ->
+                        items(batchStt.shown(), key = { "batch-" + it.id }) { model ->
                             SpokeModelCard(
                                 model = model,
                                 isSelected = model.id == selectedSttModelId,
@@ -553,7 +569,7 @@ fun ModelSelectorSheet(
                             }
                         }
                     } else {
-                        items(imageModels, key = { it.id }) { model ->
+                        items(imageModels.shown(), key = { it.id }) { model ->
                             val isSelected = model.id == selectedImageGenModelId || (selectedImageGenModelId == null && model == imageModels.first())
                             SpokeModelCard(
                                 model = model,

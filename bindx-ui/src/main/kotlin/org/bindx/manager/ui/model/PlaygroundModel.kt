@@ -32,6 +32,11 @@ object ModalityClassifier {
         }
     }
 
+    /** Sprint 23: a text model that also speaks (LFM3-Audio / Omni tag TTS in modalitiesCsv) gets its own TTS entry. */
+    fun speaksAsSecondaryModality(detected: String, modalitiesCsv: String?): Boolean =
+        detected != Modality.TTS &&
+            modalitiesCsv.orEmpty().split(',').any { it.trim().equals(Modality.TTS, ignoreCase = true) }
+
     fun supportsVision(
         modelId: String,
         declaredModality: String? = null,

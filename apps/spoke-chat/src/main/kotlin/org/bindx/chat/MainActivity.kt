@@ -71,6 +71,13 @@ class MainActivity : ComponentActivity() {
                         viewModel.injectStreamingSpeechFixture(path)
                     }
 
+                    "org.bindx.chat.TEST_SPEECH_IN_FIXTURE" -> {
+                        val path = intent.getStringExtra("fixture")
+                        val modelId = intent.getStringExtra("modelId")
+                        Log.i("SpokeChat", "Received TEST_SPEECH_IN_FIXTURE path=$path modelId=$modelId")
+                        if (path != null) viewModel.injectSpeechInFixture(path, modelId)
+                    }
+
                     "org.bindx.chat.TEST_VOICE_CAPTURE" -> {
                         val enable = intent.getBooleanExtra("enable", true)
                         Log.i("SpokeChat", "Received TEST_VOICE_CAPTURE enable=$enable")
@@ -89,6 +96,16 @@ class MainActivity : ComponentActivity() {
                         val userPrompt = intent.getStringExtra("user_prompt")
                         val voice = intent.getStringExtra("voice") ?: intent.getStringExtra("modelId")
                         Log.i("SpokeChat", "Received TEST_TTS_SPEAK intent with text: $text, userPrompt: $userPrompt, voice: $voice")
+                        // Optional voice prompt for the named model (e.g. "male" for LFM3), saved like the TTS options dialog does.
+                        val voicePrompt = intent.getStringExtra("voice_prompt")
+                        if (voice != null && voicePrompt != null) {
+                            val ctx = this@MainActivity
+                            org.bindx.runtime.common.ui.TtsOptionsPrefs.save(
+                                ctx,
+                                voice,
+                                org.bindx.runtime.common.ui.TtsOptionsPrefs.load(ctx, voice).copy(voicePrompt = voicePrompt),
+                            )
+                        }
                         viewModel.postAssistantSpeech(text, userPrompt, voice)
                     }
                 }
@@ -143,6 +160,7 @@ class MainActivity : ComponentActivity() {
                 addAction("org.bindx.chat.TEST_HUB_STT")
                 addAction("org.bindx.chat.TEST_PLATFORM_STT_FALLBACK")
                 addAction("org.bindx.chat.TEST_STREAM_FIXTURE")
+                addAction("org.bindx.chat.TEST_SPEECH_IN_FIXTURE")
                 addAction("org.bindx.chat.TEST_VOICE_CAPTURE")
                 addAction("org.bindx.chat.TEST_TTS_SPEAK")
             }

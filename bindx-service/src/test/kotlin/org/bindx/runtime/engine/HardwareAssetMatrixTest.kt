@@ -34,16 +34,34 @@ class HardwareAssetMatrixTest {
     }
 
     @Test
-    fun testTier2SubOptimalFallbackOnSnapdragon() {
+    fun testGgufOnAutoIsCpuNotFallbackOnSnapdragon() {
+        // Sprint 23: AUTO routes GGUF to the CPU on purpose; that is not a fallback.
         val report =
             HardwareAssetMatrix.evaluate(
                 modelUriOrPath = "content://saf/model.gguf",
                 hasSidecar = true,
                 socModel = "SM8750",
                 isQnnActive = false,
+                activeBackend = "CPU",
+                preference = AccelerationPreference.AUTO,
+            )
+        assertEquals(OptimizationTier.PLATFORM_NATIVE, report.tier)
+        assertFalse(report.badge.contains("Fallback"))
+    }
+
+    @Test
+    fun testGgufPreferGpuLandingOnCpuIsFallbackOnSnapdragon() {
+        val report =
+            HardwareAssetMatrix.evaluate(
+                modelUriOrPath = "content://saf/model.gguf",
+                hasSidecar = true,
+                socModel = "SM8750",
+                isQnnActive = false,
+                activeBackend = "CPU Fallback",
+                preference = AccelerationPreference.PREFER_GPU,
             )
         assertEquals(OptimizationTier.SUB_OPTIMAL_FALLBACK, report.tier)
-        assertEquals("🟡 CPU Fallback", report.badge)
+        assertTrue(report.badge.endsWith("CPU Fallback"))
         assertTrue(report.userMessage.contains("Compatibility Mode"))
     }
 

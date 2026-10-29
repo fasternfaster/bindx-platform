@@ -603,6 +603,29 @@ Java_org_bindx_runtime_engine_LlamaEngine_getChatTemplateNative(
     return env->NewStringUTF(chat_tmpl);
 }
 
+// The loaded template's own ASR preset (llama.cpp common_chat_get_asr_prompt): {system, user}, or null when
+// the template has none and only the generic default would come back (the caller keeps its own prompt).
+// LFM2: "Perform ASR." / ""; LFM3: "Perform ASR in <language>." / "".
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_asrPresetNative(
+    JNIEnv* env,
+    jobject /* this */,
+    jstring jlanguage
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    if (!g_active.model || !g_active.templates) return nullptr;
+    const char* lang_c = jlanguage ? env->GetStringUTFChars(jlanguage, nullptr) : nullptr;
+    const std::string language = lang_c ? lang_c : "";
+    if (lang_c) env->ReleaseStringUTFChars(jlanguage, lang_c);
+    const common_chat_prompt_preset preset = common_chat_get_asr_prompt(g_active.templates.get(), language);
+    if (preset.system.empty()) return nullptr;
+    jclass string_class = env->FindClass("java/lang/String");
+    jobjectArray out = env->NewObjectArray(2, string_class, nullptr);
+    env->SetObjectArrayElement(out, 0, env->NewStringUTF(preset.system.c_str()));
+    env->SetObjectArrayElement(out, 1, env->NewStringUTF(preset.user.c_str()));
+    return out;
+}
+
 // Remembers the paired mmproj and builds nothing. The vision encoder costs seconds of load time and
 // hundreds of MB of RAM that a text-only chat never uses, so ensure_media_locked() builds it when the
 // first image turn arrives, and adds the audio encoder (Gemma 4 gemma4a) only on the first speech-in turn.
@@ -695,7 +718,7 @@ static bool ensure_media_locked(bool need_audio) {
     params.skip_audio = !need_audio;
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Loading %s encoder from %s",
-                        need_audio ? "vision + audio (first speech-in turn)" : "vision (first image turn)",
+                        need_audio ? "media + audio (first speech-in turn)" : "vision (first image turn)",
                         g_active.mmproj_path.c_str());
     const auto t_start = phase_clock::now();
     mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
@@ -731,10 +754,187 @@ static bool ensure_media_locked(bool need_audio) {
     log_cl_kernel_phase(need_audio ? "mmproj_audio_lazy_load" : "mmproj_vision_lazy_load");
     g_active.mtmd = mtmd;
     g_active.mtmd_has_audio = need_audio;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d lazy=1",
+    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d lazy=1 gpu=%d",
                         mtmd_support_vision(mtmd) ? 1 : 0,
-                        mtmd_support_audio(mtmd) ? 1 : 0);
+                        mtmd_support_audio(mtmd) ? 1 : 0,
+                        params.use_gpu ? 1 : 0);
     return true;
+}
+
+// Sprint 23 Task 7: LFM3-Audio / LFM3-Omni speech-out. The mmproj speech-out decoder (depthformer + codec,
+// clip.has_gen_audio_encoder) is built by mtmd_init_from_file with any encoder set, so a speech-out turn on a
+// model with no media context yet builds one without the audio encoder. Caller holds g_active_mutex.
+static std::string g_speech_out_error;
+
+static bool ensure_speech_out_locked() {
+    if (g_active.mtmd != nullptr) {
+        if (mtmd_gen_audio_get_info(g_active.mtmd).type == MTMD_GEN_AUDIO_TYPE_LFM3A) return true;
+        g_speech_out_error = "the loaded mmproj has no LFM3 speech-out decoder";
+        return false;
+    }
+    if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
+        g_speech_out_error = "no mmproj is paired with this model, so it has no speech-out decoder";
+        return false;
+    }
+    mtmd_context_params params = mtmd_context_params_default();
+    params.use_gpu = g_active.use_gpu;
+    params.warmup = false;
+    params.print_timings = false;
+    params.n_threads = g_active.n_threads;
+    params.skip_audio = true;
+    const auto t_start = phase_clock::now();
+    mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+    bool with_audio_in = false;
+    if (mtmd == nullptr) {
+        // An audio-only mmproj (LFM3-Audio) has no vision encoder, so skipping the audio encoder leaves mtmd
+        // nothing to init with: load it whole (the speech-in encoder then serves later speech-in turns too).
+        params.skip_audio = false;
+        mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
+        with_audio_in = mtmd != nullptr;
+    }
+    if (mtmd == nullptr) {
+        g_speech_out_error = "the mmproj failed to load: " + g_active.mmproj_path;
+        return false;
+    }
+    if (mtmd_gen_audio_get_info(mtmd).type != MTMD_GEN_AUDIO_TYPE_LFM3A) {
+        mtmd_free(mtmd);
+        g_speech_out_error = "the mmproj has no LFM3 speech-out decoder";
+        return false;
+    }
+    log_phase("mmproj_speech_out_lazy_load", ms_since(t_start), "trigger=first_speech_out_turn");
+    g_active.mtmd = mtmd;
+    g_active.mtmd_has_audio = with_audio_in;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d speech_out=1 lazy=1 gpu=%d",
+                        mtmd_support_vision(mtmd) ? 1 : 0, with_audio_in ? 1 : 0, params.use_gpu ? 1 : 0);
+    return true;
+}
+
+static std::string jstr(JNIEnv* env, jstring s) {
+    if (s == nullptr) return "";
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string out = c ? c : "";
+    if (c) env->ReleaseStringUTFChars(s, c);
+    return out;
+}
+
+// Speaks [text] with the model's "tts" chat template (language, voice female|male) and returns a 16-bit mono
+// WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Clears the KV first: the caller
+// saves and restores the chat KV around it. progress.onFrame(frames) returning false cancels.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
+    JNIEnv* env, jobject /* this */, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
+) {
+    std::lock_guard<std::mutex> lock(g_active_mutex);
+    g_speech_out_error.clear();
+    const std::string text = jstr(env, jtext), lang = jstr(env, jlang), voice = jstr(env, jvoice);
+    if (g_active.model == nullptr || g_active.ctx == nullptr) { g_speech_out_error = "no model is resident"; return nullptr; }
+    if (text.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
+    if (!ensure_speech_out_locked()) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), text, lang, voice);
+    if (prompt.empty()) {
+        g_speech_out_error = "the model has no \"tts\" chat template";
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    jmethodID on_frame = nullptr;
+    if (progress != nullptr) {
+        jclass cls = env->GetObjectClass(progress);
+        on_frame = env->GetMethodID(cls, "onFrame", "(I)Z");
+    }
+    llama_context* ctx = g_active.ctx;
+    if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
+    g_thought_span_known = true;
+    g_thought_lo = -1;
+    g_thought_hi = -1;
+    llama_set_embeddings(ctx, true);
+    struct EmbeddingsOff {
+        llama_context* c;
+        ~EmbeddingsOff() {
+            llama_set_embeddings(c, false);
+            if (llama_memory_t m = llama_get_memory(c)) llama_memory_clear(m, true);
+        }
+    } emb_off{ctx};
+
+    const auto t_start = phase_clock::now();
+    mtmd_helper::gen_audio gen;
+    gen.init(ctx, g_active.mtmd);
+    if (!gen.valid()) { g_speech_out_error = "speech-out pipeline init failed"; return nullptr; }
+    mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
+    inp.seq_id = 0;
+    inp.prompt = prompt.c_str();
+    inp.prompt_len = prompt.size();
+    inp.lang = lang.empty() ? nullptr : lang.c_str();
+    inp.voice = voice.empty() ? nullptr : voice.c_str();
+    inp.seed = seed < 0 ? UINT32_MAX : static_cast<uint32_t>(seed);
+    inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
+    if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
+    for (;;) {
+        const int32_t left = gen.step_prompt(512);
+        if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
+        if (left == 0) break;
+    }
+    const double prompt_ms = ms_since(t_start);
+    const float* h_state = llama_get_embeddings_ith(ctx, -1);
+    if (h_state == nullptr) { g_speech_out_error = "no hidden state after the prompt"; return nullptr; }
+    int frames = 0;
+    bool stop = false, cancelled = false;
+    const auto t_gen = phase_clock::now();
+    while (!stop && frames < max_frames) {
+        if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
+        const float* h_next = nullptr;
+        if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
+            g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
+            return nullptr;
+        }
+        if (h_next == nullptr) break;
+        frames++;
+        h_state = h_next;
+        if (on_frame != nullptr && !env->CallBooleanMethod(progress, on_frame, frames)) { cancelled = true; break; }
+    }
+    if (cancelled) { g_speech_out_error = "cancelled"; return nullptr; }
+    const bool truncated = !stop && frames >= max_frames;
+    int32_t rate = 0;
+    const char* data = nullptr;
+    size_t len = 0;
+    int64_t n_samples = 0;
+    if (gen.get_output(&rate, &data, &len, &n_samples) != 0 || data == nullptr || len <= 44 || n_samples <= 0) {
+        g_speech_out_error = "speech-out produced no audio";
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s frames=%d", g_speech_out_error.c_str(), frames);
+        return nullptr;
+    }
+    // Fail fast on silence: a 16-bit WAV body whose RMS is ~0 is a broken decoder, not speech.
+    const int16_t* pcm = reinterpret_cast<const int16_t*>(data + 44);
+    const size_t n_pcm = (len - 44) / 2;
+    double sq = 0.0; int peak = 0;
+    for (size_t i = 0; i < n_pcm; i++) { sq += double(pcm[i]) * pcm[i]; peak = std::max(peak, std::abs(int(pcm[i]))); }
+    const double rms = n_pcm ? std::sqrt(sq / n_pcm) / 32768.0 : 0.0;
+    const double audio_s = rate > 0 ? double(n_samples) / rate : 0.0;
+    const double gen_ms = ms_since(t_gen);
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+        "TEST_LFM3_TTS_NATIVE frames=%d samples=%lld rate=%d audio_s=%.2f rms=%.4f peak=%d prompt_ms=%.0f gen_ms=%.0f rtf=%.2f truncated=%d lang=%s voice=%s gpu=%d",
+        frames, (long long) n_samples, rate, audio_s, rms, peak, prompt_ms, gen_ms,
+        audio_s > 0 ? (prompt_ms + gen_ms) / 1000.0 / audio_s : 0.0, truncated ? 1 : 0, lang.c_str(), voice.c_str(), g_active.use_gpu ? 1 : 0);
+    if (rms < 1e-4) {
+        g_speech_out_error = "speech-out produced silence (rms " + std::to_string(rms) + ")";
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    if (truncated) {
+        g_speech_out_error = "speech-out hit the " + std::to_string(max_frames) + "-frame limit before the end of speech";
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(len));
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(data));
+    return out;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_speechOutErrorNative(JNIEnv* env, jobject) {
+    return g_speech_out_error.empty() ? nullptr : env->NewStringUTF(g_speech_out_error.c_str());
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -857,6 +1057,86 @@ static bool bitmaps_from_frames(
         }
         out->push_back(std::move(bitmap));
     }
+    return true;
+}
+
+// LFM3 video (VL / Omni): the frames of one clip, sampled at kVideoFps in playback order. libmtmd gets them as
+// one lazy bitmap marked is_video, so it wraps the clip in the model's video begin/end tokens and merges each
+// pair of frames (temporal patch 2). A "<X.X seconds>" stamp, the pair's midpoint as Lfm3VlVideoProcessor and
+// mtmd-helper write it, leads every pair. The feed owns each frame until libmtmd takes it.
+static constexpr float kVideoFps = 2.0f;
+static constexpr size_t kVideoGroup = 2;
+
+struct VideoFeed {
+    std::vector<mtmd_bitmap*> frames;
+    size_t next = 0;
+    bool stamp_due = true;
+    ~VideoFeed() {
+        for (size_t i = next; i < frames.size(); ++i) mtmd_bitmap_free(frames[i]);
+    }
+};
+
+static int video_feed_next(size_t /*chunk_idx*/, void* user_data, mtmd_bitmap** out_bitmap, char** out_text) {
+    auto* feed = static_cast<VideoFeed*>(user_data);
+    if (feed->next >= feed->frames.size()) return -1;
+    if (feed->next % kVideoGroup == 0 && feed->stamp_due) {
+        feed->stamp_due = false;
+        char stamp[64];
+        const double seconds = ((double)feed->next + 0.5 * (double)(kVideoGroup - 1)) / (double)kVideoFps;
+        snprintf(stamp, sizeof(stamp), "<%.1f seconds>", seconds);
+        *out_text = strdup(stamp);  // libmtmd frees it with free()
+        return *out_text ? 0 : -2;
+    }
+    *out_bitmap = feed->frames[feed->next++];
+    feed->stamp_due = true;
+    return 0;
+}
+
+// Turns the decoded frames of a video turn into the one lazy video bitmap. Fails the turn (no fallback to
+// separate images) when the projector has no video path or the frames differ in size.
+static bool wrap_video_frames(std::vector<mtmd::bitmap_ptr>* bitmaps, std::unique_ptr<VideoFeed>* feed_out) {
+    if (bitmaps->empty()) return false;
+    const uint32_t nx = mtmd_bitmap_get_nx((*bitmaps)[0].get());
+    const uint32_t ny = mtmd_bitmap_get_ny((*bitmaps)[0].get());
+    for (size_t i = 1; i < bitmaps->size(); ++i) {
+        if (mtmd_bitmap_get_nx((*bitmaps)[i].get()) != nx || mtmd_bitmap_get_ny((*bitmaps)[i].get()) != ny) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_VIDEO_FAIL frame %zu is %ux%u, frame 0 is %ux%u",
+                                i, mtmd_bitmap_get_nx((*bitmaps)[i].get()), mtmd_bitmap_get_ny((*bitmaps)[i].get()), nx, ny);
+            return false;
+        }
+    }
+    const mtmd_video_config cfg = mtmd_get_video_config(g_active.mtmd, (int32_t)nx, (int32_t)ny,
+                                                        (int32_t)bitmaps->size(), kVideoFps);
+    if (cfg.tmpl != MTMD_VIDEO_TEMPLATE_LFM3 && cfg.tmpl != MTMD_VIDEO_TEMPLATE_LFM3_OMNI) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_VIDEO_FAIL the loaded projector has no video path");
+        return false;
+    }
+    auto feed = std::make_unique<VideoFeed>();
+    for (auto& bitmap : *bitmaps) {
+        mtmd_bitmap_set_mergeable(bitmap.get(), true);
+        mtmd_bitmap_set_is_video(bitmap.get(), true);
+        feed->frames.push_back(bitmap.release());
+    }
+    bitmaps->clear();
+    // A short last pair repeats its last frame, as mtmd-helper does.
+    const bool padded = feed->frames.size() % kVideoGroup != 0;
+    if (padded) {
+        mtmd_bitmap* pad = mtmd_bitmap_init(nx, ny, mtmd_bitmap_get_data(feed->frames.back()));
+        if (pad == nullptr) return false;
+        mtmd_bitmap_set_mergeable(pad, true);
+        mtmd_bitmap_set_is_video(pad, true);
+        feed->frames.push_back(pad);
+    }
+    mtmd_bitmap* lazy = mtmd_bitmap_init_lazy(g_active.mtmd, "bindx-video", feed.get(), video_feed_next);
+    if (lazy == nullptr) return false;
+    mtmd_bitmap_set_is_video(lazy, true);
+    bitmaps->emplace_back(lazy);
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "TEST_LFM3_VIDEO frames=%zu padded=%d size=%ux%u tmpl=%s fps=%.1f model_frame=%dx%d",
+                        feed->frames.size(), padded ? 1 : 0, nx, ny,
+                        cfg.tmpl == MTMD_VIDEO_TEMPLATE_LFM3_OMNI ? "LFM3_OMNI" : "LFM3", (double)kVideoFps,
+                        (int)cfg.frame_width, (int)cfg.frame_height);
+    *feed_out = std::move(feed);
     return true;
 }
 
@@ -1052,6 +1332,32 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
             audio_tokens += static_cast<int>(mtmd_input_chunk_get_n_tokens(chunk));
             log_phase("audio_encode", encode_ms, detail);
             if (eres != 0) break;
+            // Fail fast on an encoder that ran but produced nothing usable (NaN/Inf or all zeros, e.g. a
+            // backend kernel that does not support an audio op): the model would answer "no audio provided".
+            {
+                const float* embd = mtmd_get_output_embd(g_active.mtmd);
+                const size_t n_vals = mtmd_input_chunk_get_n_tokens(chunk) *
+                                      static_cast<size_t>(llama_model_n_embd_inp(g_active.model));
+                size_t non_finite = 0;
+                double sum_sq = 0.0;
+                double max_abs = 0.0;
+                for (size_t k = 0; embd != nullptr && k < n_vals; ++k) {
+                    const float v = embd[k];
+                    if (!std::isfinite(v)) { ++non_finite; continue; }
+                    sum_sq += static_cast<double>(v) * v;
+                    max_abs = std::max(max_abs, static_cast<double>(std::fabs(v)));
+                }
+                const double rms = n_vals > 0 ? std::sqrt(sum_sq / static_cast<double>(n_vals)) : 0.0;
+                __android_log_print(ANDROID_LOG_INFO, TAG,
+                                    "TEST_SPEECH_IN_EMBD index=%d values=%zu non_finite=%zu rms=%.5f max_abs=%.5f gpu=%d",
+                                    audio_index, n_vals, non_finite, rms, max_abs, g_active.use_gpu ? 1 : 0);
+                if (embd == nullptr || n_vals == 0 || non_finite > 0 || max_abs < 1e-6) {
+                    __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                        "TEST_GEMMA_SPEECH_IN_FAIL audio encoder output is unusable (values=%zu non_finite=%zu max_abs=%.6f)",
+                                        n_vals, non_finite, max_abs);
+                    return false;
+                }
+            }
             const auto t_decode = phase_clock::now();
             eres = mtmd_helper_decode_image_chunk(g_active.mtmd, g_active.ctx, chunk,
                                                   mtmd_get_output_embd(g_active.mtmd),
@@ -1078,6 +1384,17 @@ static bool eval_media_prompt(const std::string& formatted, const std::vector<mt
         log_phase("eval_media_total", ms_since(t_eval_start), detail);
     }
     log_cl_kernel_phase("eval_media_prompt");
+    if (eres == 0) {
+        int expected_audio = 0;
+        for (const auto& bitmap : bitmaps) {
+            if (mtmd_bitmap_is_audio(bitmap.get())) ++expected_audio;
+        }
+        if (audio_index != expected_audio) {
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                                "TEST_GEMMA_SPEECH_IN_FAIL %d audio clips sent, %d reached the model", expected_audio, audio_index);
+            return false;
+        }
+    }
     int n_tokens = (int)mtmd_helper_get_n_tokens(chunks.get());
     if (eres != 0 || n_tokens <= 0) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_VIS_01_4_FAIL eval %d tokens %d", (int)eres, n_tokens);
@@ -1346,7 +1663,8 @@ static FormattedPrompt format_with_template(const std::string& source, int max_t
             inputs.enable_thinking = max_thought_tokens != 0;
             out.session = std::make_unique<common_chat_session>(
                 g_active.templates.get(), g_active.vocab, inputs);
-            out.text = out.session->prompt();
+            // Upstream now returns prompt parts (template vs input); the engine tokenizes the joined text as before.
+            out.text = out.session->prompt().str();
             if (max_thought_tokens == 0) {
                 for (const auto& end : out.session->thinking_end_tags()) {
                     if (!end.empty() && out.text.find(end) != std::string::npos) {
@@ -1434,7 +1752,7 @@ static bool build_warm_turn(const std::string& user_text, int max_thought_tokens
         inputs.enable_thinking = max_thought_tokens != 0;
         common_chat_session session(g_active.templates.get(), g_active.vocab, inputs);
         bindx::WarmFrame frame;
-        if (!bindx::split_warm_frame(session.prompt(), frame)) {
+        if (!bindx::split_warm_frame(session.prompt().str(), frame)) {
             __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame not found in template render");
             return false;
         }
@@ -1630,6 +1948,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jboolean japply_chat_template,
     jint max_thought_tokens,
     jboolean jwarm_suffix,
+    jboolean jframes_are_video,
     jobject jlistener
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
@@ -1658,12 +1977,15 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     std::string source = prompt;
     // Images first, then speech-in clips, in one bitmap list: libmtmd pairs the n-th marker with the n-th
     // bitmap and reads each as an image or audio by its own type.
+    std::unique_ptr<VideoFeed> video_feed;  // declared first: outlives the lazy bitmap that points at it
     std::vector<mtmd::bitmap_ptr> frame_bitmaps;
     const bool has_images = jframes != nullptr && env->GetArrayLength(jframes) > 0;
+    const bool is_video = has_images && jframes_are_video == JNI_TRUE;
     const bool has_audio = jaudio_clips != nullptr && env->GetArrayLength(jaudio_clips) > 0;
     if (has_images || has_audio) {
         if (!ensure_media_locked(has_audio)) return JNI_FALSE;
         if (has_images && !bitmaps_from_frames(env, jframes, jframe_widths, jframe_heights, &frame_bitmaps)) return JNI_FALSE;
+        if (is_video && !wrap_video_frames(&frame_bitmaps, &video_feed)) return JNI_FALSE;
         const size_t image_count = frame_bitmaps.size();
         if (has_audio && !bitmaps_from_audio(env, jaudio_clips, jaudio_counts, &frame_bitmaps)) return JNI_FALSE;
         const size_t audio_count = frame_bitmaps.size() - image_count;
@@ -1678,7 +2000,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             const bool label = frame_bitmaps.size() > 1;
             std::string lead;
             for (size_t i = 0; i < image_count; ++i) {
-                if (label) lead += "Image " + std::to_string(i + 1) + ": ";
+                if (label) lead += is_video ? std::string("Video: ") : "Image " + std::to_string(i + 1) + ": ";
                 lead += marker;
                 if (label) lead += "\n";
             }
@@ -1687,7 +2009,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                 lead += marker;
                 if (label) lead += "\n";
             }
-            source = lead + source;
+            // A leading "System: ...\n\n" block (EnginePrompt.join) must stay first, or fill_chat_messages
+            // no longer sees it and the system prompt is read as user text after the media.
+            size_t insert_at = 0;
+            if (source.rfind("System: ", 0) == 0) {
+                const size_t sep = source.find("\n\n");
+                if (sep != std::string::npos) insert_at = sep + 2;
+            }
+            source.insert(insert_at, lead);
         }
         if (has_audio) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_GEMMA_SPEECH_IN_LLAMA clips=%zu images=%zu",
@@ -1887,7 +2216,26 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     int32_t n_vocab = llama_vocab_n_tokens(g_active.vocab);
     llama_sampler_chain_add(smpl, llama_sampler_init_top_k(k));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(p, 1));
-    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(n_vocab, 64, 1.15f, 0.1f, 0.1f));
+    // A model that declares its own repeat penalty (GGUF general.sampling.penalty_repeat, e.g. LFM3: 1.0 for
+    // Omni/Audio, 1.1 for VL/1.7B) gets exactly that and no frequency/presence penalty; others keep the hub default.
+    float penalty_repeat = 1.15f;
+    float penalty_freq = 0.1f;
+    float penalty_present = 0.1f;
+    {
+        char buf[32] = {0};
+        if (llama_model_meta_val_str(g_active.model, "general.sampling.penalty_repeat", buf, sizeof(buf)) > 0) {
+            char* end = nullptr;
+            float v = std::strtof(buf, &end);
+            if (end != buf && v > 0.0f && v <= 2.0f) {
+                penalty_repeat = v;
+                penalty_freq = 0.0f;
+                penalty_present = 0.0f;
+            }
+        }
+    }
+    __android_log_print(ANDROID_LOG_INFO, TAG, "SAMPLER temp=%.2f top_k=%d top_p=%.2f penalty_repeat=%.2f freq=%.2f present=%.2f",
+         temp, k, p, penalty_repeat, penalty_freq, penalty_present);
+    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(n_vocab, 64, penalty_repeat, penalty_freq, penalty_present));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(temp));
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 

@@ -31,6 +31,18 @@ class LifecycleLowMemoryTest {
     }
 
     @Test
+    fun workerDeathForgetsTheResidentModelWithoutUnloading() {
+        val m = manager()
+        m.onWorkerGone("test")
+        assertFalse(m.isModelLoaded.get())
+        assertEquals(null, m.loadedModelId)
+        assertEquals(0, releases)
+        m.onWorkerGone("again")
+        m.setModelLoaded("LFM3-Omni-2B-Q4_K_M", "TEXT_LLM", "T2")
+        assertTrue(m.isModelLoaded.get())
+    }
+
+    @Test
     fun lowMemoryCallbackWithPlentyFreeKeepsTheModelWarm() {
         val m = manager()
         m.onLowMemoryCallback()

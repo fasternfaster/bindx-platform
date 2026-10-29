@@ -201,4 +201,33 @@ class SpeechInTurnTest {
             EmptyTurnMessage.of(1, "attached image", liteRt = false, warm = false),
         )
     }
+
+    private val appPrompt = "Transcribe the audio verbatim. Output only the transcript."
+
+    @Test
+    fun lfm3TranscriptionUsesTheModelsAsrPresetNotTheAppPrompt() {
+        // LFM3-Audio/Omni described the clip with the app prompt (emulator 2026-10-28); their preset is
+        // system "Perform ASR in English." with an empty user turn, which native fills with the audio marker.
+        assertEquals(
+            "System: Perform ASR in English.\n\n",
+            SpeechInTurn.transcriptionPrompt(appPrompt, "Perform ASR in English." to ""),
+        )
+    }
+
+    @Test
+    fun modelWithoutAsrPresetKeepsTheAppPrompt() {
+        assertEquals(appPrompt, SpeechInTurn.transcriptionPrompt(appPrompt, null))
+        assertEquals(appPrompt, SpeechInTurn.transcriptionPrompt(appPrompt, "  " to "Transcribe audio to text"))
+    }
+
+    @Test
+    fun asrPresetAsksForEnglish() {
+        assertEquals("en", SpeechInTurn.ASR_LANGUAGE)
+    }
+
+    @Test
+    fun silentTurnWithoutClipsIsNeverATranscription() {
+        assertFalse(SpeechInTurn.isTranscription(silent = true, audioCount = 0))
+        assertNull(SpeechInTurn.transcriptionProblem(silent = true, audioCount = 0, imageCount = 0, maxThoughtTokens = 0))
+    }
 }

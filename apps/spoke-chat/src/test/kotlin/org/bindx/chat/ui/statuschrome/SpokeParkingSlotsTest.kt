@@ -72,4 +72,23 @@ class SpokeParkingSlotsTest {
     fun unknownResidentCodeFailsFast() {
         assertThrows(IllegalArgumentException::class.java) { parkingResidents(listOf("HOLOGRAM")) }
     }
+
+    @Test
+    fun omniModalitiesAreCoupledAndDecoupledOnesSitOutside() {
+        val codes = listOf(Modality.TEXT_LLM, Modality.TEXT_TO_IMAGE, "COUPLED:TEXT_LLM,VISION,VIDEO,STT,TTS")
+        val coupled = parkingCoupled(codes)
+        assertEquals(setOf(ParkingModality.TEXT, ParkingModality.VISION, ParkingModality.STT, ParkingModality.TTS), coupled)
+        val slots = spokeParkingSlots(parkingResidents(codes), emptyMap(), null, 1f, coupled)
+        assertEquals(
+            listOf(ParkingModality.TEXT, ParkingModality.STT, ParkingModality.TTS, ParkingModality.VISION, ParkingModality.IMAGE),
+            slots.map { it.modality },
+        )
+        assertEquals(listOf(true, true, true, true, false), slots.map { it.coupled })
+    }
+
+    @Test
+    fun noCoupledEntryMeansNoGroup() {
+        assertEquals(emptySet<ParkingModality>(), parkingCoupled(listOf(Modality.TEXT_LLM)))
+        assertEquals(emptySet<ParkingModality>(), parkingCoupled(listOf("COUPLED:TEXT_LLM,VIDEO")))
+    }
 }

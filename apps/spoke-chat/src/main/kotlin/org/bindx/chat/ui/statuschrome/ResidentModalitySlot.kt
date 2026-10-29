@@ -66,6 +66,8 @@ data class ResidentModalitySlot(
     val progress: Float = 0f,
     /** When SWAPPING, true if this slot is the morph source (from / unload side). */
     val isSwapSource: Boolean = false,
+    /** Served by the one resident multimodal model: drawn inside its white border (EPIC_MULTIMODAL_UX). */
+    val coupled: Boolean = false,
 )
 
 /**

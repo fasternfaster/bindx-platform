@@ -92,7 +92,7 @@ fun SpokeModelCard(
         detailColor = detailColor,
         detailFontWeight = detailFontWeight,
         tier = if (platform) "" else model.tier,
-        modality = { SpokeModalityBadge(badgeTitle, badgeColor) },
+        modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model)) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
         line2Extra = line2Extra,
@@ -143,7 +143,8 @@ private fun contextSuffix(model: ModelOption): String {
 }
 
 @Composable
-private fun SpokeModalityBadge(title: String, color: Color) {
+private fun SpokeModalityBadge(title: String, color: Color, tags: List<String>) {
+    val multimodal = tags.size > 1
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = color.copy(alpha = 0.18f),
@@ -153,46 +154,75 @@ private fun SpokeModalityBadge(title: String, color: Color) {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         ) {
-            Icon(
-                painter = painterResource(id = resolveSpokeModalityIcon(title)),
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(11.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
+            if (!multimodal) {
+                Icon(
+                    painter = painterResource(id = resolveSpokeModalityIcon(title)),
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(11.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
             Text(
                 text = title,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 color = color,
             )
+            if (multimodal) {
+                // One icon per modality, each in its own colour, inside the white multimodal badge.
+                Spacer(modifier = Modifier.width(3.dp))
+                tags.forEach { tag ->
+                    val (t, c) = spokeSingleBadge(tag)
+                    Icon(
+                        painter = painterResource(id = resolveSpokeModalityIcon(t)),
+                        contentDescription = t,
+                        tint = c,
+                        modifier = Modifier.padding(horizontal = 1.dp).size(11.dp),
+                    )
+                }
+            }
         }
     }
 }
 
+/** White: the multimodal badge colour, never a single modality's colour (Lev, EPIC_MULTIMODAL_UX). */
+internal val SpokeMultimodalColor = Color(0xFFF5F5F5)
+
+private val SPOKE_TAG_ORDER = listOf(Modality.TEXT_LLM, Modality.VISION, "VIDEO", Modality.STT, Modality.TTS, Modality.TEXT_TO_IMAGE)
+
+/** Every modality the model serves, in badge order; a bare MULTIMODAL tag means text + vision. */
+internal fun spokeModalityTags(model: ModelOption): List<String> {
+    val raw = (listOf(model.modality) + model.modalitiesCsv.split(',', ';', '|'))
+        .map { it.trim().uppercase() }
+        .filter { it.isNotBlank() }
+        .flatMap { if (it == "MULTIMODAL") listOf(Modality.TEXT_LLM, Modality.VISION) else listOf(it) }
+        .map { if (it == "TEXT" || it == "LLM") Modality.TEXT_LLM else it }
+        .distinct()
+    return raw.sortedBy { SPOKE_TAG_ORDER.indexOf(it).let { i -> if (i < 0) SPOKE_TAG_ORDER.size else i } }
+}
+
 internal fun resolveSpokeModalityBadge(model: ModelOption): Pair<String, Color> {
-    val mods = model.modalitiesCsv.split(',', ';', '|').map { it.trim().uppercase() }
-    val isMultimodal = (mods.contains(Modality.TEXT_LLM) && mods.contains(Modality.VISION)) ||
-        mods.contains("MULTIMODAL") ||
-        (model.modality == Modality.TEXT_LLM && mods.contains(Modality.VISION)) ||
-        (model.modality == Modality.VISION && mods.contains(Modality.TEXT_LLM))
-
-    if (isMultimodal) {
-        return "Multimodal" to Color(0xFF8B5CF6)
+    if (spokeModalityTags(model).size > 1) {
+        return "Multimodal" to SpokeMultimodalColor
     }
+    return spokeSingleBadge(model.modality)
+}
 
-    return when (model.modality.trim().uppercase()) {
+private fun spokeSingleBadge(modality: String): Pair<String, Color> {
+    return when (modality.trim().uppercase()) {
         "TEXT_LLM", "TEXT", "LLM" -> "Text Gen" to Color(0xFFF59E0B)
         "VISION" -> "Vision" to Color(0xFF8B5CF6)
         "TEXT_TO_IMAGE" -> "Img Gen" to Color(0xFFEC4899)
         "TTS" -> "TTS" to Color(0xFF10B981)
         "STT" -> "STT" to Color(0xFF3B82F6)
-        else -> model.modality.take(8) to Color(0xFF9E9E9E)
+        "VIDEO" -> "Video" to Color(0xFFF97316)
+        else -> modality.take(8) to Color(0xFF9E9E9E)
     }
 }
 
 internal fun resolveSpokeModalityIcon(title: String): Int = when (title) {
-    "Multimodal", "Vision" -> R.drawable.ic_task_vision
+    "Multimodal", "Vision", "Video" -> R.drawable.ic_task_vision
     "Text Gen" -> R.drawable.ic_task_text
     "Img Gen" -> R.drawable.ic_task_image
     "TTS" -> R.drawable.ic_task_tts

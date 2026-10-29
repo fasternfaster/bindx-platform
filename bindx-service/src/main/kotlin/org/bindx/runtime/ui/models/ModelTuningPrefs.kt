@@ -21,6 +21,29 @@ object ModelTuningPrefs {
     const val DEFAULT_TEMPERATURE = 0.8f
     const val DEFAULT_N_CTX = 4096
 
+    /**
+     * Cap on a context length the GGUF header declares (`<arch>.context_length`, e.g. LFM3 128K / 256K) when there is
+     * no sidecar. 8192 keeps the KV cache of a full-attention ~2B model under about 1 GB (LFM3's hybrid conv/attention
+     * stack needs far less), leaves room for weights + mmproj on an 8-12 GB phone, and the load planner still shrinks
+     * it under memory pressure. Lev can raise it per model in the tuning sheet.
+     */
+    const val DECLARED_N_CTX_CAP = 8192
+
+    /**
+     * n_ctx a model loads with when the hub has no saved value. Without a sidecar it is the context the GGUF
+     * declares ([contextWindow]) capped at [DECLARED_N_CTX_CAP]; with a sidecar (or nothing declared) the hub
+     * default [DEFAULT_N_CTX] as before.
+     */
+    /** Where the tuning sheet's recommended context comes from (matches [modelDefaultNCtx]). */
+    fun contextSourceLabel(contextWindow: Int, hasSidecar: Boolean): String = when {
+        hasSidecar && contextWindow > 0 -> "from sidecar metadata"
+        !hasSidecar && contextWindow >= 512 -> "from model"
+        else -> "default for modality"
+    }
+
+    fun modelDefaultNCtx(contextWindow: Int, hasSidecar: Boolean): Int =
+        if (!hasSidecar && contextWindow >= 512) contextWindow.coerceAtMost(DECLARED_N_CTX_CAP) else DEFAULT_N_CTX
+
     const val MAX_TOKENS_MIN = 256
     const val MAX_TOKENS_MAX = 32768
     const val TOP_K_MIN = 1
@@ -173,13 +196,14 @@ object ModelTuningPrefs {
     private fun hubTemperature(
         prefs: SharedPreferences,
         modelId: String?,
+        modelDefault: Float? = null,
     ): Float {
         if (modelId != null && prefs.contains(tempKey(modelId))) {
             return prefs
                 .getFloat(tempKey(modelId), DEFAULT_TEMPERATURE)
                 .coerceIn(TEMP_MIN, TEMP_MAX)
         }
-        return DEFAULT_TEMPERATURE
+        return modelDefault?.coerceIn(TEMP_MIN, TEMP_MAX) ?: DEFAULT_TEMPERATURE
     }
 
     private fun hubMaxThoughtTokens(
@@ -213,13 +237,15 @@ object ModelTuningPrefs {
         return resolveIntDial(hub, asked, important, MAX_TOKENS_MIN, MAX_TOKENS_MAX)
     }
 
+    /** [modelDefault] is the model's own recommendation (GGUF `general.sampling.temp`); it replaces the hub default only. */
     fun resolveTemperature(
         prefs: SharedPreferences,
         modelId: String?,
         requestTemp: Float?,
+        modelDefault: Float? = null,
     ): ResolvedScalar<Float> {
         val important = modelId != null && prefs.getBoolean(tempImportantKey(modelId), false)
-        val hub = hubTemperature(prefs, modelId)
+        val hub = hubTemperature(prefs, modelId, modelDefault)
         return resolveFloatDial(hub, requestTemp, important, TEMP_MIN, TEMP_MAX)
     }
 
@@ -246,14 +272,16 @@ object ModelTuningPrefs {
         return resolveComparableDial(hub, requestThoughtTokens, important, clamp)
     }
 
+    /** [modelDefault] is the model's own recommendation (GGUF `general.sampling.top_k`); a hub setting wins. */
     fun resolveTopK(
         prefs: SharedPreferences,
         modelId: String?,
+        modelDefault: Int? = null,
     ): Int {
         if (modelId != null && prefs.contains(topKKey(modelId))) {
             return prefs.getInt(topKKey(modelId), DEFAULT_TOP_K).coerceIn(TOP_K_MIN, TOP_K_MAX)
         }
-        return DEFAULT_TOP_K
+        return modelDefault?.coerceIn(TOP_K_MIN, TOP_K_MAX) ?: DEFAULT_TOP_K
     }
 
     fun resolveTopP(

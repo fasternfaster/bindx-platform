@@ -207,11 +207,15 @@ fun ModelTuningSheet(
     } else {
         ModelTuningPrefs.DEFAULT_MAX_TOKENS
     }
+    // The model's own sampling (GGUF general.sampling.*) is the default when the hub has none saved.
+    val defaultTopK = model.defaultTopK?.coerceIn(ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX) ?: ModelTuningPrefs.DEFAULT_TOP_K
+    val defaultTemperature =
+        model.defaultTemperature?.coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX) ?: ModelTuningPrefs.DEFAULT_TEMPERATURE
     val savedTopK = if (prefs.contains(ModelTuningPrefs.topKKey(model.modelId))) {
         prefs.getInt(ModelTuningPrefs.topKKey(model.modelId), ModelTuningPrefs.DEFAULT_TOP_K)
             .coerceIn(ModelTuningPrefs.TOP_K_MIN, ModelTuningPrefs.TOP_K_MAX)
     } else {
-        ModelTuningPrefs.DEFAULT_TOP_K
+        defaultTopK
     }
     val savedTopP = if (prefs.contains(ModelTuningPrefs.topPKey(model.modelId))) {
         prefs.getFloat(ModelTuningPrefs.topPKey(model.modelId), ModelTuningPrefs.DEFAULT_TOP_P)
@@ -223,7 +227,7 @@ fun ModelTuningSheet(
         prefs.getFloat(ModelTuningPrefs.tempKey(model.modelId), ModelTuningPrefs.DEFAULT_TEMPERATURE)
             .coerceIn(ModelTuningPrefs.TEMP_MIN, ModelTuningPrefs.TEMP_MAX)
     } else {
-        ModelTuningPrefs.DEFAULT_TEMPERATURE
+        defaultTemperature
     }
     val savedMaxThoughtTokens = if (prefs.contains(ModelTuningPrefs.maxThoughtTokensKey(model.modelId))) {
         val raw = prefs.getInt(ModelTuningPrefs.maxThoughtTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS)
@@ -413,7 +417,7 @@ fun ModelTuningSheet(
                                 contextSteps = contextSteps,
                                 linear = linearContext,
                                 recommendedContext = recommendedContext,
-                                recommendedFromSidecar = model.hasSidecar && model.contextWindow > 0,
+                                recommendedSource = ModelTuningPrefs.contextSourceLabel(model.contextWindow, model.hasSidecar),
                                 budgetWarning = contextBudget?.warning,
                                 lmkdNote = lmkdNote,
                             )
@@ -508,6 +512,9 @@ fun ModelTuningSheet(
                                 onTemperatureImportantChange = { temperatureImportant = it },
                                 topK = topK,
                                 onTopKChange = { topK = it },
+                                defaultTemperature = defaultTemperature,
+                                defaultTopK = defaultTopK,
+                                defaultsFromModel = model.defaultTemperature != null || model.defaultTopK != null,
                                 topP = topP,
                                 onTopPChange = { topP = it },
                                 advancedExpanded = advancedExpanded,
@@ -649,9 +656,9 @@ fun ModelTuningSheet(
 
                             if (isTextLikeSampling) {
                                 maxTokens = ModelTuningPrefs.DEFAULT_MAX_TOKENS.toFloat()
-                                topK = ModelTuningPrefs.DEFAULT_TOP_K.toFloat()
+                                topK = defaultTopK.toFloat()
                                 topP = ModelTuningPrefs.DEFAULT_TOP_P
-                                temperature = ModelTuningPrefs.DEFAULT_TEMPERATURE
+                                temperature = defaultTemperature
                                 maxTokensImportant = false
                                 temperatureImportant = false
                                 maxThoughtTokens = ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS.toFloat()

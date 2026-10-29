@@ -143,6 +143,7 @@ fun ChatScreen(
                                 hubConnected = viewModel.hubClient != null,
                                 resident = viewModel.residentModalities,
                                 hubStatus = viewModel.hubParkingStatus,
+                                coupled = viewModel.coupledModalities,
                             ),
                             onMenuClick = { scope.launch { drawerState.open() } },
                             onModelPillClick = {
@@ -598,8 +599,12 @@ fun ChatScreen(
                         context = context,
                         modelId = ttsTarget.id,
                         modelDisplayName = ttsTarget.name,
-                        availableVoicePrompts = ttsTarget.voices.ifEmpty { listOf("Default (US)") },
-                        isPhononModel = isPhonon,
+                        availableVoicePrompts = if (org.bindx.chat.audio.Lfm3Voices.isLfm3(ttsTarget.id)) {
+                            org.bindx.chat.audio.Lfm3Voices.CHOICES
+                        } else {
+                            ttsTarget.voices.ifEmpty { listOf("Default (US)") }
+                        },
+                        isPhononModel = isPhonon || org.bindx.chat.audio.Lfm3Voices.isLfm3(ttsTarget.id),
                         onDismiss = { ttsOptionsModel = null },
                     )
                 }

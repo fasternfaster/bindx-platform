@@ -36,7 +36,10 @@ class BindXApplication : Application() {
     val workerResidency by lazy { WorkerResidencyMirror() }
     val workerProcessManager by lazy {
         WorkerProcessManager(
-            onUnexpectedDeath = { workerResidency.clear() },
+            onUnexpectedDeath = {
+                workerResidency.clear()
+                lifecycleManager.onWorkerGone("unexpected worker death")
+            },
         )
     }
 

@@ -82,6 +82,19 @@ internal class TextInferencePath(
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
+        VideoInGate.modelProblem(
+            framesAreVideo = request.framesAreVideo,
+            frameCount = request.frameMemories.size,
+            silent = request.silent,
+            modelName = selectedModel.displayName,
+            modalitiesCsv = selectedModel.modalitiesCsv,
+        )?.let { problem ->
+            Log.w(tag, "TEST_LFM3_VIDEO_REJECT requestId=${request.requestId} model=${selectedModel.modelId} $problem")
+            failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_BAD_REQUEST, problem)
+            org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+            org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+            return
+        }
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
         val cachedAttachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
             context,
@@ -114,6 +127,8 @@ internal class TextInferencePath(
         val modelName = selectedModel.displayName
         val turnModality = if (request.modality.equals("VISION", ignoreCase = true)) {
             "VISION"
+        } else if (request.modality.equals(org.bindx.core.Modality.TTS, ignoreCase = true)) {
+            org.bindx.core.Modality.TTS
         } else {
             selectedModel.modality.ifBlank { request.modality }
         }
@@ -179,11 +194,11 @@ internal class TextInferencePath(
         val modelId = selectedModel.modelId
         val askedText = request.textParams
         val resolvedMax = ModelTuningPrefs.resolveMaxTokens(prefs, modelId, askedText?.maxTokens)
-        val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature)
+        val resolvedTemp = ModelTuningPrefs.resolveTemperature(prefs, modelId, askedText?.temperature, selectedModel.defaultTemperature)
         val maxTokens = resolvedMax.value
         val temperature = resolvedTemp.value
         val applyChatTemplate = askedText?.applyChatTemplate ?: true
-        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId)
+        val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK)
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
         val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, maxTokens)
@@ -209,7 +224,13 @@ internal class TextInferencePath(
             applyChatTemplate = applyChatTemplate,
         )
         Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP maxThoughtTokens=$maxThoughtTokens applyChatTemplate=$applyChatTemplate")
-        val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId)
+        val modelDefaultNCtx = ModelTuningPrefs.modelDefaultNCtx(selectedModel.contextWindow, selectedModel.hasSidecar)
+        val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
+        Log.i(
+            tag,
+            "N_CTX model=$modelId asked=$askedNCtx hubSaved=${prefs.contains(ModelTuningPrefs.ctxKey(modelId))} " +
+                "modelDefault=$modelDefaultNCtx declared=${selectedModel.contextWindow} sidecar=${selectedModel.hasSidecar} cap=${ModelTuningPrefs.DECLARED_N_CTX_CAP}",
+        )
         val isLiteRt = format == ModelFormat.LITERT_BUNDLE
         var nCtx = askedNCtx
         var contextCause = ""
@@ -609,6 +630,10 @@ internal class TextInferencePath(
                         ),
                         attachmentUris = cachedAttachmentUris,
                         speechIn = speechInAudit,
+                        // Sprint 23: LFM3 speech-out WAV, so Inspector can play it back like Piper / Phonon.
+                        speechOut = audit?.optString("audioFile")?.takeIf { it.isNotBlank() }?.let { path ->
+                            org.bindx.runtime.privacy.RetainedAudio(uri = "file://$path", bytes = audit?.optLong("audioBytes") ?: 0L)
+                        },
                     )
                     try {
                         val tokens = (outcome.promptTokens + completionTokens).toLong()
@@ -712,6 +737,7 @@ internal class TextInferencePath(
         appliedParamsJson: String?,
         attachmentUris: List<String> = emptyList(),
         speechIn: org.bindx.runtime.privacy.SttAuditAudio? = null,
+        speechOut: org.bindx.runtime.privacy.RetainedAudio? = null,
     ) {
         if (request.silent) return
         val withAttachments = org.bindx.runtime.privacy.AuditRetention.promptWithAttachments(prompt, attachmentUris)
@@ -741,8 +767,8 @@ internal class TextInferencePath(
             durationMs = durationMs,
             appliedParamsJson = appliedParamsJson,
             attachmentUri = attachmentUris.firstOrNull(),
-            audioUri = speechIn?.audio?.uri,
-            audioBytes = speechIn?.audio?.bytes,
+            audioUri = speechIn?.audio?.uri ?: speechOut?.uri,
+            audioBytes = speechIn?.audio?.bytes ?: speechOut?.bytes,
             parentSessionId = CanonicalSessionId.storedParent(request.parentSessionId),
             branchId = CanonicalSessionId.storedBranch(request.branchId),
         )

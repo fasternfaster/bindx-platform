@@ -275,6 +275,10 @@ class InferenceWorkerService : Service() {
                         modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) ->
                             image().run(request, outboundTokenPipe, spec, events)
 
+                        // LFM3 speech-out runs on the resident llama model (one load for text, STT and TTS).
+                        modality.equals(Modality.TTS, ignoreCase = true) && spec.format.equals("GGUF", ignoreCase = true) ->
+                            turn().run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+
                         modality.equals(Modality.TTS, ignoreCase = true) ->
                             tts().run(request, outboundTokenPipe, spec, events, isCancelled = { !isActive })
 

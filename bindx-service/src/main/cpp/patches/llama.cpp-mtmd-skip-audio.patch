@@ -1,8 +1,8 @@
 diff --git a/tools/mtmd/clip.cpp b/tools/mtmd/clip.cpp
-index ca38d76df..4c5906df4 100644
+index 1f6498efd..033ceaeb0 100644
 --- a/tools/mtmd/clip.cpp
 +++ b/tools/mtmd/clip.cpp
-@@ -4061,7 +4061,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
+@@ -4576,7 +4576,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
              /* skip_tensors */ false,
              ctx_params.progress_callback,
              ctx_params.progress_callback_user_data);
@@ -11,7 +11,7 @@ index ca38d76df..4c5906df4 100644
  
          if (loader.has_vision) {
              ctx_vision = new clip_ctx(ctx_params);
-@@ -4074,7 +4074,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
+@@ -4589,7 +4589,7 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
  
              // TODO: we don't support audio for Gemma 3N, but GGUF contains audio tensors
              // we can remove this check when we implement audio support for Gemma 3N
@@ -21,10 +21,10 @@ index ca38d76df..4c5906df4 100644
  
          if (loader.has_audio && !skip_audio) {
 diff --git a/tools/mtmd/clip.h b/tools/mtmd/clip.h
-index 9e12702ce..615295834 100644
+index cd3f434da..a9eb08622 100644
 --- a/tools/mtmd/clip.h
 +++ b/tools/mtmd/clip.h
-@@ -58,6 +58,7 @@ struct clip_context_params {
+@@ -60,6 +60,7 @@ struct clip_context_params {
      bool no_alloc;
      mtmd_progress_callback progress_callback;
      void * progress_callback_user_data;
@@ -33,10 +33,10 @@ index 9e12702ce..615295834 100644
  
  struct clip_init_result {
 diff --git a/tools/mtmd/mtmd.cpp b/tools/mtmd/mtmd.cpp
-index b6e331bc7..8c7ab3113 100644
+index 410881b51..500c0908e 100644
 --- a/tools/mtmd/mtmd.cpp
 +++ b/tools/mtmd/mtmd.cpp
-@@ -472,6 +472,7 @@ mtmd_context_params mtmd_context_params_default() {
+@@ -547,6 +547,7 @@ mtmd_context_params mtmd_context_params_default() {
          /* batch_max_tokens  */ 1024,
          /* progress_callback */ nullptr,
          /* progress_callback_user_data */ nullptr,
@@ -44,7 +44,7 @@ index b6e331bc7..8c7ab3113 100644
      };
      return params;
  }
-@@ -577,6 +578,7 @@ struct mtmd_context {
+@@ -654,6 +655,7 @@ struct mtmd_context {
              /* no_alloc          */ no_alloc,
              /* progress_callback */ ctx_params.progress_callback,
              /* progress_callback_user_data */ ctx_params.progress_callback_user_data,
@@ -53,10 +53,10 @@ index b6e331bc7..8c7ab3113 100644
  
          auto res = clip_init(mmproj_fname, ctx_clip_params);
 diff --git a/tools/mtmd/mtmd.h b/tools/mtmd/mtmd.h
-index bcd76a9d7..5f613350e 100644
+index 3e03142a4..57aec8f81 100644
 --- a/tools/mtmd/mtmd.h
 +++ b/tools/mtmd/mtmd.h
-@@ -122,6 +122,10 @@ struct mtmd_context_params {
+@@ -132,6 +132,10 @@ struct mtmd_context_params {
      // If it returns false, model loading is immediately aborted.
      mtmd_progress_callback progress_callback;
      void * progress_callback_user_data;

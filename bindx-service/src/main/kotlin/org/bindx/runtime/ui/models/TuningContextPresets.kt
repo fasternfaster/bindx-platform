@@ -37,7 +37,8 @@ internal fun contextPresetsForModality(
             if (hasSidecar && metadataCtx in TEXT_CONTEXT_TYPED_MIN..TEXT_CONTEXT_TYPED_MAX) {
                 metadataCtx
             } else {
-                4096
+                // No sidecar: the GGUF's declared context, capped (what the daemon loads by default).
+                ModelTuningPrefs.modelDefaultNCtx(metadataCtx, hasSidecar)
             }
         return textVisionContextSteps() to recommended
     }

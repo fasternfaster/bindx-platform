@@ -158,6 +158,22 @@ internal object TestControlInferenceProbe {
                     request = FrameMemoryHelper.attachFrames(request, inputs)
                     Log.i(TAG, "TEST_VIS_01_4_REQUEST 8x8 count=$frameCount")
                 }
+                // `--es image_file <jpg|png>` sends one real picture; `--es video_dir <dir>` sends the
+                // dir's *.jpg files, in name order, as one video clip (frames sampled at 2 fps).
+                val imageFile = intent.getStringExtra("image_file")
+                val videoDir = intent.getStringExtra("video_dir")
+                if (modality == Modality.TEXT_LLM && imageFile != null) {
+                    request = FrameMemoryHelper.attachFrames(request, listOf(fileFrame(java.io.File(imageFile))))
+                    Log.i(TAG, "TEST_LFM3_PROBE_IMAGE file=$imageFile")
+                }
+                if (modality == Modality.TEXT_LLM && videoDir != null) {
+                    val files = java.io.File(videoDir)
+                        .listFiles { f -> f.name.endsWith(".jpg", ignoreCase = true) }
+                        ?.sortedBy { it.name }
+                        .orEmpty()
+                    request = FrameMemoryHelper.attachVideoFrames(request, files.map { fileFrame(it) })
+                    Log.i(TAG, "TEST_LFM3_PROBE_VIDEO dir=$videoDir frames=${files.size}")
+                }
                 if (modality == Modality.TEXT_TO_IMAGE && imagePathExtra != null) {
                     val png = java.io.File(imagePathExtra).readBytes()
                     val size = 512
@@ -287,6 +303,20 @@ internal object TestControlInferenceProbe {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    /** A JPEG or PNG file as one compressed frame; the size comes from the file's header. */
+    private fun fileFrame(file: java.io.File): FrameMemoryHelper.FrameInput {
+        val bytes = file.readBytes()
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Not an image: ${file.path}" }
+        val format = if (file.name.endsWith(".png", ignoreCase = true)) {
+            FrameMemoryHelper.FORMAT_PNG
+        } else {
+            FrameMemoryHelper.FORMAT_JPEG
+        }
+        return FrameMemoryHelper.FrameInput(bytes, bounds.outWidth, bounds.outHeight, format)
     }
 
     private fun logReaderOutcome(mode: String, code: Int, context: Context) {

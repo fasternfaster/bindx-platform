@@ -30,6 +30,7 @@ import org.bindx.chat.ui.components.LiveVoiceState
 import org.bindx.chat.ui.components.ModelOption
 import org.bindx.chat.ui.statuschrome.HubParkingStatus
 import org.bindx.chat.ui.statuschrome.ParkingModality
+import org.bindx.chat.ui.statuschrome.parkingCoupled
 import org.bindx.chat.ui.statuschrome.parkingResidents
 import org.bindx.chat.ui.statuschrome.reduceHubParkingStatus
 import org.bindx.chat.ui.statuschrome.residencyRefreshDue
@@ -231,6 +232,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
         private set
 
+    /** Modalities the one resident multimodal model serves (white-bordered group in the parking strip). */
+    var coupledModalities: Set<ParkingModality> by mutableStateOf(emptySet())
+        private set
+
     /**
      * Reads Hub worker residency. A failed read is logged and shows no icons: an unknown
      * residency is never drawn as loaded.
@@ -239,13 +244,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val client = hubCoordinator.hubClient
         if (client == null) {
             residentModalities = emptySet()
+            coupledModalities = emptySet()
             return
         }
-        residentModalities = try {
-            parkingResidents(withContext(Dispatchers.IO) { client.getResidentModalities() })
+        try {
+            val codes = withContext(Dispatchers.IO) { client.getResidentModalities() }
+            residentModalities = parkingResidents(codes)
+            coupledModalities = parkingCoupled(codes)
         } catch (e: Exception) {
             Log.e("SpokeChat", "TEST_SPOKE_RESIDENCY_FAILED ${e.javaClass.simpleName}: ${e.message}")
-            emptySet()
+            residentModalities = emptySet()
+            coupledModalities = emptySet()
         }
     }
 
@@ -581,6 +590,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             Toast.makeText(getApplication(), "Dictation: $message", Toast.LENGTH_LONG).show()
         }
         voiceCoordinator.onDictationPartial = null
+        voiceCoordinator.onReadAloudFailed = { message ->
+            // Fail fast: the read-aloud stopped; say why instead of speaking with Android's voice.
+            Log.w("SpokeChat", "TEST_READ_ALOUD_FAILED $message")
+            Toast.makeText(getApplication(), message, Toast.LENGTH_LONG).show()
+        }
     }
 
     // Voice delegation with privacy
@@ -668,6 +682,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun toggleVoiceMic() = voiceCoordinator.toggleMic()
     fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceCoordinator.injectStreamingSpeechFixture(wavPath)
+    fun injectSpeechInFixture(wavPath: String, modelId: String?) = voiceCoordinator.injectSpeechInFixture(wavPath, modelId)
     fun simulateVoiceTurn(prompt: String) = voiceCoordinator.simulateVoiceTurn(prompt, isHubInstalled)
     fun testHubSttTurn(phrase: String) {
         stopGeneration()

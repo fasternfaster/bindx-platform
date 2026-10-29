@@ -430,9 +430,9 @@ internal class HubBatchStt(
      * [Host.onSpeechResult] like a separate STT model's; a failure reaches [Host.onError] and nothing is staged.
      * One STT audit row records the recording and the transcript (the daemon writes none for a silent turn).
      */
-    private suspend fun transcribeLinked(wav: ByteArray, captureMs: Long) {
+    private suspend fun transcribeLinked(wav: ByteArray, captureMs: Long, modelOverride: String? = null) {
         val ticket = gate.open()
-        val modelId = host.preferredSttModelId()?.takeIf { it.isNotBlank() }
+        val modelId = (modelOverride ?: host.preferredSttModelId())?.takeIf { it.isNotBlank() }
         val client = hubClientProvider?.invoke()
         val problem = when {
             modelId == null -> "Integrated speech-in has no text model to transcribe with."
@@ -505,6 +505,14 @@ internal class HubBatchStt(
             host.onSpeechPartial(transcript)
             host.onSpeechResult(transcript)
         }
+    }
+
+    /**
+     * Test harness (TEST_SPEECH_IN_FIXTURE): [wav] takes the same integrated speech-in IPC path as a mic
+     * recording, to the linked model or to [modelId] when set.
+     */
+    fun transcribeLinkedFixture(wav: ByteArray, modelId: String?) {
+        scope.launch(Dispatchers.IO) { transcribeLinked(wav, 1L, modelId) }
     }
 
     private suspend fun recordTranscriptionAudit(

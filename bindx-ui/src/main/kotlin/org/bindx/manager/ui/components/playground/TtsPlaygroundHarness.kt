@@ -83,6 +83,11 @@ fun TtsPlaygroundHarness(
     var sessionPeakRss by remember { mutableLongStateOf(0L) }
 
     val availableVoices = remember(selectedModel) {
+        // Sprint 23: LFM3-Audio / LFM3-Omni speak with two voices; the Hub takes "female" / "male".
+        if (selectedModel.id.contains("lfm3", ignoreCase = true)) {
+            val locales = listOf("US", "UK", "AR", "DA", "DE", "EL", "ES", "FI", "FR", "HE", "IT", "JA", "KO", "NL", "PL", "PT", "SV", "TR", "ZH")
+            return@remember locales.flatMap { listOf("Female ($it)", "Male ($it)") }
+        }
         val raw = if (selectedModel.voices.isEmpty() || (selectedModel.voices.size == 1 && selectedModel.voices[0].equals("Default (US)", ignoreCase = true))) {
             VoiceNames.findLocalVoices(selectedModel.id).ifEmpty { selectedModel.voices.ifEmpty { listOf("Default (US)") } }
         } else {

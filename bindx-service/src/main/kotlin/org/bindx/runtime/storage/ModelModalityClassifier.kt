@@ -10,7 +10,10 @@ import org.json.JSONObject
  */
 internal object ModelModalityClassifier {
     // 3: a GGUF whose mmproj has an audio encoder is tagged STT (speech-in); bumping rescans on upgrade.
-    const val CLASSIFICATION_SCHEMA = 3
+    // 4: LFM3 variants from general.tags, one-model-per-folder mmproj rule, classificationError, VIDEO tag.
+    // 5: an mmproj with a speech-out decoder (clip.has_gen_audio_encoder, LFM3-Audio / Omni) adds TTS.
+    // 6: contextWindow without a sidecar is the GGUF's declared context_length (was a fixed 2048).
+    const val CLASSIFICATION_SCHEMA = 6
 
     fun sidecarLookupKeys(
         id: String,

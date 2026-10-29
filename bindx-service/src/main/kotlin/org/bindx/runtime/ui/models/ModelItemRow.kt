@@ -125,7 +125,7 @@ fun ModelItemRow(
 
     BindXModelCard(
         name = model.displayName,
-        detail = "$sizeText$cacheText$ctxText",
+        detail = model.classificationError ?: "$sizeText$cacheText$ctxText",
         formatLabel = formatLabel,
         formatIcon = painterResource(mapFormatToIcon(formatLabel)),
         outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),

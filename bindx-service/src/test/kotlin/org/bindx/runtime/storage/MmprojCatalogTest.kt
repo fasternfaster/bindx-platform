@@ -1,7 +1,9 @@
 package org.bindx.runtime.storage
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MmprojCatalogTest {
@@ -33,7 +35,7 @@ class MmprojCatalogTest {
     // compatible projector (scale conflict) and must receive null.
     // ---------------------------------------------------------------------------
     @Test
-    fun `scale disambiguation - 2B model pairs, 9B model gets null`() {
+    fun `two model ggufs next to one mmproj fail the folder rule instead of picking`() {
         val models =
             ScannedModelAssembler.assemble(
                 listOf(
@@ -43,10 +45,11 @@ class MmprojCatalogTest {
                 ),
             )
         assertEquals(2, models.size)
-        val m2b = models.first { it.fileUriString == "file:///models/gemma-2-2b.gguf" }
-        val m9b = models.first { it.fileUriString == "file:///models/gemma-2-9b.gguf" }
-        assertEquals("file:///models/mmproj-gemma-2-2b.gguf", m2b.pairedProjectorUriString)
-        assertNull(m9b.pairedProjectorUriString)
+        for (m in models) {
+            assertNull(m.pairedProjectorUriString)
+            assertFalse(m.isAvailable)
+            assertTrue(m.classificationError!!.contains("Folder 'models' holds 2 model GGUFs"))
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -96,7 +99,7 @@ class MmprojCatalogTest {
     // tokens, zero/low Jaccard score. The pairing must fail closed (both null).
     // ---------------------------------------------------------------------------
     @Test
-    fun `generic multi-model folder fails closed when ambiguous`() {
+    fun `generic multi-model folder with an mmproj is a classification error`() {
         val models =
             ScannedModelAssembler.assemble(
                 listOf(
@@ -106,8 +109,89 @@ class MmprojCatalogTest {
                 ),
             )
         assertEquals(2, models.size)
-        assertNull(models.first { it.fileUriString == "file:///models/model-a.gguf" }.pairedProjectorUriString)
-        assertNull(models.first { it.fileUriString == "file:///models/model-b.gguf" }.pairedProjectorUriString)
+        assertTrue(models.all { it.pairedProjectorUriString == null && !it.isAvailable && it.classificationError != null })
+    }
+
+    @Test
+    fun `gemma folder with main gguf, mtp draft and mmproj pairs both and keeps the main model`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("gemma-4-E2B_q4_0-it.gguf", "file:///models/gemma-4-E2B_q4_0-it.gguf"),
+                    scanned("mtp-gemma-4-E2B-it-Q4_0.gguf", "file:///models/mtp-gemma-4-E2B-it-Q4_0.gguf"),
+                    scanned("mmproj-gemma-4-E2B-it-Q8_0.gguf", "file:///models/mmproj-gemma-4-E2B-it-Q8_0.gguf"),
+                ),
+            )
+        assertEquals(1, models.size)
+        val m = models[0]
+        assertEquals("file:///models/gemma-4-E2B_q4_0-it.gguf", m.fileUriString)
+        assertEquals("file:///models/mmproj-gemma-4-E2B-it-Q8_0.gguf", m.pairedProjectorUriString)
+        assertEquals("file:///models/mtp-gemma-4-E2B-it-Q4_0.gguf", m.pairedDraftModelUriString)
+        assertNull(m.classificationError)
+        assertTrue(m.isAvailable)
+    }
+
+    @Test
+    fun `two mmproj files in one folder fail clearly naming the folder`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("LFM3-Omni-2B-Q4_K_M.gguf", "file:///models/LFM3-Omni-2B-Q4_K_M.gguf"),
+                    scanned("mmproj-LFM3-Omni-2B-F16.gguf", "file:///models/mmproj-LFM3-Omni-2B-F16.gguf"),
+                    scanned("mmproj-LFM3-Omni-2B-Q8_0.gguf", "file:///models/mmproj-LFM3-Omni-2B-Q8_0.gguf"),
+                ),
+            )
+        assertEquals(1, models.size)
+        val m = models[0]
+        assertNull(m.pairedProjectorUriString)
+        assertFalse(m.isAvailable)
+        assertEquals(
+            "Folder 'models' holds 2 mmproj files (mmproj-LFM3-Omni-2B-F16.gguf, mmproj-LFM3-Omni-2B-Q8_0.gguf). " +
+                "Keep one model GGUF, at most one mmproj and at most one mtp- draft GGUF per folder.",
+            m.classificationError,
+        )
+    }
+
+    @Test
+    fun `two mtp drafts in one folder fail clearly`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("gemma-4-E2B-it-Q4_0.gguf", "file:///models/gemma-4-E2B-it-Q4_0.gguf"),
+                    scanned("mtp-gemma-4-E2B-it-Q4_0.gguf", "file:///models/mtp-gemma-4-E2B-it-Q4_0.gguf"),
+                    scanned("mtp-gemma-4-E2B-it-Q8_0.gguf", "file:///models/mtp-gemma-4-E2B-it-Q8_0.gguf"),
+                ),
+            )
+        assertEquals(1, models.size)
+        assertNull(models[0].pairedDraftModelUriString)
+        assertTrue(models[0].classificationError!!.contains("2 MTP draft files"))
+    }
+
+    @Test
+    fun `mtp draft next to two models fails instead of picking`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("model-a.gguf", "file:///models/model-a.gguf"),
+                    scanned("model-b.gguf", "file:///models/model-b.gguf"),
+                    scanned("mtp-model-a.gguf", "file:///models/mtp-model-a.gguf"),
+                ),
+            )
+        assertEquals(2, models.size)
+        assertTrue(models.all { it.pairedDraftModelUriString == null && it.classificationError != null })
+    }
+
+    @Test
+    fun `folder of several plain ggufs without companions is left as is`() {
+        val models =
+            ScannedModelAssembler.assemble(
+                listOf(
+                    scanned("model-a.gguf", "file:///models/model-a.gguf"),
+                    scanned("model-b.gguf", "file:///models/model-b.gguf"),
+                ),
+            )
+        assertEquals(2, models.size)
+        assertTrue(models.all { it.classificationError == null })
     }
 
     // ---------------------------------------------------------------------------

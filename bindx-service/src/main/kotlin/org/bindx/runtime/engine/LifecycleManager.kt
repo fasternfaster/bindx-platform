@@ -309,6 +309,20 @@ class LifecycleManager(
         }
     }
 
+    /**
+     * The worker process died outside a planned recycle: its models went with it. Forget the resident text
+     * model so routing (text priority, LFM3 speech-out) does not refuse requests for a model that is gone.
+     * Nothing is unloaded: there is no worker to ask.
+     */
+    fun onWorkerGone(reason: String) {
+        val was = loadedModelId
+        if (!isModelLoaded.get() && was == null) return
+        Log.w(TAG, "TEST_WORKER_GONE_FORGET model=$was reason=$reason")
+        cancelKeepWarm()
+        forgetModel()
+        dropForeground()
+    }
+
     /** Nothing is warm: release the wake lock and let [BindXService] leave the foreground. */
     private fun dropForeground() {
         if (wakeLock?.isHeld == true) wakeLock?.release()

@@ -101,5 +101,51 @@ class MmprojAudioEncoderTest {
         val info = FileInputStream(file!!).use { WeightFileInspector.inspectGgufInfo(it, file.name) }
         assertNotNull(info)
         assertTrue(info!!.hasAudioEncoder == true)
+        assertEquals(null, info.hasGenAudioEncoder)
+    }
+
+    /** Sprint 23: `<arch>.context_length` of the real LFM3 models, when staged; skipped elsewhere. */
+    @Test
+    fun realLfm3DeclaredContext() {
+        val cases = mapOf(
+            "LFM3-1.7B-GGUF/LFM3-1.7B-QAD-Q4_0.gguf" to 262144,
+            "LFM3-VL-2B-GGUF/LFM3-VL-2B-QAD-Q4_0.gguf" to 128000,
+            "LFM3-Omni-2B-GGUF/LFM3-Omni-2B-Q4_K_M.gguf" to 128000,
+        )
+        val staged = cases.mapNotNull { (name, ctx) ->
+            listOf(File("models/LiquidAI/$name"), File("../models/LiquidAI/$name")).firstOrNull { it.exists() }?.let { it to ctx }
+        }
+        assumeTrue("LFM3 models not staged", staged.isNotEmpty())
+        for ((file, ctx) in staged) {
+            val info = FileInputStream(file).use { WeightFileInspector.inspectGgufInfo(it, file.name) }!!
+            assertEquals(file.name, "lfm3", info.architecture)
+            assertEquals(file.name, ctx, info.contextLength)
+            assertEquals(file.name, 2048, info.embeddingLength)
+        }
+    }
+
+    /** Sprint 23: the real LFM3 mmproj files, when staged under models/LiquidAI; skipped elsewhere. */
+    @Test
+    fun realLfm3MmprojSpeechOutFlag() {
+        val cases = mapOf(
+            "LFM3-Omni-2B-GGUF/mmproj-LFM3-Omni-2B-Q8_0.gguf" to "TEXT_LLM,VISION,VIDEO,STT,TTS",
+            "LFM3-Audio-2B-GGUF/mmproj-LFM3-Audio-2B-F16.gguf" to "TEXT_LLM,STT,TTS",
+            "LFM3-VL-2B-GGUF/mmproj-LFM3-VL-2B-Q8_0.gguf" to "TEXT_LLM,VISION,VIDEO",
+        )
+        val staged = cases.mapNotNull { (name, csv) ->
+            listOf(File("models/LiquidAI/$name"), File("../models/LiquidAI/$name")).firstOrNull { it.exists() }?.let { it to csv }
+        }
+        assumeTrue("LFM3 mmproj files not staged", staged.isNotEmpty())
+        for ((file, csv) in staged) {
+            val info = FileInputStream(file).use { WeightFileInspector.inspectGgufInfo(it, file.name) }!!
+            val got = ScannedModelAssembler.projectorModalitiesCsv(
+                "", Modality.TEXT_LLM,
+                projectorHasAudio = info.hasAudioEncoder == true,
+                projectorHasVision = info.hasVisionEncoder ?: (info.hasAudioEncoder != true),
+                seesVideo = !file.name.contains("Audio"),
+                projectorSpeaks = info.hasGenAudioEncoder == true,
+            )
+            assertEquals(file.name, csv, got)
+        }
     }
 }

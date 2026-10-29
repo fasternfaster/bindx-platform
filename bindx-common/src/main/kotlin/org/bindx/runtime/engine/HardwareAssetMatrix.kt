@@ -90,6 +90,12 @@ object HardwareAssetMatrix {
                 activeBackend?.contains("CPU Fallback", ignoreCase = true) == true
         // ENG-16.1: intentional CPU_ONLY is chosen path, not cascade Fallback.
         val cpuChosen = preference == AccelerationPreference.CPU_ONLY
+        // A GGUF on the CPU is a fallback only when an accelerator was asked for or a GPU load failed over to CPU.
+        // AUTO routes GGUF to the CPU on purpose (Sprint 23: the LFM3 models read "CPU Fallback" on AUTO).
+        val ggufAcceleratorMissed =
+            activeBackend?.contains("CPU Fallback", ignoreCase = true) == true ||
+                preference == AccelerationPreference.PREFER_GPU ||
+                preference == AccelerationPreference.PREFER_NPU
 
         val tier =
             when {
@@ -102,7 +108,7 @@ object HardwareAssetMatrix {
                 isFlagshipSnapdragon && isNpuModel && isExplicitCpu -> OptimizationTier.SUB_OPTIMAL_FALLBACK
                 isFlagshipSnapdragon && isNpuModel && isQnnActive != false -> OptimizationTier.FULLY_ACCELERATED
                 isFlagshipSnapdragon && isNpuModel && isQnnActive == false -> OptimizationTier.SUB_OPTIMAL_FALLBACK
-                isFlagshipSnapdragon && !isNpuModel -> OptimizationTier.SUB_OPTIMAL_FALLBACK
+                isFlagshipSnapdragon && !isNpuModel && ggufAcceleratorMissed -> OptimizationTier.SUB_OPTIMAL_FALLBACK
                 else -> OptimizationTier.PLATFORM_NATIVE
             }
 
@@ -147,7 +153,7 @@ object HardwareAssetMatrix {
                     if (isNpuModel) {
                         "Compatibility Mode: Your device supports NPU/GPU acceleration, but this model is running in CPU fallback mode."
                     } else {
-                        "Compatibility Mode: Your device supports NPU acceleration, but this model is GGUF format. Running on CPU cores."
+                        "Compatibility Mode: GPU or NPU acceleration was requested, but this GGUF model is running on CPU cores."
                     }
                 }
 

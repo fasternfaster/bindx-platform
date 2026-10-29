@@ -24,6 +24,8 @@ data class PlaygroundChatMessage(
     /** Mic clips the user turn carried, and their total length (user rows). */
     val audioClips: Int = 0,
     val audioMs: Long = 0L,
+    /** The video clip the user turn carried, as [PlaygroundVideo.summary] wrote it (user rows). */
+    val videoLabel: String? = null,
     /** Load, read and generate marks of this reply (assistant rows). Drives the live phase timers. */
     val phaseMarks: TurnPhaseMarks = TurnPhaseMarks(),
     /**

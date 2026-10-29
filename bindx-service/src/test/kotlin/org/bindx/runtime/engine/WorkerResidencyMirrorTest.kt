@@ -49,4 +49,12 @@ class WorkerResidencyMirrorTest {
     fun imageMustCarryItsModelId() {
         assertThrows(IllegalArgumentException::class.java) { WorkerResidencyMirror().mark("IMAGE") }
     }
+
+    @Test
+    fun coupledEntryNamesAMultimodalModelsModalities() {
+        val m = WorkerResidencyMirror()
+        org.junit.Assert.assertEquals("COUPLED:TEXT_LLM,VISION,STT,TTS", m.coupledEntry("TEXT_LLM, VISION,STT,TTS"))
+        org.junit.Assert.assertNull(m.coupledEntry("TEXT_LLM"))
+        org.junit.Assert.assertNull(m.coupledEntry(null))
+    }
 }

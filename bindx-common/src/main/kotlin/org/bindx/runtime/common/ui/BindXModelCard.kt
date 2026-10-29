@@ -39,16 +39,10 @@ val ModelCardIdleStroke = Color(0xFF333333)
 /**
  * Outline for a modality. These match the parking-icon colors.
  * A slot list passes one color for every row. A mixed catalog uses this per model.
+ * A model with more than one modality (LFM3-Omni, LFM3-Audio, Gemma 4) is white, like its badge.
  */
 fun modalityOutlineColor(primary: String, modalitiesCsv: String = ""): Color {
-    val tags = (modalitiesCsv + "," + primary)
-        .split(',', ';', '|')
-        .map { it.trim().uppercase().replace('-', '_').replace(' ', '_') }
-        .filter { it.isNotEmpty() }
-        .toSet()
-    val vision = tags.any { it == "VISION" || it == "IMAGE_TEXT_TO_TEXT" || it == "IMAGE_TO_TEXT" }
-    val text = tags.any { it == "TEXT_LLM" || it == "TEXT" || it == "LLM" || it == "TEXT_GENERATION" }
-    if ((vision && text) || "MULTIMODAL" in tags) return Color(0xFFB39DDB)
+    if (ModalityTags.isMultimodal(primary, modalitiesCsv)) return MultimodalWhite
     return when (primary.trim().uppercase().replace('-', '_').replace(' ', '_')) {
         "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> Color(0xFFFFB74D)
         "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT" -> Color(0xFFB39DDB)

@@ -60,7 +60,12 @@ internal fun ModelSamplingKnobs(
     onTopPChange: (Float) -> Unit,
     advancedExpanded: Boolean,
     onAdvancedExpandedChange: (Boolean) -> Unit,
+    defaultTemperature: Float = ModelTuningPrefs.DEFAULT_TEMPERATURE,
+    defaultTopK: Int = ModelTuningPrefs.DEFAULT_TOP_K,
+    /** True when the defaults come from the model file (GGUF general.sampling.*), not the hub. */
+    defaultsFromModel: Boolean = false,
 ) {
+    val defaultSuffix = if (defaultsFromModel) " (from model)" else ""
     Column {
         TuningKnobLabel(
             title = "Longest answer allowed",
@@ -288,7 +293,7 @@ internal fun ModelSamplingKnobs(
                             Icon(Icons.Default.Add, contentDescription = "Increase temperature", tint = Color.LightGray)
                         }
                     }
-                    Text("Default: ${ModelTuningPrefs.DEFAULT_TEMPERATURE}", fontSize = 11.sp, color = Color.Gray)
+                    Text("Default: $defaultTemperature$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
                     ImportantLockRow(checked = temperatureImportant, onCheckedChange = onTemperatureImportantChange)
                 }
 
@@ -332,7 +337,7 @@ internal fun ModelSamplingKnobs(
                             Icon(Icons.Default.Add, contentDescription = "Increase top-k", tint = Color.LightGray)
                         }
                     }
-                    Text("Default: ${ModelTuningPrefs.DEFAULT_TOP_K}", fontSize = 11.sp, color = Color.Gray)
+                    Text("Default: $defaultTopK$defaultSuffix", fontSize = 11.sp, color = Color.Gray)
                 }
 
                 Column {

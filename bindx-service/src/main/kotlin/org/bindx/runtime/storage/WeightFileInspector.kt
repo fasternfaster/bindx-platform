@@ -19,7 +19,8 @@ import org.json.JSONObject
  */
 internal object WeightFileInspector {
     private const val GGUF_MAGIC = 0x46554747 // "GGUF" little-endian
-    private const val GGUF_TYPE_BOOL = 7
+    private const val GGUF_TYPE_FLOAT32 = 6
+private const val GGUF_TYPE_BOOL = 7
     private const val GGUF_TYPE_STRING = 8
     private const val GGUF_TYPE_ARRAY = 9
     private const val MAX_KV = 256
@@ -122,6 +123,20 @@ internal object WeightFileInspector {
          * (Gemma 4 / Gemma 3n style), so the paired model hears speech. Null when the key is absent.
          */
         val hasAudioEncoder: Boolean? = null,
+        /** `clip.has_vision_encoder` of an mmproj: true when it sees images. Null when the key is absent. */
+        val hasVisionEncoder: Boolean? = null,
+        /**
+         * `clip.has_gen_audio_encoder` of an mmproj: true when it carries a speech-out decoder
+         * (LFM3-Audio / LFM3-Omni), so the paired model can speak. Null when the key is absent.
+         */
+        val hasGenAudioEncoder: Boolean? = null,
+        /** `general.tags` (e.g. "lfm3-omni", "image-text-to-text"), lowercase; empty when absent. */
+        val tags: List<String> = emptyList(),
+        /** The model's own recommended sampling (`general.sampling.temp` / `.top_k`); null when absent. */
+        val samplingTemp: Float? = null,
+        val samplingTopK: Int? = null,
+        /** `<arch>.context_length`: the context the model was trained for (LFM3: 128000 / 262144). Null when absent. */
+        val contextLength: Int? = null,
     )
 
     /**
@@ -338,6 +353,12 @@ internal object WeightFileInspector {
         var embeddingLength: Int? = null
         var projectionDim: Int? = null
         var hasAudioEncoder: Boolean? = null
+        var hasVisionEncoder: Boolean? = null
+        var hasGenAudioEncoder: Boolean? = null
+        var tags: List<String> = emptyList()
+        var samplingTemp: Float? = null
+        var samplingTopK: Int? = null
+        var contextLength: Int? = null
 
         for (i in 0 until kvCount.toInt()) {
             val key = reader.readString() ?: return null
@@ -355,9 +376,38 @@ internal object WeightFileInspector {
                     hasAudioEncoder = reader.readU8() != 0
                 }
 
+                key == "clip.has_vision_encoder" && type == GGUF_TYPE_BOOL -> {
+                    hasVisionEncoder = reader.readU8() != 0
+                }
+
+                key == "clip.has_gen_audio_encoder" && type == GGUF_TYPE_BOOL -> {
+                    hasGenAudioEncoder = reader.readU8() != 0
+                }
+
+                key == "general.tags" && type == GGUF_TYPE_ARRAY -> {
+                    tags = reader.readStringArray()?.map { it.lowercase() } ?: return null
+                }
+
+                key == "general.sampling.temp" && type == GGUF_TYPE_FLOAT32 -> {
+                    samplingTemp = Float.fromBits(reader.readU32().toInt())
+                }
+
+                key == "general.sampling.top_k" && (type == 4 || type == 5) -> {
+                    samplingTopK = reader.readU32().toInt()
+                }
+
                 // clip.vision.projection_dim: projector output size; may be 0 in older conversions.
                 key == "clip.vision.projection_dim" && (type == 4 || type == 5) -> {
                     projectionDim = reader.readU32().toInt()
+                }
+
+                // <arch>.context_length precedes <arch>.embedding_length in llama.cpp conversions.
+                contextLength == null && key.endsWith(".context_length") && (type == 4 || type == 5) -> {
+                    contextLength = reader.readU32().toInt()
+                }
+
+                contextLength == null && key.endsWith(".context_length") && (type == 10 || type == 11) -> {
+                    contextLength = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 }
 
                 // <arch>.embedding_length: read the first occurrence; no need to know arch first.
@@ -377,9 +427,11 @@ internal object WeightFileInspector {
             }
             // Early exit once target fields are collected. A clip file is read to the end of its
             // key/values unless the audio-encoder flag has been seen, so an audio projector is never missed.
+            // An audio projector is also read until its speech-out flag (it follows the audio keys).
             val isClip = architecture?.contains("clip", ignoreCase = true) == true
             if (isClip) {
-                if (projectorType != null && embeddingLength != null && projectionDim != null && hasAudioEncoder != null) {
+                val audioSettled = hasAudioEncoder == false || (hasAudioEncoder == true && hasGenAudioEncoder != null)
+                if (projectorType != null && embeddingLength != null && projectionDim != null && audioSettled) {
                     break
                 }
             } else {
@@ -396,6 +448,12 @@ internal object WeightFileInspector {
             embeddingLength = embeddingLength,
             projectionDim = projectionDim,
             hasAudioEncoder = hasAudioEncoder,
+            hasVisionEncoder = hasVisionEncoder,
+            hasGenAudioEncoder = hasGenAudioEncoder,
+            tags = tags,
+            samplingTemp = samplingTemp,
+            samplingTopK = samplingTopK,
+            contextLength = contextLength,
         )
     }
 
@@ -581,6 +639,14 @@ internal object WeightFileInspector {
             if (len < 0 || len > MAX_STRING) return null
             if (len == 0L) return ""
             return String(readExact(len.toInt()), StandardCharsets.UTF_8)
+        }
+
+        /** A GGUF array of strings; null when the array holds another type or is too long. */
+        fun readStringArray(): List<String>? {
+            val elemType = readU32().toInt()
+            val count = readU64()
+            if (elemType != GGUF_TYPE_STRING || count < 0 || count > MAX_ARRAY_COUNT) return null
+            return (0 until count.toInt()).map { readString() ?: return null }
         }
 
         fun skipValue(type: Int): Boolean {

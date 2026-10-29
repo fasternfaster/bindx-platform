@@ -108,6 +108,14 @@ class VisionPlaygroundTest {
     }
 
     @Test
+    fun textModelsThatSpeakGetASpeechEntry() {
+        assertTrue(ModalityClassifier.speaksAsSecondaryModality(Modality.TEXT_LLM, "TEXT_LLM,STT,TTS"))
+        assertFalse(ModalityClassifier.speaksAsSecondaryModality(Modality.TTS, "TTS"))
+        assertFalse(ModalityClassifier.speaksAsSecondaryModality(Modality.TEXT_LLM, "TEXT_LLM,VISION"))
+        assertFalse(ModalityClassifier.speaksAsSecondaryModality(Modality.TEXT_LLM, null))
+    }
+
+    @Test
     fun testSharedImageAttachmentHelperGuidAndCapacityRules() {
         val rawWithUuid = "550e8400-e29b-41d4-a716-446655440000_receipt_photo.jpg"
         assertEquals("receipt_photo.jpg", ImageAttachmentHelper.cleanDisplayName(rawWithUuid))

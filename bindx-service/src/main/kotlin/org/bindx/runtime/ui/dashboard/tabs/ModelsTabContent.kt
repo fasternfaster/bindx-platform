@@ -20,6 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.bindx.runtime.R
+import org.bindx.runtime.common.ui.ModalityFilterBar
+import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.rememberModalityListState
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.storage.SafModelLoader
 import org.bindx.runtime.ui.dashboard.ModelStorageCard
@@ -45,6 +51,10 @@ fun ModelsTabContent(
     val foldersToShow = remember(configuredFolderUris) {
         SafModelLoader.dedupeByDisplayLabel(configuredFolderUris).toSet()
     }
+    val filterState = rememberModalityListState()
+    val modelKeys = { m: LocalModelEntity -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+    val availableFilters = availableModalityFilters(models.map { modelKeys(it).tags })
+    val shownModels = filterAndSortModels(models, filterState.filterIn(availableFilters), filterState.sort, modelKeys)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -222,7 +232,11 @@ fun ModelsTabContent(
                 }
             }
         } else {
-            items(models, key = { it.modelId }) { model ->
+            // EPIC_MULTIMODAL_UX: filter / sort by modality (shared bar, also in Manager and Spoke).
+            item(key = "modality-filter") {
+                ModalityFilterBar(state = filterState, available = availableFilters, modelCount = models.size)
+            }
+            items(shownModels, key = { it.modelId }) { model ->
                 ModelItemRow(
                     model = model,
                     onClick = { onTuneModel(it) },

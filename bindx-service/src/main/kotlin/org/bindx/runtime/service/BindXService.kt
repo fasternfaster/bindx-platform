@@ -157,7 +157,11 @@ class BindXService : Service() {
                         put("tier", m.tier)
                         put("sizeBytes", m.sizeBytes)
                         put("isResident", m.modelId == app.lifecycleManager.loadedModelId)
-                        val catalogCtx = m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                        val catalogCtx = if (m.hasSidecar) {
+                            m.contextWindow.takeIf { it > 0 } ?: org.bindx.runtime.ui.models.ModelTuningPrefs.DEFAULT_N_CTX
+                        } else {
+                            org.bindx.runtime.ui.models.ModelTuningPrefs.modelDefaultNCtx(m.contextWindow, hasSidecar = false)
+                        }
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
                         put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
@@ -265,7 +269,14 @@ class BindXService : Service() {
             if (auth !is AppAuthenticator.AuthResult.Approved) {
                 throw SecurityException("getResidentModalities: caller not approved")
             }
-            return app.workerResidency.residentModalities(app.lifecycleManager.isModelLoaded.get())
+            val textLoaded = app.lifecycleManager.isModelLoaded.get()
+            val resident = app.workerResidency.residentModalities(textLoaded)
+            val textModelId = app.lifecycleManager.loadedModelId
+            if (!textLoaded || textModelId.isNullOrBlank()) return resident
+            val csv = runBlocking(Dispatchers.IO) {
+                app.database.localModelDao().getAllIndexedModels().firstOrNull { it.modelId == textModelId }?.modalitiesCsv
+            }
+            return resident + listOfNotNull(app.workerResidency.coupledEntry(csv))
         }
 
         override fun endAudioStream(requestId: String) {
@@ -335,7 +346,7 @@ class BindXService : Service() {
             rejectForbidden(tokenPipe, callback, branchReason)
             return
         }
-        val frameProblem = frameRequestProblem(request.frameMemories)
+        val frameProblem = frameRequestProblem(request.frameMemories, request.framesAreVideo)
         if (frameProblem != null) {
             Log.w(TAG, "Rejected ${request.requestId}: $frameProblem")
             FrameMemoryHelper.closeAll(request.frameMemories)
@@ -579,10 +590,10 @@ class BindXService : Service() {
      * the byte total are checked first. Then each region's header is read, so a region with a bad
      * magic, size, or format is refused here instead of halfway through a turn.
      */
-    private fun frameRequestProblem(memories: List<SharedMemory>): String? {
+    private fun frameRequestProblem(memories: List<SharedMemory>, video: Boolean): String? {
         if (memories.isEmpty()) return null
         return try {
-            FrameMemoryHelper.requireWithinBudget(memories)
+            FrameMemoryHelper.requireWithinBudget(memories, video)
             FrameMemoryHelper.mapAll(memories, closeOnRelease = false).close()
             null
         } catch (e: Exception) {

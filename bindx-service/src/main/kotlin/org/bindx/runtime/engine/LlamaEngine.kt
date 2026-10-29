@@ -11,6 +11,13 @@ class LlamaEngine(
     private val context: Context? = null,
 ) : InferenceEngine {
     companion object {
+        /** True when [images] are the frames of one video clip. A mix of video frames and images is refused. */
+        fun isVideoTurn(images: List<VisionImage>): Boolean {
+            if (images.isEmpty() || images.none { it.videoFrame }) return false
+            require(images.all { it.videoFrame }) { "A turn cannot mix video frames and images." }
+            return true
+        }
+
         private const val TAG = "LlamaEngine"
 
         init {
@@ -299,6 +306,9 @@ class LlamaEngine(
      * [audio] clips (16 kHz mono float32, speech-in) follow the images, one media marker each, in
      * recorded order. The first audio turn loads the mmproj's audio encoder; an mmproj without one fails
      * the turn. A turn with audio is never a warm suffix.
+     * When every image is a [VisionImage.videoFrame], the images are one video clip: native code feeds them
+     * to an LFM3 video projector as one clip with "<X.X seconds>" stamps and one media marker. A projector
+     * without a video path fails the turn; the frames are never read as separate images.
      */
     fun generate(
         prompt: String,
@@ -329,6 +339,7 @@ class LlamaEngine(
             applyChatTemplate,
             maxThoughtTokens,
             warmSuffix,
+            isVideoTurn(images),
             listener,
         )
     } catch (e: UnsatisfiedLinkError) {
@@ -413,6 +424,43 @@ class LlamaEngine(
 
     private external fun getChatTemplateNative(): String?
 
+    /**
+     * The loaded template's own ASR preset as (system, user), or null when the template has none
+     * (LFM2/LFM3 have one: "Perform ASR in English." with an empty user turn).
+     */
+    fun asrPreset(language: String): Pair<String, String>? = try {
+        asrPresetNative(language)?.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    } catch (_: UnsatisfiedLinkError) {
+        null
+    }
+
+    private external fun asrPresetNative(language: String): Array<String>?
+
+    /** Called per 80 ms speech-out frame; false cancels. */
+    fun interface SpeechOutProgress {
+        fun onFrame(frames: Int): Boolean
+    }
+
+    /**
+     * LFM3-Audio / LFM3-Omni speech-out: a 16-bit mono WAV (24 kHz) of [text] in [language] with [voice]
+     * ("female" or "male"). Clears the KV; the caller saves and restores the chat KV around it.
+     * Throws IllegalStateException with the native reason (fail fast: no fallback voice).
+     */
+    fun speechOut(text: String, language: String, voice: String, maxFrames: Int, seed: Int, progress: SpeechOutProgress): ByteArray =
+        speechOutNative(text, language, voice, maxFrames, seed, progress)
+            ?: throw IllegalStateException("LFM3 speech-out failed: ${speechOutErrorNative() ?: "unknown error"}")
+
+    private external fun speechOutNative(
+        text: String,
+        language: String,
+        voice: String,
+        maxFrames: Int,
+        seed: Int,
+        progress: SpeechOutProgress,
+    ): ByteArray?
+
+    private external fun speechOutErrorNative(): String?
+
     private external fun registerMmprojNative(
         path: String?,
         fileDescriptor: Int,
@@ -434,6 +482,7 @@ class LlamaEngine(
         applyChatTemplate: Boolean,
         maxThoughtTokens: Int,
         warmSuffix: Boolean,
+        framesAreVideo: Boolean,
         listener: TokenListener,
     ): Boolean
 

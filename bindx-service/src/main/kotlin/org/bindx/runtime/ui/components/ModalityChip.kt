@@ -2,6 +2,9 @@ package org.bindx.runtime.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -17,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -65,6 +70,9 @@ fun mapToHuggingFaceTask(modality: String, compact: Boolean = false): Pair<Strin
         "EMBEDDINGS", "FEATURE_EXTRACTION" ->
             (if (compact) "Embed" else "Feature Extraction") to Color(0xFF06B6D4)
 
+        "VIDEO" ->
+            (if (compact) "Video" else "Video-Text-to-Text") to Color(0xFFF97316)
+
         "ANY_TO_ANY", "ANY2ANY", "OMNI", "MULTIMODAL_OMNI", "ANY_ANY" ->
             "Any ↔ Any" to Color(0xFFE879F9)
 
@@ -112,18 +120,26 @@ fun resolveDisplayModalities(
         if (normalized.isNotBlank()) seen.add(normalized)
     }
 
-    // If model has both TEXT_LLM and VISION, display single "MULTIMODAL" badge
-    if (seen.contains("TEXT_LLM") && seen.contains("VISION")) {
-        return listOf("MULTIMODAL")
+    // Every modality is kept (Sprint 23, Lev): a bare "MULTIMODAL" tag means text + vision.
+    if (seen.remove("MULTIMODAL")) {
+        seen.add("TEXT_LLM")
+        seen.add("VISION")
     }
-    if (seen.contains("MULTIMODAL")) {
-        return listOf("MULTIMODAL")
-    }
+    val ordered = seen.sortedBy { MODALITY_ORDER.indexOf(it).let { i -> if (i < 0) MODALITY_ORDER.size else i } }
 
-    return seen.toList().ifEmpty {
+    return ordered.ifEmpty {
         listOf(primaryModality.trim()).filter { it.isNotBlank() }
     }
 }
+
+/** Badge order: text, then what the model sees, hears and says. */
+val MODALITY_ORDER = listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS", "TEXT_TO_IMAGE", "EMBEDDINGS")
+
+/** One model with more than one modality shows a single multimodal badge (white) holding one icon per modality. */
+fun isMultimodal(tags: List<String>): Boolean = tags.size > 1
+
+/** White: the multimodal badge colour, distinct from every single-modality colour (vision is violet). */
+val MultimodalBadgeColor = Color(0xFFF5F5F5)
 
 private fun normalizeModalityTag(raw: String): String? {
     val key = raw.trim().uppercase().replace('-', '_').replace(' ', '_')
@@ -143,7 +159,7 @@ private fun normalizeModalityTag(raw: String): String? {
 fun mapToModalityIcon(modality: String): Int {
     val key = modality.trim().uppercase().replace('-', '_').replace(' ', '_')
     return when (key) {
-        "MULTIMODAL", "VISION", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
+        "MULTIMODAL", "VISION", "VIDEO", "IMAGE_TEXT_TO_TEXT", "IMAGE_TO_TEXT", "VISUAL_QUESTION_ANSWERING" -> R.drawable.ic_task_vision
         "TEXT_LLM", "TEXT", "TEXT_GENERATION", "TEXTGENERATION", "LLM" -> R.drawable.ic_task_text
         "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> R.drawable.ic_task_image
         "STT", "AUTOMATIC_SPEECH_RECOGNITION", "SPEECH_TO_TEXT", "ASR" -> R.drawable.ic_task_stt
@@ -193,18 +209,138 @@ fun ModalityChip(
     }
 }
 
-/** One or more compact modality chips (multi-capability / Any ↔ Any convention). */
+/**
+ * A multimodal model's badge: white outline and "Multimodal" label, holding one icon per modality in that
+ * modality's own colour (content description lists them, e.g. "Multimodal: Text Gen, Vision, STT, TTS").
+ */
+@Composable
+fun MultimodalBadge(
+    tags: List<String>,
+    modifier: Modifier = Modifier,
+    compact: Boolean = true,
+    showLabel: Boolean = true,
+) {
+    val names = tags.joinToString(", ") { mapToHuggingFaceTask(it, compact = true).first }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MultimodalBadgeColor.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, MultimodalBadgeColor.copy(alpha = 0.85f)),
+        modifier = modifier
+            .wrapContentWidth()
+            .semantics { contentDescription = "Multimodal: $names" },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = if (compact) 6.dp else 10.dp, vertical = if (compact) 2.dp else 5.dp),
+        ) {
+            if (showLabel) {
+                Text(
+                    text = "Multimodal",
+                    color = MultimodalBadgeColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (compact) 10.sp else 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+            }
+            tags.forEach { tag ->
+                Icon(
+                    painter = painterResource(id = mapToModalityIcon(tag)),
+                    contentDescription = null,
+                    tint = mapToHuggingFaceTask(tag, compact = true).second,
+                    modifier = Modifier
+                        .padding(horizontal = 1.dp)
+                        .size(if (compact) 12.dp else 15.dp),
+                )
+            }
+        }
+    }
+}
+
+/** The tuning-sheet graphic: [inputs] -> [modalities] -> [outputs], one column each, wrapping onto lines. */
+@Composable
+fun ModalityFlowGraphic(tags: List<String>, modifier: Modifier = Modifier) {
+    val flow = ModalityFlows.of(tags)
+    if (flow.modalities.isEmpty()) return
+    val multimodal = isMultimodal(flow.modalities)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color.Transparent,
+        border = if (multimodal) BorderStroke(1.dp, MultimodalBadgeColor.copy(alpha = 0.6f)) else null,
+        modifier = modifier.semantics {
+            contentDescription = "Inputs ${flow.inputs.joinToString()} to ${flow.modalities.joinToString()} to outputs ${flow.outputs.joinToString()}"
+        },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(6.dp),
+        ) {
+            FlowColumn(flow.inputs.map { it to Color(0xFF90A4AE) })
+            FlowArrow()
+            FlowColumn(flow.modalities.map { mapToHuggingFaceTask(it, compact = true) }, icons = flow.modalities)
+            FlowArrow()
+            FlowColumn(flow.outputs.map { it to Color(0xFF90A4AE) })
+        }
+    }
+}
+
+@Composable
+private fun FlowArrow() {
+    Text("\u2192", color = Color(0xFFB0BEC5), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 6.dp))
+}
+
+@Composable
+private fun FlowColumn(items: List<Pair<String, Color>>, icons: List<String>? = null) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        items.forEachIndexed { i, (label, color) ->
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = color.copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, color.copy(alpha = 0.6f)),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    icons?.getOrNull(i)?.let { tag ->
+                        Icon(
+                            painter = painterResource(id = mapToModalityIcon(tag)),
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
+                    Text(label, color = color, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Modality badges for a model. A multimodal model gets one [MultimodalBadge]; set [grouped] false to show one
+ * chip per modality instead (tuning sheet). A single-modality model gets its chip.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModalityChipsRow(
     primaryModality: String,
     modalitiesCsv: String? = null,
     modifier: Modifier = Modifier,
     compact: Boolean = true,
+    grouped: Boolean = true,
 ) {
     val tags = resolveDisplayModalities(primaryModality, modalitiesCsv)
-    Row(
+    if (grouped && isMultimodal(tags)) {
+        MultimodalBadge(tags = tags, modifier = modifier, compact = compact)
+        return
+    }
+    FlowRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         tags.forEach { tag ->
             ModalityChip(modality = tag, compact = compact)

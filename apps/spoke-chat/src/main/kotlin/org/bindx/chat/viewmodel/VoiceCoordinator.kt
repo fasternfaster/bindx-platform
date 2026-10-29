@@ -53,6 +53,9 @@ class VoiceCoordinator(private val context: Context) {
     /** Dictation ended with an error (no text staged); the composer drops its live partial. */
     var onDictationFailed: ((message: String) -> Unit)? = null
 
+    /** A BindX read-aloud failed; the screen says why (no platform voice instead). */
+    var onReadAloudFailed: ((message: String) -> Unit)? = null
+
     /** Live partial while dictating (composer preview). */
     var onDictationPartial: ((text: String) -> Unit)? = null
 
@@ -133,6 +136,7 @@ class VoiceCoordinator(private val context: Context) {
                 }
             },
         )
+        audioAssistant?.onReadAloudFailed = { message -> onReadAloudFailed?.invoke(message) }
         audioAssistant?.onPlaybackStateChanged = { state ->
             ttsPlaybackState = state
         }
@@ -411,6 +415,10 @@ class VoiceCoordinator(private val context: Context) {
 
     fun injectStreamingSpeechFixture(wavPath: String? = null) {
         audioAssistant?.injectStreamingSpeechFixture(wavPath)
+    }
+
+    fun injectSpeechInFixture(wavPath: String, modelId: String?) {
+        audioAssistant?.injectSpeechInFixture(wavPath, modelId)
     }
 
     fun simulateVoiceTurn(prompt: String, isHubInstalled: Boolean) {

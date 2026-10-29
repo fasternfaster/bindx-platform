@@ -29,10 +29,23 @@ const val SPOKE_RESIDENCY_POLL_MS: Long = 2_000L
 
 /** Hub modality codes to parking icons. An unknown code fails: Hub and Spoke ship together. */
 fun parkingResidents(codes: List<String>): Set<ParkingModality> =
-    codes.mapTo(linkedSetOf()) { code ->
+    codes.filterNot { it.startsWith(COUPLED_PREFIX) }.mapTo(linkedSetOf()) { code ->
         ParkingModality.fromHubCode(code)
             ?: throw IllegalArgumentException("Unknown resident modality '$code'")
     }
+
+/** Hub prefix for the modalities the resident text model serves itself (WorkerResidencyMirror.coupledEntry). */
+const val COUPLED_PREFIX = "COUPLED:"
+
+/**
+ * Modalities the one resident multimodal model serves (LFM3-Omni: text, vision, speech in and out), drawn together
+ * inside a white border. Tags with no parking icon (VIDEO) are skipped; fewer than two icons is no group.
+ */
+fun parkingCoupled(codes: List<String>): Set<ParkingModality> {
+    val csv = codes.firstOrNull { it.startsWith(COUPLED_PREFIX) }?.removePrefix(COUPLED_PREFIX) ?: return emptySet()
+    val icons = csv.split(',').mapNotNullTo(linkedSetOf()) { ParkingModality.fromHubCode(it) }
+    return if (icons.size > 1) icons else emptySet()
+}
 
 /**
  * Pure strip contents. [resident] modalities are IDLE; [unloading] (modality to progress 0-1)
@@ -43,15 +56,19 @@ fun spokeParkingSlots(
     unloading: Map<ParkingModality, Float>,
     hub: HubParkingStatus?,
     hubProgress: Float,
+    coupled: Set<ParkingModality> = emptySet(),
 ): List<ResidentModalitySlot> {
     val live = overlayHubParking(clientSlots = emptyList(), hub = hub, swapProgress = hubProgress)
     val liveModalities = live.map { it.modality }.toSet()
-    val parked = resident.map { ResidentModalitySlot(it, status = ModelChromeStatus.IDLE) } +
-        unloading.filterKeys { it !in resident }.map { (modality, progress) ->
+    val shown = resident + coupled
+    val parked = shown.map { ResidentModalitySlot(it, status = ModelChromeStatus.IDLE) } +
+        unloading.filterKeys { it !in shown }.map { (modality, progress) ->
             ResidentModalitySlot(modality, status = ModelChromeStatus.UNLOADING, progress = progress.coerceIn(0f, 1f))
         }
+    // The coupled group comes first, then decoupled modalities (other models) outside its border.
     return (live + parked.filter { it.modality !in liveModalities })
-        .sortedBy { it.modality.ordinal }
+        .map { it.copy(coupled = it.modality in coupled) }
+        .sortedWith(compareBy({ !it.coupled }, { it.modality.ordinal }))
         .take(ParkingModality.MAX_RESIDENT)
 }
 
@@ -61,6 +78,7 @@ fun rememberSpokeParkingSlots(
     resident: Set<ParkingModality>,
     hubStatus: HubParkingStatus?,
     swapDurationMs: Int = SPOKE_SWAP_DURATION_MS,
+    coupled: Set<ParkingModality> = emptySet(),
 ): List<ResidentModalitySlot> {
     val shown = if (hubConnected) resident else emptySet()
     var previous by remember { mutableStateOf(emptySet<ParkingModality>()) }
@@ -104,5 +122,6 @@ fun rememberSpokeParkingSlots(
         unloading = unloading.toMap(),
         hub = if (hubConnected) hubStatus else null,
         hubProgress = hubProgress.value,
+        coupled = if (hubConnected) coupled else emptySet(),
     )
 }

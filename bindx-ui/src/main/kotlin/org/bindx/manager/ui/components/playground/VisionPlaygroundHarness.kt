@@ -100,10 +100,10 @@ object VisionPlaygroundDefaults {
         for (msg in history) {
             when (msg.role) {
                 ChatRole.USER -> {
-                    val attNote = if (msg.attachments.isNotEmpty()) {
-                        "[Attached ${msg.attachments.size} image(s)] "
-                    } else {
-                        ""
+                    val attNote = when {
+                        msg.attachments.isNotEmpty() -> "[Attached ${msg.attachments.size} image(s)] "
+                        msg.videoLabel != null -> "[Attached a video clip] "
+                        else -> ""
                     }
                     sb.append("User: ").append(attNote).append(PlaygroundAudio.historyNote(msg.audioClips))
                         .append(msg.text.trim()).append("\n")
@@ -212,6 +212,11 @@ fun VisionPlaygroundHarness(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showAttachMenu by remember { mutableStateOf(false) }
     val hears = PlaygroundAudio.hears(selectedModel)
+    val seesVideo = PlaygroundVideo.seesVideo(selectedModel)
+    var pendingVideo by remember { mutableStateOf<PlaygroundVideo.StagedVideo?>(null) }
+    LaunchedEffect(selectedModel.id, seesVideo) {
+        if (!seesVideo) pendingVideo = null
+    }
     val mic = rememberPlaygroundMic(onError = { errorMessage = it })
     LaunchedEffect(selectedModel.id, hears) {
         if (!hears) mic.discardAll()
@@ -236,6 +241,10 @@ fun VisionPlaygroundHarness(
 
     fun stageUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
+        if (pendingVideo != null) {
+            Toast.makeText(context, "A turn carries a video clip or images, not both. Remove the clip first.", Toast.LENGTH_LONG).show()
+            return
+        }
         val plan = ImageAttachmentPicker.plan(uris, pendingAttachments.size, VisionPlaygroundDefaults.MAX_ATTACHMENTS)
         coroutineScope.launch(Dispatchers.IO) {
             for (uri in plan.accepted) {
@@ -256,6 +265,29 @@ fun VisionPlaygroundHarness(
         contract = ImageAttachmentPicker.contract(),
     ) { uris: List<Uri> ->
         stageUris(uris)
+    }
+
+    fun stageVideo(uri: Uri?) {
+        if (uri == null) return
+        if (pendingAttachments.isNotEmpty()) {
+            Toast.makeText(context, "A turn carries a video clip or images, not both. Remove the images first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        coroutineScope.launch(Dispatchers.IO) {
+            val staged = try {
+                PlaygroundVideo.probe(context, uri)
+            } catch (e: IllegalArgumentException) {
+                withContext(Dispatchers.Main) { errorMessage = e.message ?: "Could not read the clip." }
+                return@launch
+            }
+            withContext(Dispatchers.Main) { pendingVideo = staged }
+        }
+    }
+
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+    ) { uri: Uri? ->
+        stageVideo(uri)
     }
 
     fun attachSampleCard() {
@@ -297,7 +329,13 @@ fun VisionPlaygroundHarness(
     fun sendMessage() {
         val rawPrompt = inputText.trim()
         val attachmentsSnapshot = pendingAttachments.toList()
-        if (!PlaygroundAudio.canSend(rawPrompt, attachmentsSnapshot.size, mic.clips.size) || isGenerating || mic.isRecording) return
+        val videoSnapshot = pendingVideo
+        val mediaCount = attachmentsSnapshot.size + (if (videoSnapshot != null) 1 else 0)
+        if (!PlaygroundAudio.canSend(rawPrompt, mediaCount, mic.clips.size) || isGenerating || mic.isRecording) return
+        if (videoSnapshot != null && attachmentsSnapshot.isNotEmpty()) {
+            errorMessage = "A turn carries a video clip or images, not both."
+            return
+        }
 
         if (bindxClient == null) {
             errorMessage = "BindX runtime daemon not connected. Ensure BindX Service is running."
@@ -307,9 +345,14 @@ fun VisionPlaygroundHarness(
         errorMessage = null
         val clips = mic.takeAll()
         val clipsMs = PlaygroundAudio.totalMs(clips)
-        val effectiveUserText = VisionPlaygroundDefaults.effectivePrompt(rawPrompt, attachmentsSnapshot.size, clips.size)
+        val effectiveUserText = if (videoSnapshot != null && rawPrompt.isBlank()) {
+            PlaygroundVideo.DEFAULT_PROMPT
+        } else {
+            VisionPlaygroundDefaults.effectivePrompt(rawPrompt, attachmentsSnapshot.size, clips.size)
+        }
         inputText = ""
         pendingAttachments.clear()
+        pendingVideo = null
 
         val priorHistory = messages.toList()
         val userMessage = PlaygroundChatMessage(
@@ -318,6 +361,7 @@ fun VisionPlaygroundHarness(
             attachments = attachmentsSnapshot,
             audioClips = clips.size,
             audioMs = clipsMs,
+            videoLabel = videoSnapshot?.let { PlaygroundVideo.summary(it) },
         )
         messages.add(userMessage)
 
@@ -401,6 +445,26 @@ fun VisionPlaygroundHarness(
                         return@launch
                     }
                 }
+                val videoFrames = if (videoSnapshot == null) {
+                    emptyList()
+                } else {
+                    try {
+                        withContext(Dispatchers.IO) { PlaygroundVideo.decodeFrames(context, videoSnapshot, maxEdge) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        errorMessage = "Could not decode video ${videoSnapshot.name}: ${e.message}"
+                        failAssistant("[Error: Could not decode video ${videoSnapshot.name}: ${e.message}]")
+                        return@launch
+                    }
+                }
+                if (videoFrames.isNotEmpty()) {
+                    android.util.Log.i(
+                        "PlaygroundVideo",
+                        "TEST_LFM3_VIDEO_SEND model=${selectedModel.id} frames=${videoFrames.size} " +
+                            "size=${videoFrames[0].width}x${videoFrames[0].height} bytes=${videoFrames.sumOf { it.bytes.remaining().toLong() }}",
+                    )
+                }
                 if (frames.isNotEmpty()) {
                     val budgetProblem = VisionPlaygroundDefaults.frameBudgetProblem(frames)
                     if (budgetProblem != null) {
@@ -420,7 +484,7 @@ fun VisionPlaygroundHarness(
                 var request = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
                     prompt = fullPrompt,
-                    modality = if (frames.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
+                    modality = if (frames.isNotEmpty() || videoFrames.isNotEmpty()) Modality.VISION else Modality.TEXT_LLM,
                     preferredModelId = selectedModel.id,
                     textParams = TextGenerationParams(
                         maxTokens = 2048,
@@ -431,6 +495,15 @@ fun VisionPlaygroundHarness(
                 )
                 if (frames.isNotEmpty()) {
                     request = FrameMemoryHelper.attachFrames(request, frames.map { it.toFrameInput() })
+                }
+                if (videoFrames.isNotEmpty()) {
+                    request = try {
+                        FrameMemoryHelper.attachVideoFrames(request, videoFrames)
+                    } catch (e: IllegalArgumentException) {
+                        errorMessage = "Video not sent: ${e.message}"
+                        failAssistant("[Error: video not sent: ${e.message}]")
+                        return@launch
+                    }
                 }
                 if (clips.isNotEmpty()) {
                     request = try {
@@ -666,7 +739,10 @@ fun VisionPlaygroundHarness(
                                 if (msg.role == ChatRole.USER) {
                                     val reply = messages.getOrNull(index + 1)?.takeIf { it.role == ChatRole.ASSISTANT }
                                     UserMessageBubble(
-                                        text = PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
+                                        text = PlaygroundVideo.bubbleText(
+                                            PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
+                                            msg.videoLabel,
+                                        ),
                                         attachments = msg.attachments,
                                         captionSlot = { PlaygroundReadCaption(reply) },
                                         onImageClick = { bmp, title, specs ->
@@ -750,6 +826,24 @@ fun VisionPlaygroundHarness(
                 },
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+            pendingVideo?.let { video ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Default.Movie, contentDescription = null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = PlaygroundVideo.summary(video),
+                        color = Color(0xFFCCCCCC),
+                        fontSize = 11.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { pendingVideo = null }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove video", tint = Color(0xFF999999), modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
             if (hears) PlaygroundAudioChips(mic)
 
             // The shared composer (bindx-common), the same pill as Spoke's, with the image picker leading.
@@ -760,11 +854,12 @@ fun VisionPlaygroundHarness(
                     idlePlaceholder = when {
                         isGenerating -> "Evaluating visual input..."
                         pendingAttachments.isNotEmpty() -> "Ask about ${pendingAttachments.size} attached image(s)..."
+                        pendingVideo != null -> "Ask about the video clip..."
                         else -> "Attach image(s) or ask ${selectedModel.displayName}..."
                     },
                     isGenerating = isGenerating,
                     isRecording = mic.isRecording,
-                    hasStagedInput = pendingAttachments.isNotEmpty() || mic.clips.isNotEmpty(),
+                    hasStagedInput = pendingAttachments.isNotEmpty() || pendingVideo != null || mic.clips.isNotEmpty(),
                 ),
                 onSend = { sendMessage() },
                 onStop = { stopGeneration() },
@@ -818,6 +913,22 @@ fun VisionPlaygroundHarness(
                                     )
                                 },
                             )
+                            if (seesVideo) {
+                                DropdownMenuItem(
+                                    text = { Text("Pick Video Clip (2 fps, first ${PlaygroundVideo.MAX_FRAMES / PlaygroundVideo.FPS} s)") },
+                                    onClick = {
+                                        showAttachMenu = false
+                                        videoPickerLauncher.launch(PlaygroundVideo.MIME)
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Movie,
+                                            contentDescription = null,
+                                            tint = Color(0xFF8B5CF6),
+                                        )
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Attach Sample Test Card") },
                                 onClick = {

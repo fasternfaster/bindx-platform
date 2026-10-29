@@ -42,6 +42,13 @@ import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
 import org.bindx.manager.ui.model.ModalityClassifier
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.ui.ModalityFilterBar
+import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.rememberModalityListState
+import org.bindx.runtime.common.ui.sizeTextToBytes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -220,6 +227,21 @@ fun ManagerDashboard(
                     maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
                 ),
             )
+            if (ModalityClassifier.speaksAsSecondaryModality(detected, dm.modalitiesCsv)) {
+                result.add(
+                    PlaygroundModel(
+                        id = dm.id,
+                        displayName = "$baseName (Speech)",
+                        modality = Modality.TTS,
+                        tier = dm.tier.ifBlank { "STANDARD" },
+                        sizeBytes = dm.sizeBytes,
+                        contextWindow = dm.contextWindow,
+                        format = dm.format.ifBlank { "GGUF" },
+                        voices = dm.voices,
+                        modalitiesCsv = dm.modalitiesCsv,
+                    ),
+                )
+            }
             // Expose a Vision Playground entry for multimodal models whose primary modality is TEXT_LLM
             if (detected != Modality.VISION && ModalityClassifier.supportsVision(dm.id, dm.modality, dm.modalitiesCsv)) {
                 result.add(
@@ -369,6 +391,7 @@ fun ManagerDashboard(
         ) {
             when (currentTab) {
                 ManagerTab.CATALOG -> {
+                    val catalogFilterState = rememberModalityListState()
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -404,7 +427,13 @@ fun ManagerDashboard(
                         }
 
                         // Catalog items
-                        val filtered = catalog.filter { true }
+                        // EPIC_MULTIMODAL_UX: filter / sort the catalog by modality.
+                        val catalogKeys = { m: CatalogModel -> ModelListKeys(ModalityTags.of(m.modalityCode), m.name, sizeTextToBytes(m.sizeText)) }
+                        val catalogFilters = availableModalityFilters(catalog.map { catalogKeys(it).tags })
+                        val filtered = filterAndSortModels(catalog, catalogFilterState.filterIn(catalogFilters), catalogFilterState.sort, catalogKeys)
+                        item {
+                            ModalityFilterBar(state = catalogFilterState, available = catalogFilters, modelCount = catalog.size)
+                        }
                         items(filtered.size) { idx ->
                             val model = filtered[idx]
                             ModelCatalogCard(

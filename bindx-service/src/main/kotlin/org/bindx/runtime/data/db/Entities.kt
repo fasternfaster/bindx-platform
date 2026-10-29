@@ -55,6 +55,11 @@ data class LocalModelEntity(
     val modalitiesCsv: String = "",
     /** Sibling MTP speculative decoding draft model (e.g. mtp-gemma-*.gguf). */
     val pairedDraftModelUriString: String? = null,
+    /** Why the scan could not make this model usable (e.g. a folder with two mmproj files); null when it can load. */
+    val classificationError: String? = null,
+    /** The model's own sampling defaults from its GGUF header (`general.sampling.temp` / `.top_k`); null when absent. */
+    val defaultTemperature: Float? = null,
+    val defaultTopK: Int? = null,
 )
 
 /**

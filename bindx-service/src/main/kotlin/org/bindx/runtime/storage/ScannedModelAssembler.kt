@@ -208,29 +208,29 @@ internal object ScannedModelAssembler {
 
             val isMtp = file.uriString in mtpUriSet
             // Only query for mmproj-*.gguf when handling GGUF architectures. For monolithic formats (.litertlm), companionPath is null.
-            val matchingProjector: ScannedFile? =
+            val pairing: FolderPairing =
                 if (isMtp || isLiteRt) {
-                    null
+                    FolderPairing(null, null, null)
                 } else {
-                    findProjector(
+                    findCompanions(
                         file,
                         baseInfo,
                         candidateFiles,
                         mmprojFiles,
                         mmprojInfoByUri,
                         mtpUriSet,
+                        secondaryShardUris,
                     )
                 }
-            val matchingDraftModel: ScannedFile? =
-                if (isMtp) {
-                    null
-                } else {
-                    findDraftModel(
-                        file,
-                        candidateFiles,
-                        mtpUriSet,
-                    )
-                }
+            val matchingProjector: ScannedFile? = pairing.projector
+            val projectorInfo = matchingProjector?.let { mmprojInfoByUri[it.uriString] }
+            val lfm3Variant = if (isMtp || isLiteRt) null else Lfm3Family.variant(baseInfo)
+            val classificationError: String? =
+                pairing.problem ?: lfm3Variant?.let { Lfm3Family.projectorProblem(it, file.name, matchingProjector?.name, projectorInfo) }
+            if (classificationError != null) {
+                android.util.Log.e("SafModelLoader", "MODEL_CLASSIFICATION_ERROR ${file.name}: $classificationError")
+            }
+            val matchingDraftModel: ScannedFile? = pairing.draft
 
             val isGenieOrQnn =
                 dirBins.isNotEmpty() ||
@@ -270,7 +270,11 @@ internal object ScannedModelAssembler {
                     projectorModalitiesCsv(
                         existingModalitiesCsv = existingModalitiesCsv,
                         modality = modality,
-                        projectorHasAudio = mmprojInfoByUri[matchingProjector.uriString]?.hasAudioEncoder == true,
+                        projectorHasAudio = projectorInfo?.hasAudioEncoder == true,
+                        // An mmproj without the key predates the flag and is a vision projector.
+                        projectorHasVision = projectorInfo?.hasVisionEncoder ?: (projectorInfo?.hasAudioEncoder != true),
+                        seesVideo = lfm3Variant?.seesVideo == true,
+                        projectorSpeaks = projectorInfo?.hasGenAudioEncoder == true,
                     )
                 } else if (weightInfo != null && weightInfo.modalities.isNotEmpty()) {
                     val set = linkedSetOf<String>()
@@ -292,19 +296,25 @@ internal object ScannedModelAssembler {
                     contextWindow =
                         sidecar?.contextWindow?.takeIf { it > 0 }
                             ?: dirMetadataSidecar?.contextWindow?.takeIf { it > 0 }
-                            ?: 2048,
+                            // The GGUF's own `<arch>.context_length` (raw; the load default caps it, see
+                            // ModelTuningPrefs.modelDefaultNCtx). 0 = unknown -> hub default.
+                            ?: baseInfo?.contextLength?.takeIf { it > 0 }
+                            ?: 0,
                     fileUriString = file.uriString,
                     sizeBytes = aggregatedLength,
-                    isAvailable = Modality.isUsable(modality),
+                    isAvailable = Modality.isUsable(modality) && classificationError == null,
                     pairedProjectorUriString = matchingProjector?.uriString,
                     pairedDraftModelUriString = matchingDraftModel?.uriString,
                     hasSidecar = sidecar != null || dirMetadataSidecar != null,
                     modalitiesCsv = resolvedModalitiesCsv,
+                    classificationError = classificationError,
+                    defaultTemperature = baseInfo?.samplingTemp,
+                    defaultTopK = baseInfo?.samplingTopK,
                 )
             models.add(entity)
             android.util.Log.i(
                 "SafModelLoader",
-                "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}, draft=${entity.pairedDraftModelUriString}, mmproj=${entity.pairedProjectorUriString}",
+                "EMITTING MODEL: id=${entity.modelId}, name=${entity.displayName}, modality=${entity.modality}, size=${entity.sizeBytes}, tier=${entity.tier}, draft=${entity.pairedDraftModelUriString}, mmproj=${entity.pairedProjectorUriString}, lfm3=${lfm3Variant ?: "-"}, error=${entity.classificationError ?: "-"}",
             )
         }
 
@@ -478,197 +488,104 @@ internal object ScannedModelAssembler {
         return models
     }
 
+    /** The companions of a base GGUF (mmproj, MTP draft), or the reason its folder cannot be used. */
+    internal data class FolderPairing(val projector: ScannedFile?, val draft: ScannedFile?, val problem: String?)
+
+    private const val FOLDER_RULE =
+        "Keep one model GGUF, at most one mmproj and at most one mtp- draft GGUF per folder."
+
     /**
-     * Selects the best mmproj companion for [file] using strict directory co-location,
-     * an optional physical-dimension disqualifier, a parameter-scale disqualifier,
-     * and token-Jaccard scoring as the final disambiguation step.
-     *
-     * Returns null and logs a warning when the result is ambiguous or no compatible
-     * candidate exists in the same directory.
+     * Folder rule (Sprint 23): a model folder holds exactly one main model GGUF, at most one mmproj, and
+     * optionally one MTP (multi-token prediction) draft GGUF for that model, e.g. `gemma-4-E2B/` with
+     * `gemma-4-E2B_q4_0-it.gguf` + `mtp-gemma-4-E2B-it-Q4_0.gguf` + `mmproj-....gguf`. BindX never chooses
+     * between files: a folder with a companion (mmproj or MTP) and more than one model GGUF, or with more than
+     * one mmproj or MTP file, is a classification error that names the folder, and none of its models load.
+     * Secondary shards are part of their model. A folder without companions is not checked.
      */
-    private fun findProjector(
+    internal fun folderLayoutProblem(
+        folder: String,
+        modelGgufNames: List<String>,
+        mmprojNames: List<String>,
+        mtpNames: List<String> = emptyList(),
+    ): String? {
+        fun list(names: List<String>) = names.sorted().joinToString()
+        return when {
+            mmprojNames.size > 1 -> "Folder '$folder' holds ${mmprojNames.size} mmproj files (${list(mmprojNames)}). $FOLDER_RULE"
+            mtpNames.size > 1 -> "Folder '$folder' holds ${mtpNames.size} MTP draft files (${list(mtpNames)}). $FOLDER_RULE"
+            (mmprojNames.isNotEmpty() || mtpNames.isNotEmpty()) && modelGgufNames.size > 1 ->
+                "Folder '$folder' holds ${modelGgufNames.size} model GGUFs (${list(modelGgufNames)}) next to " +
+                    "${list(mmprojNames + mtpNames)}. $FOLDER_RULE"
+            else -> null
+        }
+    }
+
+    /**
+     * Pairs [file] with the single mmproj and the single MTP draft in its folder under [folderLayoutProblem].
+     * A projector whose output size (`clip.vision.projection_dim`) differs from the model's embedding size is
+     * an error too.
+     */
+    private fun findCompanions(
         file: ScannedFile,
         baseInfo: WeightFileInspector.GgufInfo?,
         candidateFiles: List<ScannedFile>,
         mmprojFiles: List<ScannedFile>,
         mmprojInfoByUri: Map<String, WeightFileInspector.GgufInfo?>,
         mtpUriSet: Set<String>,
-    ): ScannedFile? {
-        // Step 1: co-location prerequisite — only consider projectors in the same directory.
-        val sameDirProjectors = mmprojFiles.filter { it.dirKey == file.dirKey }
-        if (sameDirProjectors.isEmpty()) return null
-
-        // Step 2: Case A — strict 1-to-1 (exactly one base model AND one projector in folder).
-        // MTP files are excluded from the base-model count; they are not base models.
-        val allBaseFilesInDir =
+        secondaryShardUris: Set<String>,
+    ): FolderPairing {
+        if (!file.name.endsWith(".gguf", ignoreCase = true)) return FolderPairing(null, null, null)
+        val sameDirGguf =
             candidateFiles.filter {
-                it.dirKey == file.dirKey && it.uriString !in mtpUriSet
+                it.dirKey == file.dirKey && it.name.endsWith(".gguf", ignoreCase = true) && it.uriString !in secondaryShardUris
             }
-        if (allBaseFilesInDir.size == 1 && sameDirProjectors.size == 1) {
-            android.util.Log.i(
-                "SafModelLoader",
-                "mmproj Case A pair: ${file.name} <-> ${sameDirProjectors.first().name}",
-            )
-            return sameDirProjectors.first()
+        val projectors = mmprojFiles.filter { it.dirKey == file.dirKey }
+        val drafts = sameDirGguf.filter { it.uriString in mtpUriSet }
+        if (projectors.isEmpty() && drafts.isEmpty()) return FolderPairing(null, null, null)
+        val models = sameDirGguf.filter { it.uriString !in mtpUriSet }
+        val folder = file.parentDirName ?: file.dirKey
+        folderLayoutProblem(folder, models.map { it.name }, projectors.map { it.name }, drafts.map { it.name })?.let {
+            return FolderPairing(null, null, it)
         }
-
-        // Step 3: filter physically incompatible candidates.
-        val baseDim = baseInfo?.embeddingLength ?: 0
-        val baseScale = extractScaleToken(file.name)
-        val candidates =
-            sameDirProjectors.filter { proj ->
-                val info = mmprojInfoByUri[proj.uriString]
-                val projDim = info?.projectionDim ?: 0
-                val dimConflict = projDim > 0 && baseDim > 0 && projDim != baseDim
-                val projScale = extractScaleToken(proj.name)
-                val scaleConflict = baseScale != null && projScale != null && baseScale != projScale
-                !dimConflict && !scaleConflict
+        val projector = projectors.singleOrNull()
+        val draft = drafts.singleOrNull()
+        if (projector != null) {
+            val projDim = mmprojInfoByUri[projector.uriString]?.projectionDim ?: 0
+            val baseDim = baseInfo?.embeddingLength ?: 0
+            if (projDim > 0 && baseDim > 0 && projDim != baseDim) {
+                return FolderPairing(
+                    null,
+                    null,
+                    "${projector.name} projects to $projDim but ${file.name} has embedding size $baseDim; they are not one model.",
+                )
             }
-        if (candidates.isEmpty()) {
-            android.util.Log.i(
-                "SafModelLoader",
-                "mmproj no compatible candidate for ${file.name} (scale/dim filter eliminated all)",
-            )
-            return null
         }
-
-        // Step 4: token-Jaccard scoring.
-        val baseTokens = normalizeTokens(file.name)
-        val scored =
-            candidates
-                .map { proj -> proj to jaccard(baseTokens, normalizeTokens(proj.name)) }
-                .sortedByDescending { it.second }
-
-        val (best, bestScore) = scored[0]
-        val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
-
-        return if (bestScore >= 0.65 && (scored.size == 1 || bestScore - runnerUpScore > 0.15)) {
-            android.util.Log.i(
-                "SafModelLoader",
-                "mmproj Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)",
-            )
-            best
-        } else {
-            android.util.Log.w(
-                "SafModelLoader",
-                "mmproj pairing ambiguous for ${file.name}. " +
-                    "Candidates: ${scored.map { "${it.first.name}:${'$'}{\"%.2f\".format(it.second)}" }}",
-            )
-            null
-        }
-    }
-
-    /**
-     * Extracts the first parameter-scale token (e.g. "2b", "9b", "e2b", "e4b") from [name]
-     * by splitting on delimiters and pattern-matching each token.
-     * Uses token splitting rather than \\b word-boundary anchors because Java treats '_'
-     * as a word character, which causes \\b to fail on underscore-delimited filenames.
-     */
-    internal fun extractScaleToken(name: String): String? = name
-        .lowercase()
-        .split(Regex("""[-_.\s]+"""))
-        .firstOrNull { it.matches(Regex("""e?\d+b""")) }
-
-    /**
-     * Normalizes [fileName] to a set of semantic tokens for Jaccard comparison.
-     *
-     * 1. Strip extension.
-     * 2. Remove quant/precision tags (Q4_K_M, BF16, F16, etc.).
-     * 3. Remove leading role prefixes (mmproj-, model-, ggml-).
-     * 4. Split on delimiters; drop blank tokens; lowercase.
-     *
-     * Note: "mtp" is NOT stripped here. MTP files are segregated in Pass 2 and never
-     * reach this function as base models.
-     */
-    internal fun normalizeTokens(fileName: String): Set<String> {
-        var s = fileName.substringBeforeLast(".")
-        // Strip quant/precision tags: -Q4_K_M, -BF16, _F16, etc.
-        // q\d[a-z0-9_]* covers Q4, Q4_K_M, Q8_0 without leaving stray suffix tokens.
-        s =
-            s.replace(
-                Regex("""(?i)[-_](q\d[a-z0-9_]*|iq\d[a-z0-9_]*|bf16|fp16|f16|fp32|f32)(?=${'$'}|[._-])"""),
-                "",
-            )
-        // Strip known leading role prefixes (requires a delimiter after the keyword).
-        s = s.replace(Regex("""(?i)^(mmproj|model|ggml)[-_.]"""), "")
-        return s
-            .lowercase()
-            .split(Regex("""[-_.\s]+"""))
-            .filter { it.isNotBlank() }
-            .toSet()
-    }
-
-    /** Jaccard similarity between two token sets. Returns 0.0 when both sets are empty. */
-    internal fun jaccard(
-        a: Set<String>,
-        b: Set<String>,
-    ): Double {
-        val union = a.union(b).size
-        return if (union == 0) 0.0 else a.intersect(b).size.toDouble() / union
-    }
-
-    /**
-     * Finds a matching co-located MTP speculative decoding draft model for [file].
-     *
-     * Rules:
-     * 1. Co-location: must reside in the exact same directory (same dirKey).
-     * 2. 1-to-1 matching: if there is only 1 base model and 1 MTP draft model in the folder, pair them.
-     * 3. Multi-model folder: disambiguate by scale token (e.g. 2b, e2b) and token-Jaccard similarity.
-     */
-    internal fun findDraftModel(
-        file: ScannedFile,
-        candidateFiles: List<ScannedFile>,
-        mtpUriSet: Set<String>,
-    ): ScannedFile? {
-        val sameDirMtpFiles = candidateFiles.filter { it.dirKey == file.dirKey && it.uriString in mtpUriSet }
-        if (sameDirMtpFiles.isEmpty()) return null
-
-        val allBaseFilesInDir = candidateFiles.filter { it.dirKey == file.dirKey && it.uriString !in mtpUriSet }
-        if (allBaseFilesInDir.size == 1 && sameDirMtpFiles.size == 1) {
-            android.util.Log.i("SafModelLoader", "MTP Case A pair: ${file.name} <-> ${sameDirMtpFiles.first().name}")
-            return sameDirMtpFiles.first()
-        }
-
-        val baseScale = extractScaleToken(file.name)
-        val compatibleMtp =
-            sameDirMtpFiles.filter { mtp ->
-                val mtpScale = extractScaleToken(mtp.name)
-                baseScale == null || mtpScale == null || baseScale == mtpScale
-            }
-        if (compatibleMtp.isEmpty()) return null
-        if (compatibleMtp.size == 1) return compatibleMtp.first()
-
-        val baseTokens = normalizeTokens(file.name)
-        val scored =
-            compatibleMtp
-                .map { mtp ->
-                    // Normalize MTP tokens stripping 'mtp' prefix/token for comparison
-                    val mtpTokens = normalizeTokens(mtp.name).filter { it != "mtp" }.toSet()
-                    mtp to jaccard(baseTokens, mtpTokens)
-                }.sortedByDescending { it.second }
-
-        val (best, bestScore) = scored[0]
-        val runnerUpScore = scored.getOrNull(1)?.second ?: 0.0
-
-        return if (bestScore >= 0.50 && (scored.size == 1 || bestScore - runnerUpScore > 0.10)) {
-            android.util.Log.i("SafModelLoader", "MTP Jaccard pair: ${file.name} <-> ${best.name} (score=$bestScore)")
-            best
-        } else {
-            null
-        }
+        android.util.Log.i("SafModelLoader", "folder pair: ${file.name} mmproj=${projector?.name ?: "-"} mtp=${draft?.name ?: "-"}")
+        return FolderPairing(projector, draft, null)
     }
 
     /**
      * Modality tags of a GGUF that has a paired mmproj: the model sees ([Modality.VISION]) and, when the
-     * mmproj carries an audio encoder (`clip.has_audio_encoder`), also hears ([Modality.STT]: speech-in).
+     * mmproj carries an audio encoder (`clip.has_audio_encoder`), also hears ([Modality.STT]: speech-in);
+     * with a speech-out decoder (`clip.has_gen_audio_encoder`) it also speaks ([Modality.TTS]).
      * Sidecar tags are kept; TEXT_LLM leads for a text model.
      */
-    internal fun projectorModalitiesCsv(existingModalitiesCsv: String, modality: String, projectorHasAudio: Boolean): String {
+    internal fun projectorModalitiesCsv(
+        existingModalitiesCsv: String,
+        modality: String,
+        projectorHasAudio: Boolean,
+        projectorHasVision: Boolean = true,
+        seesVideo: Boolean = false,
+        projectorSpeaks: Boolean = false,
+    ): String {
         val parts = existingModalitiesCsv.split(',').map { it.trim() }.filter { it.isNotBlank() }.toMutableList()
         if (parts.isEmpty()) parts.add(Modality.TEXT_LLM)
         if (!parts.contains(Modality.TEXT_LLM) && modality == Modality.TEXT_LLM) parts.add(0, Modality.TEXT_LLM)
-        if (!parts.contains(Modality.VISION)) parts.add(Modality.VISION)
+        if (projectorHasVision && !parts.contains(Modality.VISION)) parts.add(Modality.VISION)
+        if (projectorHasVision && seesVideo && !parts.contains(Lfm3Family.VIDEO_TAG)) parts.add(Lfm3Family.VIDEO_TAG)
         if (projectorHasAudio && !parts.contains(Modality.STT)) parts.add(Modality.STT)
+        // Speech-out decoder (`clip.has_gen_audio_encoder`, LFM3-Audio / LFM3-Omni). Capability tag only:
+        // a TTS request to such a model fails by name until the speech-out path lands (SpeechOutGate).
+        if (projectorSpeaks && !parts.contains(Modality.TTS)) parts.add(Modality.TTS)
         return parts.joinToString(",")
     }
 }

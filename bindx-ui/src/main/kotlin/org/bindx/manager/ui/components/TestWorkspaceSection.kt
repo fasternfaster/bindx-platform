@@ -32,6 +32,12 @@ import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
 import org.bindx.runtime.common.stats.TurnMetrics
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
+import org.bindx.runtime.common.ui.ModalityFilterBar
+import org.bindx.runtime.common.ui.ModalityTags
+import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.availableModalityFilters
+import org.bindx.runtime.common.ui.filterAndSortModels
+import org.bindx.runtime.common.ui.rememberModalityListState
 
 data class PlaygroundTelemetry(
     val ttftMs: Long = 0L,
@@ -65,6 +71,7 @@ fun TestWorkspaceSection(
     visionPlaygroundContent: (@Composable () -> Unit)? = null,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
+    val pgFilterState = rememberModalityListState()
     var isTelemetryExpanded by remember { mutableStateOf(false) }
 
     Column(
@@ -169,7 +176,16 @@ fun TestWorkspaceSection(
                         .heightIn(max = 520.dp)
                         .background(Color(0xFF242424)),
                 ) {
-                    models.forEach { model ->
+                    // EPIC_MULTIMODAL_UX: filter / sort the playground selector by modality.
+                    val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                    val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
+                    ModalityFilterBar(
+                        state = pgFilterState,
+                        available = pgFilters,
+                        modelCount = models.size,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                    filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
                         DropdownMenuItem(
                             text = {
                                 Row(

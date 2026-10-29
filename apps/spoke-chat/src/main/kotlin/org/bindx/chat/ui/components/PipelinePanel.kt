@@ -210,6 +210,29 @@ fun PipelinePanel(
             onClick = { onPick(PipelineSlot.IMAGE_GEN) },
         )
         Spacer(Modifier.height(12.dp))
+        // EPIC_MULTIMODAL_UX: subtle, informational only (never blocks a pick).
+        Text(
+            text = pipelineHint(textModel, ttsModel),
+            color = Color(0xFF78909C),
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Pipeline hint: coupled modalities (one multimodal model, white border in the parking strip) switch
+ * faster; LFM3 speech-out is slower and less accurate than a dedicated voice (Phonon, Piper).
+ */
+internal fun pipelineHint(textModel: ModelOption?, ttsModel: ModelOption?): String {
+    val coupling = "Tip: modalities on one model (white border) switch faster, with no reload between them."
+    val lfm3 = listOfNotNull(textModel, ttsModel).any { it.id.contains("LFM3", ignoreCase = true) }
+    return if (lfm3) {
+        "$coupling LFM3 speech-out is slower and less accurate than Phonon or Piper voices."
+    } else {
+        coupling
     }
 }
 

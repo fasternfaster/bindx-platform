@@ -13,11 +13,13 @@ package org.bindx.chat.ui.statuschrome
  */
 import android.content.Context
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -43,6 +45,7 @@ private val SlotOuterSize = 30.dp
 private val GlyphSize = 20.dp
 private val IconGap = 4.dp
 private val StripHeight = 32.dp
+private val CoupledBorder = androidx.compose.ui.graphics.Color(0xE6F5F5F5)
 
 /** Product defaults: compact grid, no debug brackets, in-place swap (no width jump). */
 private val ProductKnobs =
@@ -95,10 +98,16 @@ fun ModelStatusParkingStrip(
     val swapPair = remember(ordered) { findSwapPair(ordered) }
 
     // SWAPPING morphs in-place inside one cell (no width jump / no black pill).
+    // Narrow screens: slots shrink (30 -> 22 dp) before trailing ones collapse into "+N" (EPIC_MULTIMODAL_UX).
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = modifier.height(StripHeight)) {
+    val fit = if (constraints.hasBoundedWidth) {
+        parkingFit(maxWidth.value, ordered.size, ordered.count { it.coupled })
+    } else {
+        ParkingFit(SlotOuterSize.value, ordered.size)
+    }
+    val slotSize = fit.slotDp.dp
     Row(
-        modifier =
-            modifier
-                .height(StripHeight),
+        modifier = Modifier.height(StripHeight),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(IconGap),
     ) {
@@ -114,17 +123,83 @@ fun ModelStatusParkingStrip(
                 modifier = Modifier.size(SlotOuterSize),
             )
         } else {
-            ordered.forEach { slot ->
+            val (allGroup, allLoose) = ordered.partition { it.coupled }
+            val shown = (allGroup + allLoose).take(fit.visible)
+            val group = shown.filter { it.coupled }
+            val loose = shown.filterNot { it.coupled }
+            if (group.isNotEmpty()) {
+                // One multimodal model: its modalities sit together inside a white border.
+                Row(
+                    modifier = Modifier
+                        .border(1.dp, CoupledBorder, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    group.forEach { slot ->
+                        ParkingSlot(
+                            slot = slot,
+                            size = slotSize,
+                            knobs = knobs,
+                            nowMs = nowMs,
+                            context = context,
+                            onClick = onSlotClick?.let { handler -> { handler(slot) } },
+                        )
+                    }
+                }
+            }
+            loose.forEach { slot ->
                 ParkingSlot(
                     slot = slot,
+                    size = slotSize,
                     knobs = knobs,
                     nowMs = nowMs,
                     context = context,
                     onClick = onSlotClick?.let { handler -> { handler(slot) } },
                 )
             }
+            val hidden = ordered.size - shown.size
+            if (hidden > 0) {
+                androidx.compose.material3.Text(
+                    text = "+$hidden",
+                    fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    color = androidx.compose.ui.graphics.Color(0xFFB0BEC5),
+                    maxLines = 1,
+                )
+            }
         }
     }
+    }
+}
+
+internal data class ParkingFit(val slotDp: Float, val visible: Int)
+
+/**
+ * How the strip fits [availableDp]: full 30 dp slots, else shrink down to [minDp], else show the
+ * first slots that fit (coupled group first) and reserve room for a "+N" marker.
+ */
+internal fun parkingFit(
+    availableDp: Float,
+    count: Int,
+    coupledCount: Int,
+    fullDp: Float = 30f,
+    minDp: Float = 22f,
+    gapDp: Float = 4f,
+    moreDp: Float = 20f,
+): ParkingFit {
+    if (count <= 0) return ParkingFit(fullDp, 0)
+    fun fixed(n: Int): Float {
+        val c = minOf(coupledCount, n)
+        val items = (n - c) + (if (c > 0) 1 else 0)
+        return (if (c > 0) 6f else 0f) + maxOf(0, items - 1) * gapDp
+    }
+    if (count * fullDp + fixed(count) <= availableDp) return ParkingFit(fullDp, count)
+    val shrunk = (availableDp - fixed(count)) / count
+    if (shrunk >= minDp) return ParkingFit(shrunk, count)
+    for (n in count - 1 downTo 1) {
+        if (n * minDp + fixed(n) + gapDp + moreDp <= availableDp) return ParkingFit(minDp, n)
+    }
+    return ParkingFit(minDp, 1)
 }
 
 /** SWAPPING partners for corridor morph; source = from (unload), target = to (load). */
@@ -150,6 +225,7 @@ private fun findSwapPair(
 @Composable
 private fun ParkingSlot(
     slot: ResidentModalitySlot,
+    size: androidx.compose.ui.unit.Dp = SlotOuterSize,
     knobs: VoxelMorphKnobs,
     nowMs: Long,
     context: Context,
@@ -164,33 +240,33 @@ private fun ParkingSlot(
     Box(
         modifier =
             Modifier
-                .size(SlotOuterSize)
+                .size(size)
                 .clip(RoundedCornerShape(6.dp))
                 .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
         when (slot.status) {
             ModelChromeStatus.IDLE -> {
-                ModalityGlyph(slot = slot, alpha = 1f)
+                ModalityGlyph(slot = slot, alpha = 1f, glyph = GlyphSize * (size / SlotOuterSize))
             }
 
             ModelChromeStatus.GENERATING -> {
                 // Ring fills the 30.dp slot; glyph stays GlyphSize (never shrinks).
-                Canvas(modifier = Modifier.size(SlotOuterSize)) {
+                Canvas(modifier = Modifier.size(size)) {
                     drawParkingGeneratingRing(knobs = knobs, nowMs = nowMs)
                 }
-                ModalityGlyph(slot = slot, alpha = 1f)
+                ModalityGlyph(slot = slot, alpha = 1f, glyph = GlyphSize * (size / SlotOuterSize))
             }
 
             ModelChromeStatus.SWAPPING -> {
                 // Fallback if a lone SWAPPING slot appears without its pair.
-                ModalityGlyph(slot = slot, alpha = 0.55f)
+                ModalityGlyph(slot = slot, alpha = 0.55f, glyph = GlyphSize * (size / SlotOuterSize))
             }
 
             else -> {
                 // LOADING / UNLOADING / COMPILING / WARMING - morph without black StageBg.
                 // Glyph underlay keeps perceived icon size constant while voxels animate.
-                ModalityGlyph(slot = slot, alpha = 0.35f)
+                ModalityGlyph(slot = slot, alpha = 0.35f, glyph = GlyphSize * (size / SlotOuterSize))
                 SingleSlotMorph(
                     slot = slot,
                     knobs = knobs,
@@ -206,12 +282,13 @@ private fun ParkingSlot(
 private fun ModalityGlyph(
     slot: ResidentModalitySlot,
     alpha: Float,
+    glyph: androidx.compose.ui.unit.Dp = GlyphSize,
 ) {
     Icon(
         painter = painterResource(id = slot.modality.iconRes),
         contentDescription = slot.modality.displayName,
         tint = slot.modality.tint.copy(alpha = alpha),
-        modifier = Modifier.size(GlyphSize),
+        modifier = Modifier.size(glyph),
     )
 }
 

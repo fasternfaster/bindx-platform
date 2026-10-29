@@ -112,7 +112,24 @@ class InferencePipeline(
         }
 
         // 3. Check if any compatible local models are available
-        val allIndexed = app.syncIndexedModels().filter { it.isAvailable && Modality.isUsable(it.modality) }
+        val indexedModels = app.syncIndexedModels()
+        // A model the scan could not classify (e.g. two mmproj files in its folder) fails by name, never by fallback.
+        val misclassified =
+            canonicalRequest.preferredModelId
+                ?.takeIf { it.isNotBlank() }
+                ?.let { id -> indexedModels.firstOrNull { it.modelId == id && it.classificationError != null } }
+        if (misclassified != null) {
+            android.util.Log.e(TAG, "MODEL_CLASSIFICATION_ERROR refused ${misclassified.modelId}: ${misclassified.classificationError}")
+            frames?.close()
+            onInferenceFinished()
+            TurnHeartbeat.turnFinished()
+            piped.onError(
+                BindXError.ERROR_NOT_FOUND,
+                "Model '${misclassified.displayName}' cannot load: ${misclassified.classificationError}",
+            )
+            return
+        }
+        val allIndexed = indexedModels.filter { it.isAvailable && Modality.isUsable(it.modality) }
         val targetModality = request.modality.trim().uppercase()
         var availableModels = allIndexed.filter { m ->
             m.modality.equals(request.modality, ignoreCase = true) ||
@@ -199,8 +216,8 @@ class InferencePipeline(
                     preferred
                         ?: availableModels.find { it.modelId.contains("ryan", ignoreCase = true) }
                         ?: availableModels.find { it.modelId.contains("amy", ignoreCase = true) }
-                        ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) }
-                        ?: availableModels.firstOrNull()
+                        ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) && SpeechOutGate.isVoiceEngine(it) }
+                        ?: SpeechOutGate.autoPick(availableModels)
                 } else if (imageSelection != null) {
                     imageSelection.model
                 } else if (request.modality == Modality.STT) {
@@ -226,6 +243,26 @@ class InferencePipeline(
                 }
 
                 if (request.modality == Modality.TTS) {
+                    val speechOutProblem = SpeechOutGate.modelProblem(selectedModel)
+                    if (speechOutProblem != null) {
+                        android.util.Log.e(TAG, "TTS refused ${selectedModel?.modelId}: $speechOutProblem")
+                        piped.onError(BindXError.ERROR_NOT_FOUND, speechOutProblem)
+                        completedNormally = true
+                        return@launch
+                    }
+                    if (selectedModel != null && SpeechOutGate.speaksThroughLlama(selectedModel)) {
+                        SpeechOutGate.switchFrom(
+                            selectedModel,
+                            app.lifecycleManager.loadedModelId,
+                            app.lifecycleManager.isModelLoaded.get(),
+                        )?.let { resident ->
+                            android.util.Log.i(TAG, "TEST_LFM3_TTS_SWITCH from=$resident to=${selectedModel.modelId}")
+                        }
+                        android.util.Log.i(TAG, "TEST_LFM3_TTS_ROUTE model=${selectedModel.modelId} voice=${request.systemPrompt ?: "default"}")
+                        textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
+                        completedNormally = true
+                        return@launch
+                    }
                     ttsPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                     completedNormally = true
                     return@launch

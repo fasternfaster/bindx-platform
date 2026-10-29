@@ -64,6 +64,9 @@ internal class TtsPlayback(
 
         /** Forward Hub IPC-01.2 InferenceStatus into parking — never invent from local playback state; first stream token may deduce GENERATING ahead of code 4. */
         fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {}
+
+        /** A BindX read-aloud failed; the UI must say so (no platform fallback). Called on the main thread. */
+        fun onReadAloudFailed(message: String) {}
     }
 
     private val TAG = "SpokeAudioAssistant"
@@ -297,8 +300,7 @@ internal class TtsPlayback(
                     throw e
                 } catch (e: Exception) {
                     if (myGeneration != ttsGeneration) return@launch
-                    Log.w(TAG, "Cached WAV play failed: ${e.message}; falling back to platform TTS")
-                    speakWithPlatformTts(cleanText, onDone)
+                    failReadAloud(preferredVoice, "cached audio could not be played (${e.message})", onDone)
                 }
             }
             return
@@ -440,7 +442,13 @@ internal class TtsPlayback(
         Log.i(TAG, "utterance start: client=$client, hasOnDeviceTts=$hasOnDeviceTts, voice=$preferredVoice, gen=$myGeneration")
 
         val isPlatform = SpeechInCatalog.isPlatformTts(preferredVoice)
-        if (isPlatform || !hasOnDeviceTts) {
+        val route = ReadAloudPolicy.route(preferredVoice, isPlatform, hasOnDeviceTts)
+        if (route == ReadAloudPolicy.Route.FAIL) {
+            chunkInbox = null
+            failReadAloud(preferredVoice, ReadAloudPolicy.NO_HUB, onDone)
+            return
+        }
+        if (route == ReadAloudPolicy.Route.PLATFORM) {
             chunkInbox = null
             val text = seedText
             if (!text.isNullOrBlank()) {
@@ -462,7 +470,6 @@ internal class TtsPlayback(
                 throw e
             } catch (e: Exception) {
                 if (myGeneration != ttsGeneration) return@launch
-                Log.w(TAG, "BindX TTS stream failed: ${e.message}; degrading to platform TTS")
                 synchronized(host.lock) {
                     try {
                         mediaPlayer?.stop()
@@ -471,12 +478,7 @@ internal class TtsPlayback(
                     } catch (_: Exception) {}
                     mediaPlayer = null
                 }
-                val fallback = lastSpeakText
-                if (!fallback.isNullOrBlank()) {
-                    speakWithPlatformTts(fallback, onDone)
-                } else {
-                    finishPlayback(onDone)
-                }
+                failReadAloud(preferredVoice, e.message, onDone)
             }
         }
     }
@@ -484,6 +486,15 @@ internal class TtsPlayback(
     private sealed interface PlaybackItem {
         data class Audio(val dataUri: String, val chunkText: String = "") : PlaybackItem
         data class Fallback(val text: String) : PlaybackItem
+        data class Failed(val message: String) : PlaybackItem
+    }
+
+    /** Stops the utterance and tells the UI why. Never speaks the text with the platform voice instead. */
+    private fun failReadAloud(preferredVoice: String?, cause: String?, onDone: (() -> Unit)?) {
+        val message = ReadAloudPolicy.message(preferredVoice, cause)
+        Log.e(TAG, "TEST_TTS_READ_ALOUD_FAILED $message")
+        host.postToMain { host.onReadAloudFailed(message) }
+        finishPlayback(onDone)
     }
 
     /**
@@ -518,8 +529,10 @@ internal class TtsPlayback(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            Log.w(TAG, "TTS chunk $index synth failed: ${e.message}; queueing platform TTS fallback")
-                            null
+                            // Fail fast: no platform voice for a failed BindX chunk.
+                            Log.e(TAG, "TTS chunk $index synth failed: ${e.message}")
+                            if (myGeneration == ttsGeneration) playQueue.send(PlaybackItem.Failed(e.message ?: ReadAloudPolicy.NO_AUDIO))
+                            return@launch
                         }
                     } else {
                         Log.i(TAG, "TTS chunk $index has non-Latin script ('${chunk.take(30)}...'); routing directly to platform TTS fallback")
@@ -529,7 +542,7 @@ internal class TtsPlayback(
                     if (payload != null) {
                         playQueue.send(PlaybackItem.Audio(payload, chunk))
                     } else {
-                        Log.w(TAG, "No neural audio payload for chunk $index; queueing platform TTS fallback for this chunk")
+                        // Only a non-Latin chunk reaches here (routed to the platform voice with a notice).
                         playQueue.send(PlaybackItem.Fallback(chunk))
                     }
                 }
@@ -575,6 +588,11 @@ internal class TtsPlayback(
                             Log.w(TAG, "Accumulating chunk PCM failed: ${e.message}")
                         }
                         playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
+                    }
+
+                    is PlaybackItem.Failed -> {
+                        if (myGeneration == ttsGeneration) failReadAloud(preferredVoice, item.message, onDone)
+                        return
                     }
 
                     is PlaybackItem.Fallback -> {
@@ -701,9 +719,10 @@ internal class TtsPlayback(
         if (client == null) return null
         val audioBuffer = StringBuilder()
         var sawToken = false
+        var hubError: String? = null
         // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
         val voiceOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
-        val voicePrompt = voiceOptions?.voicePrompt?.takeIf { it.isNotBlank() }
+        val voicePrompt = Lfm3Voices.promptFor(preferredVoice, voiceOptions?.voicePrompt?.takeIf { it.isNotBlank() })
         val request = InferenceRequest(
             requestId = UUID.randomUUID().toString(),
             sessionId = host.auditSessionId,
@@ -742,6 +761,7 @@ internal class TtsPlayback(
 
                     is InferenceEvent.Error -> {
                         Log.w(TAG, "TTS streamEvents error: ${event.message}")
+                        hubError = event.message
                     }
 
                     else -> Unit
@@ -751,7 +771,10 @@ internal class TtsPlayback(
             withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
         }
         val fullPayload = audioBuffer.toString()
-        return if (fullPayload.startsWith("data:audio")) fullPayload else null
+        if (myGeneration != ttsGeneration) return null
+        hubError?.let { throw ReadAloudException(it) }
+        if (!fullPayload.startsWith("data:audio")) throw ReadAloudException(ReadAloudPolicy.NO_AUDIO)
+        return fullPayload
     }
 
     private suspend fun playWavDataUri(

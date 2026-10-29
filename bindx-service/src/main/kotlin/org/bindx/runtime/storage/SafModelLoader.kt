@@ -131,6 +131,8 @@ class SafModelLoader(
                 val isDisabled = disabledPrefs.getBoolean(model.modelId, false)
                 out = out.copy(isAvailable = !isDisabled)
             }
+            // A classification error is not a user choice; no override makes the model loadable.
+            if (out.classificationError != null) out = out.copy(isAvailable = false)
             out
         }
     }

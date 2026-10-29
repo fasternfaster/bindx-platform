@@ -69,6 +69,9 @@ class AudioAssistant(
     /** Hub InferenceStatus (IPC-01.2) for STT parking chrome. */
     var onHubStatusUpdate: ((statusCode: Int, detailMessage: String?) -> Unit)? = null
 
+    /** A BindX read-aloud failed (fail fast, no platform voice): the UI shows [message]. */
+    var onReadAloudFailed: ((message: String) -> Unit)? = null
+
     /** Live VoIP session. [VoipSessionHolder.ensure] opens it; [VoipSessionHolder.release] closes it. */
     private val voip = VoipSessionHolder(context)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -104,6 +107,9 @@ class AudioAssistant(
         }
         override fun onHubStatusUpdate(statusCode: Int, detailMessage: String?) {
             this@AudioAssistant.onHubStatusUpdate?.invoke(statusCode, detailMessage)
+        }
+        override fun onReadAloudFailed(message: String) {
+            this@AudioAssistant.onReadAloudFailed?.invoke(message)
         }
     }
     private val tts: TtsPlayback = TtsPlayback(
@@ -809,6 +815,10 @@ class AudioAssistant(
 
     /** Feed a WAV into the live Sherpa PCM path. Bundled speech_fixture.wav unless [wavPath] is set. */
     fun injectStreamingSpeechFixture(wavPath: String? = null) = voiceTests.injectStreamingSpeechFixture(wavPath)
+
+    /** Send the 16 kHz mono PCM16 WAV at [wavPath] through integrated speech-in (linked model or [modelId]). */
+    fun injectSpeechInFixture(wavPath: String, modelId: String?) =
+        hubBatch.transcribeLinkedFixture(java.io.File(wavPath).readBytes(), modelId)
 
     /** Deliver [text] as a finished device-recognizer turn. Does not open the microphone. */
     fun simulateVoiceTurn(text: String) = voiceTests.simulateVoiceTurn(text)

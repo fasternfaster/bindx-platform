@@ -41,7 +41,7 @@ internal fun ModelContextKnob(
     contextSteps: List<Int>,
     linear: Boolean,
     recommendedContext: Int,
-    recommendedFromSidecar: Boolean,
+    recommendedSource: String,
     budgetWarning: String?,
     lmkdNote: String?,
 ) {
@@ -58,12 +58,7 @@ internal fun ModelContextKnob(
             },
         )
         Text(
-            "Recommended: $recommendedContext" +
-                if (recommendedFromSidecar) {
-                    " (from sidecar metadata)"
-                } else {
-                    " (default for modality)"
-                },
+            "Recommended: $recommendedContext ($recommendedSource)",
             fontSize = 11.sp,
             color = Color(0xFF81C784),
             modifier = Modifier.padding(top = 4.dp),

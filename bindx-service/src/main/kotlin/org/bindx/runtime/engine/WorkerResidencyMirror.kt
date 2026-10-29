@@ -54,11 +54,25 @@ class WorkerResidencyMirror {
      * Modality codes for IBindXService.getResidentModalities: the warm text model ([textLoaded],
      * owned by [LifecycleManager]) plus the worker engines this mirror tracks.
      */
+    companion object {
+        const val COUPLED_PREFIX = "COUPLED:"
+    }
+
     fun residentModalities(textLoaded: Boolean): List<String> = buildList {
         if (textLoaded) add(Modality.TEXT_LLM)
         if (image.get()) add(Modality.TEXT_TO_IMAGE)
         if (stt.get()) add(Modality.STT)
         if (tts.get()) add(Modality.TTS)
+    }
+
+    /**
+     * Extra residency entry naming every modality the resident text model serves itself (LFM3-Omni:
+     * "COUPLED:TEXT_LLM,VISION,VIDEO,STT,TTS"), so Spoke can draw them inside one border. Null for a
+     * single-modality model.
+     */
+    fun coupledEntry(modalitiesCsv: String?): String? {
+        val tags = modalitiesCsv.orEmpty().split(',').map { it.trim().uppercase() }.filter { it.isNotBlank() }.distinct()
+        return if (tags.size > 1) COUPLED_PREFIX + tags.joinToString(",") else null
     }
 
     /**
