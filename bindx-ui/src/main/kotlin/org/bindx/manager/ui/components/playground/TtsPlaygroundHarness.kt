@@ -52,6 +52,7 @@ import org.bindx.core.TextGenerationParams
 import org.bindx.manager.ui.components.PlaygroundTelemetry
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.audio.SpeechTextSanitizer
+import org.bindx.runtime.common.audio.SpeechWords
 import org.bindx.runtime.common.ui.TtsOptionsContent
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
@@ -102,8 +103,8 @@ fun TtsPlaygroundHarness(
         VoiceNames.normalizeAndGroup(raw.ifEmpty { listOf("Default (US)") })
     }
 
-    var ttsOptions by remember(selectedModel.id, availableVoices) {
-        val loaded = TtsOptionsPrefs.load(context, selectedModel.id)
+    var ttsOptions by remember(selectedModel.id, availableVoices, selectedModel.ttsRules) {
+        val loaded = TtsOptionsPrefs.load(context, selectedModel.id, TtsRuleOptions.preferredRules(selectedModel.ttsRules))
         val validVoice = if (loaded.voicePrompt.isNotBlank() && availableVoices.any { it.equals(loaded.voicePrompt, ignoreCase = true) }) {
             availableVoices.first { it.equals(loaded.voicePrompt, ignoreCase = true) }
         } else {
@@ -132,6 +133,7 @@ fun TtsPlaygroundHarness(
         if (!hasActiveRules) {
             raw
         } else {
+            if (ttsOptions.acronyms) SpeechWords.ensure(context)
             SpeechTextSanitizer.sanitizeForSpeech(raw, ttsOptions)
         }
     }

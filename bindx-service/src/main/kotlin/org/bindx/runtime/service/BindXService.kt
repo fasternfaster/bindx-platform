@@ -166,6 +166,7 @@ class BindXService : Service() {
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
                         put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
                         put("modalitiesCsv", m.modalitiesCsv)
+                        put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString))
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())
                         put("pairedDraftModelUriString", m.pairedDraftModelUriString.orEmpty())
                         if (m.modality == Modality.STT) {

@@ -11,6 +11,24 @@ class Lfm3DepthManifestTest {
     private val soc = "SM8750"
 
     @Test
+    fun `tts_rules keeps numbers and ignores unknown tokens`() {
+        val dir = createTempDirectory("lfm3-tts-rules").toFile()
+        try {
+            val weights = File(dir, "model.gguf").apply { writeBytes(byteArrayOf(1)) }
+            File(dir, "manifest.json").writeText(
+                """{"manifest_version":1,"tts_rules":["numbers","acronyms"],"entry_points":{"weights":"model.gguf"}}""",
+            )
+            assertEquals("numbers", Lfm3DepthManifest.ttsRules(weights.toURI().toString()))
+            File(dir, "manifest.json").writeText(
+                """{"manifest_version":1,"entry_points":{"weights":"model.gguf"}}""",
+            )
+            assertEquals("", Lfm3DepthManifest.ttsRules(weights.toURI().toString()))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `no manifest uses the gguf speech graph`() {
         val dir = createTempDirectory("lfm3-tts-none").toFile()
         try {

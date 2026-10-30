@@ -177,6 +177,37 @@ data class TtsRuleOptions(
 
             return "Custom"
         }
+
+        const val RULE_NUMBERS = "numbers"
+
+        /** Comma-separated manifest tokens. Only [RULE_NUMBERS] is applied. */
+        fun preferredRules(csv: String?): Set<String> =
+            csv.orEmpty().split(',').map { it.trim().lowercase() }.filter { it == RULE_NUMBERS }.toSet()
+
+        /**
+         * Turns on classes named by the model manifest. A saved preset is left alone.
+         * `None` stays empty.
+         */
+        fun applyPreferred(options: TtsRuleOptions, preferred: Set<String>): TtsRuleOptions {
+            if (preferred.isEmpty() || options.preset == "None") return options
+            val numbers = options.numbersDates || RULE_NUMBERS in preferred
+            if (numbers == options.numbersDates) return options
+            return options.copy(
+                numbersDates = numbers,
+                preset = determinePreset(
+                    codeBlocks = options.codeBlocks,
+                    acronyms = options.acronyms,
+                    mathSymbols = options.mathSymbols,
+                    currencies = options.currencies,
+                    units = options.units,
+                    numbersDates = numbers,
+                    emojiVerbalization = options.emojiVerbalization,
+                    urlsPaths = options.urlsPaths,
+                    homographs = options.homographs,
+                    leetspeak = options.leetspeak,
+                ),
+            )
+        }
     }
 }
 
@@ -186,8 +217,9 @@ data class TtsRuleOptions(
 object TtsOptionsPrefs {
     const val PREFS_NAME = "bindx_tts_tuning_prefs"
 
-    fun load(context: Context, modelId: String): TtsRuleOptions {
+    fun load(context: Context, modelId: String, preferredRules: Set<String> = emptySet()): TtsRuleOptions {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = sp.contains("preset_$modelId")
         val preset = sp.getString("preset_$modelId", "Casual") ?: "Casual"
         val rawVoice = sp.getString("voice_prompt_$modelId", "Default (US)") ?: "Default (US)"
         val voicePrompt = when (rawVoice.lowercase()) {
@@ -197,10 +229,16 @@ object TtsOptionsPrefs {
             "narrator" -> "Narrator (US)"
             else -> rawVoice
         }
-        if (preset != "Custom") {
-            return TtsRuleOptions.fromPreset(preset, voicePrompt)
+        val base = if (preset != "Custom") {
+            TtsRuleOptions.fromPreset(preset, voicePrompt)
+        } else {
+            customOptions(modelId, voicePrompt, sp)
         }
-        return TtsRuleOptions(
+        return if (saved || preferredRules.isEmpty()) base else TtsRuleOptions.applyPreferred(base, preferredRules)
+    }
+
+    private fun customOptions(modelId: String, voicePrompt: String, sp: android.content.SharedPreferences): TtsRuleOptions =
+        TtsRuleOptions(
             preset = "Custom",
             voicePrompt = voicePrompt,
             codeBlocks = sp.getBoolean("dial_code_$modelId", false),
@@ -214,7 +252,6 @@ object TtsOptionsPrefs {
             homographs = sp.getBoolean("dial_homographs_$modelId", true),
             leetspeak = sp.getBoolean("dial_leetspeak_$modelId", true),
         )
-    }
 
     fun save(context: Context, modelId: String, options: TtsRuleOptions) {
         val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -459,7 +496,7 @@ fun TtsOptionsContent(
                 )
                 RuleDialToggle(
                     title = "Acronyms & initialisms",
-                    subtitle = "Spell letter-by-letter (e.g. U-S-A, N-A-S-A)",
+                    subtitle = "Spell initialisms that are not dictionary words",
                     checked = options.acronyms,
                     onCheckedChange = { checked ->
                         val autoPreset = TtsRuleOptions.determinePreset(

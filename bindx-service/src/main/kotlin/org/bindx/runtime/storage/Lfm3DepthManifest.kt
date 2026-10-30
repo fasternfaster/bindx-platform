@@ -38,6 +38,29 @@ internal object Lfm3DepthManifest {
     fun socToken(socModel: String): String =
         socModel.uppercase().filter { it.isLetterOrDigit() }.lowercase()
 
+    /**
+     * Speech-rule tokens from `tts_rules`. Only `numbers` is accepted.
+     * Unknown tokens are ignored. Empty when the manifest has no list.
+     */
+    fun ttsRules(modelUri: String?): String {
+        val dir = modelDirectory(modelUri) ?: return ""
+        val manifest = File(dir, ManifestPackGrouper.MANIFEST_FILE)
+        if (!manifest.isFile) return ""
+        val json = try {
+            JSONObject(manifest.readText())
+        } catch (_: Exception) {
+            return ""
+        }
+        if (json.optInt("manifest_version", 0) < 1) return ""
+        val arr = json.optJSONArray("tts_rules") ?: return ""
+        val kept = ArrayList<String>(1)
+        for (i in 0 until arr.length()) {
+            val token = arr.optString(i).trim().lowercase()
+            if (token == "numbers" && token !in kept) kept.add(token)
+        }
+        return kept.joinToString(",")
+    }
+
     /** Manifest key for this device, for example `tts_sm8750`. */
     fun entryKey(socModel: String): String = "tts_${socToken(socModel)}"
 

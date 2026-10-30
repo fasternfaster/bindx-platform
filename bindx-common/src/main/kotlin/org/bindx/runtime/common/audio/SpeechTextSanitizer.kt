@@ -164,6 +164,7 @@ object SpeechTextSanitizer {
 
     private val decimalNumber = Regex("""(?<!\w)(?:-|−)?\b\d+\.\d+\b""")
     private val largeInteger = Regex("""\b\d{7,}\b""")
+    private val anyInteger = Regex("""\b\d+\b""")
     private val decimalDigitWords = arrayOf(
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
     )
@@ -430,8 +431,86 @@ object SpeechTextSanitizer {
         s = prefixHyphenator.replace(s) { m ->
             "${m.groupValues[1]}-${m.groupValues[2]}"
         }
+        return agreeUnitNumber(s)
+    }
 
-        return s
+    // A measure in front of a singular noun takes the singular unit: 10" tablet → "10 inch tablet".
+    // Standing alone, or in front of a plural, it stays plural: 123" → "123 inches".
+    private val unitFollowers = setOf(
+        "tall", "wide", "long", "high", "deep", "thick", "heavy", "old",
+        "away", "apart", "across", "above", "below", "ago", "more", "less",
+    )
+    private val unitFunctionWords = setOf(
+        "of", "per", "a", "an", "the", "and", "or", "to", "in", "on", "at",
+        "for", "from", "with", "by", "into", "over", "under", "than", "as",
+        "but", "nor", "via", "vs", "versus", "out", "up", "down", "off",
+    )
+    // End in s and are already singular.
+    private val uninflectedEndingInS = setOf(
+        "bus", "gas", "lens", "series", "species", "news",
+    )
+    private val unitAgreement = Regex(
+        """\b(\d+(?:\.\d+)?)(\s+)([A-Za-z]+(?:-[A-Za-z]+)*)\b(?:\s+([A-Za-z][A-Za-z'-]*))?""",
+    )
+
+    private fun agreeUnitNumber(text: String): String =
+        unitAgreement.replace(text) { m ->
+            val number = m.groupValues[1]
+            val word = m.groupValues[3]
+            val next = m.groupValues[4].ifBlank { null }
+            if (!isPluralUnit(word) || !unitIsSingular(number, next)) return@replace m.value
+            val tail = if (next != null) " $next" else ""
+            "$number${m.groupValues[2]}${singularUnit(word)}$tail"
+        }
+
+    private fun isPluralUnit(word: String): Boolean {
+        val w = word.lowercase()
+        if (w == "feet" || w.endsWith("-feet")) return true
+        if (!w.endsWith("s") && !w.endsWith("es")) return false
+        if (w.endsWith("ss") || w.endsWith("sis") || w.endsWith("us") || w.endsWith("is")) return false
+        // Spelled letters (I-O-P-S) and vowelless abbreviations (fps).
+        if (w.split('-').all { it.length == 1 }) return false
+        if (!w.any { it in "aeiou" }) return false
+        if (w.substringAfterLast('-') in uninflectedEndingInS) return false
+        return true
+    }
+
+    private fun unitIsSingular(numberRaw: String, next: String?): Boolean {
+        val quantity = numberRaw.toDoubleOrNull()
+        if (quantity == 1.0) return true
+        if (next.isNullOrBlank()) return false
+        val follower = next.lowercase()
+        if (follower in unitFunctionWords || follower in unitFollowers || looksPlural(follower)) return false
+        // "5 participants finished" is a verb, not a thing being measured.
+        if (follower.endsWith("ed") || follower.endsWith("ing")) return false
+        return true
+    }
+
+    private fun looksPlural(word: String): Boolean {
+        if (word in setOf("men", "women", "children", "people", "feet", "teeth", "mice", "geese")) return true
+        if (word.endsWith("ss") || word.endsWith("sis") || word.endsWith("us") || word.endsWith("is")) return false
+        return word.endsWith("s")
+    }
+
+    private fun singularUnit(plural: String): String {
+        val lower = plural.lowercase()
+        val mapped = when {
+            lower.endsWith("inches") -> lower.dropLast(2)
+            lower.endsWith("feet") -> lower.dropLast(4) + "foot"
+            lower.endsWith("henries") -> lower.dropLast(3) + "y"
+            // sibilant + es: inches is already handled; boxes → box. ounce+s stays "ounce".
+            lower.endsWith("es") && run {
+                val stem = lower.dropLast(2)
+                stem.endsWith("ch") || stem.endsWith("sh") || (stem.lastOrNull() ?: ' ') in "sxz"
+            } -> lower.dropLast(2)
+            lower.endsWith("s") && !lower.endsWith("ss") -> lower.dropLast(1)
+            else -> lower
+        }
+        return if (plural.any { it.isUpperCase() }) {
+            mapped.replaceFirstChar { it.uppercaseChar() }
+        } else {
+            mapped
+        }
     }
 
     internal fun convertParenthesesToPeriods(text: String): String {
@@ -698,7 +777,8 @@ object SpeechTextSanitizer {
                     val prefix = if (isNegative) "negative " else ""
                     "${prefix}$intPart point $fracWords"
                 }
-                s = largeInteger.replace(s) { m ->
+                val integers = if (options?.numbersDates == true) anyInteger else largeInteger
+                s = integers.replace(s) { m ->
                     if (m.value.length < 10) {
                         digitStringToWords(m.value)
                     } else {
@@ -736,6 +816,9 @@ object SpeechTextSanitizer {
         }
         // Convert parentheses to periods for natural pause prosody without double dots
         s = convertParenthesesToPeriods(s)
+        if (options?.acronyms == true && SpeechWords.isReady()) {
+            s = spellInitialisms(s)
+        }
         s = mdDecor.replace(s, "")
 
         // Stage 6: Spoken prose normalization
@@ -1038,8 +1121,29 @@ object SpeechTextSanitizer {
         return parts.joinToString(" ")
     }
 
+    internal fun spellInitialisms(text: String): String {
+        val token = Regex("""\b[A-Za-z0-9]{2,8}\b""")
+        return token.replace(text) { m ->
+            val tok = m.value
+            if (!isAcronym(tok)) return@replace tok
+            if (tok.all { it.isLetter() } && tok.length > 6) return@replace tok
+            if (SpeechWords.isWord(tok)) return@replace tok
+            tok.map { ch ->
+                when {
+                    ch.isLetter() -> ch.uppercaseChar().toString()
+                    ch.isDigit() -> decimalDigitWords[ch - '0']
+                    else -> ""
+                }
+            }.filter { it.isNotEmpty() }.joinToString(" ")
+        }
+    }
+
     internal fun digitStringToWords(digits: String): String {
-        val clean = digits.trim().trimStart('0')
+        val trimmed = digits.trim()
+        if (trimmed.length > 1 && trimmed[0] == '0' && trimmed.all { it.isDigit() }) {
+            return trimmed.map { decimalDigitWords[it - '0'] }.joinToString(" ")
+        }
+        val clean = trimmed.trimStart('0')
         if (clean.isEmpty()) return "zero"
 
         val chunks = mutableListOf<Int>()

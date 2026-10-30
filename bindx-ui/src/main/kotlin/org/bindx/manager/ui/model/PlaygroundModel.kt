@@ -15,6 +15,8 @@ data class PlaygroundModel(
     val voices: List<String> = emptyList(),
     val modalitiesCsv: String = "",
     val maxImageEdge: Int = 1024,
+    /** Comma-separated speech rules from the model manifest, for example `numbers`. */
+    val ttsRules: String = "",
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -59,6 +61,7 @@ object PlaygroundCatalog {
                     voices = dm.voices,
                     modalitiesCsv = dm.modalitiesCsv,
                     maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
+                    ttsRules = dm.ttsRules,
                 ),
             )
         }

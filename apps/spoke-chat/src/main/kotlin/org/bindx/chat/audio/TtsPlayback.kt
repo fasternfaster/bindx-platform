@@ -32,6 +32,7 @@ import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.runtime.common.audio.SpeechWords
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
 import org.bindx.runtime.common.ui.TtsRuleOptions
 
@@ -269,6 +270,7 @@ internal class TtsPlayback(
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
         // Synth text != display text: strip markdown/symbols before Piper/platform TTS according to tuned rules.
         val ttsOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
+        if (ttsOptions?.acronyms == true) SpeechWords.ensure(context)
         val cleanText = SpeechTextSanitizer.sanitizeForSpeech(text, ttsOptions)
 
         if (cleanText.isEmpty()) {

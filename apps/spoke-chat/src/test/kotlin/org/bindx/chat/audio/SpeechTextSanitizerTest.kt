@@ -90,7 +90,7 @@ class SpeechTextSanitizerTest {
         assertTrue(clean.contains("is greater than or equal to"))
         assertTrue(clean.contains("plus or minus"))
         assertTrue(clean.contains("times"))
-        assertTrue(clean.contains("25 degrees C"))
+        assertTrue(clean.contains("25 degree C"))
         assertTrue(clean.contains("80 percent"))
         assertFalse(clean.contains("\\approx"))
         assertFalse(clean.contains("°"))
@@ -138,7 +138,7 @@ class SpeechTextSanitizerTest {
     fun expandsKnownTechAcronymsAndUnits() {
         val raw = "LLM with 15dB isolation and 200ms latency on NPU using AI."
         val clean = SpeechTextSanitizer.sanitizeForSpeech(raw)
-        assertEquals("LLM with 15 decibels isolation and 200 milli-seconds latency on NPU using AI.", clean)
+        assertEquals("LLM with 15 decibel isolation and 200 milli-second latency on NPU using AI.", clean)
     }
 
     @Test
@@ -547,18 +547,18 @@ class SpeechTextSanitizerTest {
         // Feet and inches
         assertEquals("He is 6 feet 2 inches tall.", SpeechTextSanitizer.sanitizeForSpeech("He is 6'2\" tall.", casual))
         assertEquals("The room is 12 feet wide.", SpeechTextSanitizer.sanitizeForSpeech("The room is 12' wide.", casual))
-        assertEquals("A 10 inches tablet.", SpeechTextSanitizer.sanitizeForSpeech("A 10\" tablet.", casual))
+        assertEquals("A 10 inch tablet.", SpeechTextSanitizer.sanitizeForSpeech("A 10\" tablet.", casual))
 
         // Temperature & angles
         assertEquals(
-            "Temperature is 25 degrees Celsius or 77 degrees Fahrenheit.",
+            "Temperature is 25 degree Celsius or 77 degree Fahrenheit.",
             SpeechTextSanitizer.sanitizeForSpeech("Temperature is 25°C or 77°F.", casual),
         )
         assertEquals("Angle is 90 degrees.", SpeechTextSanitizer.sanitizeForSpeech("Angle is 90°.", casual))
 
         // Electrical & SI
         assertEquals(
-            "Supply 12 volts at 5 amps with 100 ohms resistor.",
+            "Supply 12 volts at 5 amps with 100 ohm resistor.",
             SpeechTextSanitizer.sanitizeForSpeech("Supply 12V at 5A with 100Ω resistor.", casual),
         )
         assertEquals(
@@ -570,7 +570,7 @@ class SpeechTextSanitizerTest {
             SpeechTextSanitizer.sanitizeForSpeech("Engine power is 150kW (200hp).", casual),
         )
         assertEquals(
-            "Clock speed is 2.4 giga-hertz with 85 decibels SNR.",
+            "Clock speed is 2.4 giga-hertz with 85 decibel SNR.",
             SpeechTextSanitizer.sanitizeForSpeech("Clock speed is 2.4GHz with 85dB SNR.", casual),
         )
         assertEquals(
@@ -582,16 +582,16 @@ class SpeechTextSanitizerTest {
             SpeechTextSanitizer.sanitizeForSpeech("Car moves at 100km/h.", casual),
         )
         assertEquals(
-            "Memory: 16 gigabytes RAM, speed: 50 tokens per second.",
+            "Memory: 16 gigabyte RAM, speed: 50 tokens per second.",
             SpeechTextSanitizer.sanitizeForSpeech("Memory: 16GB RAM, speed: 50t/s.", casual),
         )
         assertEquals(
-            "Volume: 2 liters water.",
+            "Volume: 2 liter water.",
             SpeechTextSanitizer.sanitizeForSpeech("Volume: 2L water.", casual),
         )
         // Centi- and Deci- metric units
         assertEquals("Distance: 5 deci-meters and 25 centi-meters.", SpeechTextSanitizer.sanitizeForSpeech("Distance: 5dm and 25cm.", casual))
-        assertEquals("Volume: 2 deci-liters milk and 75 centi-liters wine.", SpeechTextSanitizer.sanitizeForSpeech("Volume: 2dL milk and 75cl wine.", casual))
+        assertEquals("Volume: 2 deci-liter milk and 75 centi-liter wine.", SpeechTextSanitizer.sanitizeForSpeech("Volume: 2dL milk and 75cl wine.", casual))
         assertEquals("Mass: 10 deci-grams and 50 centi-grams.", SpeechTextSanitizer.sanitizeForSpeech("Mass: 10dg and 50cg.", casual))
         assertEquals("Glucose level: 95 milli-grams per deci-liter.", SpeechTextSanitizer.sanitizeForSpeech("Glucose level: 95 mg/dL.", casual))
         assertEquals("Radiation dose: 200 centi-grays.", SpeechTextSanitizer.sanitizeForSpeech("Radiation dose: 200 cGy.", casual))
