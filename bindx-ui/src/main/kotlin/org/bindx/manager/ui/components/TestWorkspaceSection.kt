@@ -8,7 +8,11 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -21,20 +25,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.bindx.core.Modality
+import org.bindx.manager.R
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
 import org.bindx.runtime.common.stats.TurnMetrics
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
+import org.bindx.runtime.common.ui.BindXModelCard
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
+import org.bindx.runtime.common.ui.MultimodalWhite
+import org.bindx.runtime.common.ui.modalityOutlineColor
 import org.bindx.runtime.common.ui.availableModalityFilters
 import org.bindx.runtime.common.ui.filterAndSortModels
 import org.bindx.runtime.common.ui.rememberModalityListState
@@ -55,6 +80,7 @@ data class PlaygroundTelemetry(
     val sessionTurns: List<TurnMetrics>? = null,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TestWorkspaceSection(
     models: List<PlaygroundModel>,
@@ -73,6 +99,11 @@ fun TestWorkspaceSection(
     var expandedDropdown by remember { mutableStateOf(false) }
     val pgFilterState = rememberModalityListState()
     var isTelemetryExpanded by remember { mutableStateOf(false) }
+    val testTags = selectedModel?.testModalities().orEmpty()
+    val multimodal = testTags.size > 1
+    var chooserOpen by remember(selectedModel?.id) { mutableStateOf(multimodal) }
+    val surface = playgroundSurface(selectedModel?.modality)
+    val showContext = surface == "text" || surface == "vision"
 
     Column(
         modifier = modifier
@@ -122,142 +153,163 @@ fun TestWorkspaceSection(
             return
         }
 
-        // Top Control Row: Small Model Selector on Left + Context Speedometer & Metrics Toggle on Right
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Model Selector Button
-            Box {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xFF212121),
-                    border = BorderStroke(1.dp, Color(0xFF333333)),
-                    modifier = Modifier
-                        .widthIn(max = 225.dp)
-                        .clickable { expandedDropdown = true },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = getModalityIcon(selectedModel?.modality),
-                            contentDescription = null,
-                            tint = getModalityColor(selectedModel?.modality),
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = selectedModel?.displayName ?: "Select Model",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            tint = Color.Gray,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
+        // Model dropdown, then the modality being tested, then the context gauge and Metrics.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val density = LocalDensity.current
+                val view = LocalView.current
+                val windowHeightPx = view.rootView.height
+                val windowWidthPx = view.rootView.width
+                val navBottomPx = ViewCompat.getRootWindowInsets(view)
+                    ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+                    ?.bottom
+                    ?: 0
+                var anchorBottomPx by remember { mutableIntStateOf(0) }
+                val menuHeight = with(density) {
+                    playgroundMenuHeightPx(windowHeightPx, anchorBottomPx, navBottomPx).toDp()
                 }
-
-                DropdownMenu(
-                    expanded = expandedDropdown,
-                    onDismissRequest = { expandedDropdown = false },
+                val menuWidth = with(density) { (windowWidthPx - 16.dp.roundToPx()).coerceAtLeast(0).toDp() }
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.96f)
-                        .heightIn(max = 520.dp)
-                        .background(Color(0xFF242424)),
+                        .weight(1f, fill = false)
+                        .onGloballyPositioned { anchorBottomPx = it.boundsInWindow().bottom.toInt() },
                 ) {
-                    // EPIC_MULTIMODAL_UX: filter / sort the playground selector by modality.
-                    val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
-                    val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
-                    ModalityFilterBar(
-                        sortFirst = true,
-                        state = pgFilterState,
-                        available = pgFilters,
-                        modelCount = models.size,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                    filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = getModalityIcon(model.modality),
-                                            contentDescription = null,
-                                            tint = getModalityColor(model.modality),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Column {
-                                            Text(
-                                                text = model.displayName,
-                                                color = Color.White,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 13.sp,
-                                            )
-                                            Text(
-                                                text = "${model.tier} • ${model.sizeMb} MB",
-                                                color = Color(0xFFAAAAAA),
-                                                fontSize = 11.sp,
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = getModalityColor(model.modality).copy(alpha = 0.2f),
-                                        border = BorderStroke(1.dp, getModalityColor(model.modality).copy(alpha = 0.5f)),
-                                    ) {
-                                        Text(
-                                            text = getModalityLabel(model.modality),
-                                            color = getModalityColor(model.modality),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF212121),
+                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                        modifier = Modifier
+                            .widthIn(max = 225.dp)
+                            .clickable { expandedDropdown = true },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!multimodal) {
+                                Icon(
+                                    imageVector = getModalityIcon(selectedModel?.modality),
+                                    contentDescription = null,
+                                    tint = getModalityColor(selectedModel?.modality),
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                            }
+                            Text(
+                                text = selectedModel?.displayName ?: "Select Model",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.ArrowDropDown,
+                                contentDescription = null,
+                                tint = Color.Gray,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    if (expandedDropdown && anchorBottomPx > 0 && menuHeight > 0.dp) {
+                        Popup(
+                            popupPositionProvider = remember {
+                                object : PopupPositionProvider {
+                                    override fun calculatePosition(
+                                        anchorBounds: IntRect,
+                                        windowSize: IntSize,
+                                        layoutDirection: LayoutDirection,
+                                        popupContentSize: IntSize,
+                                    ): IntOffset {
+                                        val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
+                                        return IntOffset(x, anchorBounds.bottom)
                                     }
                                 }
                             },
-                            onClick = {
-                                onSelectModel(model)
-                                expandedDropdown = false
-                            },
-                        )
+                            onDismissRequest = { expandedDropdown = false },
+                            properties = PopupProperties(focusable = true),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(menuWidth)
+                                    .height(menuHeight)
+                                    .background(Color(0xFF141414), RoundedCornerShape(12.dp))
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                                val pgFilters = availableModalityFilters(models.map { pgKeys(it).tags })
+                                ModalityFilterBar(
+                                    sortFirst = true,
+                                    state = pgFilterState,
+                                    available = pgFilters,
+                                    modelCount = models.size,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                                filterAndSortModels(models, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
+                                    BindXModelCard(
+                                        name = model.displayName,
+                                        detail = playgroundDetail(model),
+                                        formatLabel = model.format,
+                                        formatIcon = null,
+                                        outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
+                                        onClick = {
+                                            onSelectModel(model)
+                                            chooserOpen = model.testModalities().size > 1
+                                            expandedDropdown = false
+                                        },
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        selected = model.id == selectedModel?.id,
+                                        tier = model.tier,
+                                        modality = { PlaygroundListBadge(model) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (selectedModel?.modality == Modality.TEXT_LLM || selectedModel?.modality == Modality.VISION) {
-                    ContextSpeedometerGauge(
-                        usedTokens = telemetry.contextTokens,
-                        maxContextTokens = selectedModel.contextWindow.takeIf { it > 0 } ?: 2048,
-                        modelName = selectedModel.displayName,
-                        onCompressContext = onClearContext,
-                        actionLabel = "Clear Conversation Context",
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (multimodal && !chooserOpen) {
+                        val face = modalityFace(selectedModel?.modality)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = face.color.copy(alpha = 0.15f),
+                            border = BorderStroke(1.dp, face.color.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .size(34.dp)
+                                .semantics { contentDescription = "Test modality ${face.label}. Tap to change." }
+                                .clickable { chooserOpen = true },
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    painter = painterResource(face.iconRes),
+                                    contentDescription = null,
+                                    tint = face.color,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (showContext && selectedModel != null) {
+                        ContextSpeedometerGauge(
+                            usedTokens = telemetry.contextTokens,
+                            maxContextTokens = selectedModel.contextWindow.takeIf { it > 0 } ?: 2048,
+                            modelName = selectedModel.displayName,
+                            onCompressContext = onClearContext,
+                            actionLabel = "Clear Conversation Context",
+                            modifier = Modifier.size(34.dp),
+                        )
+                    }
 
                 // Right-aligned Collapsible Performance Metrics Drawer Button
                 Surface(
@@ -294,6 +346,33 @@ fun TestWorkspaceSection(
             }
         }
 
+            AnimatedVisibility(
+                visible = multimodal && chooserOpen && selectedModel != null,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clickable { chooserOpen = false },
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    testTags.forEach { tag ->
+                        PlaygroundTestBadge(
+                            tag = tag,
+                            selected = tag.equals(selectedModel?.modality, ignoreCase = true),
+                            onClick = {
+                                selectedModel?.let { onSelectModel(it.copy(modality = tag)) }
+                                chooserOpen = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
         // Collapsible Performance Metrics Row (2 Lines: Label above Value)
         AnimatedVisibility(
             visible = isTelemetryExpanded,
@@ -306,7 +385,7 @@ fun TestWorkspaceSection(
                 border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                if (selectedModel?.modality == Modality.TEXT_LLM || selectedModel?.modality == Modality.VISION) {
+                if (showContext) {
                     PlaygroundMetricsPanel(telemetry = telemetry)
                 } else Row(
                     modifier = Modifier
@@ -351,8 +430,8 @@ fun TestWorkspaceSection(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                when (selectedModel.modality) {
-                    Modality.TEXT_LLM -> {
+                when (surface) {
+                    "text" -> {
                         if (textPlaygroundContent != null) {
                             textPlaygroundContent()
                         } else {
@@ -365,7 +444,7 @@ fun TestWorkspaceSection(
                         }
                     }
 
-                    Modality.TTS -> {
+                    "tts" -> {
                         if (ttsPlaygroundContent != null) {
                             ttsPlaygroundContent()
                         } else {
@@ -378,7 +457,7 @@ fun TestWorkspaceSection(
                         }
                     }
 
-                    Modality.STT -> {
+                    "stt" -> {
                         if (sttPlaygroundContent != null) {
                             sttPlaygroundContent()
                         } else {
@@ -391,7 +470,7 @@ fun TestWorkspaceSection(
                         }
                     }
 
-                    Modality.TEXT_TO_IMAGE -> {
+                    "image" -> {
                         if (imagePlaygroundContent != null) {
                             imagePlaygroundContent()
                         } else {
@@ -404,7 +483,7 @@ fun TestWorkspaceSection(
                         }
                     }
 
-                    Modality.VISION -> {
+                    "vision" -> {
                         if (visionPlaygroundContent != null) {
                             visionPlaygroundContent()
                         } else {
@@ -526,11 +605,102 @@ fun getModalityColor(modality: String?): Color = when (modality) {
     else -> Color(0xFF00E676)
 }
 
-fun getModalityLabel(modality: String?): String = when (modality) {
-    Modality.TEXT_LLM -> "TEXT LLM"
-    Modality.TTS -> "TTS"
-    Modality.STT -> "STT"
-    Modality.TEXT_TO_IMAGE -> "IMAGE GEN"
-    Modality.VISION -> "VISION"
-    else -> "UNKNOWN"
+/** Height of the model menu: from the bottom of the model button to the top of the navigation bar. */
+internal fun playgroundMenuHeightPx(
+    windowHeightPx: Int,
+    anchorBottomPx: Int,
+    navBottomPx: Int,
+): Int = (windowHeightPx - anchorBottomPx - navBottomPx).coerceAtLeast(0)
+
+private data class ModalityFace(val label: String, val color: Color, val iconRes: Int)
+
+private fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.uppercase()) {
+    "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> ModalityFace("Text Gen", Color(0xFFF59E0B), R.drawable.ic_task_text)
+    "VISION" -> ModalityFace("Vision", Color(0xFF8B5CF6), R.drawable.ic_task_vision)
+    "VIDEO" -> ModalityFace("Video", Color(0xFFF97316), R.drawable.ic_task_vision)
+    "STT" -> ModalityFace("STT", Color(0xFF3B82F6), R.drawable.ic_task_stt)
+    "TTS" -> ModalityFace("TTS", Color(0xFF10B981), R.drawable.ic_task_tts)
+    "TEXT_TO_IMAGE", "IMAGE_GENERATION" -> ModalityFace("Img Gen", Color(0xFFEC4899), R.drawable.ic_task_image)
+    else -> ModalityFace("Model", Color(0xFF00E676), R.drawable.ic_task_text)
+}
+
+private fun playgroundDetail(model: PlaygroundModel): String = when {
+    model.sizeBytes > 0L -> "${model.sizeMb} MB"
+    model.format == "PLATFORM" -> "System"
+    else -> ""
+}
+
+/** The list badge: one white multimodal badge, or one chip when the model has a single modality. */
+@Composable
+private fun PlaygroundListBadge(model: PlaygroundModel) {
+    val tags = model.testModalities()
+    if (tags.size > 1) {
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = MultimodalWhite.copy(alpha = 0.10f),
+            border = BorderStroke(1.dp, MultimodalWhite.copy(alpha = 0.85f)),
+            modifier = Modifier.semantics {
+                contentDescription = "Multimodal: " + tags.joinToString(", ") { modalityFace(it).label }
+            },
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "Multimodal",
+                    color = MultimodalWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                tags.forEach { tag ->
+                    val face = modalityFace(tag)
+                    Icon(
+                        painter = painterResource(face.iconRes),
+                        contentDescription = face.label,
+                        tint = face.color,
+                        modifier = Modifier.padding(horizontal = 1.dp).size(12.dp),
+                    )
+                }
+            }
+        }
+    } else {
+        PlaygroundTestBadge(tag = tags.firstOrNull() ?: model.modality, selected = false, onClick = null)
+    }
+}
+
+/** One tappable modality. A null [onClick] draws the chip on a list row, where the card handles the tap. */
+@Composable
+private fun PlaygroundTestBadge(tag: String, selected: Boolean, onClick: (() -> Unit)?) {
+    val face = modalityFace(tag)
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = face.color.copy(alpha = if (selected) 0.28f else 0.12f),
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, face.color.copy(alpha = if (selected) 0.95f else 0.45f)),
+        modifier = Modifier
+            .semantics { contentDescription = face.label }
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+        ) {
+            Icon(
+                painter = painterResource(face.iconRes),
+                contentDescription = null,
+                tint = face.color,
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = face.label,
+                color = face.color,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+        }
+    }
 }

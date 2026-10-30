@@ -8,6 +8,9 @@ import org.json.JSONObject
  * Self-describing directory model packs with canonical manifest.json (GAP-AST-02 / AST-01.5).
  * One catalog model per folder. Subgraphs declared in entry_points or located inside the pack
  * directory are suppressed as orphan models.
+ *
+ * A `LLAMA_CPP` pack is the exception that keeps its row: [weightFileName] stays the GGUF
+ * catalog model (mmap), and every other file in the folder is a companion.
  */
 internal data class ManifestPackInfo(
     val dirKey: String,
@@ -25,6 +28,10 @@ internal data class ManifestPackInfo(
     val componentUris: Set<String>,
     val entryPoints: Map<String, String>,
     val voicesDir: String?,
+    /** File name of `entry_points.weights` for a llama pack. Null when the manifest names none. */
+    val weightFileName: String?,
+    /** True when [weightFileName] is present in this folder, so the scanner emits that GGUF. */
+    val keepsWeightRow: Boolean,
 )
 
 internal object ManifestPackGrouper {
@@ -125,7 +132,6 @@ internal object ManifestPackGrouper {
                 ?: ModelModalityClassifier.classifyFromSidecar(json)
                 ?: Modality.TTS
             val tier = json.optString("tier").ifBlank { ModelTier.NANO }
-            val engine = json.optString("engine").ifBlank { "PHONON_ONNX" }
             val sampleRate = json.optInt("sample_rate", 24000)
             val voicesDir = json.optString("voices_dir").takeIf { it.isNotBlank() }
 
@@ -138,6 +144,18 @@ internal object ManifestPackGrouper {
                         entryPoints[k] = path
                     }
                 }
+            }
+
+            val weightsRel = entryPoints[Lfm3DepthManifest.ENTRY_WEIGHTS]
+            val weightFileName = weightsRel
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.takeIf { it.isNotBlank() }
+            val declaredEngine = json.optString("engine")
+            val engine = when {
+                declaredEngine.isNotBlank() -> declaredEngine
+                weightFileName?.endsWith(".gguf", ignoreCase = true) == true -> Lfm3DepthManifest.ENGINE_LLAMA
+                else -> "PHONON_ONNX"
             }
 
             val root = manifestFile.dirKey
@@ -182,6 +200,21 @@ internal object ManifestPackGrouper {
                 }
             }
 
+            val weightUris = if (
+                engine.equals(Lfm3DepthManifest.ENGINE_LLAMA, ignoreCase = true) && weightFileName != null
+            ) {
+                inside.filter { it.name.equals(weightFileName, ignoreCase = true) }.map { it.uriString }.toSet()
+            } else {
+                emptySet()
+            }
+            val keepsWeightRow = weightUris.isNotEmpty()
+            if (engine.equals(Lfm3DepthManifest.ENGINE_LLAMA, ignoreCase = true) && !keepsWeightRow) {
+                android.util.Log.w(
+                    "SafModelLoader",
+                    "LLAMA manifest in ${manifestFile.parentDirName} names weights '$weightFileName' but that file is not in the folder",
+                )
+            }
+
             val complete = missing.isEmpty()
             val directoryUri = when {
                 manifestFile.uriString.contains("://") && manifestFile.uriString.contains("/") -> {
@@ -207,9 +240,11 @@ internal object ManifestPackGrouper {
                 totalSize = totalSize,
                 complete = complete,
                 missing = missing,
-                componentUris = inside.map { it.uriString }.toSet(),
+                componentUris = inside.map { it.uriString }.toSet() - weightUris,
                 entryPoints = entryPoints,
                 voicesDir = voicesDir,
+                weightFileName = weightFileName,
+                keepsWeightRow = keepsWeightRow,
             )
             val packVoices = mutableListOf<String>()
             val targetVoicesSubdir = (voicesDir ?: "voices").replace('\\', '/').trim('/')

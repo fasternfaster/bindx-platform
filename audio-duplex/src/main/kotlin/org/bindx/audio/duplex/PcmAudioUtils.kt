@@ -159,6 +159,12 @@ fun wrapPcm16MonoWav(
     return header + pcm
 }
 
+private fun leU32(wav: ByteArray, at: Int): Long =
+    (wav[at].toLong() and 0xff) or
+        ((wav[at + 1].toLong() and 0xff) shl 8) or
+        ((wav[at + 2].toLong() and 0xff) shl 16) or
+        ((wav[at + 3].toLong() and 0xff) shl 24)
+
 fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
     if (wav.size < 44) return null
     if (wav[0] != 'R'.code.toByte() || wav[1] != 'I'.code.toByte()) return null
@@ -168,15 +174,11 @@ fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
     var dataSize = 0
     while (offset + 8 <= wav.size) {
         val id = String(wav, offset, 4, Charsets.US_ASCII)
-        val size =
-            (wav[offset + 4].toInt() and 0xff) or
-                ((wav[offset + 5].toInt() and 0xff) shl 8) or
-                ((wav[offset + 6].toInt() and 0xff) shl 16) or
-                ((wav[offset + 7].toInt() and 0xff) shl 24)
+        val declared = leU32(wav, offset + 4)
         offset += 8
         when (id) {
             "fmt " -> {
-                if (size >= 16 && offset + 16 <= wav.size) {
+                if (declared >= 16 && offset + 16 <= wav.size) {
                     sampleRate = (wav[offset + 4].toInt() and 0xff) or
                         ((wav[offset + 5].toInt() and 0xff) shl 8) or
                         ((wav[offset + 6].toInt() and 0xff) shl 16) or
@@ -186,11 +188,17 @@ fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
 
             "data" -> {
                 dataOffset = offset
-                dataSize = size.coerceAtMost(wav.size - offset)
+                val remaining = wav.size - offset
+                dataSize = when {
+                    declared == 0L -> 0
+                    declared > remaining -> remaining
+                    else -> declared.toInt()
+                }
                 break
             }
         }
-        offset += size
+        if (declared > Int.MAX_VALUE) break
+        offset += declared.toInt()
     }
     if (dataOffset < 0 || dataSize <= 0) return null
     return wav.copyOfRange(dataOffset, dataOffset + dataSize) to sampleRate

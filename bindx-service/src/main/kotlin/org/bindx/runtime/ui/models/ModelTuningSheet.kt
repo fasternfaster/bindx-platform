@@ -66,6 +66,7 @@ import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.LlamaGpuSupport
 import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.OptimizationTier
+import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.storage.SafModelLoader
@@ -267,6 +268,14 @@ fun ModelTuningSheet(
     var selectedAccel by remember(model.modelId, modelFormat) {
         mutableStateOf(clampAccelerationForFormat(savedAccel, modelFormat, ggufGpuAvailable))
     }
+    val socModel = remember { HardwareAssetMatrix.getSocModel() }
+    val ttsDefault = remember(model.fileUriString, socModel) {
+        Lfm3DepthManifest.peek(model.fileUriString, socModel)
+    }
+    val savedTts = remember(model.modelId) { ModelTuningPrefs.ttsBackendOverride(prefs, model.modelId) }
+    var selectedTts by remember(model.modelId) {
+        mutableStateOf(savedTts ?: ttsDefault ?: Lfm3DepthManifest.NPU)
+    }
     var advancedExpanded by remember { mutableStateOf(false) }
 
     val tuningBudget = remember { readTuningMemoryBudget(app) }
@@ -444,6 +453,12 @@ fun ModelTuningSheet(
                                 modelFormat = modelFormat,
                                 ggufGpuAvailable = ggufGpuAvailable,
                             )
+                            if (ttsDefault != null) {
+                                ModelTtsBackendRow(
+                                    selected = selectedTts,
+                                    onSelected = { selectedTts = it },
+                                )
+                            }
                         } else if (isTextToImage) {
                             // Dedicated NPU Card (IMG-01.2.2)
                             Card(
@@ -664,6 +679,7 @@ fun ModelTuningSheet(
                             contextSize = initialContextSelection(linearContext, recommendedContext, contextSteps)
                             threadCount = deviceDefaultThreads.coerceIn(1, maxThreads).toFloat()
                             selectedAccel = clampAccelerationForFormat(AccelerationPreference.AUTO, modelFormat, ggufGpuAvailable)
+                            if (ttsDefault != null) selectedTts = ttsDefault
 
                             if (isTextLikeSampling) {
                                 maxTokens = ModelTuningPrefs.DEFAULT_MAX_TOKENS.toFloat()
@@ -721,6 +737,9 @@ fun ModelTuningSheet(
                             editor
                                 .putInt(ModelTuningPrefs.threadsKey(model.modelId), threadCount.toInt())
                                 .putString(ModelTuningPrefs.accelKey(model.modelId), clampAccelerationForFormat(selectedAccel, modelFormat, ggufGpuAvailable).name)
+                            if (ttsDefault != null) {
+                                editor.putString(ModelTuningPrefs.ttsBackendKey(model.modelId), selectedTts)
+                            }
                             if (isTextLikeSampling) {
                                 editor
                                     .putInt(ModelTuningPrefs.maxTokensKey(model.modelId), maxTokens.toInt())

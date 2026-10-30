@@ -716,6 +716,8 @@ static bool ensure_media_locked(bool need_audio) {
     params.n_threads = g_active.n_threads;
     // The gemma4a audio encoder is built only for a speech-in turn.
     params.skip_audio = !need_audio;
+    // Speech-out weights stay on CPU even when this load was a speech-in turn. The 2B context is separate.
+    params.gen_audio_use_gpu = false;
 
     __android_log_print(ANDROID_LOG_INFO, TAG, "Loading %s encoder from %s",
                         need_audio ? "media + audio (first speech-in turn)" : "vision (first image turn)",
@@ -761,16 +763,25 @@ static bool ensure_media_locked(bool need_audio) {
     return true;
 }
 
-// Sprint 23 Task 7: LFM3-Audio / LFM3-Omni speech-out. The mmproj speech-out decoder (depthformer + codec,
-// clip.has_gen_audio_encoder) is built by mtmd_init_from_file with any encoder set, so a speech-out turn on a
-// model with no media context yet builds one without the audio encoder. Caller holds g_active_mutex.
+// Sprint 23 Task 7: LFM3-Audio / LFM3-Omni speech-out. The mmproj speech-out decoder (codec + feedback
+// embedding, and the depthformer unless the NPU file owns it) is built by mtmd_init_from_file. A
+// speech-out turn on a model with no media context yet builds one without the audio encoder when it can.
+// Caller holds g_active_mutex. [skip_depth] leaves the depthformer blocks in the file.
 static std::string g_speech_out_error;
 
-static bool ensure_speech_out_locked() {
+static bool ensure_speech_out_locked(bool skip_depth) {
+    bool keep_audio = false;
     if (g_active.mtmd != nullptr) {
-        if (mtmd_gen_audio_get_info(g_active.mtmd).type == MTMD_GEN_AUDIO_TYPE_LFM3A) return true;
-        g_speech_out_error = "the loaded mmproj has no LFM3 speech-out decoder";
-        return false;
+        if (mtmd_gen_audio_get_info(g_active.mtmd).type != MTMD_GEN_AUDIO_TYPE_LFM3A) {
+            g_speech_out_error = "the loaded mmproj has no LFM3 speech-out decoder";
+            return false;
+        }
+        if (mtmd_gen_depth_external(g_active.mtmd) == skip_depth) return true;
+        keep_audio = g_active.mtmd_has_audio;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_RELOAD speech_out skip_depth=%d", skip_depth ? 1 : 0);
+        mtmd_free(g_active.mtmd);
+        g_active.mtmd = nullptr;
+        g_active.mtmd_has_audio = false;
     }
     if (g_active.model == nullptr || g_active.mmproj_path.empty()) {
         g_speech_out_error = "no mmproj is paired with this model, so it has no speech-out decoder";
@@ -781,11 +792,15 @@ static bool ensure_speech_out_locked() {
     params.warmup = false;
     params.print_timings = false;
     params.n_threads = g_active.n_threads;
-    params.skip_audio = true;
+    params.skip_audio = !keep_audio;
+    // Codec and the feedback embedding share this context and stay on the GPU.
+    // When skip_depth is set, the depthformer blocks stay in the file. The NPU graph owns them.
+    params.gen_audio_use_gpu = true;
+    params.skip_gen_depthformer = skip_depth;
     const auto t_start = phase_clock::now();
     mtmd_context* mtmd = mtmd_init_from_file(g_active.mmproj_path.c_str(), g_active.model, params);
-    bool with_audio_in = false;
-    if (mtmd == nullptr) {
+    bool with_audio_in = keep_audio;
+    if (mtmd == nullptr && !keep_audio) {
         // An audio-only mmproj (LFM3-Audio) has no vision encoder, so skipping the audio encoder leaves mtmd
         // nothing to init with: load it whole (the speech-in encoder then serves later speech-in turns too).
         params.skip_audio = false;
@@ -804,8 +819,11 @@ static bool ensure_speech_out_locked() {
     log_phase("mmproj_speech_out_lazy_load", ms_since(t_start), "trigger=first_speech_out_turn");
     g_active.mtmd = mtmd;
     g_active.mtmd_has_audio = with_audio_in;
-    __android_log_print(ANDROID_LOG_INFO, TAG, "MMPROJ_LOADED vision=%d audio=%d speech_out=1 lazy=1 gpu=%d",
-                        mtmd_support_vision(mtmd) ? 1 : 0, with_audio_in ? 1 : 0, params.use_gpu ? 1 : 0);
+    __android_log_print(ANDROID_LOG_INFO, TAG,
+                        "MMPROJ_LOADED vision=%d audio=%d speech_out=1 lazy=1 gpu=%d gen_gpu=%d threads=%d depth_skipped_bytes=%lld",
+                        mtmd_support_vision(mtmd) ? 1 : 0, with_audio_in ? 1 : 0, params.use_gpu ? 1 : 0,
+                        params.gen_audio_use_gpu ? 1 : 0, params.n_threads,
+                        (long long) mtmd_gen_depth_skipped_bytes(mtmd));
     return true;
 }
 
@@ -817,35 +835,296 @@ static std::string jstr(JNIEnv* env, jstring s) {
     return out;
 }
 
+struct HtpDepthJni {
+    JNIEnv* env = nullptr;
+    jobject thiz = nullptr;
+    jmethodID depth = nullptr;
+    jmethodID close = nullptr;
+};
+static HtpDepthJni g_htp;
+
+static bool htp_depth_cb(const float* hidden, int n_hidden, const int32_t* codes, int n_codes,
+                          float* logits, int n_logits, void*) {
+    JNIEnv* env = g_htp.env;
+    if (env == nullptr || g_htp.depth == nullptr || hidden == nullptr || codes == nullptr || logits == nullptr) return false;
+    if (n_hidden <= 0 || n_codes <= 0 || n_logits <= 0) return false;
+    if (env->PushLocalFrame(8) < 0) return false;
+    jfloatArray jh = env->NewFloatArray(n_hidden);
+    jlongArray jc = env->NewLongArray(n_codes);
+    jbyteArray jm = env->NewByteArray(n_codes);
+    if (jh == nullptr || jc == nullptr || jm == nullptr || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+        return false;
+    }
+    env->SetFloatArrayRegion(jh, 0, n_hidden, hidden);
+    std::vector<jlong> cv(static_cast<size_t>(n_codes));
+    std::vector<jbyte> mv(static_cast<size_t>(n_codes));
+    for (int i = 0; i < n_codes; i++) {
+        if (codes[i] < 0) {
+            cv[static_cast<size_t>(i)] = 0;
+            mv[static_cast<size_t>(i)] = 1;
+        } else {
+            cv[static_cast<size_t>(i)] = codes[i];
+            mv[static_cast<size_t>(i)] = 0;
+        }
+    }
+    env->SetLongArrayRegion(jc, 0, n_codes, cv.data());
+    env->SetByteArrayRegion(jm, 0, n_codes, mv.data());
+    jobject result = env->CallObjectMethod(g_htp.thiz, g_htp.depth, jh, jc, jm);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        env->PopLocalFrame(nullptr);
+        return false;
+    }
+    auto* out = static_cast<jfloatArray>(result);
+    if (out == nullptr || env->GetArrayLength(out) != n_logits) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "LFM3_DEPTH_HTP logits %d != %d",
+                            out == nullptr ? -1 : (int) env->GetArrayLength(out), n_logits);
+        env->PopLocalFrame(nullptr);
+        return false;
+    }
+    env->GetFloatArrayRegion(out, 0, n_logits, logits);
+    const bool bad = env->ExceptionCheck();
+    if (bad) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
+    env->PopLocalFrame(nullptr);
+    return !bad;
+}
+
+// Opens the Hexagon depthformer for this call and installs the MaskGIT callback. The destructor
+// drops the callback and closes the session, including on an early return.
+struct HtpDepthGuard {
+    JNIEnv* env = nullptr;
+    jobject thiz = nullptr;
+    bool on = false;
+    ~HtpDepthGuard() {
+        if (!on || env == nullptr) return;
+        mtmd_lfm3_set_depth_fn(nullptr, nullptr);
+        jthrowable pending = nullptr;
+        if (env->ExceptionCheck()) {
+            pending = env->ExceptionOccurred();
+            env->ExceptionClear();
+        }
+        if (g_htp.close != nullptr && thiz != nullptr) {
+            env->CallVoidMethod(thiz, g_htp.close);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        }
+        g_htp = {};
+        if (pending != nullptr) env->Throw(pending);
+    }
+};
+
+// Htp: the bundled graph is open and the callback is installed.
+// Gguf: the mmproj depthformer runs. Not a failure.
+// Failed: [err] is why the turn stops.
+enum class DepthOpen { Htp, Gguf, Failed };
+
+// Decides the speech graph before the mmproj load. Does not open the NPU session.
+static DepthOpen speech_depth_plan(JNIEnv* env, jobject thiz, std::string& err) {
+    jclass cls = env->GetObjectClass(thiz);
+    if (cls == nullptr) {
+        err = "TTS graph choice is missing";
+        return DepthOpen::Failed;
+    }
+    jmethodID plan = env->GetMethodID(cls, "speechDepthPlan", "()Ljava/lang/String;");
+    env->DeleteLocalRef(cls);
+    if (plan == nullptr || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        err = "TTS graph choice is missing";
+        return DepthOpen::Failed;
+    }
+    jstring js = static_cast<jstring>(env->CallObjectMethod(thiz, plan));
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        err = "TTS graph choice failed";
+        return DepthOpen::Failed;
+    }
+    if (js == nullptr) {
+        err = "TTS graph choice failed";
+        return DepthOpen::Failed;
+    }
+    err = jstr(env, js);
+    env->DeleteLocalRef(js);
+    if (err == "npu") {
+        err.clear();
+        return DepthOpen::Htp;
+    }
+    if (err == "gguf") {
+        err.clear();
+        return DepthOpen::Gguf;
+    }
+    if (err.empty()) err = "TTS graph failed to open";
+    return DepthOpen::Failed;
+}
+
+static DepthOpen htp_depth_open(JNIEnv* env, jobject thiz, std::string& err) {
+    jclass cls = env->GetObjectClass(thiz);
+    if (cls == nullptr) {
+        err = "Hexagon depthformer failed to open";
+        return DepthOpen::Failed;
+    }
+    jmethodID open = env->GetMethodID(cls, "htpDepthOpen", "()Ljava/lang/String;");
+    jmethodID depth = env->GetMethodID(cls, "htpDepth", "([F[J[B)[F");
+    jmethodID close = env->GetMethodID(cls, "htpDepthClose", "()V");
+    env->DeleteLocalRef(cls);
+    if (open == nullptr || depth == nullptr || close == nullptr || env->ExceptionCheck()) {
+        env->ExceptionClear();
+        err = "Hexagon depthformer hook is missing";
+        return DepthOpen::Failed;
+    }
+    jstring js = static_cast<jstring>(env->CallObjectMethod(thiz, open));
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        err = "Hexagon depthformer failed to open";
+        return DepthOpen::Failed;
+    }
+    if (js != nullptr) {
+        err = jstr(env, js);
+        env->DeleteLocalRef(js);
+        if (err == "gguf") {
+            err.clear();
+            return DepthOpen::Gguf;
+        }
+        if (err.empty()) err = "Hexagon depthformer failed to open";
+        return DepthOpen::Failed;
+    }
+    g_htp.env = env;
+    g_htp.thiz = thiz;
+    g_htp.depth = depth;
+    g_htp.close = close;
+    mtmd_lfm3_set_depth_fn(htp_depth_cb, nullptr);
+    return DepthOpen::Htp;
+}
+
+// The model ends a TTS turn when it samples the end-of-audio frame, often at a sentence
+// boundary, and leaves the rest of the prompt unspoken. Each piece is spoken as its own turn.
+static std::vector<std::string> lfm3_tts_chunks(const std::string & text) {
+    std::vector<std::string> out;
+    std::string cur;
+    auto flush_cur = [&]() {
+        size_t a = 0, b = cur.size();
+        auto space = [](unsigned char c) {
+            return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+        };
+        while (a < b && space(static_cast<unsigned char>(cur[a]))) a++;
+        while (b > a && space(static_cast<unsigned char>(cur[b - 1]))) b--;
+        if (b > a) out.push_back(cur.substr(a, b - a));
+        cur.clear();
+    };
+    const size_t n = text.size();
+    for (size_t i = 0; i < n; ) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == '\n' || c == '\r') {
+            while (i < n && (text[i] == '\n' || text[i] == '\r')) i++;
+            flush_cur();
+            continue;
+        }
+        if (c == '.' || c == '!' || c == '?') {
+            const bool decimal = c == '.' && i > 0 && i + 1 < n
+                && text[i - 1] >= '0' && text[i - 1] <= '9'
+                && text[i + 1] >= '0' && text[i + 1] <= '9';
+            if (!decimal) {
+                size_t j = i;
+                while (j < n) {
+                    const unsigned char d = static_cast<unsigned char>(text[j]);
+                    if (d != '.' && d != '!' && d != '?') break;
+                    j++;
+                }
+                const bool boundary = j >= n || text[j] == ' ' || text[j] == '\t'
+                    || text[j] == '\n' || text[j] == '\r' || text[j] == '\f' || text[j] == '\v';
+                if (boundary) {
+                    cur.append(text, i, j - i);
+                    i = j;
+                    flush_cur();
+                    continue;
+                }
+            }
+        }
+        cur.push_back(static_cast<char>(c));
+        i++;
+    }
+    flush_cur();
+    return out;
+}
+
 // Speaks [text] with the model's "tts" chat template (language, voice female|male) and returns a 16-bit mono
-// WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Clears the KV first: the caller
-// saves and restores the chat KV around it. progress.onFrame(frames) returning false cancels.
+// WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Clears the KV before each
+// sentence: the caller saves and restores the chat KV around the whole call. Sentences are separate turns
+// because the model stops at the end-of-audio frame; their PCM is one stream and the NPU session stays open.
+// progress.onFrame(frames) returning false cancels. When the progress object has onPcm([BI)Z, each gen_audio
+// chunk is delivered as it is decoded (WAV header once, then PCM16). The returned array is that stream with
+// concrete RIFF sizes.
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
-    JNIEnv* env, jobject /* this */, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
+    JNIEnv* env, jobject thiz, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
 ) {
     std::lock_guard<std::mutex> lock(g_active_mutex);
     g_speech_out_error.clear();
     const std::string text = jstr(env, jtext), lang = jstr(env, jlang), voice = jstr(env, jvoice);
     if (g_active.model == nullptr || g_active.ctx == nullptr) { g_speech_out_error = "no model is resident"; return nullptr; }
     if (text.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
-    if (!ensure_speech_out_locked()) {
+    std::string plan_err;
+    const DepthOpen plan = speech_depth_plan(env, thiz, plan_err);
+    if (plan == DepthOpen::Failed) {
+        g_speech_out_error = plan_err;
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
         return nullptr;
     }
-    const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), text, lang, voice);
-    if (prompt.empty()) {
+    // Load the mmproj before the NPU file so the depthformer blocks are never allocated beside it.
+    if (!ensure_speech_out_locked(plan == DepthOpen::Htp)) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    std::string htp_err;
+    const DepthOpen depth = plan == DepthOpen::Htp ? htp_depth_open(env, thiz, htp_err) : DepthOpen::Gguf;
+    if (depth != plan) {
+        g_speech_out_error = htp_err.empty() ? "TTS graph did not open" : htp_err;
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
+    HtpDepthGuard htp_guard;
+    if (depth == DepthOpen::Htp) {
+        htp_guard.env = env;
+        htp_guard.thiz = thiz;
+        htp_guard.on = true;
+        __android_log_print(ANDROID_LOG_INFO, TAG,
+                            "LFM3_DEPTH_HTP depthformer=htp threads=%d backbone=%s mmproj_depth_skipped_bytes=%lld",
+                            g_active.n_threads, g_active.use_gpu ? "opencl" : "cpu",
+                            (long long) mtmd_gen_depth_skipped_bytes(g_active.mtmd));
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_DEPTH depthformer=gguf threads=%d backbone=%s",
+                            g_active.n_threads, g_active.use_gpu ? "opencl" : "cpu");
+    }
+    const std::vector<std::string> pieces = lfm3_tts_chunks(text);
+    if (pieces.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
+    if (common_chat_get_tts_prompt(g_active.templates.get(), pieces[0], lang, voice).empty()) {
         g_speech_out_error = "the model has no \"tts\" chat template";
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
         return nullptr;
     }
     jmethodID on_frame = nullptr;
+    jmethodID on_pcm = nullptr;
     if (progress != nullptr) {
         jclass cls = env->GetObjectClass(progress);
         on_frame = env->GetMethodID(cls, "onFrame", "(I)Z");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            on_frame = nullptr;
+        }
+        on_pcm = env->GetMethodID(cls, "onPcm", "([BI)Z");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            on_pcm = nullptr;
+        }
+        env->DeleteLocalRef(cls);
     }
     llama_context* ctx = g_active.ctx;
-    if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
     g_thought_span_known = true;
     g_thought_lo = -1;
     g_thought_hi = -1;
@@ -858,65 +1137,172 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         }
     } emb_off{ctx};
 
-    const auto t_start = phase_clock::now();
     mtmd_helper::gen_audio gen;
     gen.init(ctx, g_active.mtmd);
     if (!gen.valid()) { g_speech_out_error = "speech-out pipeline init failed"; return nullptr; }
-    mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
-    inp.seq_id = 0;
-    inp.prompt = prompt.c_str();
-    inp.prompt_len = prompt.size();
-    inp.lang = lang.empty() ? nullptr : lang.c_str();
-    inp.voice = voice.empty() ? nullptr : voice.c_str();
-    inp.seed = seed < 0 ? UINT32_MAX : static_cast<uint32_t>(seed);
-    inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
-    if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
-    for (;;) {
-        const int32_t left = gen.step_prompt(512);
-        if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
-        if (left == 0) break;
-    }
-    const double prompt_ms = ms_since(t_start);
-    const float* h_state = llama_get_embeddings_ith(ctx, -1);
-    if (h_state == nullptr) { g_speech_out_error = "no hidden state after the prompt"; return nullptr; }
+    const uint32_t gen_seed = seed < 0 ? UINT32_MAX : static_cast<uint32_t>(seed);
+    double prompt_ms = 0;
+    double gen_ms = 0;
     int frames = 0;
-    bool stop = false, cancelled = false;
-    const auto t_gen = phase_clock::now();
-    while (!stop && frames < max_frames) {
-        if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
-        const float* h_next = nullptr;
-        if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
-            g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
+    bool cancelled = false;
+    bool truncated = false;
+    std::vector<char> streamed;
+    int32_t rate = 0;
+    // A later sentence's get_output starts with another 44-byte RIFF header. Drop that once.
+    bool drop_header = false;
+    // 1 = ok (including an empty window), 0 = caller cancelled, -1 = error, -2 = a Java exception is pending.
+    // get_output reuses its buffer, so the bytes are copied before the callback returns.
+    auto pull = [&]() -> int {
+        const char* data = nullptr;
+        size_t len = 0;
+        int64_t n_new = 0;
+        int32_t chunk_rate = 0;
+        if (gen.get_output(&chunk_rate, &data, &len, &n_new) != 0) {
+            g_speech_out_error = "speech-out output failed";
+            return -1;
+        }
+        if (chunk_rate > 0) rate = chunk_rate;
+        if (len == 0) return 1;
+        if (data == nullptr) {
+            g_speech_out_error = "speech-out output failed";
+            return -1;
+        }
+        if (drop_header && len >= 44 && std::memcmp(data, "RIFF", 4) == 0 && std::memcmp(data + 8, "WAVE", 4) == 0) {
+            data += 44;
+            len -= 44;
+            drop_header = false;
+        }
+        if (len == 0) return 1;
+        streamed.insert(streamed.end(), data, data + len);
+        if (on_pcm == nullptr || progress == nullptr) return 1;
+        if (len > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+            g_speech_out_error = "speech-out frame is too large";
+            return -1;
+        }
+        jbyteArray bytes = env->NewByteArray(static_cast<jsize>(len));
+        if (bytes == nullptr || env->ExceptionCheck()) return -2;
+        env->SetByteArrayRegion(bytes, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(data));
+        if (env->ExceptionCheck()) {
+            env->DeleteLocalRef(bytes);
+            return -2;
+        }
+        const jboolean keep = env->CallBooleanMethod(progress, on_pcm, bytes, rate);
+        env->DeleteLocalRef(bytes);
+        if (env->ExceptionCheck()) return -2;
+        if (!keep) {
+            g_speech_out_error = "cancelled";
+            return 0;
+        }
+        return 1;
+    };
+    // ISTFT overlap of the sentence just spoken. Must run before the next set_input, which clears the PCM.
+    auto drain = [&]() -> bool {
+        if (gen.flush() != 0) {
+            g_speech_out_error = "speech-out flush failed";
+            return false;
+        }
+        const int pulled = pull();
+        if (pulled == -2) return false;
+        if (pulled < 0) return false;
+        if (pulled == 0) {
+            cancelled = true;
+            return false;
+        }
+        return true;
+    };
+    for (size_t ci = 0; ci < pieces.size(); ++ci) {
+        if (ci > 0) {
+            const auto t_tail = phase_clock::now();
+            if (!drain()) {
+                if (cancelled) g_speech_out_error = "cancelled";
+                return nullptr;
+            }
+            gen_ms += ms_since(t_tail);
+            drop_header = true;
+        }
+        if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
+        const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), pieces[ci], lang, voice);
+        if (prompt.empty()) {
+            g_speech_out_error = "the model has no \"tts\" chat template";
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
             return nullptr;
         }
-        if (h_next == nullptr) break;
-        frames++;
-        h_state = h_next;
-        if (on_frame != nullptr && !env->CallBooleanMethod(progress, on_frame, frames)) { cancelled = true; break; }
+        mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
+        inp.seq_id = 0;
+        inp.prompt = prompt.c_str();
+        inp.prompt_len = prompt.size();
+        inp.lang = lang.empty() ? nullptr : lang.c_str();
+        inp.voice = voice.empty() ? nullptr : voice.c_str();
+        inp.seed = gen_seed;
+        inp.out_type = MTMD_HELPER_GEN_AUDIO_OUTTYPE_WAV;
+        inp.stream = true;
+        const auto t_prompt = phase_clock::now();
+        if (gen.set_input(&inp) != 0) { g_speech_out_error = "speech-out input was rejected"; return nullptr; }
+        for (;;) {
+            const int32_t left = gen.step_prompt(512);
+            if (left < 0) { g_speech_out_error = "speech-out prompt decode failed"; return nullptr; }
+            if (left == 0) break;
+        }
+        prompt_ms += ms_since(t_prompt);
+        const float* h_state = llama_get_embeddings_ith(ctx, -1);
+        if (h_state == nullptr) { g_speech_out_error = "no hidden state after the prompt"; return nullptr; }
+        bool stop = false;
+        const int frames_at = frames;
+        const auto t_piece = phase_clock::now();
+        while (!stop && frames < max_frames) {
+            if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
+            const float* h_next = nullptr;
+            if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
+                g_speech_out_error = "speech-out failed at frame " + std::to_string(frames);
+                return nullptr;
+            }
+            if (h_next == nullptr) break;
+            frames++;
+            h_state = h_next;
+            const int pulled = pull();
+            if (pulled == -2) return nullptr;
+            if (pulled < 0) return nullptr;
+            if (pulled == 0) { cancelled = true; break; }
+            if (on_frame != nullptr && !env->CallBooleanMethod(progress, on_frame, frames)) { cancelled = true; }
+            if (env->ExceptionCheck()) return nullptr;
+            if (cancelled) break;
+        }
+        gen_ms += ms_since(t_piece);
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TTS_CHUNK %d/%d chars=%zu frames=%d eos=%d",
+            (int) ci + 1, (int) pieces.size(), pieces[ci].size(), frames - frames_at, stop ? 1 : 0);
+        if (cancelled) break;
+        if (!stop && frames >= max_frames) {
+            truncated = true;
+            break;
+        }
     }
     if (cancelled) { g_speech_out_error = "cancelled"; return nullptr; }
-    const bool truncated = !stop && frames >= max_frames;
-    int32_t rate = 0;
-    const char* data = nullptr;
-    size_t len = 0;
-    int64_t n_samples = 0;
-    if (gen.get_output(&rate, &data, &len, &n_samples) != 0 || data == nullptr || len <= 44 || n_samples <= 0) {
+    {
+        const auto t_tail = phase_clock::now();
+        if (!drain()) {
+            if (cancelled) g_speech_out_error = "cancelled";
+            else if (g_speech_out_error.empty()) g_speech_out_error = "speech-out output failed";
+            return nullptr;
+        }
+        gen_ms += ms_since(t_tail);
+    }
+    if (streamed.size() <= 44 || rate <= 0) {
         g_speech_out_error = "speech-out produced no audio";
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s frames=%d", g_speech_out_error.c_str(), frames);
         return nullptr;
     }
     // Fail fast on silence: a 16-bit WAV body whose RMS is ~0 is a broken decoder, not speech.
-    const int16_t* pcm = reinterpret_cast<const int16_t*>(data + 44);
-    const size_t n_pcm = (len - 44) / 2;
+    const int16_t* pcm = reinterpret_cast<const int16_t*>(streamed.data() + 44);
+    const size_t n_pcm = (streamed.size() - 44) / 2;
     double sq = 0.0; int peak = 0;
     for (size_t i = 0; i < n_pcm; i++) { sq += double(pcm[i]) * pcm[i]; peak = std::max(peak, std::abs(int(pcm[i]))); }
     const double rms = n_pcm ? std::sqrt(sq / n_pcm) / 32768.0 : 0.0;
-    const double audio_s = rate > 0 ? double(n_samples) / rate : 0.0;
-    const double gen_ms = ms_since(t_gen);
+    const double audio_s = rate > 0 ? double(n_pcm) / rate : 0.0;
     __android_log_print(ANDROID_LOG_INFO, TAG,
-        "TEST_LFM3_TTS_NATIVE frames=%d samples=%lld rate=%d audio_s=%.2f rms=%.4f peak=%d prompt_ms=%.0f gen_ms=%.0f rtf=%.2f truncated=%d lang=%s voice=%s gpu=%d",
-        frames, (long long) n_samples, rate, audio_s, rms, peak, prompt_ms, gen_ms,
-        audio_s > 0 ? (prompt_ms + gen_ms) / 1000.0 / audio_s : 0.0, truncated ? 1 : 0, lang.c_str(), voice.c_str(), g_active.use_gpu ? 1 : 0);
+        "TEST_LFM3_TTS_NATIVE frames=%d samples=%lld rate=%d audio_s=%.2f rms=%.4f peak=%d prompt_ms=%.0f gen_ms=%.0f rtf=%.2f truncated=%d chunks=%d lang=%s voice=%s gpu=%d",
+        frames, (long long) n_pcm, rate, audio_s, rms, peak, prompt_ms, gen_ms,
+        audio_s > 0 ? (prompt_ms + gen_ms) / 1000.0 / audio_s : 0.0, truncated ? 1 : 0, (int) pieces.size(),
+        lang.c_str(), voice.c_str(), g_active.use_gpu ? 1 : 0);
     if (rms < 1e-4) {
         g_speech_out_error = "speech-out produced silence (rms " + std::to_string(rms) + ")";
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
@@ -927,8 +1313,20 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
         return nullptr;
     }
-    jbyteArray out = env->NewByteArray(static_cast<jsize>(len));
-    env->SetByteArrayRegion(out, 0, static_cast<jsize>(len), reinterpret_cast<const jbyte*>(data));
+    std::vector<char> finished = streamed;
+    if (finished.size() >= 44 && std::memcmp(finished.data() + 36, "data", 4) == 0) {
+        uint32_t declared = 0;
+        std::memcpy(&declared, finished.data() + 40, 4);
+        const uint32_t data_sz = static_cast<uint32_t>(finished.size() - 44);
+        if (declared == UINT32_MAX || declared > data_sz) {
+            const uint32_t riff_sz = data_sz + 36;
+            std::memcpy(finished.data() + 4, &riff_sz, 4);
+            std::memcpy(finished.data() + 40, &data_sz, 4);
+        }
+    }
+    jbyteArray out = env->NewByteArray(static_cast<jsize>(finished.size()));
+    if (out == nullptr) return nullptr;
+    env->SetByteArrayRegion(out, 0, static_cast<jsize>(finished.size()), reinterpret_cast<const jbyte*>(finished.data()));
     return out;
 }
 

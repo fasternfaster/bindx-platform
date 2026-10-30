@@ -32,11 +32,11 @@ object PlaygroundAudio {
     }
 
     /**
-     * The mic shows only for a TEXT_LLM or VISION Playground entry whose model the runtime tagged STT
+     * The mic shows only for a text, vision, or video Playground entry whose model the runtime tagged STT
      * (it has an audio encoder). No name guessing: an untagged model gets no mic.
      */
     fun hears(model: PlaygroundModel): Boolean =
-        (model.modality == Modality.TEXT_LLM || model.modality == Modality.VISION) &&
+        (model.modality == Modality.TEXT_LLM || model.modality == Modality.VISION || model.modality.equals("VIDEO", ignoreCase = true)) &&
             tags(model.modalitiesCsv).contains(Modality.STT)
 
     /** Why one more clip cannot be recorded, or null. */

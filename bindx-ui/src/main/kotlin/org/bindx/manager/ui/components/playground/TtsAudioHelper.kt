@@ -85,15 +85,12 @@ object TtsAudioHelper {
 
         while (offset + 8 <= wav.size) {
             val chunkId = String(wav, offset, 4, Charsets.US_ASCII)
-            val chunkSize = (wav[offset + 4].toInt() and 0xFF) or
-                ((wav[offset + 5].toInt() and 0xFF) shl 8) or
-                ((wav[offset + 6].toInt() and 0xFF) shl 16) or
-                ((wav[offset + 7].toInt() and 0xFF) shl 24)
+            val declared = leU32(wav, offset + 4)
             offset += 8
 
             when (chunkId) {
                 "fmt " -> {
-                    if (chunkSize >= 16 && offset + 16 <= wav.size) {
+                    if (declared >= 16 && offset + 16 <= wav.size) {
                         channels = (wav[offset + 2].toInt() and 0xFF) or
                             ((wav[offset + 3].toInt() and 0xFF) shl 8)
                         sampleRate = (wav[offset + 4].toInt() and 0xFF) or
@@ -107,16 +104,24 @@ object TtsAudioHelper {
 
                 "data" -> {
                     dataOffset = offset
-                    dataSize = chunkSize.coerceAtMost(wav.size - offset)
+                    val remaining = wav.size - offset
+                    dataSize = when {
+                        declared == 0L -> 0
+                        declared > remaining -> remaining
+                        else -> declared.toInt()
+                    }
                     break
                 }
             }
-            offset += chunkSize
+            if (declared > Int.MAX_VALUE) break
+            offset += declared.toInt()
         }
 
         if (dataOffset < 0 || dataSize <= 0) {
-            // Fallback: strip standard 44-byte WAV header if data chunk wasn't tagged
-            if (wav.size > 44) {
+            // Fallback: strip a standard 44-byte header only when no data chunk was tagged.
+            // A declared size of 0 stays empty. A size past the buffer (including the
+            // streaming UINT32_MAX sentinel) is already clamped to the bytes on hand.
+            if (dataOffset < 0 && wav.size > 44) {
                 val fallbackData = wav.copyOfRange(44, wav.size)
                 return DecodedWav(fallbackData, sampleRate, channels, bitsPerSample)
             }
@@ -183,5 +188,89 @@ object TtsAudioHelper {
         header[43] = ((pcmSize shr 24) and 0xFF).toByte()
 
         return header
+    }
+
+    /**
+     * Rewrites a streamed WAV whose data-chunk size is the unknown-length sentinel, or any
+     * declared size larger than the bytes actually present. A file whose declared size already
+     * fits is returned unchanged.
+     */
+    fun withConcreteWavSizes(wav: ByteArray): ByteArray {
+        if (wav.size < 44 || wav[0] != 'R'.code.toByte() || wav[8] != 'W'.code.toByte()) return wav
+        var offset = 12
+        while (offset + 8 <= wav.size) {
+            val id = String(wav, offset, 4, Charsets.US_ASCII)
+            val declared = leU32(wav, offset + 4)
+            if (id == "data") {
+                val remaining = wav.size - (offset + 8)
+                if (declared == 0L || declared <= remaining.toLong()) return wav
+                val out = wav.copyOf()
+                writeLe32(out, 4, out.size - 8)
+                writeLe32(out, offset + 4, remaining)
+                return out
+            }
+            if (declared > Int.MAX_VALUE) return wav
+            offset += 8 + declared.toInt()
+        }
+        return wav
+    }
+
+    private fun leU32(wav: ByteArray, at: Int): Long =
+        (wav[at].toLong() and 0xFF) or
+            ((wav[at + 1].toLong() and 0xFF) shl 8) or
+            ((wav[at + 2].toLong() and 0xFF) shl 16) or
+            ((wav[at + 3].toLong() and 0xFF) shl 24)
+
+    private fun writeLe32(out: ByteArray, at: Int, value: Int) {
+        out[at] = (value and 0xFF).toByte()
+        out[at + 1] = ((value ushr 8) and 0xFF).toByte()
+        out[at + 2] = ((value ushr 16) and 0xFF).toByte()
+        out[at + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+}
+
+/**
+ * Decodes a `data:audio/wav;base64,` token stream as the bytes arrive.
+ * Complete base64 quartets are returned immediately. [finish] decodes a short tail.
+ */
+class StreamingBase64Decoder {
+    private val pending = StringBuilder()
+    private var inBody = false
+
+    fun append(token: String): ByteArray {
+        if (token.isEmpty()) return ByteArray(0)
+        pending.append(token)
+        if (!inBody) {
+            val marker = "base64,"
+            val idx = pending.indexOf(marker)
+            if (idx >= 0) {
+                val rest = pending.substring(idx + marker.length)
+                pending.clear()
+                pending.append(rest)
+                inBody = true
+            } else if (!"data:".startsWith(pending.toString()) && !pending.startsWith("data:")) {
+                inBody = true
+            } else {
+                return ByteArray(0)
+            }
+        }
+        return take(finish = false)
+    }
+
+    fun finish(): ByteArray = take(finish = true)
+
+    private fun take(finish: Boolean): ByteArray {
+        val text = buildString(pending.length) {
+            for (c in pending) if (!c.isWhitespace()) append(c)
+        }
+        val keep = if (finish) text.length else text.length - text.length % 4
+        pending.clear()
+        if (!finish && keep < text.length) pending.append(text.substring(keep))
+        if (keep <= 0) return ByteArray(0)
+        return try {
+            Base64.getDecoder().decode(text.substring(0, keep))
+        } catch (_: IllegalArgumentException) {
+            ByteArray(0)
+        }
     }
 }

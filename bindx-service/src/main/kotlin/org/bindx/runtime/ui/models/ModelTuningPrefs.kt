@@ -2,6 +2,7 @@ package org.bindx.runtime.ui.models
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.bindx.runtime.storage.Lfm3DepthManifest
 
 /**
  * Per-model tuning SharedPreferences (`ai_hub_model_tuning`).
@@ -72,6 +73,18 @@ object ModelTuningPrefs {
     fun maxThoughtTokensKey(modelId: String) = "max_thought_tokens_$modelId"
 
     fun accelKey(modelId: String) = "accel_$modelId"
+
+    /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */
+    fun ttsBackendKey(modelId: String) = "tts_backend_$modelId"
+
+    fun ttsBackendOverride(prefs: SharedPreferences, modelId: String): String? {
+        val raw = when {
+            prefs.contains(ttsBackendKey(modelId)) -> prefs.getString(ttsBackendKey(modelId), null)
+            prefs.contains("depthformer_$modelId") -> prefs.getString("depthformer_$modelId", null)
+            else -> null
+        }
+        return Lfm3DepthManifest.normalizeBackend(raw)
+    }
 
     // Important! Hub-lock flags (per dial)
     fun maxTokensImportantKey(modelId: String) = "max_tokens_important_$modelId"

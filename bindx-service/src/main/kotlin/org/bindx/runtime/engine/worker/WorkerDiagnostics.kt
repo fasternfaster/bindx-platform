@@ -40,6 +40,7 @@ internal class WorkerDiagnostics(
                 "SHERPA_INIT_CHECK" -> sherpaCheck(bundle)
                 "WORKER_SELF_TERMINATE" -> selfTerminate()
                 "EPCONTEXT_CHECK" -> epContextCheck(bundle)
+                "LFM3_DEPTH_CHECK" -> lfm3DepthCheck(bundle)
                 "INPAINT_INPUTS_CHECK" -> inpaintInputsCheck(bundle)
                 "INPAINT_E2E_CHECK" -> inpaintE2eCheck(bundle)
                 "RAW_DECODE_CHECK" -> rawDecodeCheck(bundle)
@@ -291,6 +292,83 @@ internal class WorkerDiagnostics(
         }
         Log.i(tag, if (ok) "TEST_EPCONTEXT_SUCCESS" else "TEST_EPCONTEXT_FAILED")
         return out.put("ok", ok).toString()
+    }
+
+    /**
+     * Loads one EPContext folder (model.onnx + model.bin) and times repeated executes.
+     * The LFM3 depthformer takes hidden_states fp32 [1,2048], codes int64 [1,12], masked bool [1,12].
+     */
+    private fun lfm3DepthCheck(args: Bundle): String {
+        val dir = File(args.getString("dir") ?: return errorJson("missing dir"))
+        val passes = (args.getString("passes") ?: "3").toIntOrNull()?.coerceIn(1, 12) ?: 3
+        val frames = (args.getString("frames") ?: "10").toIntOrNull()?.coerceIn(1, 50) ?: 10
+        val t0 = System.nanoTime()
+        return try {
+            EpContextModel.open(dir).use { model ->
+                val loadMs = (System.nanoTime() - t0) / 1_000_000
+                val hidden = FloatArray(2048) { i -> ((i % 17) - 8) / 64f }
+                val codes = LongArray(12) { 0L }
+                val masked = ByteArray(12) { 1 }
+                val feeds = linkedMapOf<String, Any>(
+                    "hidden_states" to hidden,
+                    "codes" to codes,
+                    "masked" to masked,
+                )
+                val warmup0 = System.nanoTime()
+                val warm = model.run(feeds)
+                val warmupMs = (System.nanoTime() - warmup0) / 1_000_000
+                val times = LongArray(frames * passes)
+                var last = warm
+                for (i in times.indices) {
+                    val a = System.nanoTime()
+                    last = model.run(feeds)
+                    times[i] = (System.nanoTime() - a) / 1_000_000
+                }
+                val logits = last.getValue("logits")
+                val outShape = model.outputs.getValue("logits")
+                val vocab = outShape.last().toInt()
+                val codebooks = if (outShape.size >= 2) outShape[outShape.size - 2].toInt() else 1
+                val finite = logits.all { it.isFinite() }
+                val mean = logits.average()
+                val std = kotlin.math.sqrt(logits.fold(0.0) { a, x -> a + (x - mean) * (x - mean) } / logits.size)
+                val argmax = if (logits.size == codebooks * vocab) {
+                    (0 until codebooks).joinToString(",") { cb ->
+                        val base = cb * vocab
+                        var best = 0
+                        var bestV = Float.NEGATIVE_INFINITY
+                        for (k in 0 until vocab) {
+                            val v = logits[base + k]
+                            if (v > bestV) {
+                                bestV = v
+                                best = k
+                            }
+                        }
+                        best.toString()
+                    }
+                } else {
+                    "shape=${outShape.contentToString()} n=${logits.size}"
+                }
+                val meanMs = times.average()
+                Log.i(
+                    tag,
+                    "LFM3_DEPTH loadMs=$loadMs warmupMs=$warmupMs frames=$frames passes=$passes " +
+                        "n=${times.size} meanMs=${"%.2f".format(meanMs)} minMs=${times.minOrNull()} maxMs=${times.maxOrNull()} " +
+                        "finite=$finite std=${"%.4f".format(std)} argmax=$argmax",
+                )
+                if (!finite) Log.e(tag, "LFM3_DEPTH_FAILED non-finite logits")
+                JSONObject()
+                    .put("ok", finite)
+                    .put("loadMs", loadMs)
+                    .put("warmupMs", warmupMs)
+                    .put("meanMs", meanMs)
+                    .put("minMs", times.minOrNull())
+                    .put("maxMs", times.maxOrNull())
+                    .toString()
+            }
+        } catch (e: Exception) {
+            Log.e(tag, "LFM3_DEPTH_FAILED: ${e.message}", e)
+            errorJson(e.message ?: "depth check failed")
+        }
     }
 
     /**

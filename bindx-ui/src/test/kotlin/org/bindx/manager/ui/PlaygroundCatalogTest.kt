@@ -1,0 +1,50 @@
+package org.bindx.manager.ui
+
+import org.bindx.client.DiscoveredModel
+import org.bindx.core.Modality
+import org.bindx.manager.ui.components.playgroundMenuHeightPx
+import org.bindx.manager.ui.model.PlaygroundCatalog
+import org.bindx.manager.ui.model.playgroundSurface
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+
+class PlaygroundCatalogTest {
+    @Test
+    fun eachModelIsListedOnceAndVideoOpensTheVisionSurface() {
+        val omni = DiscoveredModel(
+            id = "lfm3-omni",
+            displayName = "LFM3-Omni",
+            modality = Modality.TEXT_LLM,
+            tier = "STANDARD",
+            sizeBytes = 1_200_000_000,
+            isResident = false,
+            modalitiesCsv = "TEXT_LLM,VISION,VIDEO,STT,TTS",
+        )
+        val text = DiscoveredModel(
+            id = "qwen",
+            displayName = "Qwen",
+            modality = Modality.TEXT_LLM,
+            tier = "SMALL",
+            sizeBytes = 400_000_000,
+            isResident = false,
+        )
+        val rows = PlaygroundCatalog.entries(listOf(omni, text), emptyList(), emptyList())
+            .filter { !it.id.startsWith("platform-") }
+
+        assertEquals(listOf("lfm3-omni", "qwen"), rows.map { it.id })
+        assertEquals("LFM3-Omni", rows[0].displayName)
+        assertFalse(rows.any { it.displayName.contains("(Speech)") || it.displayName.contains("(Vision)") })
+        assertEquals(listOf("TEXT_LLM", "VISION", "VIDEO", "STT", "TTS"), rows[0].testModalities())
+        assertEquals(listOf("TEXT_LLM"), rows[1].testModalities())
+        assertEquals("vision", playgroundSurface("VIDEO"))
+        assertEquals("tts", playgroundSurface(Modality.TTS))
+        assertEquals("text", playgroundSurface(rows[0].modality))
+    }
+
+    @Test
+    fun menuRunsFromTheButtonToTheNavigationBar() {
+        assertEquals(2400 - 300 - 144, playgroundMenuHeightPx(2400, 300, 144))
+        assertEquals(0, playgroundMenuHeightPx(300, 300, 48))
+    }
+}

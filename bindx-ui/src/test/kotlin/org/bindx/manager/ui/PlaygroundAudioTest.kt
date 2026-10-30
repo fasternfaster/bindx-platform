@@ -37,6 +37,7 @@ class PlaygroundAudioTest {
     fun micShowsOnlyForATextOrVisionEntryWhoseModelIsTaggedStt() {
         assertTrue(PlaygroundAudio.hears(model(Modality.TEXT_LLM, "TEXT_LLM,VISION,STT")))
         assertTrue(PlaygroundAudio.hears(model(Modality.VISION, "TEXT_LLM; vision; stt")))
+        assertTrue(PlaygroundAudio.hears(model("VIDEO", "TEXT_LLM,VISION,VIDEO,STT,TTS")))
         assertFalse("no audio encoder, no mic", PlaygroundAudio.hears(model(Modality.TEXT_LLM, "TEXT_LLM,VISION", id = "gemma-4-E4B-it")))
         assertFalse("the name is never enough", PlaygroundAudio.hears(model(Modality.TEXT_LLM, "", id = "gemma-4-E2B-it-audio")))
         assertFalse("the STT Playground has its own recorder", PlaygroundAudio.hears(model(Modality.STT, "STT")))

@@ -3,6 +3,7 @@ package org.bindx.audio.duplex
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,28 @@ class PcmAudioUtilsTest {
         val (decodedPcm, rate) = decoded!!
         assertEquals(16_000, rate)
         assertArrayEquals(pcm, decodedPcm)
+    }
+
+    @Test
+    fun testDecodeWavUnknownLengthUsesTheBytesOnHand() {
+        val pcm = ByteArray(3200) { (it % 128).toByte() }
+        val wav = wrapPcm16MonoWav(pcm, sampleRate = 16_000)
+        wav[40] = 0xFF.toByte()
+        wav[41] = 0xFF.toByte()
+        wav[42] = 0xFF.toByte()
+        wav[43] = 0xFF.toByte()
+
+        val decoded = decodeWavPcm16Mono(wav)
+        assertNotNull(decoded)
+        val (decodedPcm, rate) = decoded!!
+        assertEquals(16_000, rate)
+        assertArrayEquals(pcm, decodedPcm)
+
+        wav[40] = 0
+        wav[41] = 0
+        wav[42] = 0
+        wav[43] = 0
+        assertNull(decodeWavPcm16Mono(wav))
     }
 
     @Test

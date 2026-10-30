@@ -40,8 +40,9 @@ import org.bindx.manager.ui.components.playground.VisionPlaygroundHarness
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
-import org.bindx.manager.ui.model.ModalityClassifier
+import org.bindx.manager.ui.model.PlaygroundCatalog
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.runtime.common.ui.ModalityFilterBar
 import org.bindx.runtime.common.ui.ModalityTags
 import org.bindx.runtime.common.ui.ModelListKeys
@@ -207,119 +208,16 @@ fun ManagerDashboard(
         }
     }
 
-    // Combine daemon discovered models and SAF installed files into unified Playground models
     val playgroundModels = remember(daemonModels, installedFiles, catalog) {
-        val result = mutableListOf<PlaygroundModel>()
-        daemonModels.forEach { dm ->
-            val detected = ModalityClassifier.detectModality(dm.id, dm.modality)
-            val baseName = dm.displayName.ifBlank { dm.id }
-            result.add(
-                PlaygroundModel(
-                    id = dm.id,
-                    displayName = baseName,
-                    modality = detected,
-                    tier = dm.tier.ifBlank { "STANDARD" },
-                    sizeBytes = dm.sizeBytes,
-                    contextWindow = dm.contextWindow,
-                    format = dm.format.ifBlank { "GGUF" },
-                    voices = dm.voices,
-                    modalitiesCsv = dm.modalitiesCsv,
-                    maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
-                ),
-            )
-            if (ModalityClassifier.speaksAsSecondaryModality(detected, dm.modalitiesCsv)) {
-                result.add(
-                    PlaygroundModel(
-                        id = dm.id,
-                        displayName = "$baseName (Speech)",
-                        modality = Modality.TTS,
-                        tier = dm.tier.ifBlank { "STANDARD" },
-                        sizeBytes = dm.sizeBytes,
-                        contextWindow = dm.contextWindow,
-                        format = dm.format.ifBlank { "GGUF" },
-                        voices = dm.voices,
-                        modalitiesCsv = dm.modalitiesCsv,
-                    ),
-                )
-            }
-            // Expose a Vision Playground entry for multimodal models whose primary modality is TEXT_LLM
-            if (detected != Modality.VISION && ModalityClassifier.supportsVision(dm.id, dm.modality, dm.modalitiesCsv)) {
-                result.add(
-                    PlaygroundModel(
-                        id = dm.id,
-                        displayName = "$baseName (Vision)",
-                        modality = Modality.VISION,
-                        tier = dm.tier.ifBlank { "STANDARD" },
-                        sizeBytes = dm.sizeBytes,
-                        contextWindow = dm.contextWindow,
-                        format = dm.format.ifBlank { "GGUF" },
-                        modalitiesCsv = dm.modalitiesCsv,
-                        maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
-                    ),
-                )
-            }
-        }
-        installedFiles.forEach { file ->
-            val baseName = file.name.substringBeforeLast(".")
-            if (result.none { it.id.equals(baseName, ignoreCase = true) || it.displayName.equals(file.name, ignoreCase = true) }) {
-                val matchedCatalog = catalog.find { it.id.equals(baseName, ignoreCase = true) || it.name.equals(baseName, ignoreCase = true) }
-                val detected = ModalityClassifier.detectModality(file.name, matchedCatalog?.modalityCode)
-                val displayName = matchedCatalog?.name ?: file.name
-                result.add(
-                    PlaygroundModel(
-                        id = baseName,
-                        displayName = displayName,
-                        modality = detected,
-                        tier = matchedCatalog?.tier ?: "STANDARD",
-                        sizeBytes = file.sizeBytes,
-                        contextWindow = if (detected == Modality.TEXT_TO_IMAGE) 77 else 2048,
-                    ),
-                )
-                if (detected != Modality.VISION && ModalityClassifier.supportsVision(file.name, matchedCatalog?.modalityCode)) {
-                    result.add(
-                        PlaygroundModel(
-                            id = baseName,
-                            displayName = "$displayName (Vision)",
-                            modality = Modality.VISION,
-                            tier = matchedCatalog?.tier ?: "STANDARD",
-                            sizeBytes = file.sizeBytes,
-                            contextWindow = 2048,
-                        ),
-                    )
-                }
-            }
-        }
-        // Built-in Android Platform Options
-        result.add(
-            PlaygroundModel(
-                id = "platform-speech-recognizer",
-                displayName = "Android Platform SpeechRecognizer",
-                modality = Modality.STT,
-                tier = "SYSTEM",
-                format = "PLATFORM",
-            ),
-        )
-        result.add(
-            PlaygroundModel(
-                id = "platform-text-to-speech",
-                displayName = "Android Platform TextToSpeech",
-                modality = Modality.TTS,
-                tier = "SYSTEM",
-                format = "PLATFORM",
-            ),
-        )
-        result
+        PlaygroundCatalog.entries(daemonModels, installedFiles, catalog)
     }
 
     var selectedPlaygroundModel by remember { mutableStateOf<PlaygroundModel?>(null) }
     LaunchedEffect(playgroundModels) {
-        if (selectedPlaygroundModel == null && playgroundModels.isNotEmpty()) {
+        val current = selectedPlaygroundModel
+        if (current == null && playgroundModels.isNotEmpty()) {
             selectedPlaygroundModel = playgroundModels.first()
-        } else if (selectedPlaygroundModel != null &&
-            playgroundModels.none {
-                it.id == selectedPlaygroundModel?.id && it.modality == selectedPlaygroundModel?.modality
-            }
-        ) {
+        } else if (current != null && playgroundModels.none { it.id == current.id }) {
             selectedPlaygroundModel = playgroundModels.firstOrNull()
         }
     }
@@ -491,8 +389,8 @@ fun ManagerDashboard(
                             telemetry = playgroundTelemetry,
                             onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
                             onClearContext = {
-                                when (selectedPlaygroundModel?.modality) {
-                                    Modality.VISION -> app.playgroundVisionMessages.clear()
+                                when (playgroundSurface(selectedPlaygroundModel?.modality)) {
+                                    "vision" -> app.playgroundVisionMessages.clear()
                                     else -> app.playgroundChatMessages.clear()
                                 }
                                 playgroundTelemetry = PlaygroundTelemetry(sessionTurns = emptyList())

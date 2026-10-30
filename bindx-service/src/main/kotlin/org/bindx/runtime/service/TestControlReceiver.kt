@@ -185,8 +185,11 @@ class TestControlReceiver : BroadcastReceiver() {
                             putString("mask", intent.getStringExtra("mask"))
                             putString("steps", intent.getStringExtra("steps"))
                             putString("strength", intent.getStringExtra("strength"))
+                            putString("passes", intent.getStringExtra("passes"))
+                            putString("frames", intent.getStringExtra("frames"))
                         }
-                        // probe: EPCONTEXT_CHECK (default), INPAINT_INPUTS_CHECK, INPAINT_E2E_CHECK or RAW_DECODE_CHECK.
+                        // probe: EPCONTEXT_CHECK (default), LFM3_DEPTH_CHECK, INPAINT_INPUTS_CHECK,
+                        // INPAINT_E2E_CHECK or RAW_DECODE_CHECK.
                         val probe = intent.getStringExtra("probe") ?: "EPCONTEXT_CHECK"
                         val result = app.workerProcessManager.awaitWorker(app).runDiagnostic(probe, args)
                         Log.i(TAG, "TEST_EPCONTEXT_RESULT: $result")

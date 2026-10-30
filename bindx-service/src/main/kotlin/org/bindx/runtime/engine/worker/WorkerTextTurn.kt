@@ -26,6 +26,7 @@ import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EngineConfig
 import org.bindx.runtime.engine.EngineTurnCounts
 import org.bindx.runtime.engine.EnginePrompt
+import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.LiteRtLlmEngine
 import org.bindx.runtime.engine.LlamaEngine
@@ -40,7 +41,9 @@ import org.bindx.runtime.engine.VisionImage
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
 import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.service.VideoInGate
+import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
 
 internal interface WorkerTurnEvents {
@@ -506,8 +509,9 @@ internal class WorkerTextTurn(
 
     /**
      * LFM3 speech-out on the resident text model (counted once: chat, speech-in and speech-out share it).
-     * The chat KV is saved in RAM, cleared, and put back around the turn, like a transcription. The WAV
-     * (16-bit mono, 24 kHz) goes to the client as a data URI on Lane 2, the same shape as Piper / Phonon.
+     * The chat KV is saved in RAM, cleared, and put back around the turn, like a transcription. WAV bytes
+     * go to the client as `data:audio/wav;base64,` on Lane 2 as each chunk is decoded, the same URI Piper
+     * and Phonon use. The cache file is the returned WAV with concrete RIFF sizes.
      */
     private fun speakOut(
         request: InferenceRequest,
@@ -528,11 +532,25 @@ internal class WorkerTextTurn(
             fail(pipe, events, BindXError.ERROR_BAD_REQUEST, e.message ?: "Unknown LFM3 voice")
             return
         }
+        val depth = Lfm3DepthManifest.resolve(
+            spec.modelUri,
+            ModelTuningPrefs.ttsBackendOverride(ModelTuningPrefs.prefs(context), spec.modelId),
+            HardwareAssetMatrix.getSocModel(),
+        )
+        llama.prepareSpeechDepth(depth)
+        Log.i(
+            tag,
+            "LFM3_DEPTH prepare backend=${depth.backend} wrapper=${depth.wrapper?.absolutePath ?: "-"} err=${depth.error ?: "-"}",
+        )
         val genStarted = System.currentTimeMillis()
         emit(events, InferenceStatus.GENERATING, spec, "", "", started)
         val maxFrames = Lfm3Voice.maxFrames(text)
         Log.i(tag, "TEST_LFM3_TTS_WORKER model=${spec.modelId} voice=${voice.id} chars=${text.length} maxFrames=$maxFrames chatTurns=${slots.activeTurns.size}")
         var frames = 0
+        var chunks = 0
+        var prefixSent = false
+        var staged = ByteArray(0)
+        var firstAudioAt = 0L
         val kv = object : SpeechInTurn.ThrowawayKv {
             override fun save(): ByteArray? = llama.captureState()
             override fun clear() = llama.clearKv()
@@ -542,10 +560,37 @@ internal class WorkerTextTurn(
             SpeechInTurn.throwaway(kv, slots, onRestoreFailed = {
                 Log.e(tag, "TEST_LFM3_TTS_RESTORE_FAILED: chat KV cleared; the next chat turn reads its whole history")
             }) {
-                llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1) { n ->
-                    frames = n
-                    !isCancelled()
-                }
+                llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1, object : LlamaEngine.SpeechOutProgress {
+                    override fun onFrame(n: Int): Boolean {
+                        frames = n
+                        return !isCancelled()
+                    }
+
+                    override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
+                        if (isCancelled()) return false
+                        if (pcm.isEmpty() || sampleRate <= 0) return true
+                        if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
+                        if (!prefixSent) {
+                            pipe.writeLane2("data:audio/wav;base64,")
+                            chunks++
+                            prefixSent = true
+                        }
+                        val merged = if (staged.isEmpty()) pcm else staged + pcm
+                        val usable = merged.size - merged.size % 3
+                        if (usable > 0) {
+                            val slice = if (usable == merged.size) merged else merged.copyOf(usable)
+                            pipe.writeLane2(
+                                android.util.Base64.encodeToString(
+                                    slice,
+                                    android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                                ),
+                            )
+                            chunks++
+                        }
+                        staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
+                        return true
+                    }
+                })
             }
         } catch (e: IllegalStateException) {
             if (isCancelled()) throw CancellationException("Speech-out stopped by user")
@@ -553,22 +598,16 @@ internal class WorkerTextTurn(
             fail(pipe, events, BindXError.ERROR_INTERNAL, e.message ?: "LFM3 speech-out failed")
             return
         }
+        if (staged.isNotEmpty()) {
+            pipe.writeLane2(android.util.Base64.encodeToString(staged, android.util.Base64.NO_WRAP))
+            chunks++
+        }
         val file = java.io.File(context.cacheDir, "lfm3_tts_${request.requestId.take(40).replace(Regex("[^A-Za-z0-9_-]"), "_")}.wav")
         file.writeBytes(wav)
-        val base64 = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
-        var chunks = 0
-        pipe.writeLane2("data:audio/wav;base64,")
-        chunks++
-        var offset = 0
-        while (offset < base64.length) {
-            val end = (offset + 32768).coerceAtMost(base64.length)
-            pipe.writeLane2(base64.substring(offset, end))
-            chunks++
-            offset = end
-        }
         val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
+        val ttftMs = if (firstAudioAt > 0L) (firstAudioAt - genStarted).coerceAtLeast(1L) else durationMs
         val audioMs = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 24000L
-        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs file=${file.absolutePath}")
+        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs ttftMs=$ttftMs file=${file.absolutePath}")
         emit(events, InferenceStatus.IDLE, spec, "", "", started)
         pipe.close()
         val promptTokens = llama.countTokens(text).coerceAtLeast(1)
@@ -579,7 +618,7 @@ internal class WorkerTextTurn(
             .put("completionTokens", frames.coerceAtLeast(1))
             .put("finishReason", "STOP")
             .put("loadDurationMs", loadDurationMs)
-            .put("ttftMs", durationMs)
+            .put("ttftMs", ttftMs)
             .put("coldLoad", cold)
             .put("voice", voice.id)
             .toString()

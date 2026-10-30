@@ -1,5 +1,8 @@
 package org.bindx.manager.ui.components.playground
 
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.widget.Toast
@@ -33,8 +36,11 @@ import androidx.compose.ui.unit.sp
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.max
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
@@ -136,6 +142,8 @@ fun TtsPlaygroundHarness(
     var audioFile by remember { mutableStateOf<File?>(null) }
     var decodedWav by remember { mutableStateOf<DecodedWav?>(null) }
     var autoPlayKey by remember { mutableIntStateOf(0) }
+    var replayAutomatically by remember { mutableStateOf(true) }
+    var liveWav by remember { mutableStateOf<StreamingWavPlayer?>(null) }
     var platformTts by remember { mutableStateOf<TextToSpeech?>(null) }
 
     DisposableEffect(context) {
@@ -157,12 +165,15 @@ fun TtsPlaygroundHarness(
     DisposableEffect(Unit) {
         onDispose {
             activeJob?.cancel()
+            liveWav?.release()
         }
     }
 
     fun stopAll() {
         activeJob?.cancel()
         activeJob = null
+        liveWav?.release()
+        liveWav = null
         try {
             platformTts?.stop()
         } catch (_: Exception) {}
@@ -258,7 +269,11 @@ fun TtsPlaygroundHarness(
         activeJob = coroutineScope.launch {
             val startTime = System.currentTimeMillis()
             var firstTokenTime = 0L
+            var firstAudioAt = 0L
             val accumulatedAudio = StringBuilder()
+            val player = StreamingWavPlayer()
+            liveWav = player
+            val streamDecoder = StreamingBase64Decoder()
 
             val textToSynth = textToSend.ifBlank { text }
 
@@ -276,6 +291,8 @@ fun TtsPlaygroundHarness(
             try {
                 bindxClient.streamEvents(request)
                     .catch { e ->
+                        player.release()
+                        if (liveWav === player) liveWav = null
                         errorMessage = "Synthesis failed: ${e.message}"
                         isSynthesizing = false
                         onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
@@ -287,8 +304,17 @@ fun TtsPlaygroundHarness(
                                     firstTokenTime = System.currentTimeMillis()
                                 }
                                 accumulatedAudio.append(event.text)
+                                val fresh = streamDecoder.append(event.text)
+                                if (fresh.isNotEmpty()) {
+                                    if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
+                                    player.push(fresh, coroutineScope)
+                                }
                                 val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                                val ttft = if (firstTokenTime > 0L) firstTokenTime - startTime else 0L
+                                val ttft = when {
+                                    firstAudioAt > 0L -> firstAudioAt - startTime
+                                    firstTokenTime > 0L -> firstTokenTime - startTime
+                                    else -> 0L
+                                }
                                 val currentRss = getProcessRssMb(context)
                                 if (currentRss > sessionPeakRss) {
                                     sessionPeakRss = currentRss
@@ -305,10 +331,20 @@ fun TtsPlaygroundHarness(
 
                             is InferenceEvent.Complete -> {
                                 isSynthesizing = false
+                                val tail = streamDecoder.finish()
+                                if (tail.isNotEmpty()) {
+                                    if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
+                                    player.push(tail, coroutineScope)
+                                }
+                                player.endOfStream()
                                 val elapsedMs = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
-                                val ttft = if (firstTokenTime > 0L) firstTokenTime - startTime else elapsedMs
+                                val ttft = when {
+                                    firstAudioAt > 0L -> firstAudioAt - startTime
+                                    firstTokenTime > 0L -> firstTokenTime - startTime
+                                    else -> elapsedMs
+                                }
                                 val rawPayload = accumulatedAudio.toString()
-                                val audioBytes = TtsAudioHelper.parseTtsPayload(rawPayload)
+                                val audioBytes = TtsAudioHelper.parseTtsPayload(rawPayload)?.let(TtsAudioHelper::withConcreteWavSizes)
 
                                 if (audioBytes != null && audioBytes.isNotEmpty()) {
                                     // Ensure audio bytes have a valid WAV header
@@ -337,6 +373,7 @@ fun TtsPlaygroundHarness(
                                     try {
                                         file.writeBytes(finalWavBytes)
                                         audioFile = file
+                                        replayAutomatically = !player.started
                                         autoPlayKey++
                                     } catch (e: Exception) {
                                         errorMessage = "Failed to cache synthesized audio: ${e.message}"
@@ -366,6 +403,8 @@ fun TtsPlaygroundHarness(
 
                             is InferenceEvent.Error -> {
                                 isSynthesizing = false
+                                player.release()
+                                if (liveWav === player) liveWav = null
                                 errorMessage = "Daemon synthesis error: ${event.message}"
                                 onTelemetryUpdate(PlaygroundTelemetry(isRunning = false))
                             }
@@ -641,7 +680,7 @@ fun TtsPlaygroundHarness(
                 PlaygroundAudioPlayerCard(
                     audioFile = audioFile,
                     decodedWav = decodedWav,
-                    autoPlay = true,
+                    autoPlay = replayAutomatically,
                 )
             }
         }
@@ -673,6 +712,122 @@ fun TtsPlaygroundHarness(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Plays a growing WAV byte stream. The first 44 bytes are the header. Later bytes are PCM16.
+ * [release] stops the track. A finished clip is left playing so the tail is not cut off.
+ */
+private class StreamingWavPlayer {
+    private val incoming = Channel<ByteArray>(Channel.UNLIMITED)
+    private val header = java.io.ByteArrayOutputStream()
+    private var track: AudioTrack? = null
+    private var writer: Job? = null
+    private var odd: ByteArray = ByteArray(0)
+    var started: Boolean = false
+        private set
+
+    fun push(chunk: ByteArray, scope: CoroutineScope) {
+        if (chunk.isEmpty()) return
+        if (!started) {
+            header.write(chunk)
+            val all = header.toByteArray()
+            if (all.size < 44) return
+            if (all[0] != 'R'.code.toByte() || all[1] != 'I'.code.toByte() ||
+                all[2] != 'F'.code.toByte() || all[3] != 'F'.code.toByte()
+            ) {
+                return
+            }
+            val rate = (all[24].toInt() and 0xFF) or
+                ((all[25].toInt() and 0xFF) shl 8) or
+                ((all[26].toInt() and 0xFF) shl 16) or
+                ((all[27].toInt() and 0xFF) shl 24)
+            if (rate <= 0) return
+            val opened = openTrack(rate) ?: return
+            track = opened
+            opened.play()
+            started = true
+            writer = scope.launch(Dispatchers.IO) {
+                try {
+                    for (pcm in incoming) writeAll(opened, pcm)
+                } catch (_: Exception) {
+                }
+            }
+            header.reset()
+            enqueue(all.copyOfRange(44, all.size))
+        } else {
+            enqueue(chunk)
+        }
+    }
+
+    fun endOfStream() {
+        if (odd.size == 1) {
+            incoming.trySend(byteArrayOf(odd[0], 0))
+            odd = ByteArray(0)
+        }
+        incoming.close()
+    }
+
+    fun release() {
+        writer?.cancel()
+        incoming.close()
+        val current = track
+        track = null
+        started = false
+        try {
+            current?.pause()
+            current?.flush()
+            current?.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun enqueue(pcm: ByteArray) {
+        if (pcm.isEmpty() && odd.isEmpty()) return
+        val merged = if (odd.isEmpty()) pcm else odd + pcm
+        val even = merged.size - merged.size % 2
+        if (even > 0) incoming.trySend(merged.copyOfRange(0, even))
+        odd = if (even == merged.size) ByteArray(0) else byteArrayOf(merged[merged.size - 1])
+    }
+
+    private fun openTrack(rate: Int): AudioTrack? {
+        val min = AudioTrack.getMinBufferSize(
+            rate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (min <= 0) return null
+        return try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(rate)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setBufferSizeInBytes(max(min, rate * 2))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun writeAll(opened: AudioTrack, pcm: ByteArray) {
+        var off = 0
+        while (off < pcm.size) {
+            val wrote = opened.write(pcm, off, pcm.size - off, AudioTrack.WRITE_BLOCKING)
+            if (wrote <= 0) return
+            off += wrote
         }
     }
 }

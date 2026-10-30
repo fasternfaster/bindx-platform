@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import java.io.File
 import java.nio.ByteBuffer
+import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.SafModelLoader
 
 class LlamaEngine(
@@ -41,6 +42,9 @@ class LlamaEngine(
     @Volatile
     var lastLoadError: String? = null
         private set
+
+    /** Set by [prepareSpeechDepth] before each speech-out. Defaults to the mmproj speech graph. */
+    private var speechDepth: Lfm3DepthManifest.Choice = Lfm3DepthManifest.gguf()
 
     private var mockLoaded = false
     private var mockSize = 0L
@@ -205,6 +209,7 @@ class LlamaEngine(
     }
 
     override fun unload() {
+        speechDepth = Lfm3DepthManifest.gguf()
         residentProjectorUri = null
         try {
             unloadModel()
@@ -436,19 +441,101 @@ class LlamaEngine(
 
     private external fun asrPresetNative(language: String): Array<String>?
 
-    /** Called per 80 ms speech-out frame; false cancels. */
+    /**
+     * Speech-out progress. [onFrame] is the frame count. [onPcm] is the next WAV bytes
+     * (one header, then PCM16) from llama.cpp gen_audio. False cancels.
+     */
     fun interface SpeechOutProgress {
         fun onFrame(frames: Int): Boolean
+        fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean = true
     }
 
     /**
      * LFM3-Audio / LFM3-Omni speech-out: a 16-bit mono WAV (24 kHz) of [text] in [language] with [voice]
-     * ("female" or "male"). Clears the KV; the caller saves and restores the chat KV around it.
+     * ("female" or "male"). [progress] receives each decoded chunk while synthesis runs. The returned
+     * array is that same byte stream with concrete RIFF sizes, for the cache file. Clears the KV; the
+     * caller saves and restores the chat KV around it.
      * Throws IllegalStateException with the native reason (fail fast: no fallback voice).
      */
     fun speechOut(text: String, language: String, voice: String, maxFrames: Int, seed: Int, progress: SpeechOutProgress): ByteArray =
         speechOutNative(text, language, voice, maxFrames, seed, progress)
             ?: throw IllegalStateException("LFM3 speech-out failed: ${speechOutErrorNative() ?: "unknown error"}")
+
+    /**
+     * Which TTS graph the next [speechOut] uses. [choice] comes from the loaded model's folder
+     * manifest and the tuning switch. Call this on the speech-out thread before [speechOut].
+     */
+    internal fun prepareSpeechDepth(choice: Lfm3DepthManifest.Choice) {
+        speechDepth = choice
+    }
+
+    /**
+     * Which speech graph the next load should use, without opening a session.
+     * [NPU] means the chipset file holds the transformer, so the mmproj must not allocate it.
+     * [GGUF] means load that transformer from the mmproj. Any other string fails the turn.
+     */
+    private fun speechDepthPlan(): String {
+        val choice = speechDepth
+        if (choice.backend != Lfm3DepthManifest.NPU || choice.error != null) {
+            return choice.error ?: Lfm3DepthManifest.GGUF
+        }
+        if (choice.wrapper == null || choice.contextBin == null) return "bundled TTS graph is missing"
+        return Lfm3DepthManifest.NPU
+    }
+
+    /**
+     * Hexagon context for the three MaskGIT passes. The codec, the feedback embedding, and the 2B
+     * step stay on their current backends. Null means the session opened. [Lfm3DepthManifest.GGUF]
+     * means use the mmproj speech graph. Any other string is the reason the bundled graph did not open.
+     */
+    private fun htpDepthOpen(): String? {
+        val choice = speechDepth
+        if (choice.backend != Lfm3DepthManifest.NPU || choice.error != null) {
+            htpDepthClose()
+            return choice.error ?: Lfm3DepthManifest.GGUF
+        }
+        val wrapper = choice.wrapper
+        val contextBin = choice.contextBin
+        if (wrapper == null || contextBin == null) return "bundled TTS graph is missing"
+        return try {
+            htpDepthClose()
+            val t0 = System.nanoTime()
+            val model = EpContextModel.openWrapper(wrapper, contextBin)
+            if (model.inputs.keys != setOf("hidden_states", "codes", "masked")) {
+                model.close()
+                return "TTS graph inputs ${model.inputs.keys}"
+            }
+            htpDepthModel = model
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            Log.i(TAG, "LFM3_DEPTH_HTP open ms=$ms wrapper=${wrapper.absolutePath}")
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "LFM3_DEPTH_HTP open failed: ${e.message}", e)
+            e.message ?: "TTS graph failed to open"
+        }
+    }
+
+    private fun htpDepthClose() {
+        htpDepthModel?.close()
+        htpDepthModel = null
+    }
+
+    /** One MaskGIT pass. [codes] use -1 for a masked codebook. Logits are codebook-major. */
+    private fun htpDepth(hidden: FloatArray, codes: LongArray, masked: ByteArray): FloatArray {
+        val model = htpDepthModel ?: throw IllegalStateException("TTS graph is not open")
+        if (hidden.size != 2048 || codes.size != 12 || masked.size != 12) {
+            throw IllegalArgumentException("TTS graph feeds hidden=${hidden.size} codes=${codes.size} masked=${masked.size}")
+        }
+        return model.run(
+            linkedMapOf(
+                "hidden_states" to hidden,
+                "codes" to codes,
+                "masked" to masked,
+            ),
+        ).getValue("logits")
+    }
+
+    private var htpDepthModel: EpContextModel? = null
 
     private external fun speechOutNative(
         text: String,

@@ -799,4 +799,66 @@ class SafModelLoaderTest {
             rootDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `llama manifest keeps the weights gguf and hides the bundled tts graph`() {
+        val rootDir = createTempDirectory("bindx-llama-manifest").toFile()
+        try {
+            val packDir = File(rootDir, "LFM3-Audio-2B-GGUF").apply { mkdirs() }
+            File(packDir, "manifest.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "entry_points": {
+                    "weights": "LFM3-Audio-2B-Q4_K_M.gguf",
+                    "tts_sm8750": "tts-sm8750.onnx",
+                    "tts_sm8750_context": "tts-sm8750.bin"
+                  }
+                }
+                """.trimIndent(),
+            )
+            File(packDir, "LFM3-Audio-2B-Q4_K_M.gguf").writeBytes(ByteArray(10))
+            File(packDir, "mmproj-LFM3-Audio-2B-F16.gguf").writeBytes(ByteArray(4))
+            File(packDir, "tts-sm8750.onnx").writeBytes(ByteArray(3))
+            File(packDir, "tts-sm8750.bin").writeBytes(ByteArray(5))
+
+            val models = SafModelLoader(mockk<Context>(relaxed = true)).scanDirectory(rootDir)
+
+            assertEquals(1, models.size)
+            val model = models[0]
+            assertEquals("LFM3-Audio-2B-Q4_K_M", model.modelId)
+            assertTrue(model.fileUriString.endsWith("LFM3-Audio-2B-Q4_K_M.gguf"))
+            assertTrue(model.pairedProjectorUriString?.endsWith("mmproj-LFM3-Audio-2B-F16.gguf") == true)
+            assertEquals(10L + 4L + 3L + 5L + File(packDir, "manifest.json").length(), model.sizeBytes)
+            assertNull(models.firstOrNull { it.fileUriString.endsWith(".onnx") || it.fileUriString.endsWith(".bin") })
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `llama manifest with a missing weights file does not hide the gguf or emit a directory pack`() {
+        val rootDir = createTempDirectory("bindx-llama-manifest-typo").toFile()
+        try {
+            val packDir = File(rootDir, "LFM3-Audio-2B-GGUF").apply { mkdirs() }
+            File(packDir, "manifest.json").writeText(
+                """
+                {
+                  "manifest_version": 1,
+                  "id": "pack",
+                  "engine": "LLAMA_CPP",
+                  "entry_points": { "weights": "missing.gguf" }
+                }
+                """.trimIndent(),
+            )
+            File(packDir, "LFM3-Audio-2B-Q4_K_M.gguf").writeBytes(ByteArray(8))
+
+            val models = SafModelLoader(mockk<Context>(relaxed = true)).scanDirectory(rootDir)
+
+            assertEquals(1, models.size)
+            assertTrue(models[0].fileUriString.endsWith("LFM3-Audio-2B-Q4_K_M.gguf"))
+        } finally {
+            rootDir.deleteRecursively()
+        }
+    }
 }

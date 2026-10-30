@@ -17,8 +17,10 @@ internal object ScannedModelAssembler {
         val index = ModelSidecarIndex()
         val genieBundleDirs = mutableMapOf<String, ScannedFile>()
 
-        // Pass 1: Parse JSON sidecar metadata
+        // Pass 1: Parse JSON sidecar metadata. manifest.json is the directory envelope
+        // (ManifestPackGrouper), not a stem sidecar: ingesting it would replace the GGUF's own modality.
         scannedFiles.filter { it.name.endsWith(".json", ignoreCase = true) }.forEach { file ->
+            if (file.name.equals(ManifestPackGrouper.MANIFEST_FILE, ignoreCase = true)) return@forEach
             try {
                 if (file.name.equals("genie_config.json", ignoreCase = true)) {
                     genieBundleDirs[file.dirKey] = file
@@ -95,7 +97,15 @@ internal object ScannedModelAssembler {
                 android.util.Log.i("SafModelLoader", "Suppressing EPContext graph file: ${file.name} in dirKey=${file.dirKey}")
                 continue
             }
-            val isInsideManifestPack = file.uriString in manifestComponentUris || file.dirKey in manifestPacksByDir || (file.parentDirName != null && file.parentDirName in manifestPacksByDir)
+            val coveringPack = manifestPackFor(file, manifestPacksByDir)
+            // A llama pack keeps entry_points.weights as the catalog GGUF and hides the other files.
+            // A llama manifest that does not name a file in the folder leaves the GGUFs alone.
+            // Every other manifest is one directory row, so the whole folder is suppressed here.
+            val isInsideManifestPack = when {
+                coveringPack?.keepsWeightRow == true -> file.uriString in coveringPack.componentUris
+                coveringPack?.engine.equals(Lfm3DepthManifest.ENGINE_LLAMA, ignoreCase = true) -> false
+                else -> file.uriString in manifestComponentUris || file.dirKey in manifestPacksByDir || (file.parentDirName != null && file.parentDirName in manifestPacksByDir)
+            }
             if (isInsideManifestPack) {
                 secondaryShardUris.add(file.uriString)
                 android.util.Log.i("SafModelLoader", "Suppressing manifest pack component: ${file.name} in dirKey=${file.dirKey}")
@@ -171,7 +181,9 @@ internal object ScannedModelAssembler {
                     ?: file.parentDirName?.let { secondaryShardLengths["$it:${shardInfo.groupKey}"] }
                     ?: secondaryShardLengths[shardInfo.groupKey]
                     ?: 0L
-            val aggregatedLength = file.length + extraSize
+            val llamaWeights = llamaPackFor(file, manifestPacksByDir)
+                ?.takeIf { file.name.equals(it.weightFileName, ignoreCase = true) }
+            val aggregatedLength = llamaWeights?.totalSize ?: (file.length + extraSize)
 
             val sidecar = index.lookup(file.name, file.dirKey)
 
@@ -459,8 +471,10 @@ internal object ScannedModelAssembler {
             )
         }
 
-        // Pass 4e: Emit manifest-based directory model packs (AST-01.5 / GAP-AST-02)
+        // Pass 4e: Emit manifest-based directory model packs (AST-01.5 / GAP-AST-02).
+        // A LLAMA_CPP pack is already the weights GGUF from pass 4.
         for (pack in manifestPacksByDir.values.distinctBy { it.dirKey }) {
+            if (pack.engine.equals(Lfm3DepthManifest.ENGINE_LLAMA, ignoreCase = true)) continue
             val entity =
                 LocalModelEntity(
                     modelId = pack.modelId,
@@ -487,6 +501,19 @@ internal object ScannedModelAssembler {
         )
         return models
     }
+
+    /** Manifest pack whose folder contains [file], including a companion in a subfolder. */
+    private fun manifestPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? {
+        val dir = file.dirKey.replace('\\', '/').trimEnd('/')
+        return packs.values.firstOrNull { pack ->
+            val root = pack.dirKey.replace('\\', '/').trimEnd('/')
+            dir == root || dir.startsWith("$root/")
+        }
+    }
+
+    /** A llama manifest pack whose weights GGUF stays the catalog row, including files in a subfolder. */
+    private fun llamaPackFor(file: ScannedFile, packs: Map<String, ManifestPackInfo>): ManifestPackInfo? =
+        manifestPackFor(file, packs)?.takeIf { it.keepsWeightRow }
 
     /** The companions of a base GGUF (mmproj, MTP draft), or the reason its folder cannot be used. */
     internal data class FolderPairing(val projector: ScannedFile?, val draft: ScannedFile?, val problem: String?)

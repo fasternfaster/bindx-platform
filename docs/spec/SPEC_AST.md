@@ -101,7 +101,7 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Structural co-presence detection gating STT classification.
 **Summary:** Structural Pack Detection (encoder+decoder+joiner+tokens)
-*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights.
+*   **Self-Describing Directory Manifest Envelope ([`AST-01.5.1`](#req-ast-01-5-1)):** The catalog scanner checks for a canonical `manifest.json` at the root of the directory. When present, the runtime directly loads all explicit relative paths mapped in `entry_points`, eliminating heuristic regex and filename stem-matching entirely. If absent, the scanner treats the folder as a raw directory containing standalone `.gguf` weights. A manifest whose `engine` is `LLAMA_CPP` does not replace the weights file with a directory row: `entry_points.weights` stays the catalog model, and the other entry points are companions in that same folder.
 
 #### AST-01.5.2 Component Row Suppression & Atomic Ingestion
 ###### req-ast-01-5-2
@@ -109,7 +109,7 @@ Multi-file model packs (such as Sherpa-ONNX Zipformer / NeMo transducer bundles)
 **Tests:** [`TC-AST-001`](../TESTING.md#4-model-assets--storage-test-cases-ast)
 **Notes:** Suppresses clutter of component shards; sums pack size.
 **Summary:** Hide Component ONNX/Tokens Catalog Rows
-*   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](#req-ast-01-5-2)):** The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets.
+*   **Component Row Suppression & Atomic Ingestion ([`AST-01.5.2`](#req-ast-01-5-2)):** The directory envelope represents a single atomic `LocalModelEntity` catalog row. Component shards declared in `entry_points` (`encoder`, `decoder`, `joiner`, `tokens`, and for a `LLAMA_CPP` pack everything except `weights`) are never emitted as individual catalog rows. Total disk size represents the aggregate byte sum of all declared entry points and envelope assets. For a llama pack that sum is stored on the weights row.
 
 #### AST-01.5.3 Ready vs. Needs Setup Contract
 ###### req-ast-01-5-3
@@ -192,6 +192,21 @@ Placed at the root of multi-file bundle directories (e.g. Sherpa STT, multimodal
     "decoder": "decoder.onnx",
     "joiner": "joiner.onnx",
     "tokens": "tokens.txt"
+  }
+}
+```
+
+A llama.cpp folder uses this envelope only for fields BindX reads. `entry_points.weights` is the GGUF that stays the catalog row, so the runtime can mmap it. A `.gguf` weights entry is enough for the scanner to treat the pack as `LLAMA_CPP`; `engine` is omitted. The mmproj is not named here. BindX pairs the single file in that folder whose name contains `mmproj` and passes that path to llama.cpp. The weights GGUF does not point at it. The scanner does not ingest `manifest.json` as a sidecar, so `id`, `display_name`, `modality`, `modalities`, and `tier` are not applied to this row. STT is set when the mmproj header has `clip.has_audio_encoder`. TTS is set when it has `clip.has_gen_audio_encoder`. Vision is set when it has `clip.has_vision_encoder`. TEXT_LLM leads.
+
+A QAIRT conversion is chipset-specific. The speech-out graph for a SoC is named for TTS and that chipset: `tts_sm8750` is the EPContext wrapper `tts-sm8750.onnx`, and `tts_sm8750_context` is `tts-sm8750.bin` beside it. The wrapper's `ep_cache_context` names that same binary. Speech-out opens the entry for this device's SoC and does not open another chipset's graph. When that entry exists and `tts_backend` is absent, the graph is the default. `tts_backend: gguf` selects the speech graph inside the mmproj instead, and then the ONNX files are not required. Model Tuning "TTS Model" overrides that choice per model: NPU (preferred) or GGUF (CPU/GPU). When NPU is selected, speech-out does not allocate the mmproj tensors that graph replaces. The codec and the feedback embedding still load from the mmproj. The check against the mmproj speech graph runs only for GGUF, because those weights are not resident on the NPU path. Speech-out speaks the prompt one sentence at a time and joins the audio, because the model ends a turn at the end-of-audio frame. Speech-out reads the manifest next to the loaded GGUF. It does not look in a fixed directory. LFM3-Omni uses the same TTS entry names in its own folder. Its vision tag still comes from the mmproj.
+
+```json
+{
+  "manifest_version": 1,
+  "entry_points": {
+    "weights": "LFM3-Audio-2B-Q4_K_M.gguf",
+    "tts_sm8750": "tts-sm8750.onnx",
+    "tts_sm8750_context": "tts-sm8750.bin"
   }
 }
 ```
