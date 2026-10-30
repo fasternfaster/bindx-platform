@@ -51,6 +51,24 @@ class ConversationEngineTest {
     }
 
     @Test
+    fun speechOutRelinksWhenTheTextModelReturnsToTheSameVoice() {
+        val omni = model("omni", "LFM3-Omni", Modality.TEXT_LLM, "TEXT_LLM,VISION,STT,TTS")
+        val gemma = model("gemma", "Gemma 4 E4B", Modality.TEXT_LLM, "TEXT_LLM,VISION")
+        val audio = model("audio", "LFM3-Audio", Modality.TEXT_LLM, "TEXT_LLM,STT,TTS")
+        val piper = model("piper", "Piper Ryan", Modality.TTS, "TTS")
+        // Gemma cannot speak, so the link drops and the Omni id stays in the voice slot.
+        assertFalse(ConversationEngine.linksSpeechOut(gemma, omni.id, alreadyLinked = true))
+        // Coming back to Omni, both rows are that model, so they couple.
+        assertTrue(ConversationEngine.linksSpeechOut(omni, omni.id, alreadyLinked = false))
+        assertTrue(ConversationEngine.linksSpeechOut(omni, omni.name, alreadyLinked = false))
+        // Piper stays a separate voice. An existing link still follows a text model that speaks.
+        assertFalse(ConversationEngine.linksSpeechOut(omni, piper.id, alreadyLinked = false))
+        assertFalse(ConversationEngine.linksSpeechOut(audio, omni.id, alreadyLinked = false))
+        assertTrue(ConversationEngine.linksSpeechOut(audio, piper.id, alreadyLinked = true))
+        assertFalse(ConversationEngine.linksSpeechOut(omni, null, alreadyLinked = false))
+    }
+
+    @Test
     fun photoPathDescribesEachImageWhenUnlinkedOrSeveral() {
         assertEquals(ConversationEngine.PhotoPath.NONE, ConversationEngine.photoPath(0, true, true))
         assertEquals(ConversationEngine.PhotoPath.NATIVE, ConversationEngine.photoPath(1, true, true))

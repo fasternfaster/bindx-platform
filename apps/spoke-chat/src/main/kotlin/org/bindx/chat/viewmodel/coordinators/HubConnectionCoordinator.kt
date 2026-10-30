@@ -253,11 +253,21 @@ class HubConnectionCoordinator(
 
                 // 3. TTS voice selection. A saved LFM3 id stays; a dedicated voice is the fallback.
                 // Linking means the voice is the text model, so a refresh does not put Piper back.
-                val centerSpeaks = chosenChatModel?.let { ConversationEngine.canLinkSpeechOut(it) } == true
-                if (!centerSpeaks) ttsLinked = false
-                if (ttsLinked && chosenChatModel != null) {
-                    preferredTtsVoice = chosenChatModel.id
+                // The same model left in the voice slot after a non-speaking text model is the link.
+                val center = chosenChatModel
+                if (center != null && ConversationEngine.linksSpeechOut(center, preferredTtsVoice, ttsLinked)) {
+                    val nextVoice = center.id
+                    val changed = !ttsLinked || !nextVoice.equals(preferredTtsVoice, ignoreCase = true)
+                    ttsLinked = true
+                    preferredTtsVoice = nextVoice
+                    if (changed) {
+                        storedPrefs?.edit()
+                            ?.putBoolean("tts_linked", true)
+                            ?.putString("preferred_tts_voice", nextVoice)
+                            ?.apply()
+                    }
                 } else {
+                    if (center == null || !ConversationEngine.canLinkSpeechOut(center)) ttsLinked = false
                     val speakers = availableModels.filter { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) }
                     val dedicated = speakers.filter { it.modality == Modality.TTS }
                     when {
@@ -333,14 +343,14 @@ class HubConnectionCoordinator(
             sttLinked = false
             edit?.putBoolean("stt_linked", false)
         }
-        if (ttsLinked) {
-            if (ConversationEngine.canLinkSpeechOut(model)) {
-                preferredTtsVoice = model.id
-                edit?.putString("preferred_tts_voice", model.id)
-            } else {
-                ttsLinked = false
-                edit?.putBoolean("tts_linked", false)
-            }
+        if (ConversationEngine.linksSpeechOut(model, preferredTtsVoice, ttsLinked)) {
+            ttsLinked = true
+            preferredTtsVoice = model.id
+            edit?.putBoolean("tts_linked", true)
+            edit?.putString("preferred_tts_voice", model.id)
+        } else if (ttsLinked) {
+            ttsLinked = false
+            edit?.putBoolean("tts_linked", false)
         }
         edit?.apply()
         if (visionLinked) return null

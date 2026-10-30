@@ -72,6 +72,19 @@ object ConversationEngine {
     fun canLinkSpeechOut(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.TTS)
 
     /**
+     * Speech-out sits on the text model when that model speaks and the link is already on,
+     * or the saved voice is already that same model. A round trip through a text model that
+     * cannot speak leaves the old id in the voice slot; coming back must couple those rows.
+     * A different voice, such as Piper, stays separate.
+     */
+    fun linksSpeechOut(center: ModelOption, voiceId: String?, alreadyLinked: Boolean): Boolean {
+        if (!canLinkSpeechOut(center)) return false
+        if (alreadyLinked) return true
+        if (voiceId.isNullOrBlank()) return false
+        return voiceId.equals(center.id, ignoreCase = true) || voiceId.equals(center.name, ignoreCase = true)
+    }
+
+    /**
      * Speech-out picker rows. The text model leads when it speaks, so it can be linked.
      * Every other installed speaker follows, including a different LFM3 used on its own.
      */
