@@ -36,6 +36,18 @@ class ConversationEngineTest {
         val hears = model("gemma-a", "Gemma 4 E2B", Modality.TEXT_LLM, "TEXT_LLM,VISION,STT")
         assertTrue(ConversationEngine.canLinkSpeechIn(hears))
         assertEquals("Gemma 4 E2B \u00b7 Speech-in (audio\u00d73)", ConversationEngine.speechInHeading(hears.name, 3))
+        assertFalse(ConversationEngine.canLinkSpeechOut(gemma))
+        assertFalse(ConversationEngine.canSpeak(qwen))
+        val omni = model("omni", "LFM3-Omni", Modality.TEXT_LLM, "TEXT_LLM,VISION,STT,TTS")
+        val audio = model("audio", "LFM3-Audio", Modality.TEXT_LLM, "TEXT_LLM,STT,TTS")
+        val piper = model("piper", "Piper Ryan", Modality.TTS, "TTS")
+        assertTrue(ConversationEngine.canLinkSpeechOut(omni))
+        assertTrue(ConversationEngine.canSpeak(omni))
+        assertTrue(ConversationEngine.canSpeak(piper))
+        assertFalse(ConversationEngine.canLinkSpeechOut(piper))
+        val choices = ConversationEngine.speechOutChoices(listOf(qwen, piper, audio, omni), omni)
+        assertEquals(listOf("omni", "piper", "audio"), choices.map { it.id })
+        assertEquals(listOf("piper", "audio"), ConversationEngine.speechOutChoices(listOf(qwen, piper, audio), qwen).map { it.id })
     }
 
     @Test

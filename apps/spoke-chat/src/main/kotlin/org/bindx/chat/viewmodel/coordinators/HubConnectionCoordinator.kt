@@ -50,6 +50,8 @@ class HubConnectionCoordinator(
         private set
     var sttLinked: Boolean by mutableStateOf(false)
         private set
+    var ttsLinked: Boolean by mutableStateOf(false)
+        private set
 
     private var storedPrefs: SharedPreferences? = null
 
@@ -61,6 +63,7 @@ class HubConnectionCoordinator(
         selectedImageGenModelId = prefs.getString("preferred_image_gen_model", null)
         visionLinked = prefs.getBoolean("vision_linked", true)
         sttLinked = prefs.getBoolean("stt_linked", false)
+        ttsLinked = prefs.getBoolean("tts_linked", false)
         val savedTextModel = prefs.getString("preferred_text_model", null)
         if (!savedTextModel.isNullOrBlank()) {
             currentModelName = savedTextModel
@@ -220,7 +223,6 @@ class HubConnectionCoordinator(
                                 .map { c -> c.trim().uppercase() }
                                 .contains(Modality.TEXT_TO_IMAGE)
                     }
-                val ttsModels: List<ModelOption> = availableModels.filter { it.modality == Modality.TTS }
                 val sttModels: List<ModelOption> = availableModels.filter { it.modality == Modality.STT }
 
                 // 1. Text LLM selection
@@ -249,20 +251,28 @@ class HubConnectionCoordinator(
                     selectedVisionModelId = null
                 }
 
-                // 3. TTS voice selection — preserve platform row; otherwise prefer installed BindX pack.
-                when {
-                    SpeechInCatalog.isPlatformTts(preferredTtsVoice) -> {
-                        // keep platform voice
-                    }
+                // 3. TTS voice selection. A saved LFM3 id stays; a dedicated voice is the fallback.
+                // Linking means the voice is the text model, so a refresh does not put Piper back.
+                val centerSpeaks = chosenChatModel?.let { ConversationEngine.canLinkSpeechOut(it) } == true
+                if (!centerSpeaks) ttsLinked = false
+                if (ttsLinked && chosenChatModel != null) {
+                    preferredTtsVoice = chosenChatModel.id
+                } else {
+                    val speakers = availableModels.filter { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) }
+                    val dedicated = speakers.filter { it.modality == Modality.TTS }
+                    when {
+                        SpeechInCatalog.isPlatformTts(preferredTtsVoice) -> Unit
 
-                    ttsModels.isNotEmpty() -> {
-                        val matching = ttsModels.find { it.id.equals(preferredTtsVoice, ignoreCase = true) }
-                        preferredTtsVoice =
-                            matching?.id ?: (ttsModels.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: ttsModels.first().id)
-                    }
+                        speakers.any { it.id.equals(preferredTtsVoice, ignoreCase = true) } -> {
+                            preferredTtsVoice = speakers.first { it.id.equals(preferredTtsVoice, ignoreCase = true) }.id
+                        }
 
-                    else -> {
-                        preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID
+                        dedicated.isNotEmpty() -> {
+                            preferredTtsVoice =
+                                dedicated.find { it.id.contains("ryan", ignoreCase = true) }?.id ?: dedicated.first().id
+                        }
+
+                        else -> preferredTtsVoice = SpeechInCatalog.PLATFORM_TTS_ID
                     }
                 }
 
@@ -323,6 +333,15 @@ class HubConnectionCoordinator(
             sttLinked = false
             edit?.putBoolean("stt_linked", false)
         }
+        if (ttsLinked) {
+            if (ConversationEngine.canLinkSpeechOut(model)) {
+                preferredTtsVoice = model.id
+                edit?.putString("preferred_tts_voice", model.id)
+            } else {
+                ttsLinked = false
+                edit?.putBoolean("tts_linked", false)
+            }
+        }
         edit?.apply()
         if (visionLinked) return null
         val vision = availableModels.find { it.id == selectedVisionModelId } ?: return null
@@ -374,6 +393,17 @@ class HubConnectionCoordinator(
         prefs?.edit()?.putBoolean("stt_linked", sttLinked)?.apply()
     }
 
+    fun setTtsLinked(linked: Boolean, prefs: SharedPreferences? = null) {
+        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        ttsLinked = linked && center != null && ConversationEngine.canLinkSpeechOut(center)
+        val edit = prefs?.edit()?.putBoolean("tts_linked", ttsLinked)
+        if (ttsLinked && center != null) {
+            preferredTtsVoice = center.id
+            edit?.putString("preferred_tts_voice", center.id)
+        }
+        edit?.apply()
+    }
+
     private fun noticeIfNew(
         text: ModelOption,
         vision: ModelOption,
@@ -417,7 +447,14 @@ class HubConnectionCoordinator(
         prefs: SharedPreferences,
     ) {
         preferredTtsVoice = voiceId
-        prefs.edit().putString("preferred_tts_voice", voiceId).apply()
+        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        if (center == null || voiceId == null || !voiceId.equals(center.id, ignoreCase = true)) {
+            ttsLinked = false
+        }
+        prefs.edit()
+            .putString("preferred_tts_voice", voiceId)
+            .putBoolean("tts_linked", ttsLinked)
+            .apply()
     }
 
     fun unbind() {

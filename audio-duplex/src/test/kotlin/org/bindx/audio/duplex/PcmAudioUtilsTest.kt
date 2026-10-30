@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -83,6 +84,28 @@ class PcmAudioUtilsTest {
     }
 
     @Test
+    fun testConcreteWavSizesPatchesAnOpenEndedDataChunk() {
+        val pcm = ByteArray(3200) { (it % 128).toByte() }
+        val concrete = wrapPcm16MonoWav(pcm, sampleRate = 24_000)
+        assertSame(concrete, concreteWavSizes(concrete))
+
+        val open = concrete.copyOf()
+        open[40] = 0xFF.toByte()
+        open[41] = 0xFF.toByte()
+        open[42] = 0xFF.toByte()
+        open[43] = 0xFF.toByte()
+        val fixed = concreteWavSizes(open)
+        assertTrue(fixed !== open)
+        assertEquals(0xFF.toByte(), open[40])
+        assertEquals(pcm.size, le32(fixed, 40))
+        assertEquals(fixed.size - 8, le32(fixed, 4))
+        val decoded = decodeWavPcm16Mono(fixed)
+        assertNotNull(decoded)
+        assertArrayEquals(pcm, decoded!!.first)
+        assertEquals(24_000, decoded.second)
+    }
+
+    @Test
     fun testPcmRmsAndDb() {
         val silence = ShortArray(100) { 0 }
         assertEquals(0.0, pcmRms(silence), 1e-6)
@@ -104,4 +127,10 @@ class PcmAudioUtilsTest {
         val upsampled = resamplePcm16Mono(pcm, fromRate = 8_000, toRate = 16_000)
         assertEquals(pcm.size * 2, upsampled.size)
     }
+
+    private fun le32(wav: ByteArray, at: Int): Int =
+        (wav[at].toInt() and 0xff) or
+            ((wav[at + 1].toInt() and 0xff) shl 8) or
+            ((wav[at + 2].toInt() and 0xff) shl 16) or
+            ((wav[at + 3].toInt() and 0xff) shl 24)
 }

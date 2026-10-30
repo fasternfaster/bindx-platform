@@ -1,6 +1,7 @@
 package org.bindx.chat.viewmodel.coordinators
 
 import android.app.Activity
+import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.viewmodel.VoiceCoordinator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,5 +56,14 @@ class VoicePlaybackCoordinatorTest {
         // Directly invoking stopPlayback resets state and flushes queue
         assistant.stopPlayback()
         assertEquals(org.bindx.chat.audio.TtsPlaybackState.IDLE, assistant.playbackState)
+    }
+
+    @Test
+    fun secondTapWhileLoadingKeepsTheRequest() {
+        assertEquals(SpeakerTap.KEEP, speakerTap(TtsPlaybackState.LOADING, sameNode = true))
+        assertEquals(SpeakerTap.PAUSE, speakerTap(TtsPlaybackState.PLAYING, sameNode = true))
+        assertEquals(SpeakerTap.RESUME, speakerTap(TtsPlaybackState.PAUSED, sameNode = true))
+        assertEquals(SpeakerTap.SPEAK, speakerTap(TtsPlaybackState.IDLE, sameNode = true))
+        assertEquals(SpeakerTap.SPEAK, speakerTap(TtsPlaybackState.LOADING, sameNode = false))
     }
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.data.ChatSessionManager
 import org.bindx.chat.data.ConversationTree
@@ -155,6 +156,8 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         get() = hubCoordinator.visionLinked
     val sttLinked: Boolean
         get() = hubCoordinator.sttLinked
+    val ttsLinked: Boolean
+        get() = hubCoordinator.ttsLinked
 
     val selectedTextModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.name == hubCoordinator.currentModelName || it.id == hubCoordinator.currentModelName }
@@ -318,6 +321,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val isCloudAudioDegraded: Boolean get() = !hasLocalTts || !hasLocalStt
 
     init {
+        voiceCoordinator.bindSelectedTtsVoice { hubCoordinator.preferredTtsVoice }
         showMetrics = prefs.getBoolean("show_metrics", false)
         backgroundAnimations = prefs.getBoolean("background_animations", true)
         autoCompress = prefs.getBoolean("auto_compress", false)
@@ -436,6 +440,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSttLinked(linked: Boolean) {
         hubCoordinator.setSttLinked(linked, prefs)
+    }
+
+    fun setTtsLinked(linked: Boolean) {
+        hubCoordinator.setTtsLinked(linked, prefs)
     }
 
     private fun showSplitNotice(notice: String?) {
@@ -708,27 +716,67 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun speak(text: String, voice: String? = null, onDone: (() -> Unit)? = null) = voicePlaybackCoordinator.speak(text, voice, onDone)
     fun toggleSpeakMessage(nodeId: String, text: String) {
-        if (!hasLocalTts && warnCloudSpeechFallback) {
-            privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
+        runSpeakAction {
+            if (isGeneratingReply(nodeId)) {
+                toggleLiveReplySpeak(nodeId, text)
+            } else {
                 voicePlaybackCoordinator.toggleSpeakMessage(nodeId, text)
                 ttsPlayingNodeId = voicePlaybackCoordinator.ttsPlayingNodeId
             }
-            showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
-        } else {
-            voicePlaybackCoordinator.toggleSpeakMessage(nodeId, text)
-            ttsPlayingNodeId = voicePlaybackCoordinator.ttsPlayingNodeId
         }
     }
     fun restartSpeakMessage(nodeId: String, text: String) {
-        if (!hasLocalTts && warnCloudSpeechFallback) {
-            privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
+        runSpeakAction {
+            if (isGeneratingReply(nodeId)) {
+                inferenceOrchestrator.armLiveReplySpeak(nodeId, liveReplySeed(nodeId, text), restart = true) { id ->
+                    voicePlaybackCoordinator.setPlayingNode(id)
+                    ttsPlayingNodeId = id
+                }
+            } else {
                 voicePlaybackCoordinator.restartSpeakMessage(nodeId, text)
                 ttsPlayingNodeId = nodeId
             }
+        }
+    }
+
+    private fun runSpeakAction(action: () -> Unit) {
+        if (!hasLocalTts && warnCloudSpeechFallback) {
+            privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay, action)
             showPrivacyDegradationDialog = privacyCoordinator.showPrivacyDegradationDialog
         } else {
-            voicePlaybackCoordinator.restartSpeakMessage(nodeId, text)
-            ttsPlayingNodeId = nodeId
+            action()
+        }
+    }
+
+    private fun isGeneratingReply(nodeId: String): Boolean =
+        sessionCoordinator.conversationTree.nodes[nodeId]?.isGenerating == true
+
+    /** Button text, plus any answer tokens that landed after that text was composed. */
+    private fun liveReplySeed(nodeId: String, buttonText: String): String {
+        val latest = sessionCoordinator.conversationTree.nodes[nodeId]?.text.orEmpty()
+        return if (buttonText.contains(latest)) buttonText else latest
+    }
+
+    private fun toggleLiveReplySpeak(nodeId: String, text: String) {
+        val playingThis = voicePlaybackCoordinator.ttsPlayingNodeId == nodeId
+        when (speakerTap(voiceCoordinator.ttsPlaybackState, playingThis)) {
+            SpeakerTap.PAUSE -> {
+                voiceCoordinator.audioAssistant?.pauseSpeaking()
+                return
+            }
+
+            SpeakerTap.RESUME -> {
+                voiceCoordinator.audioAssistant?.resumeSpeaking()
+                return
+            }
+
+            SpeakerTap.KEEP -> return
+
+            SpeakerTap.SPEAK -> Unit
+        }
+        inferenceOrchestrator.armLiveReplySpeak(nodeId, liveReplySeed(nodeId, text), restart = false) { id ->
+            voicePlaybackCoordinator.setPlayingNode(id)
+            ttsPlayingNodeId = id
         }
     }
     fun postAssistantSpeech(text: String, userPrompt: String? = null, voice: String? = null) {

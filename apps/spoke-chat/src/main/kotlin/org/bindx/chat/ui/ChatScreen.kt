@@ -469,10 +469,11 @@ fun ChatScreen(
                         ttsModel = models.find { voice ->
                             val id = viewModel.preferredTtsVoice
                             id != null && (voice.id.equals(id, ignoreCase = true) || voice.name.equals(id, ignoreCase = true))
-                        } ?: models.find { it.modality == Modality.TTS },
+                        } ?: models.find { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) },
                         imageModel = viewModel.selectedImageGenModel,
                         visionLinked = viewModel.visionLinked,
                         sttLinked = viewModel.sttLinked,
+                        ttsLinked = viewModel.ttsLinked,
                         onPick = { pickingSlot = it },
                         onDismiss = {
                             pickingSlot = null
@@ -489,28 +490,32 @@ fun ChatScreen(
                         val includedId = when (slot) {
                             PipelineSlot.VISION -> center?.takeIf { ConversationEngine.seesImages(it) }?.id
                             PipelineSlot.STT -> center?.takeIf { ConversationEngine.canLinkSpeechIn(it) }?.id
+                            PipelineSlot.TTS -> center?.takeIf { ConversationEngine.canLinkSpeechOut(it) }?.id
                             else -> null
                         }
-                        val choices = models.filter { model ->
-                            when (slot) {
-                                PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
+                        val choices = when (slot) {
+                            PipelineSlot.TTS ->
+                                ConversationEngine.speechOutChoices(models, center) + listOf(SpeechInCatalog.platformTtsOption())
 
-                                PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
+                            else -> models.filter { model ->
+                                when (slot) {
+                                    PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
 
-                                PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
+                                    PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
 
-                                PipelineSlot.TTS -> model.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(model)
+                                    PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
 
-                                PipelineSlot.IMAGE_GEN ->
-                                    model.modality == Modality.TEXT_TO_IMAGE ||
-                                        model.modalitiesCsv.split(',', ';', '|').any { it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) }
-                            }
-                        }.let { filtered ->
-                            val native = includedId?.let { id -> filtered.find { it.id == id } }
-                            val base = if (native == null) filtered else listOf(native) + filtered.filter { it.id != native.id }
-                            when (slot) {
-                                PipelineSlot.TTS -> base + listOf(SpeechInCatalog.platformTtsOption())
-                                else -> base
+                                    PipelineSlot.TTS -> false
+
+                                    PipelineSlot.IMAGE_GEN ->
+                                        model.modality == Modality.TEXT_TO_IMAGE ||
+                                            model.modalitiesCsv.split(',', ';', '|').any {
+                                                it.trim().equals(Modality.TEXT_TO_IMAGE, ignoreCase = true)
+                                            }
+                                }
+                            }.let { filtered ->
+                                val native = includedId?.let { id -> filtered.find { it.id == id } }
+                                if (native == null) filtered else listOf(native) + filtered.filter { it.id != native.id }
                             }
                         }
                         val selectedId = when (slot) {
@@ -521,12 +526,16 @@ fun ChatScreen(
                             PipelineSlot.STT -> if (viewModel.sttLinked) includedId else viewModel.selectedSttModelId
 
                             PipelineSlot.TTS ->
-                                viewModel.preferredTtsVoice
-                                    ?: if (choices.any { it.modality == Modality.TTS && !SpeechInCatalog.isPlatformRow(it) }) {
-                                        null
-                                    } else {
-                                        SpeechInCatalog.PLATFORM_TTS_ID
-                                    }
+                                if (viewModel.ttsLinked) {
+                                    includedId
+                                } else {
+                                    viewModel.preferredTtsVoice
+                                        ?: if (choices.any { ConversationEngine.canSpeak(it) && !SpeechInCatalog.isPlatformRow(it) }) {
+                                            null
+                                        } else {
+                                            SpeechInCatalog.PLATFORM_TTS_ID
+                                        }
+                                }
 
                             PipelineSlot.IMAGE_GEN -> viewModel.selectedImageGenModelId
                         }
@@ -579,7 +588,15 @@ fun ChatScreen(
                                             viewModel.selectSttModel(model)
                                         }
 
-                                        PipelineSlot.TTS -> viewModel.setTtsVoice(model.id)
+                                        PipelineSlot.TTS -> {
+                                            val centerModel = viewModel.selectedTextModel
+                                            if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechOut(centerModel)) {
+                                                viewModel.setTtsLinked(true)
+                                            } else {
+                                                viewModel.setTtsLinked(false)
+                                                viewModel.setTtsVoice(model.id)
+                                            }
+                                        }
 
                                         PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
                                     }

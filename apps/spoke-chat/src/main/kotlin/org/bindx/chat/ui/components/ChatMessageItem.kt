@@ -451,41 +451,46 @@ fun ChatMessageItem(
                     }
                 }
 
-                // Action Bar below AI response (Copy, Speak when speakable, Restart while this bubble is playing, Retry)
-                if (!isAnchor && !node.isGenerating && node.text.isNotBlank()) {
-                    val speakableText = remember(node.text, node.thinkingText, disclosure.expanded) {
-                        val answerSource = if (node.thinkingText.isNullOrBlank()) {
-                            node.text
-                        } else {
-                            hideRepeatedDisclosureHeading(node.text, "Thinking Process")
-                        }
-                        val answer = speakableTranscriptText(answerSource)
-                        if (disclosure.expanded && !node.thinkingText.isNullOrBlank()) {
-                            val thinkingBody = hideRepeatedDisclosureHeading(node.thinkingText!!, "Thinking Process")
-                            val thinking = speakableTranscriptText(thinkingBody)
-                            val cleanThinking = thinking.replace(Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*"""), "").trim()
-                            if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
-                        } else {
-                            answer
-                        }
+                // Copy, branch, and retry wait until the turn finishes.
+                // Speaker and restart show as soon as the reply has speakable text, including mid-generation.
+                val speakableText = remember(node.text, node.thinkingText, disclosure.expanded) {
+                    val answerSource = if (node.thinkingText.isNullOrBlank()) {
+                        node.text
+                    } else {
+                        hideRepeatedDisclosureHeading(node.text, "Thinking Process")
                     }
-                    val hasSpeakableText = speakableText.isNotBlank()
+                    val answer = speakableTranscriptText(answerSource)
+                    if (disclosure.expanded && !node.thinkingText.isNullOrBlank()) {
+                        val thinkingBody = hideRepeatedDisclosureHeading(node.thinkingText!!, "Thinking Process")
+                        val thinking = speakableTranscriptText(thinkingBody)
+                        val cleanThinking = thinking.replace(Regex("""^(?i)\s*(?:thinking(?:\s+process)?|thoughts?)\s*[:\-–—.]*\s*"""), "").trim()
+                        if (cleanThinking.isNotBlank()) "Thinking process. $cleanThinking. Answer. $answer" else answer
+                    } else {
+                        answer
+                    }
+                }
+                val hasSpeakableText = speakableText.isNotBlank()
+                val showFinishedActions = !isAnchor && !node.isGenerating && node.text.isNotBlank()
+                val showLiveSpeak = liveReplySpeakVisible(isAnchor, node.isGenerating, node.text) && hasSpeakableText
+                if (showFinishedActions || showLiveSpeak) {
                     DisableSelection {
                         Row(
                             modifier = Modifier.padding(top = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            IconButton(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("AI Response", node.text)
-                                    clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
+                            if (showFinishedActions) {
+                                IconButton(
+                                    onClick = {
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        val clip = ClipData.newPlainText("AI Response", node.text)
+                                        clipboard.setPrimaryClip(clip)
+                                        Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = Color(0xFF9E9E9E), modifier = Modifier.size(15.dp))
+                                }
                             }
 
                             if (hasSpeakableText) {
@@ -536,7 +541,8 @@ fun ChatMessageItem(
                                         )
                                     }
                                 }
-                                if (isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE) {
+                                val playbackActive = isThisPlayback && ttsPlaybackState != TtsPlaybackState.IDLE
+                                if (speakRestartVisible(showLiveSpeak, playbackActive)) {
                                     IconButton(
                                         onClick = { onSpeakRestart(node.id, speakableText) },
                                         modifier = Modifier.size(28.dp),
@@ -551,7 +557,7 @@ fun ChatMessageItem(
                                 }
                             }
 
-                            if (item.branchTotal > 1) {
+                            if (showFinishedActions && item.branchTotal > 1) {
                                 BranchSwitcher(
                                     branchIndex = item.branchIndex,
                                     branchTotal = item.branchTotal,
@@ -561,11 +567,13 @@ fun ChatMessageItem(
                                 )
                             }
 
-                            IconButton(
-                                onClick = { onRetry(node.id) },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                            if (showFinishedActions) {
+                                IconButton(
+                                    onClick = { onRetry(node.id) },
+                                    modifier = Modifier.size(28.dp),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = Color(0xFF9E9E9E), modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
                     }
@@ -577,6 +585,18 @@ fun ChatMessageItem(
 
 /** Strip non-prose and formatting; leftover prose is speakable. */
 internal fun speakableTranscriptText(raw: String): String = SpeechTextSanitizer.sanitizeForSpeech(raw)
+
+/**
+ * Speaker row on a reply that is still generating, once the answer itself has speakable text.
+ * A finished reply uses the full action bar instead.
+ */
+internal fun liveReplySpeakVisible(isAnchor: Boolean, isGenerating: Boolean, rawAnswer: String): Boolean {
+    if (isAnchor || !isGenerating || rawAnswer.isBlank()) return false
+    return speakableTranscriptText(rawAnswer).isNotBlank()
+}
+
+/** Restart sits beside the speaker on a live reply, and on a finished reply while that bubble is playing. */
+internal fun speakRestartVisible(liveReply: Boolean, playbackActive: Boolean): Boolean = liveReply || playbackActive
 
 @Composable
 private fun FaintChevronRow(

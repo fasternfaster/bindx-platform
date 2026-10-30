@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <atomic>
+#include <condition_variable>
 #include <thread>
 #include <cerrno>
 #include <cstdio>
@@ -55,6 +56,15 @@ struct ModelInstance {
 
 static ModelInstance g_active;
 static std::mutex g_active_mutex;
+// Second context on the same weights. Speech-out uses it so a TTS turn does not clear the chat KV.
+// Text and speech take turns on this mutex: one GPU, one sentence at a time.
+static llama_context * g_speech_ctx = nullptr;
+static constexpr int k_speech_n_ctx = 1024;
+static std::condition_variable g_turn_cv;
+static std::atomic<bool> g_text_wants{false};
+static std::atomic<bool> g_speech_pending{false};
+static int g_text_grant = 0;
+static int g_speech_consumed = 0;
 static bool g_thought_span_known = true;
 static llama_pos g_thought_lo = -1;
 static llama_pos g_thought_hi = -1;
@@ -245,6 +255,10 @@ static void unload_locked() {
         g_active.mmproj_fd = -1;
     }
     g_active.mmproj_path.clear();
+    if (g_speech_ctx != nullptr) {
+        llama_free(g_speech_ctx);
+        g_speech_ctx = nullptr;
+    }
     if (g_active.ctx != nullptr) {
         llama_free(g_active.ctx);
         g_active.ctx = nullptr;
@@ -1053,10 +1067,62 @@ static std::vector<std::string> lfm3_tts_chunks(const std::string & text) {
     return out;
 }
 
+// A sentence boundary in one emitted piece: '.' '!' '?' followed by whitespace or the end of the piece,
+// or a newline. digit.digit is a decimal, not a boundary.
+static bool sentence_piece_boundary(const std::string & text) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c == '\n' || c == '\r') return true;
+        if (c != '.' && c != '!' && c != '?') continue;
+        const bool decimal = c == '.' && i > 0 && i + 1 < text.size()
+            && text[i - 1] >= '0' && text[i - 1] <= '9'
+            && text[i + 1] >= '0' && text[i + 1] <= '9';
+        if (decimal) continue;
+        if (i + 1 >= text.size()) return true;
+        const unsigned char n = static_cast<unsigned char>(text[i + 1]);
+        if (n == ' ' || n == '\t' || n == '\n' || n == '\r' || n == '\f' || n == '\v') return true;
+    }
+    return false;
+}
+
+// Text holds the mutex for a reply. At a sentence boundary, if speech is waiting, drop it so one
+// LFM sentence can run on g_speech_ctx, then take it back.
+static void yield_to_speech_locked(std::unique_lock<std::mutex> & lock) {
+    if (!g_speech_pending.load(std::memory_order_acquire)) return;
+    ++g_text_grant;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN text yields grant=%d", g_text_grant);
+    const int grant = g_text_grant;
+    g_turn_cv.notify_all();
+    g_turn_cv.wait(lock, [&] {
+        return !g_speech_pending.load(std::memory_order_acquire) || g_speech_consumed >= grant;
+    });
+}
+
+// Lazy 1024-token context on the resident weights. Same thread count as text: only one side runs at a time.
+static llama_context * ensure_speech_ctx_locked() {
+    if (g_speech_ctx != nullptr) return g_speech_ctx;
+    if (g_active.model == nullptr) return nullptr;
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx = k_speech_n_ctx;
+    cparams.n_batch = 512;
+    cparams.n_ubatch = 512;
+    cparams.n_threads = g_active.n_threads;
+    cparams.n_threads_batch = g_active.n_threads;
+    cparams.embeddings = true;
+    g_speech_ctx = llama_init_from_model(g_active.model, cparams);
+    if (g_speech_ctx == nullptr) {
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "SPEECH_CTX alloc failed n_ctx=%d", k_speech_n_ctx);
+    } else {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "SPEECH_CTX n_ctx=%d threads=%d", k_speech_n_ctx, g_active.n_threads);
+    }
+    return g_speech_ctx;
+}
+
 // Speaks [text] with the model's "tts" chat template (language, voice female|male) and returns a 16-bit mono
-// WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Clears the KV before each
-// sentence: the caller saves and restores the chat KV around the whole call. Sentences are separate turns
-// because the model stops at the end-of-audio frame; their PCM is one stream and the NPU session stays open.
+// WAV at the decoder's rate (24 kHz), or null with speechOutErrorNative() set. Each sentence runs on
+// g_speech_ctx, which shares the weights and keeps its own KV, so the chat KV is not cleared. When a text
+// reply is in flight the two calls take turns at a sentence boundary. Sentences are separate turns because
+// the model stops at the end-of-audio frame; their PCM is one stream and the NPU session stays open.
 // progress.onFrame(frames) returning false cancels. When the progress object has onPcm([BI)Z, each gen_audio
 // chunk is delivered as it is decoded (WAV header once, then PCM16). The returned array is that stream with
 // concrete RIFF sizes.
@@ -1064,7 +1130,16 @@ extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     JNIEnv* env, jobject thiz, jstring jtext, jstring jlang, jstring jvoice, jint max_frames, jint seed, jobject progress
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    // Published before the lock so a text reply can yield at its next sentence instead of running to the end.
+    g_speech_pending.store(true, std::memory_order_release);
+    std::unique_lock<std::mutex> lock(g_active_mutex);
+    struct SpeechPendingOff {
+        ~SpeechPendingOff() {
+            g_speech_pending.store(false, std::memory_order_release);
+            g_speech_consumed = g_text_grant;
+            g_turn_cv.notify_all();
+        }
+    } speech_pending_off;
     g_speech_out_error.clear();
     const std::string text = jstr(env, jtext), lang = jstr(env, jlang), voice = jstr(env, jvoice);
     if (g_active.model == nullptr || g_active.ctx == nullptr) { g_speech_out_error = "no model is resident"; return nullptr; }
@@ -1124,10 +1199,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         }
         env->DeleteLocalRef(cls);
     }
-    llama_context* ctx = g_active.ctx;
-    g_thought_span_known = true;
-    g_thought_lo = -1;
-    g_thought_hi = -1;
+    llama_context* ctx = ensure_speech_ctx_locked();
+    if (ctx == nullptr) {
+        g_speech_out_error = "speech context failed to allocate";
+        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+        return nullptr;
+    }
     llama_set_embeddings(ctx, true);
     struct EmbeddingsOff {
         llama_context* c;
@@ -1210,6 +1287,17 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         }
         return true;
     };
+    // Between sentences, let a waiting text reply use the GPU. The ISTFT tail is flushed first.
+    auto handoff_if_text_waiting = [&]() {
+        if (!g_text_wants.load(std::memory_order_acquire)) return;
+        g_speech_consumed = g_text_grant;
+        const int seen = g_text_grant;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TURN speech yields grant=%d", seen);
+        g_turn_cv.notify_all();
+        g_turn_cv.wait(lock, [&] {
+            return !g_text_wants.load(std::memory_order_acquire) || g_text_grant > seen;
+        });
+    };
     for (size_t ci = 0; ci < pieces.size(); ++ci) {
         if (ci > 0) {
             const auto t_tail = phase_clock::now();
@@ -1219,6 +1307,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             }
             gen_ms += ms_since(t_tail);
             drop_header = true;
+            handoff_if_text_waiting();
         }
         if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
         const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), pieces[ci], lang, voice);
@@ -2350,7 +2439,14 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jboolean jframes_are_video,
     jobject jlistener
 ) {
-    std::lock_guard<std::mutex> lock(g_active_mutex);
+    g_text_wants.store(true, std::memory_order_release);
+    std::unique_lock<std::mutex> lock(g_active_mutex);
+    struct TextWantsOff {
+        ~TextWantsOff() {
+            g_text_wants.store(false, std::memory_order_release);
+            g_turn_cv.notify_all();
+        }
+    } text_wants_off;
 
     if (!g_active.model || !g_active.ctx || !g_active.vocab) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "Cannot generate: no active model resident.");
@@ -2718,6 +2814,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
             __android_log_print(ANDROID_LOG_WARN, TAG, "Token listener threw; stopping generation");
             return false;
         }
+        if (keep_going && sentence_piece_boundary(text)) yield_to_speech_locked(lock);
         return keep_going;
     };
 

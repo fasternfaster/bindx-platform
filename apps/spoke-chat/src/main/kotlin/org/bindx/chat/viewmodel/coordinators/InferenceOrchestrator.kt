@@ -9,6 +9,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import org.bindx.chat.audio.GemmaAudioChunker
+import org.bindx.chat.audio.LiveReplySpeak
 import org.bindx.chat.audio.StreamingSentenceBuffer
 import org.bindx.chat.audio.StreamingTtsBudget
 import org.bindx.chat.audio.StreamingTtsMode
@@ -49,7 +50,39 @@ class InferenceOrchestrator(
 ) {
     private val streamingSentenceBuffer: StreamingSentenceBuffer = StreamingSentenceBuffer()
     private val voiceAnswerGate: VoiceAnswerGate = VoiceAnswerGate()
+    private val liveReplySpeak: LiveReplySpeak = LiveReplySpeak()
     private var activeStreamingMode: StreamingTtsMode = StreamingTtsMode.SERIAL
+
+    /**
+     * Speaker tapped on a reply that is still generating. Speak the text so far,
+     * then each new sentence, and the unfinished tail when the turn ends.
+     * [restart] plays the current text from the beginning and still follows.
+     */
+    fun armLiveReplySpeak(
+        nodeId: String,
+        textSoFar: String,
+        restart: Boolean,
+        onTtsPlayingNodeChanged: (String?) -> Unit,
+    ) {
+        val sentences = liveReplySpeak.arm(nodeId, textSoFar)
+        if (restart || !voiceCoordinator.isStreamingSpeak) {
+            onTtsPlayingNodeChanged(nodeId)
+            voiceCoordinator.voiceState = LiveVoiceState.SPEAKING
+            voiceCoordinator.beginStreamingSpeak(null) {
+                onTtsPlayingNodeChanged(null)
+                voiceCoordinator.onAnswerSpeakFinished()
+            }
+        }
+        for (sentence in sentences) {
+            voiceCoordinator.enqueueSpeak(sentence)
+        }
+    }
+
+    private fun closeLiveReplySpeak(nodeId: String) {
+        val closed = liveReplySpeak.finish(nodeId) ?: return
+        if (closed.tail.isNotBlank()) voiceCoordinator.enqueueSpeak(closed.tail)
+        if (voiceCoordinator.isStreamingSpeak) voiceCoordinator.endStreamingSpeak()
+    }
 
     fun currentTtsSnapshot(): StreamingTtsSnapshot {
         val am: ActivityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -81,6 +114,7 @@ class InferenceOrchestrator(
         onTtsPlayingNodeChanged: (String?) -> Unit,
     ) {
         voiceCoordinator.audioAssistant?.stopPlayback()
+        liveReplySpeak.nodeId?.let { liveReplySpeak.finish(it) }
         onTtsPlayingNodeChanged(null)
         if (!isHubInstalled) {
             Toast.makeText(context, "BindX daemon is required. Please install BindX.", Toast.LENGTH_LONG).show()
@@ -191,6 +225,11 @@ class InferenceOrchestrator(
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.aiVoiceTranscript = text
             },
             onVisibleTextDelta = { delta: String, _: String ->
+                val followedSentences = liveReplySpeak.onDelta(aiNode.id, delta)
+                if (followedSentences != null) {
+                    for (s in followedSentences) enqueueVoiceAnswerSentence(aiNode.id, s, onTtsPlayingNodeChanged)
+                    return@streamInference
+                }
                 val streamNow: Boolean =
                     voiceAnswerStream || (activeStreamingMode == StreamingTtsMode.OVERLAP && voiceCoordinator.showVoiceOverlay)
                 if (!streamNow) return@streamInference
@@ -210,7 +249,9 @@ class InferenceOrchestrator(
             },
             onInferenceCompleted = { completedAiNode, fullText: String ->
                 onSessionSave()
-                if (voiceCoordinator.showVoiceOverlay && fullText.isNotBlank()) {
+                val followed = liveReplySpeak.isArmed(completedAiNode.id)
+                if (followed) closeLiveReplySpeak(completedAiNode.id)
+                if (!followed && voiceCoordinator.showVoiceOverlay && fullText.isNotBlank()) {
                     val tail: String = streamingSentenceBuffer.flush()
                     if (voiceCoordinator.isStreamingSpeak || tail.isNotBlank() || voiceAnswerGate.answerStarted) {
                         onTtsPlayingNodeChanged(completedAiNode.id)
@@ -246,6 +287,7 @@ class InferenceOrchestrator(
                     "SPOKE_TURN_FAILED code=$code connection=${hubClient.connectionState} message='$message'",
                 )
                 onSessionSave()
+                closeLiveReplySpeak(aiNode.id)
                 if (voiceCoordinator.showVoiceOverlay) voiceCoordinator.onBindXInferenceFailed(message)
             },
             onGenerationStateChanged = onGenerationStateChanged,
@@ -370,6 +412,7 @@ class InferenceOrchestrator(
     }
 
     fun cancel() {
+        liveReplySpeak.nodeId?.let { closeLiveReplySpeak(it) }
         inferenceCoordinator.cancelActiveJob()
     }
 

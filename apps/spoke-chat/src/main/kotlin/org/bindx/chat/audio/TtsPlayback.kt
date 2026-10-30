@@ -22,7 +22,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.bindx.audio.duplex.StreamingBase64Decoder
 import org.bindx.audio.duplex.VoipSessionManager
+import org.bindx.audio.duplex.WavPcmExtractor
+import org.bindx.audio.duplex.concreteWavSizes
 import org.bindx.chat.engine.SpeechInCatalog
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
@@ -122,6 +125,7 @@ internal class TtsPlayback(
     private var textToSpeech: TextToSpeech? = null
     private var ttsJob: Job? = null
     private var synthProducerJob: Job? = null
+    private var liveWav: StreamingWavPlayer? = null
 
     /** Bumps on every speak()/stopSpeaking() so stale jobs never play audio. */
     private var ttsGeneration: Long = 0L
@@ -486,10 +490,12 @@ internal class TtsPlayback(
     }
 
     private sealed interface PlaybackItem {
-        data class Audio(val dataUri: String, val chunkText: String = "") : PlaybackItem
+        data class Audio(val dataUri: String, val chunkText: String = "", val playedLive: Boolean = false) : PlaybackItem
         data class Fallback(val text: String) : PlaybackItem
         data class Failed(val message: String) : PlaybackItem
     }
+
+    private data class SynthChunk(val dataUri: String, val playedLive: Boolean)
 
     /** Stops the utterance and tells the UI why. Never speaks the text with the platform voice instead. */
     private fun failReadAloud(preferredVoice: String?, cause: String?, onDone: (() -> Unit)?) {
@@ -516,6 +522,21 @@ internal class TtsPlayback(
         val pcmAccumulator = ByteArrayOutputStream()
         var detectedSampleRate = 24000
         var anyFallback = false
+        // Speaker-button playback starts on the first audio token. Voice mode keeps the VoIP track.
+        val live: StreamingWavPlayer? = if (host.isContinuousMode) {
+            null
+        } else {
+            StreamingWavPlayer(scope) {
+                if (myGeneration != ttsGeneration) return@StreamingWavPlayer false
+                host.requestTtsAudioFocus()
+                isTtsPlaying = true
+                isTtsPaused = false
+                notifyPlayback(TtsPlaybackState.PLAYING)
+                host.onTtsPlaybackStarted()
+                Log.i(TAG, "TTS live playback started")
+                true
+            }.also { liveWav = it }
+        }
         val producer = scope.launch {
             var index = 0
             try {
@@ -527,7 +548,7 @@ internal class TtsPlayback(
                     val isSupported = SpeechTextSanitizer.isPiperSupported(chunk)
                     val payload = if (isSupported) {
                         try {
-                            synthNeuralChunk(client, chunk, preferredVoice, myGeneration)
+                            synthNeuralChunk(client, chunk, preferredVoice, myGeneration, live)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -542,7 +563,7 @@ internal class TtsPlayback(
                     }
                     if (myGeneration != ttsGeneration) return@launch
                     if (payload != null) {
-                        playQueue.send(PlaybackItem.Audio(payload, chunk))
+                        playQueue.send(PlaybackItem.Audio(payload.dataUri, chunk, payload.playedLive))
                     } else {
                         // Only a non-Latin chunk reaches here (routed to the platform voice with a notice).
                         playQueue.send(PlaybackItem.Fallback(chunk))
@@ -560,6 +581,7 @@ internal class TtsPlayback(
         var played = 0
         var lastItemWasSentenceEnd = false
         var fallbackNotified = false
+        var completed = false
         try {
             for (item in playQueue) {
                 currentCoroutineContext().ensureActive()
@@ -589,7 +611,11 @@ internal class TtsPlayback(
                         } catch (e: Exception) {
                             Log.w(TAG, "Accumulating chunk PCM failed: ${e.message}")
                         }
-                        playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
+                        if (item.playedLive) {
+                            Log.i(TAG, "TTS chunk $played already on the live track")
+                        } else {
+                            playWavDataUri(item.dataUri, null, myGeneration, awaitCompletion = true)
+                        }
                     }
 
                     is PlaybackItem.Failed -> {
@@ -619,8 +645,16 @@ internal class TtsPlayback(
                     }
                 }
             }
+            if (myGeneration == ttsGeneration) {
+                live?.awaitDrained()
+                completed = true
+            }
         } finally {
             producer.cancel()
+            if (!completed) {
+                live?.release()
+                if (liveWav === live) liveWav = null
+            }
             if (synthProducerJob === producer) {
                 synthProducerJob = null
             }
@@ -717,11 +751,15 @@ internal class TtsPlayback(
         chunk: String,
         preferredVoice: String?,
         myGeneration: Long,
-    ): String? {
+        live: StreamingWavPlayer?,
+    ): SynthChunk? {
         if (client == null) return null
         val audioBuffer = StringBuilder()
         var sawToken = false
+        var playedLive = false
         var hubError: String? = null
+        val decoder = StreamingBase64Decoder()
+        val extractor = WavPcmExtractor()
         // streamEvents so Hub LOADING/WARMING/GENERATING reach parking (IPC-01.2).
         val voiceOptions = preferredVoice?.let { TtsOptionsPrefs.load(context, it) }
         val voicePrompt = Lfm3Voices.promptFor(preferredVoice, voiceOptions?.voicePrompt?.takeIf { it.isNotBlank() })
@@ -736,6 +774,12 @@ internal class TtsPlayback(
             allowCloudFallback = false,
             textParams = TextGenerationParams(maxTokens = 1024),
         )
+        fun feed(bytes: ByteArray) {
+            if (live == null || bytes.isEmpty() || myGeneration != ttsGeneration) return
+            val pcm = extractor.push(bytes)
+            if (extractor.sampleRate <= 0) return
+            if (live.pushPcm(extractor.sampleRate, pcm)) playedLive = true
+        }
         try {
             client.streamEvents(request).collect { event ->
                 currentCoroutineContext().ensureActive()
@@ -749,6 +793,7 @@ internal class TtsPlayback(
 
                     is InferenceEvent.Token -> {
                         audioBuffer.append(event.text)
+                        feed(decoder.append(event.text))
                         if (!sawToken && event.text.isNotBlank()) {
                             sawToken = true
                             // Hub stream token can race ahead of Lane 1 status code 4 — deduce GENERATING.
@@ -769,6 +814,7 @@ internal class TtsPlayback(
                     else -> Unit
                 }
             }
+            if (myGeneration == ttsGeneration) feed(decoder.finish())
         } finally {
             withContext(Dispatchers.Main) { host.onHubStatusUpdate(0, null) }
         }
@@ -776,7 +822,7 @@ internal class TtsPlayback(
         if (myGeneration != ttsGeneration) return null
         hubError?.let { throw ReadAloudException(it) }
         if (!fullPayload.startsWith("data:audio")) throw ReadAloudException(ReadAloudPolicy.NO_AUDIO)
-        return fullPayload
+        return SynthChunk(fullPayload, playedLive)
     }
 
     private suspend fun playWavDataUri(
@@ -791,7 +837,7 @@ internal class TtsPlayback(
         }
         try {
             val base64Data = dataUri.substringAfter("base64,")
-            val audioBytes = Base64.decode(base64Data, Base64.DEFAULT)
+            val audioBytes = concreteWavSizes(Base64.decode(base64Data, Base64.DEFAULT))
             if (audioBytes.size < 44) {
                 throw IllegalStateException("TTS WAV too small (${audioBytes.size} bytes); refusing to play (possible OOM/corrupt synth)")
             }
@@ -1051,6 +1097,14 @@ internal class TtsPlayback(
     fun pauseSpeaking() {
         host.stopBargeInMonitor()
         synchronized(host.lock) {
+            val live = liveWav
+            if (live != null && live.started) {
+                live.pause()
+                isTtsPlaying = false
+                isTtsPaused = true
+                notifyPlayback(TtsPlaybackState.PAUSED)
+                return
+            }
             val player = mediaPlayer
             if (player != null) {
                 try {
@@ -1084,6 +1138,20 @@ internal class TtsPlayback(
      */
     fun resumeSpeaking() {
         synchronized(host.lock) {
+            val live = liveWav
+            if (isTtsPaused && live != null && live.started) {
+                try {
+                    host.requestTtsAudioFocus()
+                    live.resume()
+                    isTtsPlaying = true
+                    isTtsPaused = false
+                    notifyPlayback(TtsPlaybackState.PLAYING)
+                    host.onTtsPlaybackStarted()
+                    return
+                } catch (e: Exception) {
+                    Log.w(TAG, "Live wav resume failed: ${e.message}")
+                }
+            }
             val player = mediaPlayer
             if (isTtsPaused && player != null) {
                 try {
@@ -1126,6 +1194,9 @@ internal class TtsPlayback(
         ttsJob = null
         synthProducerJob?.cancel()
         synthProducerJob = null
+        val live = liveWav
+        liveWav = null
+        live?.release()
         try {
             chunkInbox?.close()
         } catch (_: Exception) {}
@@ -1192,6 +1263,10 @@ internal class TtsPlayback(
     }
 
     fun release() {
+        try {
+            liveWav?.release()
+            liveWav = null
+        } catch (_: Exception) {}
         try {
             mediaPlayer?.release()
             mediaPlayer = null

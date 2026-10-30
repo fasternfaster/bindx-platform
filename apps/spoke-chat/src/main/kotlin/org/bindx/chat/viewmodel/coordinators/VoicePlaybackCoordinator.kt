@@ -7,6 +7,20 @@ import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.data.ConversationTree
 import org.bindx.chat.viewmodel.VoiceCoordinator
 
+/** What a speaker tap does for the bubble that is already the active utterance. */
+internal enum class SpeakerTap { SPEAK, PAUSE, RESUME, KEEP }
+
+/**
+ * LOADING has not played audio yet. A second tap must leave that request running.
+ * Cancelling it is what made the first tap after a voice change silent.
+ */
+internal fun speakerTap(state: TtsPlaybackState, sameNode: Boolean): SpeakerTap = when {
+    sameNode && state == TtsPlaybackState.PLAYING -> SpeakerTap.PAUSE
+    sameNode && state == TtsPlaybackState.LOADING -> SpeakerTap.KEEP
+    sameNode && state == TtsPlaybackState.PAUSED -> SpeakerTap.RESUME
+    else -> SpeakerTap.SPEAK
+}
+
 class VoicePlaybackCoordinator(
     private val voiceCoordinator: VoiceCoordinator,
     private val preferredVoiceProvider: () -> String?,
@@ -22,20 +36,11 @@ class VoicePlaybackCoordinator(
         text: String,
     ) {
         val assistant = voiceCoordinator.audioAssistant ?: return
-        if (ttsPlayingNodeId == nodeId) {
-            when (voiceCoordinator.ttsPlaybackState) {
-                TtsPlaybackState.PLAYING, TtsPlaybackState.LOADING -> {
-                    assistant.pauseSpeaking()
-                }
-
-                TtsPlaybackState.PAUSED -> {
-                    assistant.resumeSpeaking()
-                }
-
-                TtsPlaybackState.IDLE -> speakTracked(nodeId, text)
-            }
-        } else {
-            speakTracked(nodeId, text)
+        when (speakerTap(voiceCoordinator.ttsPlaybackState, ttsPlayingNodeId == nodeId)) {
+            SpeakerTap.PAUSE -> assistant.pauseSpeaking()
+            SpeakerTap.RESUME -> assistant.resumeSpeaking()
+            SpeakerTap.KEEP -> Unit
+            SpeakerTap.SPEAK -> speakTracked(nodeId, text)
         }
     }
 

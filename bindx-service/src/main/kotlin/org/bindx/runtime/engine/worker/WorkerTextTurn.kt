@@ -508,10 +508,11 @@ internal class WorkerTextTurn(
     }
 
     /**
-     * LFM3 speech-out on the resident text model (counted once: chat, speech-in and speech-out share it).
-     * The chat KV is saved in RAM, cleared, and put back around the turn, like a transcription. WAV bytes
-     * go to the client as `data:audio/wav;base64,` on Lane 2 as each chunk is decoded, the same URI Piper
-     * and Phonon use. The cache file is the returned WAV with concrete RIFF sizes.
+     * LFM3 speech-out on the resident text model (counted once: chat, speech-in and speech-out share the
+     * weights). Speech runs on its own llama context, so this turn does not save or clear the chat KV.
+     * When a text reply is in flight the two calls take turns at a sentence boundary. WAV bytes go to the
+     * client as `data:audio/wav;base64,` on Lane 2 as each chunk is decoded, the same URI Piper and Phonon
+     * use. The cache file is the returned WAV with concrete RIFF sizes.
      */
     private fun speakOut(
         request: InferenceRequest,
@@ -551,47 +552,38 @@ internal class WorkerTextTurn(
         var prefixSent = false
         var staged = ByteArray(0)
         var firstAudioAt = 0L
-        val kv = object : SpeechInTurn.ThrowawayKv {
-            override fun save(): ByteArray? = llama.captureState()
-            override fun clear() = llama.clearKv()
-            override fun restore(saved: ByteArray): Boolean = restoreSilent(llama, saved)
-        }
         val wav = try {
-            SpeechInTurn.throwaway(kv, slots, onRestoreFailed = {
-                Log.e(tag, "TEST_LFM3_TTS_RESTORE_FAILED: chat KV cleared; the next chat turn reads its whole history")
-            }) {
-                llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1, object : LlamaEngine.SpeechOutProgress {
-                    override fun onFrame(n: Int): Boolean {
-                        frames = n
-                        return !isCancelled()
-                    }
+            llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1, object : LlamaEngine.SpeechOutProgress {
+                override fun onFrame(n: Int): Boolean {
+                    frames = n
+                    return !isCancelled()
+                }
 
-                    override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
-                        if (isCancelled()) return false
-                        if (pcm.isEmpty() || sampleRate <= 0) return true
-                        if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
-                        if (!prefixSent) {
-                            pipe.writeLane2("data:audio/wav;base64,")
-                            chunks++
-                            prefixSent = true
-                        }
-                        val merged = if (staged.isEmpty()) pcm else staged + pcm
-                        val usable = merged.size - merged.size % 3
-                        if (usable > 0) {
-                            val slice = if (usable == merged.size) merged else merged.copyOf(usable)
-                            pipe.writeLane2(
-                                android.util.Base64.encodeToString(
-                                    slice,
-                                    android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
-                                ),
-                            )
-                            chunks++
-                        }
-                        staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
-                        return true
+                override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
+                    if (isCancelled()) return false
+                    if (pcm.isEmpty() || sampleRate <= 0) return true
+                    if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
+                    if (!prefixSent) {
+                        pipe.writeLane2("data:audio/wav;base64,")
+                        chunks++
+                        prefixSent = true
                     }
-                })
-            }
+                    val merged = if (staged.isEmpty()) pcm else staged + pcm
+                    val usable = merged.size - merged.size % 3
+                    if (usable > 0) {
+                        val slice = if (usable == merged.size) merged else merged.copyOf(usable)
+                        pipe.writeLane2(
+                            android.util.Base64.encodeToString(
+                                slice,
+                                android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                            ),
+                        )
+                        chunks++
+                    }
+                    staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
+                    return true
+                }
+            })
         } catch (e: IllegalStateException) {
             if (isCancelled()) throw CancellationException("Speech-out stopped by user")
             Log.e(tag, "TEST_LFM3_TTS_FAIL ${e.message}")

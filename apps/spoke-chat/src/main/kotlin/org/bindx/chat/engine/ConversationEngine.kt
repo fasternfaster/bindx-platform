@@ -61,6 +61,28 @@ object ConversationEngine {
      */
     fun canLinkSpeechIn(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.STT)
 
+    /** A dedicated voice, or a text model whose catalog row carries TTS (LFM3-Audio / LFM3-Omni). */
+    fun canSpeak(model: ModelOption): Boolean =
+        model.modality == Modality.TTS || tags(model).contains(Modality.TTS)
+
+    /**
+     * Speech-out can link when the chat model itself speaks. Picking that row uses the loaded weights.
+     * Another speaker stays a separate voice.
+     */
+    fun canLinkSpeechOut(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.TTS)
+
+    /**
+     * Speech-out picker rows. The text model leads when it speaks, so it can be linked.
+     * Every other installed speaker follows, including a different LFM3 used on its own.
+     */
+    fun speechOutChoices(models: List<ModelOption>, center: ModelOption?): List<ModelOption> {
+        val included = center?.takeIf { canLinkSpeechOut(it) }
+        val rest = models.filter { model ->
+            model.id != included?.id && canSpeak(model) && !SpeechInCatalog.isPlatformRow(model)
+        }
+        return listOfNotNull(included) + rest
+    }
+
     /** Bubble heading of a turn that carried [clipCount] speech-in clips to [modelName]. */
     fun speechInHeading(modelName: String, clipCount: Int): String = "$modelName \u00b7 Speech-in (audio\u00d7$clipCount)"
 

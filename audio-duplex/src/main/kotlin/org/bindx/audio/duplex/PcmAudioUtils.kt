@@ -204,6 +204,38 @@ fun decodeWavPcm16Mono(wav: ByteArray): Pair<ByteArray, Int>? {
     return wav.copyOfRange(dataOffset, dataOffset + dataSize) to sampleRate
 }
 
+/**
+ * Rewrites a streamed WAV whose data-chunk size is still the unknown-length sentinel,
+ * or any declared size larger than the bytes on hand. A header that already fits is
+ * returned as the same instance. MediaPlayer will not play a data size of 0xFFFFFFFF.
+ */
+fun concreteWavSizes(wav: ByteArray): ByteArray {
+    if (wav.size < 44 || wav[0] != 'R'.code.toByte() || wav[8] != 'W'.code.toByte()) return wav
+    var offset = 12
+    while (offset + 8 <= wav.size) {
+        val id = String(wav, offset, 4, Charsets.US_ASCII)
+        val declared = leU32(wav, offset + 4)
+        if (id == "data") {
+            val remaining = wav.size - (offset + 8)
+            if (declared == 0L || declared <= remaining.toLong()) return wav
+            val out = wav.copyOf()
+            writeLe32(out, 4, out.size - 8)
+            writeLe32(out, offset + 4, remaining)
+            return out
+        }
+        if (declared > Int.MAX_VALUE) return wav
+        offset += 8 + declared.toInt()
+    }
+    return wav
+}
+
+private fun writeLe32(out: ByteArray, at: Int, value: Int) {
+    out[at] = (value and 0xFF).toByte()
+    out[at + 1] = ((value ushr 8) and 0xFF).toByte()
+    out[at + 2] = ((value ushr 16) and 0xFF).toByte()
+    out[at + 3] = ((value ushr 24) and 0xFF).toByte()
+}
+
 fun resamplePcm16Mono(
     pcm: ByteArray,
     fromRate: Int,

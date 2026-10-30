@@ -63,6 +63,7 @@ fun PipelinePanel(
     imageModel: ModelOption?,
     visionLinked: Boolean,
     sttLinked: Boolean,
+    ttsLinked: Boolean = false,
     onPick: (PipelineSlot) -> Unit,
     onDismiss: () -> Unit,
     showDictationAudioToggle: Boolean = false,
@@ -73,6 +74,8 @@ fun PipelinePanel(
     BackHandler(onBack = onDismiss)
     val centerSees = textModel?.let { ConversationEngine.seesImages(it) } == true
     val centerHears = textModel?.let { ConversationEngine.canLinkSpeechIn(it) } == true
+    val centerSpeaks = textModel?.let { ConversationEngine.canLinkSpeechOut(it) } == true
+    val speechLinked = ttsLinked && centerSpeaks
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -109,7 +112,7 @@ fun PipelinePanel(
             model = textModel,
             emptyLabel = "No text model",
             onClick = { onPick(PipelineSlot.TEXT) },
-            below = if ((visionLinked && centerSees) || (sttLinked && centerHears)) {
+            below = if ((visionLinked && centerSees) || (sttLinked && centerHears) || speechLinked) {
                 {
                     Spacer(Modifier.height(4.dp))
                     HorizontalDivider(color = Color(0xFF334155))
@@ -121,6 +124,15 @@ fun PipelinePanel(
                     if (visionLinked && centerSees) {
                         IntegratedRow(ParkingModality.VISION, "Integrated vision") {
                             onPick(PipelineSlot.VISION)
+                        }
+                    }
+                    if (speechLinked) {
+                        IntegratedRow(
+                            ParkingModality.TTS,
+                            "Integrated speech-out",
+                            onOptions = textModel?.let { model -> onTtsOptions?.let { open -> { open(model) } } },
+                        ) {
+                            onPick(PipelineSlot.TTS)
                         }
                     }
                 }
@@ -165,10 +177,12 @@ fun PipelinePanel(
 
         Spacer(Modifier.height(16.dp))
         SectionLabel("Output")
+        if (!speechLinked) {
         SlotCard(
             modality = ParkingModality.TTS,
             model = ttsModel,
             emptyLabel = "No speech-out model",
+            linkHint = centerSpeaks && ttsModel != null,
             onClick = { onPick(PipelineSlot.TTS) },
             line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
                 {
@@ -202,6 +216,7 @@ fun PipelinePanel(
                 null
             },
         )
+        }
         Spacer(Modifier.height(12.dp))
         SlotCard(
             modality = ParkingModality.IMAGE,
@@ -340,7 +355,12 @@ private fun SlotCard(
 }
 
 @Composable
-private fun IntegratedRow(modality: ParkingModality, label: String, onDecouple: () -> Unit) {
+private fun IntegratedRow(
+    modality: ParkingModality,
+    label: String,
+    onOptions: (() -> Unit)? = null,
+    onDecouple: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -353,6 +373,10 @@ private fun IntegratedRow(modality: ParkingModality, label: String, onDecouple: 
         )
         Spacer(Modifier.width(10.dp))
         Text(text = label, color = Color(0xFFCBD5E1), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        if (onOptions != null) {
+            LinkPill("Options", Color(0xFF4DD0A7), onOptions)
+            Spacer(Modifier.width(8.dp))
+        }
         LinkPill("Decouple", modality.tint, onDecouple)
     }
 }

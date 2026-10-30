@@ -206,7 +206,7 @@ flowchart TD
     *   **Center Section:** Selected primary Text LLM engine.
     *   **Bottom Section:** Speech-Out and Image Generation slots.
     *   **Card Styling:** Shared model cards with gray `#242424` fill and 1 dp outline; only the active slot retains a modality-colored outline (`#333333` for others). Native row detail is `"Included modality"` or `"Included modality • NK ctx"` in slot color.
-    *   **Multimodal Link Prompts:** Unlinked vision or speech-in card shows italic amber *"Use multimodal link?"* before tier. Tapping that card or Decouple opens that slot's picker. Picking center model links it; picking another model unlinks. Linked satellite is hidden, and center card shows integrated line with no image count or audio duration.
+    *   **Multimodal Link Prompts:** Unlinked vision, speech-in, or speech-out card shows italic amber *"Use multimodal link?"* before tier when the text model can take that modality. Tapping that card or Decouple opens that slot's picker. Picking the center model links it; picking another model unlinks. A linked satellite is hidden, and the center card shows an integrated line. Speech-out lists a text model that carries TTS (LFM3-Audio, LFM3-Omni) as an included row, and also lists it when another text model is selected.
     *   **Thinking Block Styling:** Markdown renders inside think blocks; blank lines stay inside open blocks. Image attachment does not toast; composer chip serves as confirmation. Document attachment toasts file size.
 
 ---

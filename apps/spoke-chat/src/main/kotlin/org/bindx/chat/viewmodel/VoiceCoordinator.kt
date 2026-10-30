@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import org.bindx.chat.audio.AudioAssistant
+import org.bindx.chat.audio.ReadAloudPolicy
 import org.bindx.chat.audio.TtsPlaybackState
 import org.bindx.chat.audio.VoiceInferenceFailure
 import org.bindx.chat.ui.components.LiveVoiceState
@@ -67,6 +68,13 @@ class VoiceCoordinator(private val context: Context) {
 
     /** Current Spoke Chat conversation id for Hub audit linkage (TEXT_LLM + TTS). */
     private var sessionIdProvider: (() -> String?)? = null
+
+    /** Speech-out model the picker has selected. A blank speak request uses this, not the platform voice. */
+    private var selectedTtsVoice: () -> String? = { null }
+
+    fun bindSelectedTtsVoice(provider: () -> String?) {
+        selectedTtsVoice = provider
+    }
 
     fun initialize(
         hubClientProvider: (() -> BindXClient?)? = null,
@@ -512,9 +520,8 @@ class VoiceCoordinator(private val context: Context) {
     fun speak(text: String, preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
         syncAuditSessionId()
         streamingUtterance = false
-        if (preferredVoice != null) lastPreferredVoice = preferredVoice
         workingHint = ""
-        audioAssistant?.speak(text, preferredVoice ?: lastPreferredVoice, onDone)
+        audioAssistant?.speak(text, resolveSpeakVoice(preferredVoice), onDone)
     }
 
     private var streamingUtterance = false
@@ -523,10 +530,9 @@ class VoiceCoordinator(private val context: Context) {
     fun beginStreamingSpeak(preferredVoice: String? = null, onDone: (() -> Unit)? = null) {
         syncAuditSessionId()
         streamingUtterance = true
-        if (preferredVoice != null) lastPreferredVoice = preferredVoice
         workingHint = ""
         voiceState = LiveVoiceState.SPEAKING
-        audioAssistant?.beginStreamingSpeak(preferredVoice ?: lastPreferredVoice) {
+        audioAssistant?.beginStreamingSpeak(resolveSpeakVoice(preferredVoice)) {
             streamingUtterance = false
             onDone?.invoke()
         }
@@ -534,10 +540,19 @@ class VoiceCoordinator(private val context: Context) {
 
     fun enqueueSpeak(text: String) {
         // Auto-begin if a sentence arrives before beginStreamingSpeak (race with first delta).
+        // Pass a blank id so the begin call reads the picker, not a voice captured on an older turn.
         if (!streamingUtterance) {
-            beginStreamingSpeak(preferredVoice = lastPreferredVoice)
+            beginStreamingSpeak(preferredVoice = null)
         }
         audioAssistant?.enqueueSpeakChunk(text)
+    }
+
+    /** Blank request → the model selected now. Remembers it so a later resume still has an id. */
+    private fun resolveSpeakVoice(requested: String?): String? {
+        val voice = ReadAloudPolicy.speakModelId(requested, selectedTtsVoice())
+            ?: lastPreferredVoice?.takeIf { it.isNotBlank() }
+        if (!voice.isNullOrBlank()) lastPreferredVoice = voice
+        return voice
     }
 
     fun endStreamingSpeak() {

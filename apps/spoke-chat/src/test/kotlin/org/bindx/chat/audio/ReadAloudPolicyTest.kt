@@ -25,6 +25,25 @@ class ReadAloudPolicyTest {
     }
 
     @Test
+    fun blankRequestUsesTheSelectedModel() {
+        assertEquals(
+            "LFM3-Omni-2B-Q4_K_M",
+            ReadAloudPolicy.speakModelId(null, "LFM3-Omni-2B-Q4_K_M"),
+        )
+        assertEquals(
+            "LFM3-Omni-2B-Q4_K_M",
+            ReadAloudPolicy.speakModelId("  ", "LFM3-Omni-2B-Q4_K_M"),
+        )
+    }
+
+    @Test
+    fun explicitVoiceWinsAndPlatformStaysExplicit() {
+        assertEquals("platform:voice", ReadAloudPolicy.speakModelId("platform:voice", "LFM3-Omni-2B-Q4_K_M"))
+        assertEquals(null, ReadAloudPolicy.speakModelId(null, null))
+        assertEquals(null, ReadAloudPolicy.speakModelId(null, "  "))
+    }
+
+    @Test
     fun messageNamesVoiceAndCause() {
         val m = ReadAloudPolicy.message("LFM3-Omni-2B-Q4_K_M", "speech-out needs that model loaded")
         assertEquals("Read aloud with LFM3-Omni-2B-Q4_K_M failed: speech-out needs that model loaded", m)
