@@ -173,4 +173,40 @@ object WavPcm {
 
         return header + pcmData
     }
+
+    /**
+     * 44-byte RIFF header whose sizes are the streaming sentinel (`0xFFFFFFFF`).
+     * A player can start on this header; the cache file rewrites the sizes once the PCM length is known.
+     */
+    fun openEndedWavHeader(
+        sampleRate: Int,
+        channels: Int = 1,
+        bitsPerSample: Int = 16,
+    ): ByteArray {
+        val header = wrapPcmWithWavHeader(ByteArray(0), sampleRate, channels, bitsPerSample)
+        for (i in 4..7) header[i] = 0xFF.toByte()
+        for (i in 40..43) header[i] = 0xFF.toByte()
+        return header
+    }
+
+    /** 44-byte RIFF header for [pcmBytes] of PCM. Does not copy the samples. */
+    fun wavHeader(
+        pcmBytes: Int,
+        sampleRate: Int,
+        channels: Int,
+        bitsPerSample: Int,
+    ): ByteArray {
+        val header = wrapPcmWithWavHeader(ByteArray(0), sampleRate, channels, bitsPerSample)
+        val data = pcmBytes.coerceAtLeast(0)
+        val total = data + 36
+        fun put(at: Int, value: Int) {
+            header[at] = (value and 0xff).toByte()
+            header[at + 1] = ((value shr 8) and 0xff).toByte()
+            header[at + 2] = ((value shr 16) and 0xff).toByte()
+            header[at + 3] = ((value shr 24) and 0xff).toByte()
+        }
+        put(4, total)
+        put(40, data)
+        return header
+    }
 }

@@ -227,6 +227,16 @@ class PhononTtsEngine(
         // Chunk large texts to prevent quadratic scaling and hitting the 300-frame (~24s) ceiling
         val textChunks = org.bindx.runtime.common.audio.SpeechTextSanitizer.chunkTextForTts(trimmed, maxChars = 160)
         if (textChunks.size > 1) {
+            Log.i(TAG, "Phonon streaming ${textChunks.size} chunks (${trimmed.length} chars)")
+            // A listener already received each frame. Skip the concatenated copy so a long prompt
+            // does not sit in memory until the last chunk finishes.
+            if (onPcmChunk != null) {
+                for (chunk in textChunks) {
+                    if (isCancelled?.invoke() == true) break
+                    synthesizePcm(chunk, config, voiceName, steps, isCancelled, onPcmChunk)
+                }
+                return ByteArray(0)
+            }
             val totalBaos = ByteArrayOutputStream()
             for (chunk in textChunks) {
                 if (isCancelled?.invoke() == true) break
@@ -279,6 +289,10 @@ class PhononTtsEngine(
                         isCancelled = isCancelled,
                         onPcmChunk = onPcmChunk,
                     )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: java.io.IOException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Phonon neural synthesis failed: ${e.message}", e)
                     ByteArray(0)

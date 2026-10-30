@@ -1016,6 +1016,97 @@ static DepthOpen htp_depth_open(JNIEnv* env, jobject thiz, std::string& err) {
     return DepthOpen::Htp;
 }
 
+static bool lfm3_space(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+static std::string lfm3_trim(const std::string & s) {
+    size_t a = 0, b = s.size();
+    while (a < b && lfm3_space(static_cast<unsigned char>(s[a]))) a++;
+    while (b > a && lfm3_space(static_cast<unsigned char>(s[b - 1]))) b--;
+    return s.substr(a, b - a);
+}
+
+// If [i] sits on a UTF-8 continuation byte, move back to the lead byte so a cut stays on a character.
+static size_t lfm3_utf8_floor(const std::string & s, size_t i) {
+    if (i > s.size()) i = s.size();
+    while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) i--;
+    return i;
+}
+
+// One sentence can still be longer than the 1024-token speech context. Split it on a clause, then a
+// word, then a character, so each set_input leaves room to speak. [max_chars] is bytes.
+static void lfm3_limit_piece_length(std::vector<std::string> & pieces, size_t max_chars) {
+    if (max_chars < 32) max_chars = 32;
+    std::vector<std::string> out;
+    for (const std::string & raw : pieces) {
+        const std::string text = lfm3_trim(raw);
+        const size_t n = text.size();
+        size_t pos = 0;
+        if (n == 0) continue;
+        while (pos < n) {
+            while (pos < n && lfm3_space(static_cast<unsigned char>(text[pos]))) pos++;
+            if (pos >= n) break;
+            if (n - pos <= max_chars) {
+                const std::string tail = lfm3_trim(text.substr(pos));
+                if (!tail.empty()) out.push_back(tail);
+                break;
+            }
+            const size_t window = pos + max_chars;
+            size_t split = std::string::npos;
+            if (window > pos + 20) {
+                for (size_t i = window; i-- > pos + 20; ) {
+                    const unsigned char c = static_cast<unsigned char>(text[i]);
+                    const bool emdash = c == 0xE2 && i + 2 < n
+                        && static_cast<unsigned char>(text[i + 1]) == 0x80
+                        && static_cast<unsigned char>(text[i + 2]) == 0x94;
+                    if (emdash) {
+                        split = i + 3;
+                        break;
+                    }
+                    if (c != '\n' && c != ',' && c != ';' && c != ':' && c != '.' && c != '!' && c != '?') continue;
+                    const bool decimal = (c == '.' || c == ',') && i > pos && i + 1 < n
+                        && text[i - 1] >= '0' && text[i - 1] <= '9'
+                        && text[i + 1] >= '0' && text[i + 1] <= '9';
+                    if (decimal) continue;
+                    split = i + 1;
+                    break;
+                }
+            }
+            if (split == std::string::npos) {
+                const size_t space = text.rfind(' ', window);
+                if (space != std::string::npos && space > pos + 20) split = space;
+            }
+            if (split == std::string::npos || split <= pos) {
+                split = lfm3_utf8_floor(text, window);
+                if (split <= pos) split = window;
+            }
+            if (split > n) split = n;
+            const std::string chunk = lfm3_trim(text.substr(pos, split - pos));
+            if (!chunk.empty()) out.push_back(chunk);
+            if (split <= pos) break;
+            pos = split;
+        }
+    }
+    pieces.swap(out);
+}
+
+// Halve a piece that still does not fit after the character split (a dense script, or a long template).
+static bool lfm3_split_oversize(std::vector<std::string> & pieces, size_t ci) {
+    const std::string piece = pieces[ci];
+    if (piece.size() < 2) return false;
+    const size_t mid = piece.size() / 2;
+    size_t split = piece.rfind(' ', mid);
+    if (split == std::string::npos || split == 0 || split + 1 >= piece.size()) split = lfm3_utf8_floor(piece, mid);
+    if (split == 0 || split >= piece.size()) return false;
+    const std::string left = lfm3_trim(piece.substr(0, split));
+    const std::string right = lfm3_trim(piece.substr(split));
+    if (left.empty() || right.empty() || left.size() >= piece.size()) return false;
+    pieces[ci] = left;
+    pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(ci) + 1, right);
+    return true;
+}
+
 // The model ends a TTS turn when it samples the end-of-audio frame, often at a sentence
 // boundary, and leaves the rest of the prompt unspoken. Each piece is spoken as its own turn.
 static std::vector<std::string> lfm3_tts_chunks(const std::string & text) {
@@ -1123,6 +1214,9 @@ static llama_context * ensure_speech_ctx_locked() {
 // g_speech_ctx, which shares the weights and keeps its own KV, so the chat KV is not cleared. When a text
 // reply is in flight the two calls take turns at a sentence boundary. Sentences are separate turns because
 // the model stops at the end-of-audio frame; their PCM is one stream and the NPU session stays open.
+// [max_frames] is a per-piece ceiling (0 means the piece formula only). It is not a cap on the whole prompt:
+// a long prompt keeps streaming. Each piece also stops at (chars*3+40) frames, clamped to 80..2250, and at
+// the context left after its prompt, then the next piece starts. Hitting that budget does not fail the turn.
 // progress.onFrame(frames) returning false cancels. When the progress object has onPcm([BI)Z, each gen_audio
 // chunk is delivered as it is decoded (WAV header once, then PCM16). The returned array is that stream with
 // concrete RIFF sizes.
@@ -1176,7 +1270,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_DEPTH depthformer=gguf threads=%d backbone=%s",
                             g_active.n_threads, g_active.use_gpu ? "opencl" : "cpu");
     }
-    const std::vector<std::string> pieces = lfm3_tts_chunks(text);
+    std::vector<std::string> pieces = lfm3_tts_chunks(text);
+    // 180 bytes leaves a 1024-token speech context room to decode the prompt and the frames that follow.
+    lfm3_limit_piece_length(pieces, 180);
     if (pieces.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
     if (common_chat_get_tts_prompt(g_active.templates.get(), pieces[0], lang, voice).empty()) {
         g_speech_out_error = "the model has no \"tts\" chat template";
@@ -1221,8 +1317,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     double prompt_ms = 0;
     double gen_ms = 0;
     int frames = 0;
+    int pieces_capped = 0;
     bool cancelled = false;
-    bool truncated = false;
     std::vector<char> streamed;
     int32_t rate = 0;
     // A later sentence's get_output starts with another 44-byte RIFF header. Drop that once.
@@ -1298,8 +1394,44 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             return !g_text_wants.load(std::memory_order_acquire) || g_text_grant > seen;
         });
     };
+    // Same count set_input uses (add_special false). A negative llama_tokenize result is the size.
+    auto prompt_token_count = [](const std::string & prompt) -> int {
+        if (!g_active.vocab || prompt.empty()) return -1;
+        const int n = llama_tokenize(
+            g_active.vocab, prompt.c_str(), (int32_t) prompt.size(), nullptr, 0, false, true);
+        return n < 0 ? -n : n;
+    };
+    bool need_drain = false;
     for (size_t ci = 0; ci < pieces.size(); ++ci) {
-        if (ci > 0) {
+        const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), pieces[ci], lang, voice);
+        if (prompt.empty()) {
+            g_speech_out_error = "the model has no \"tts\" chat template";
+            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
+            return nullptr;
+        }
+        const int n_prompt = prompt_token_count(prompt);
+        const int n_ctx = (int) llama_n_ctx(ctx);
+        const int room = n_ctx - n_prompt - 8;
+        // Prompt plus the frames that follow have to fit. Split and retry this piece before touching KV.
+        if (n_prompt <= 0 || room < 16) {
+            if (lfm3_split_oversize(pieces, ci)) {
+                --ci;
+                continue;
+            }
+            __android_log_print(ANDROID_LOG_ERROR, TAG,
+                "LFM3_TTS_CHUNK skip chars=%zu tokens=%d room=%d", pieces[ci].size(), n_prompt, room);
+            if (!need_drain && ci + 1 >= pieces.size()) {
+                g_speech_out_error = "speech-out prompt does not fit in the speech context";
+                return nullptr;
+            }
+            continue;
+        }
+        int budget = pieces[ci].size() > 1000000 ? 2250 : (int) pieces[ci].size() * 3 + 40;
+        if (budget < 80) budget = 80;
+        if (budget > 2250) budget = 2250;
+        if (max_frames > 0 && budget > max_frames) budget = max_frames;
+        if (budget > room) budget = room;
+        if (need_drain) {
             const auto t_tail = phase_clock::now();
             if (!drain()) {
                 if (cancelled) g_speech_out_error = "cancelled";
@@ -1310,12 +1442,6 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             handoff_if_text_waiting();
         }
         if (llama_memory_t mem = llama_get_memory(ctx)) llama_memory_clear(mem, true);
-        const std::string prompt = common_chat_get_tts_prompt(g_active.templates.get(), pieces[ci], lang, voice);
-        if (prompt.empty()) {
-            g_speech_out_error = "the model has no \"tts\" chat template";
-            __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
-            return nullptr;
-        }
         mtmd_helper_gen_audio_inp inp = mtmd_helper_gen_audio_inp_default();
         inp.seq_id = 0;
         inp.prompt = prompt.c_str();
@@ -1337,8 +1463,9 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         if (h_state == nullptr) { g_speech_out_error = "no hidden state after the prompt"; return nullptr; }
         bool stop = false;
         const int frames_at = frames;
+        int piece_frames = 0;
         const auto t_piece = phase_clock::now();
-        while (!stop && frames < max_frames) {
+        while (!stop && piece_frames < budget) {
             if (gen.next_is_text()) { g_speech_out_error = "the model switched to text during speech-out"; return nullptr; }
             const float* h_next = nullptr;
             if (gen.step_gen(LLAMA_TOKEN_NULL, h_state, &h_next, &stop) != 0) {
@@ -1347,6 +1474,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             }
             if (h_next == nullptr) break;
             frames++;
+            piece_frames++;
             h_state = h_next;
             const int pulled = pull();
             if (pulled == -2) return nullptr;
@@ -1357,13 +1485,12 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
             if (cancelled) break;
         }
         gen_ms += ms_since(t_piece);
-        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TTS_CHUNK %d/%d chars=%zu frames=%d eos=%d",
-            (int) ci + 1, (int) pieces.size(), pieces[ci].size(), frames - frames_at, stop ? 1 : 0);
+        const bool hit_cap = !stop && !cancelled && piece_frames >= budget;
+        if (hit_cap) pieces_capped++;
+        __android_log_print(ANDROID_LOG_INFO, TAG, "LFM3_TTS_CHUNK %d/%d chars=%zu frames=%d eos=%d cap=%d",
+            (int) ci + 1, (int) pieces.size(), pieces[ci].size(), frames - frames_at, stop ? 1 : 0, budget);
         if (cancelled) break;
-        if (!stop && frames >= max_frames) {
-            truncated = true;
-            break;
-        }
+        need_drain = true;
     }
     if (cancelled) { g_speech_out_error = "cancelled"; return nullptr; }
     {
@@ -1390,15 +1517,10 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     __android_log_print(ANDROID_LOG_INFO, TAG,
         "TEST_LFM3_TTS_NATIVE frames=%d samples=%lld rate=%d audio_s=%.2f rms=%.4f peak=%d prompt_ms=%.0f gen_ms=%.0f rtf=%.2f truncated=%d chunks=%d lang=%s voice=%s gpu=%d",
         frames, (long long) n_pcm, rate, audio_s, rms, peak, prompt_ms, gen_ms,
-        audio_s > 0 ? (prompt_ms + gen_ms) / 1000.0 / audio_s : 0.0, truncated ? 1 : 0, (int) pieces.size(),
+        audio_s > 0 ? (prompt_ms + gen_ms) / 1000.0 / audio_s : 0.0, pieces_capped, (int) pieces.size(),
         lang.c_str(), voice.c_str(), g_active.use_gpu ? 1 : 0);
     if (rms < 1e-4) {
         g_speech_out_error = "speech-out produced silence (rms " + std::to_string(rms) + ")";
-        __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
-        return nullptr;
-    }
-    if (truncated) {
-        g_speech_out_error = "speech-out hit the " + std::to_string(max_frames) + "-frame limit before the end of speech";
         __android_log_print(ANDROID_LOG_ERROR, TAG, "TEST_LFM3_TTS_FAIL %s", g_speech_out_error.c_str());
         return nullptr;
     }

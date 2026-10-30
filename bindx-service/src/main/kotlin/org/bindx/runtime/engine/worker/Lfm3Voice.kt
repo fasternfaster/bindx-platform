@@ -41,8 +41,10 @@ internal data class Lfm3Voice(val gender: String, val locale: String) {
         }
 
         /**
-         * Frame cap for [text] (80 ms frames). About 15 characters per second of speech is ~0.85 frames per
-         * character; three times that plus 3 s leaves room for slow speech, capped at 3 minutes.
+         * Per-piece runaway budget for [text] (80 ms frames). About 15 characters per second is ~0.85 frames
+         * per character; three times that plus 3 s leaves room for slow speech, and one piece stays within
+         * 3 minutes. Native speech-out applies this budget to each sentence, not to the sum, so a long prompt
+         * is not failed when its pieces add past 2250 frames.
          */
         fun maxFrames(text: String): Int = (text.length * 3 + 40).coerceIn(80, 2250)
     }

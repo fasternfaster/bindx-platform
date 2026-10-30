@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -14,6 +15,7 @@ import java.nio.ByteOrder
 import java.nio.LongBuffer
 import java.util.concurrent.ConcurrentHashMap
 import org.bindx.runtime.audio.WavPcm
+import org.bindx.runtime.common.audio.SpeechTextSanitizer
 import org.json.JSONObject
 
 /**
@@ -29,6 +31,9 @@ class PiperTtsEngine(
         const val DEFAULT_SAMPLE_RATE = 22050
         const val NUM_CHANNELS = 1
         const val BITS_PER_SAMPLE = 16
+
+        /** One ONNX run stays inside this many characters so a long prompt cannot blow the phoneme tensor. */
+        private const val MAX_CHUNK_CHARS = 160
 
         /**
          * Cache key must include URI so two Piper voices (e.g. lessac-low @16kHz vs ryan-medium @22kHz)
@@ -357,6 +362,7 @@ class PiperTtsEngine(
         modelUri: Uri?,
         modelId: String = "piper_default",
         config: VoiceConfig = getOrLoadConfig(modelUri, modelId),
+        onPcmChunk: ((ByteArray) -> Unit)? = null,
     ): ByteArray {
         // Config is required first: empty phoneme maps must not produce the A4 "meh" tone.
         if (config.phonemeIdMap.isEmpty()) {
@@ -385,10 +391,24 @@ class PiperTtsEngine(
 
         if (session != null) {
             try {
-                val pcm = runPiperInference(session, text, config)
-                validatePcmOrThrow(pcm, text, modelId, config)
-                return pcm
+                val chunks = SpeechTextSanitizer.chunkTextForTts(text.trim(), maxChars = MAX_CHUNK_CHARS)
+                if (chunks.isEmpty()) return ByteArray(0)
+                if (chunks.size > 1) {
+                    Log.i(TAG, "Piper streaming ${chunks.size} chunks (${text.length} chars) modelId=$modelId")
+                }
+                val kept = if (onPcmChunk == null) ByteArrayOutputStream() else null
+                for (chunk in chunks) {
+                    val pcm = runPiperInference(session, chunk, config)
+                    validatePcmOrThrow(pcm, chunk, modelId, config)
+                    onPcmChunk?.invoke(pcm)
+                    kept?.write(pcm)
+                }
+                return kept?.toByteArray() ?: ByteArray(0)
             } catch (e: MissingConfigException) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: java.io.IOException) {
                 throw e
             } catch (e: OutOfMemoryError) {
                 Log.e(TAG, "OOM during Piper synth for '$modelId' — fail loud (no gibberish fallback)", e)

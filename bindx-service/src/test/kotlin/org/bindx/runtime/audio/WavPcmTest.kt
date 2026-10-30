@@ -67,6 +67,22 @@ class WavPcmTest {
         assertEquals(4, decoded.samples.size)
     }
 
+    @Test
+    fun `openEndedWavHeader keeps the rate and marks sizes unknown`() {
+        val header = WavPcm.openEndedWavHeader(sampleRate = 24_000, channels = 1, bitsPerSample = 16)
+        assertEquals(44, header.size)
+        assertEquals('R'.code.toByte(), header[0])
+        assertEquals('d'.code.toByte(), header[36])
+        val view = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(-1, view.getInt(4))
+        assertEquals(24_000, view.getInt(24))
+        assertEquals(-1, view.getInt(40))
+        val concrete = WavPcm.wavHeader(pcmBytes = 8, sampleRate = 24_000, channels = 1, bitsPerSample = 16)
+        val sized = ByteBuffer.wrap(concrete).order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(44, sized.getInt(4))
+        assertEquals(8, sized.getInt(40))
+    }
+
     private fun pcm16Wav(
         samples: ShortArray,
         sampleRate: Int,

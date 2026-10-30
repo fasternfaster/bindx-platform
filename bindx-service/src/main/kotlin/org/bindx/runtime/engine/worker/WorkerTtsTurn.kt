@@ -4,6 +4,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
 import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
@@ -12,6 +14,7 @@ import org.bindx.core.Lane2WriteTimeoutException
 import org.bindx.core.TokenPipeHelper
 import org.bindx.core.TokenPipeWriter
 import org.bindx.runtime.common.ui.TtsOptionsPrefs
+import org.bindx.runtime.audio.WavPcm
 import org.bindx.runtime.engine.OnnxEngine
 import org.bindx.runtime.engine.PhononTtsEngine
 import org.bindx.runtime.engine.PiperTtsEngine
@@ -99,52 +102,88 @@ internal class WorkerTtsTurn(
             emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
             val modelUri = spec.modelUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
             val isPhonon = PhononTtsEngine.isPhononModel(modelId, modelUri)
+            emit(events, InferenceStatus.GENERATING, spec, "", "", started)
 
-            val audioFile = try {
-                if (isPhonon) {
-                    val voicePrompt = request.systemPrompt?.takeIf { it.isNotBlank() }
-                        ?: TtsOptionsPrefs.load(phonon().context, modelId).voicePrompt
-                    phonon().synthesizeToFile(
-                        text = request.prompt,
-                        modelDirUri = modelUri,
-                        modelId = modelId,
-                        voiceName = voicePrompt,
-                        isCancelled = isCancelled,
-                    )
-                } else {
-                    piper().synthesizeToFile(request.prompt, modelUri, modelId)
+            val audioDir = File(phonon().context.cacheDir, "tts_audio").apply { mkdirs() }
+            val stem = request.requestId.take(40).replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val pcmFile = File(audioDir, "tts_$stem.pcm")
+            val audioFile = File(audioDir, "tts_$stem.wav")
+            val lane = Lane2WavStream(writer)
+            var sampleRate = if (isPhonon) PhononTtsEngine.DEFAULT_SAMPLE_RATE else PiperTtsEngine.DEFAULT_SAMPLE_RATE
+            try {
+                FileOutputStream(pcmFile).use { pcmOut ->
+                    val onPcm: (ByteArray) -> Unit = { pcm ->
+                        if (isCancelled?.invoke() == true) {
+                            throw kotlinx.coroutines.CancellationException("TTS cancelled")
+                        }
+                        if (pcm.isNotEmpty()) {
+                            lane.start(sampleRate)
+                            lane.push(pcm)
+                            pcmOut.write(pcm)
+                        }
+                    }
+                    if (isPhonon) {
+                        val voicePrompt = request.systemPrompt?.takeIf { it.isNotBlank() }
+                            ?: TtsOptionsPrefs.load(phonon().context, modelId).voicePrompt
+                        val manifest = phonon().getOrLoadManifest(modelUri, modelId)
+                        sampleRate = manifest.sampleRate
+                        phonon().synthesizePcm(
+                            text = request.prompt,
+                            config = manifest,
+                            voiceName = voicePrompt,
+                            isCancelled = isCancelled,
+                            onPcmChunk = onPcm,
+                        )
+                    } else {
+                        val speakable = PiperTtsEngine.sanitizeForSpeech(request.prompt)
+                        if (speakable.isBlank()) {
+                            throw PiperTtsEngine.MissingConfigException(
+                                "TTS text empty after sanitizeForSpeech; refusing to synthesize.",
+                            )
+                        }
+                        val config = piper().getOrLoadConfig(modelUri, modelId)
+                        sampleRate = config.sampleRate
+                        piper().synthesizePcm(
+                            text = speakable,
+                            modelUri = modelUri,
+                            modelId = modelId,
+                            config = config,
+                            onPcmChunk = onPcm,
+                        )
+                    }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                pcmFile.delete()
+                throw e
             } catch (e: PiperTtsEngine.MissingConfigException) {
+                pcmFile.delete()
                 fail(writer, events, BindXError.ERROR_NOT_FOUND, e.message ?: "Piper voice JSON sidecar is missing.")
                 return
             } catch (e: IllegalStateException) {
+                pcmFile.delete()
                 onnx().invalidate(modelId, e.message ?: "IllegalStateException")
                 warmModelId = null
                 fail(writer, events, BindXError.ERROR_INTERNAL, e.message ?: "TTS failed")
                 return
             } catch (e: OutOfMemoryError) {
+                pcmFile.delete()
                 onnx().invalidate(modelId, "OOM")
                 warmModelId = null
                 fail(writer, events, BindXError.ERROR_INTERNAL, "TTS ran out of memory for '$modelId'.")
                 return
             }
-            warmModelId = modelId
-            val audioBytes = audioFile.readBytes()
-            val base64Audio = Base64.encodeToString(audioBytes, Base64.NO_WRAP)
-            emit(events, InferenceStatus.GENERATING, spec, "", "", started)
-            var chunksWritten = 0
-            writer.writeLane2("data:audio/wav;base64,")
-            chunksWritten++
-            val chunkSize = 32768
-            var offset = 0
-            while (offset < base64Audio.length) {
-                val end = (offset + chunkSize).coerceAtMost(base64Audio.length)
-                writer.writeLane2(base64Audio.substring(offset, end))
-                chunksWritten++
-                offset = end
+            if (lane.pcmBytes == 0L) {
+                pcmFile.delete()
+                fail(writer, events, BindXError.ERROR_INTERNAL, "TTS produced no audio for '$modelId'.")
+                return
             }
+            lane.finish()
+            warmModelId = modelId
+            writeConcreteWav(pcmFile, audioFile, sampleRate)
+            pcmFile.delete()
+            val chunksWritten = lane.chunksWritten
             val promptTokens = (request.prompt.length / 4).coerceAtLeast(1)
-            val completionTokens = (audioBytes.size / 1024).coerceAtLeast(1)
+            val completionTokens = (audioFile.length() / 1024L).toInt().coerceAtLeast(1)
             val durationMs = (System.currentTimeMillis() - started).coerceAtLeast(1L)
             emit(events, InferenceStatus.IDLE, spec, "", "", started)
             writer.close()
@@ -155,7 +194,7 @@ internal class WorkerTtsTurn(
             }
             val audit = JSONObject()
                 .put("audioFile", audioFile.absolutePath)
-                .put("audioBytes", audioBytes.size.toLong())
+                .put("audioBytes", audioFile.length())
                 .put("promptTokens", promptTokens)
                 .put("completionTokens", completionTokens)
                 .put("modelId", modelId)
@@ -192,6 +231,68 @@ internal class WorkerTtsTurn(
     ) {
         val detail = InferenceStatusDetail.encode(spec.modality, spec.modelId, swapFrom, swapTo)
         events.onStatus(code, detail, (System.currentTimeMillis() - started).coerceAtLeast(0L))
+    }
+
+    /**
+     * One WAV on Lane 2: a streaming header once, then PCM. Later chunks stay raw PCM so the
+     * playground player does not treat a second RIFF header as audio.
+     */
+    private class Lane2WavStream(private val writer: TokenPipeWriter) {
+        private var staged = ByteArray(0)
+        private var started = false
+        var chunksWritten: Int = 0
+            private set
+        var pcmBytes: Long = 0
+            private set
+
+        fun start(sampleRate: Int) {
+            if (started) return
+            writer.writeLane2("data:audio/wav;base64,")
+            chunksWritten++
+            started = true
+            write(WavPcm.openEndedWavHeader(sampleRate))
+        }
+
+        fun push(pcm: ByteArray) {
+            if (pcm.isEmpty()) return
+            pcmBytes += pcm.size
+            write(pcm)
+        }
+
+        fun finish() {
+            if (staged.isEmpty()) return
+            writer.writeLane2(Base64.encodeToString(staged, Base64.NO_WRAP))
+            chunksWritten++
+            staged = ByteArray(0)
+        }
+
+        private fun write(bytes: ByteArray) {
+            val merged = if (staged.isEmpty()) bytes else staged + bytes
+            val usable = merged.size - merged.size % 3
+            if (usable > 0) {
+                val slice = if (usable == merged.size) merged else merged.copyOf(usable)
+                writer.writeLane2(Base64.encodeToString(slice, Base64.NO_WRAP or Base64.NO_PADDING))
+                chunksWritten++
+            }
+            staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
+        }
+    }
+
+    private fun writeConcreteWav(pcmFile: File, wavFile: File, sampleRate: Int) {
+        val pcmBytes = pcmFile.length().coerceAtMost((Int.MAX_VALUE - 36).toLong()).toInt()
+        FileOutputStream(wavFile).use { out ->
+            out.write(WavPcm.wavHeader(pcmBytes, sampleRate, channels = 1, bitsPerSample = 16))
+            pcmFile.inputStream().use { input ->
+                val buf = ByteArray(65536)
+                var left = pcmBytes
+                while (left > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size, left))
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    left -= n
+                }
+            }
+        }
     }
 
     private fun fail(

@@ -545,6 +545,7 @@ internal class WorkerTextTurn(
         )
         val genStarted = System.currentTimeMillis()
         emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+        // Ceiling for one sentence. The native loop does not stop the turn when sentences add past this.
         val maxFrames = Lfm3Voice.maxFrames(text)
         Log.i(tag, "TEST_LFM3_TTS_WORKER model=${spec.modelId} voice=${voice.id} chars=${text.length} maxFrames=$maxFrames chatTurns=${slots.activeTurns.size}")
         var frames = 0
