@@ -27,11 +27,29 @@ internal fun ModelThreadKnob(
     maxThreads: Int,
     deviceDefaultThreads: Int,
 ) {
+    val entry = rememberExactEntry()
+    val cores = threadCount.toInt().coerceIn(1, maxThreads.coerceAtLeast(1))
     Column {
         TuningKnobLabel(
             title = "Processing power",
-            valueText = "${threadCount.toInt()} cores",
+            valueText = "$cores cores",
             help = "More threads can be faster but hotter",
+            onValueClick = {
+                val raw = entry.takeBadgeTap(cores.toString())
+                if (raw != null) {
+                    parseExactInt(raw, 1, maxThreads.coerceAtLeast(1))?.let { onThreadCountChange(it.toFloat()) }
+                }
+            },
+        )
+        KnobExactField(
+            entry = entry,
+            current = cores.toString(),
+            label = "Cores",
+            accent = Color(0xFF00B0FF),
+            decimal = false,
+            onCommit = { raw ->
+                parseExactInt(raw, 1, maxThreads.coerceAtLeast(1))?.let { onThreadCountChange(it.toFloat()) }
+            },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),

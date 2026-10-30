@@ -6,29 +6,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
@@ -44,18 +33,38 @@ internal fun ModelContextKnob(
     recommendedSource: String,
     budgetWarning: String?,
     lmkdNote: String?,
+    sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX,
 ) {
-    var editing by remember { mutableStateOf(false) }
+    val entry = rememberExactEntry()
+    fun applyTyped(raw: String?) {
+        if (raw == null) return
+        val parsed = if (linear) {
+            parseTypedContext(raw)
+        } else {
+            parsePresetTypedContext(raw, contextSteps)
+        }
+        if (parsed != null) onContextSizeChange(parsed)
+    }
     Column {
         TuningKnobLabel(
             title = "How much conversation to remember",
             valueText = "$contextSize tokens",
             help = "Larger = more history, more RAM",
-            onValueClick = if (linear) {
-                { editing = true }
-            } else {
+            onValueClick = if (!linear && contextSteps.isEmpty()) {
                 null
+            } else {
+                {
+                    applyTyped(entry.takeBadgeTap(contextSize.toString()))
+                }
             },
+        )
+        KnobExactField(
+            entry = entry,
+            current = contextSize.toString(),
+            label = "Tokens",
+            accent = Color(0xFF00E676),
+            decimal = false,
+            onCommit = { applyTyped(it) },
         )
         Text(
             "Recommended: $recommendedContext ($recommendedSource)",
@@ -67,6 +76,7 @@ internal fun ModelContextKnob(
             LinearContextSlider(
                 contextSize = contextSize,
                 onContextSizeChange = onContextSizeChange,
+                sliderMax = sliderMax,
             )
         } else {
             PresetContextSlider(
@@ -94,44 +104,43 @@ internal fun ModelContextKnob(
             )
         }
     }
-    if (editing) {
-        ContextEntryDialog(
-            initial = contextSize,
-            onDismiss = { editing = false },
-            onConfirm = {
-                onContextSizeChange(it)
-                editing = false
-            },
-        )
-    }
+}
+
+/** Keeps a typed preset value inside the preset list's ends. Does not snap to a step. */
+internal fun parsePresetTypedContext(raw: String, steps: List<Int>): Int? {
+    if (steps.isEmpty()) return null
+    val value = raw.trim().toIntOrNull() ?: return null
+    return value.coerceIn(steps.min(), steps.max())
 }
 
 @Composable
 private fun LinearContextSlider(
     contextSize: Int,
     onContextSizeChange: (Int) -> Unit,
+    sliderMax: Int,
 ) {
-    val onStep = contextSize in TEXT_CONTEXT_SLIDER_MIN..TEXT_CONTEXT_SLIDER_MAX &&
+    val max = sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+    val onStep = contextSize in TEXT_CONTEXT_SLIDER_MIN..max &&
         (contextSize - TEXT_CONTEXT_SLIDER_MIN) % TEXT_CONTEXT_SLIDER_STEP == 0
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
-            onClick = { onContextSizeChange(contextSliderDown(contextSize)) },
+            onClick = { onContextSizeChange(contextSliderDown(contextSize, max)) },
             enabled = contextSize > TEXT_CONTEXT_SLIDER_MIN,
             modifier = Modifier.size(32.dp),
         ) {
             Icon(Icons.Default.Remove, contentDescription = "Decrease context", tint = Color.LightGray)
         }
         Slider(
-            value = contextSize.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_SLIDER_MAX).toFloat(),
+            value = contextSize.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max).toFloat(),
             onValueChange = { raw ->
-                val snapped = snapContextSlider(raw.roundToInt())
+                val snapped = snapContextSlider(raw.roundToInt(), max)
                 if (snapped != contextSize) onContextSizeChange(snapped)
             },
-            valueRange = TEXT_CONTEXT_SLIDER_MIN.toFloat()..TEXT_CONTEXT_SLIDER_MAX.toFloat(),
-            steps = if (onStep) TEXT_CONTEXT_SLIDER_STOPS else 0,
+            valueRange = TEXT_CONTEXT_SLIDER_MIN.toFloat()..max.toFloat(),
+            steps = if (onStep) contextSliderStops(max) else 0,
             modifier = Modifier.weight(1f),
             colors = SliderDefaults.colors(
                 thumbColor = Color(0xFF00E676),
@@ -139,8 +148,8 @@ private fun LinearContextSlider(
             ),
         )
         IconButton(
-            onClick = { onContextSizeChange(contextSliderUp(contextSize)) },
-            enabled = contextSize < TEXT_CONTEXT_SLIDER_MAX,
+            onClick = { onContextSizeChange(contextSliderUp(contextSize, max)) },
+            enabled = contextSize < max,
             modifier = Modifier.size(32.dp),
         ) {
             Icon(Icons.Default.Add, contentDescription = "Increase context", tint = Color.LightGray)
@@ -150,7 +159,7 @@ private fun LinearContextSlider(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        listOf(512, 8192, 16384, 24576, 32768).forEach { tokens ->
+        contextSliderTickLabels(max).forEach { tokens ->
             Text(
                 formatContextLabel(tokens),
                 fontSize = 10.sp,
@@ -233,58 +242,4 @@ private fun PresetContextSlider(
             )
         }
     }
-}
-
-@Composable
-private fun ContextEntryDialog(
-    initial: Int,
-    onDismiss: () -> Unit,
-    onConfirm: (Int) -> Unit,
-) {
-    var text by remember { mutableStateOf(initial.toString()) }
-    val parsed = parseTypedContext(text)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1E1E1E),
-        title = {
-            Text("Context length", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "Any integer from 512 to 131072. The value is kept as entered and is not rounded to 512.",
-                    fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5),
-                )
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { raw -> text = raw.filter { it.isDigit() } },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    label = { Text("Tokens") },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF00E676),
-                        focusedLabelColor = Color(0xFF00E676),
-                        cursorColor = Color(0xFF00E676),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                    ),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { parsed?.let(onConfirm) },
-                enabled = parsed != null,
-            ) {
-                Text("Set", color = Color(0xFF00E676))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color.Gray)
-            }
-        },
-    )
 }

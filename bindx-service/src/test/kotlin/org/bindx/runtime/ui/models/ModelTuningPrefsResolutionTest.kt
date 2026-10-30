@@ -162,40 +162,34 @@ class ModelTuningPrefsResolutionTest {
     }
 
     @Test
-    fun maxThoughtTokens_appWinsWhenNotImportantAndClampsToMaxResponse() {
+    fun maxThoughtTokens_appWinsWhenNotImportantAndUsesTheContextBudget() {
         val prefs = mockk<SharedPreferences>(relaxed = true)
         every { prefs.contains(ModelTuningPrefs.maxThoughtTokensKey("model-1")) } returns false
         every { prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey("model-1"), false) } returns false
 
-        // Unset app request falls back to hub default (-1)
-        val def = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", null, 2048)
-        assertEquals(-1, def.value)
+        val def = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", null, 32_768)
+        assertEquals(4_096, def.value)
         assertFalse(def.clamped)
 
-        // App asks 128 (within 2048)
-        val valid = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 128, 2048)
+        val valid = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 128, 32_768)
         assertEquals(128, valid.value)
         assertEquals(128, valid.asked)
         assertFalse(valid.clamped)
 
-        // App asks 0 (off)
-        val off = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 0, 2048)
+        val off = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 0, 32_768)
         assertEquals(0, off.value)
         assertFalse(off.clamped)
 
-        // App asks -1 (unlimited)
-        val unlimited = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -1, 2048)
+        val unlimited = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -1, 32_768)
         assertEquals(-1, unlimited.value)
         assertFalse(unlimited.clamped)
 
-        // App asks 4096 (exceeds maxResponseTokens 2048) -> clamped to 2048
-        val clamped = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 4096, 2048)
-        assertEquals(2048, clamped.value)
-        assertEquals(4096, clamped.asked)
+        val clamped = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", 100_000, 8_192)
+        assertEquals(ThinkingBudget.effective(ThinkingTier.CUSTOM, 8_192, 0, 100_000), clamped.value)
+        assertEquals(100_000, clamped.asked)
         assertTrue(clamped.clamped)
 
-        // App asks negative number other than -1 (e.g. -10) -> clamped to 0
-        val neg = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -10, 2048)
+        val neg = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, "model-1", -10, 32_768)
         assertEquals(0, neg.value)
         assertTrue(neg.clamped)
     }

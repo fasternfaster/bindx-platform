@@ -58,6 +58,8 @@ internal fun ModelDiffusionKnobs(
     defaultSteps: Int = ModelTuningPrefs.DEFAULT_DIFFUSION_STEPS,
     defaultCfg: Float = ModelTuningPrefs.DEFAULT_DIFFUSION_CFG,
 ) {
+    val stepsEntry = rememberExactEntry()
+    val cfgEntry = rememberExactEntry()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // 1. Steps Slider (1..100, default 15)
         Column {
@@ -66,6 +68,24 @@ internal fun ModelDiffusionKnobs(
                 valueText = "${steps.toInt()}",
                 help = "Number of denoising iterations (higher = finer detail, longer generation time)",
                 technicalAlias = "steps",
+                onValueClick = {
+                    val raw = stepsEntry.takeBadgeTap(steps.toInt().toString())
+                    if (raw != null) {
+                        parseExactInt(raw, ModelTuningPrefs.DIFFUSION_STEPS_MIN, ModelTuningPrefs.DIFFUSION_STEPS_MAX)
+                            ?.let { onStepsChange(it.toFloat()) }
+                    }
+                },
+            )
+            KnobExactField(
+                entry = stepsEntry,
+                current = steps.toInt().toString(),
+                label = "Steps",
+                accent = Color(0xFF00E676),
+                decimal = false,
+                onCommit = { raw ->
+                    parseExactInt(raw, ModelTuningPrefs.DIFFUSION_STEPS_MIN, ModelTuningPrefs.DIFFUSION_STEPS_MAX)
+                        ?.let { onStepsChange(it.toFloat()) }
+                },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -116,9 +136,27 @@ internal fun ModelDiffusionKnobs(
         Column {
             TuningKnobLabel(
                 title = "Guidance / CFG Scale",
-                valueText = String.format("%.1f", cfgScale),
+                valueText = formatKnobDecimal(cfgScale, 1),
                 help = "Classifier-Free Guidance: how strictly the image adheres to your prompt",
                 technicalAlias = "cfg_scale",
+                onValueClick = {
+                    val raw = cfgEntry.takeBadgeTap(formatKnobDecimal(cfgScale, 1))
+                    if (raw != null) {
+                        parseExactFloat(raw, ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
+                            ?.let(onCfgScaleChange)
+                    }
+                },
+            )
+            KnobExactField(
+                entry = cfgEntry,
+                current = formatKnobDecimal(cfgScale, 1),
+                label = "CFG",
+                accent = Color(0xFF80D8FF),
+                decimal = true,
+                onCommit = { raw ->
+                    parseExactFloat(raw, ModelTuningPrefs.DIFFUSION_CFG_MIN, ModelTuningPrefs.DIFFUSION_CFG_MAX)
+                        ?.let(onCfgScaleChange)
+                },
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),

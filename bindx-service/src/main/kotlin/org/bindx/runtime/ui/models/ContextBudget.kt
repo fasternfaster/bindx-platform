@@ -9,6 +9,7 @@ import org.bindx.runtime.engine.ModalityResidencyPolicy
 import org.bindx.runtime.engine.PeakEstimate
 import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.PeakResourcePredictor
+import org.bindx.runtime.storage.AttentionLayout
 
 /** Text and vision context slider (ENG-16.3.2). Not powers of two. */
 const val TEXT_CONTEXT_SLIDER_MIN = 512
@@ -17,7 +18,7 @@ const val TEXT_CONTEXT_SLIDER_STEP = 512
 
 /** Typed context entry (ENG-16.3.3). Not rounded to [TEXT_CONTEXT_SLIDER_STEP]. */
 const val TEXT_CONTEXT_TYPED_MIN = 512
-const val TEXT_CONTEXT_TYPED_MAX = 131_072
+const val TEXT_CONTEXT_TYPED_MAX = 262_144
 
 /** Compose [androidx.compose.material3.Slider] stops between the endpoints. */
 const val TEXT_CONTEXT_SLIDER_STOPS =
@@ -34,32 +35,54 @@ internal fun usesLinearContextSlider(modality: String): Boolean {
 /** Clamp to the typed bounds. Does not round to the slider step. */
 fun clampTypedContext(value: Int): Int = value.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
 
-/** Null when [raw] is not an integer. A value outside 512..131072 clamps to the nearer bound. */
+/** Null when [raw] is not an integer. A value outside 512..262144 clamps to the nearer bound. */
 fun parseTypedContext(raw: String): Int? {
     val value = raw.trim().toIntOrNull() ?: return null
     return clampTypedContext(value)
 }
 
-/** Nearest slider step inside 512..32768. Used only when the user moves the slider. */
-fun snapContextSlider(value: Int): Int {
-    val clamped = value.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_SLIDER_MAX)
+/** Nearest slider step inside 512..[sliderMax]. Used only when the user moves the slider. */
+fun snapContextSlider(value: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
+    val max = sliderCeiling(sliderMax)
+    val clamped = value.coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
     val steps = ((clamped - TEXT_CONTEXT_SLIDER_MIN).toDouble() / TEXT_CONTEXT_SLIDER_STEP).roundToInt()
     return (TEXT_CONTEXT_SLIDER_MIN + steps * TEXT_CONTEXT_SLIDER_STEP)
-        .coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_SLIDER_MAX)
+        .coerceIn(TEXT_CONTEXT_SLIDER_MIN, max)
 }
 
-fun contextSliderDown(current: Int): Int {
-    if (current > TEXT_CONTEXT_SLIDER_MAX) return TEXT_CONTEXT_SLIDER_MAX
-    val snapped = snapContextSlider(current)
+fun contextSliderDown(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
+    val max = sliderCeiling(sliderMax)
+    if (current > max) return max
+    val snapped = snapContextSlider(current, max)
     val lower = if (snapped < current) snapped else snapped - TEXT_CONTEXT_SLIDER_STEP
     return lower.coerceAtLeast(TEXT_CONTEXT_SLIDER_MIN)
 }
 
-fun contextSliderUp(current: Int): Int {
-    if (current >= TEXT_CONTEXT_SLIDER_MAX) return TEXT_CONTEXT_SLIDER_MAX
-    val snapped = snapContextSlider(current)
+fun contextSliderUp(current: Int, sliderMax: Int = TEXT_CONTEXT_SLIDER_MAX): Int {
+    val max = sliderCeiling(sliderMax)
+    if (current >= max) return max
+    val snapped = snapContextSlider(current, max)
     val higher = if (snapped > current) snapped else snapped + TEXT_CONTEXT_SLIDER_STEP
-    return higher.coerceAtMost(TEXT_CONTEXT_SLIDER_MAX)
+    return higher.coerceAtMost(max)
+}
+
+private fun sliderCeiling(sliderMax: Int): Int =
+    sliderMax.coerceIn(TEXT_CONTEXT_SLIDER_MIN, TEXT_CONTEXT_TYPED_MAX)
+
+/** Stops between the endpoints for a slider whose top is [sliderMax]. */
+fun contextSliderStops(sliderMax: Int): Int {
+    val max = sliderCeiling(sliderMax)
+    return ((max - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP - 1).coerceAtLeast(0)
+}
+
+/** Five labels from 512 to [sliderMax], on the 512 step. */
+fun contextSliderTickLabels(sliderMax: Int): List<Int> {
+    val max = sliderCeiling(sliderMax)
+    if (max == TEXT_CONTEXT_SLIDER_MIN) return listOf(max)
+    return (0..4).map { i ->
+        val raw = TEXT_CONTEXT_SLIDER_MIN + ((max - TEXT_CONTEXT_SLIDER_MIN) * i) / 4
+        snapContextSlider(raw, max)
+    }.distinct()
 }
 
 /**
@@ -169,4 +192,87 @@ object ContextBudget {
     }
 
     fun lmkdMessage(rejected: Int, loaded: Int): String = "$rejected was too high and caused lmkd. The context that loaded is $loaded."
+}
+
+/** RAM left unused after weights, KV, and scratch. */
+const val CONTEXT_RAM_BUFFER_BYTES: Long = 2L * 1024L * 1024L * 1024L
+
+private const val CONTEXT_MIB = 1024L * 1024L
+
+private const val SCRATCH_AT_4K_BYTES = 250L * CONTEXT_MIB
+private const val SCRATCH_AT_256K_BYTES = 900L * CONTEXT_MIB
+private const val SCRATCH_CTX_HI = 262_144
+
+/**
+ * Scratch grows from about 250 MB at 4K to about 900 MB at 256K.
+ * Below 4K it stays at the 4K figure.
+ */
+internal fun contextScratchBytes(nCtx: Int): Long {
+    if (nCtx <= 4096) return SCRATCH_AT_4K_BYTES
+    val span = SCRATCH_CTX_HI - 4096
+    val clamped = (nCtx - 4096).coerceAtMost(span)
+    val grown = ((SCRATCH_AT_256K_BYTES - SCRATCH_AT_4K_BYTES).toDouble() * clamped / span).toLong()
+    return SCRATCH_AT_4K_BYTES + grown
+}
+
+/**
+ * KV bytes at [nCtx]. [layout] is the GGUF or manifest geometry, FP16.
+ * Without that geometry the dense per-token estimate is used.
+ */
+internal fun contextKvBytes(nCtx: Int, weightBytes: Long, layout: AttentionLayout?): Long {
+    if (layout != null && layout.headDim > 0 && layout.kvHeadsPerLayer.isNotEmpty()) {
+        return layout.kvBytes(nCtx)
+    }
+    val weights = weightBytes.takeIf { it > 0L } ?: PeakResourcePredictor.DEFAULT_TEXT_WEIGHT_BYTES
+    return nCtx.toLong() * PeakResourcePredictor.kvBytesPerToken(weights)
+}
+
+internal fun contextFootprintBytes(nCtx: Int, weightBytes: Long, layout: AttentionLayout?): Long {
+    val weights = weightBytes.takeIf { it > 0L } ?: PeakResourcePredictor.DEFAULT_TEXT_WEIGHT_BYTES
+    return weights + contextKvBytes(nCtx, weights, layout) + contextScratchBytes(nCtx)
+}
+
+/**
+ * Highest context the slider may offer.
+ * A declared context above 32768 raises the top, up to 262144, on a 512 step.
+ * A missing or smaller declaration keeps the 32768 top.
+ */
+internal fun contextSliderCeiling(declaredContext: Int): Int {
+    if (declaredContext < TEXT_CONTEXT_SLIDER_MIN) return TEXT_CONTEXT_SLIDER_MAX
+    val offset = declaredContext - TEXT_CONTEXT_SLIDER_MIN
+    val snapped = declaredContext - offset % TEXT_CONTEXT_SLIDER_STEP
+    return maxOf(TEXT_CONTEXT_SLIDER_MAX, snapped).coerceAtMost(TEXT_CONTEXT_TYPED_MAX)
+}
+
+/**
+ * Highest 512-step the slider may offer.
+ * Weights + KV + scratch stay within [totalRamBytes] minus a 2 GB buffer.
+ * Unread RAM keeps the 32768 ceiling.
+ */
+internal fun maxContextSliderTokens(
+    weightBytes: Long,
+    totalRamBytes: Long,
+    layout: AttentionLayout? = null,
+    declaredContext: Int = layout?.declaredContext ?: 0,
+): Int {
+    val ceiling = contextSliderCeiling(declaredContext)
+    if (totalRamBytes <= 0L) return minOf(TEXT_CONTEXT_SLIDER_MAX, ceiling)
+    val budget = totalRamBytes - CONTEXT_RAM_BUFFER_BYTES
+    fun fits(n: Int) = contextFootprintBytes(n, weightBytes, layout) <= budget
+    if (!fits(TEXT_CONTEXT_SLIDER_MIN)) return TEXT_CONTEXT_SLIDER_MIN
+    if (fits(ceiling)) return ceiling
+    var best = TEXT_CONTEXT_SLIDER_MIN
+    var low = 0
+    var high = (ceiling - TEXT_CONTEXT_SLIDER_MIN) / TEXT_CONTEXT_SLIDER_STEP
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val n = TEXT_CONTEXT_SLIDER_MIN + mid * TEXT_CONTEXT_SLIDER_STEP
+        if (fits(n)) {
+            best = n
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return best
 }

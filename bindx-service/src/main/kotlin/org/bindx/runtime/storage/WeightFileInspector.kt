@@ -135,8 +135,30 @@ private const val GGUF_TYPE_BOOL = 7
         /** The model's own recommended sampling (`general.sampling.temp` / `.top_k`); null when absent. */
         val samplingTemp: Float? = null,
         val samplingTopK: Int? = null,
-        /** `<arch>.context_length`: the context the model was trained for (LFM3: 128000 / 262144). Null when absent. */
+        /** `<arch>.context_length`: the context the model was trained for. Null when absent. */
         val contextLength: Int? = null,
+        /** `<arch>.block_count`. Null when absent. */
+        val blockCount: Int? = null,
+        /** `<arch>.attention.head_count`. Null when absent. A scalar, not a per-layer list. */
+        val headCount: Int? = null,
+        /**
+         * `<arch>.attention.head_count_kv`. One entry per layer when the file stores an array
+         * (0 on a conv layer). A one-element list when the file stores a scalar.
+         */
+        val kvHeads: List<Int>? = null,
+        /** `<arch>.attention.key_length`. Null when the file leaves it implied by the embedding. */
+        val keyLength: Int? = null,
+        /** `<arch>.attention.key_length_swa`. Null when sliding-window layers share [keyLength]. */
+        val keyLengthSwa: Int? = null,
+        /** `<arch>.attention.sliding_window`, in tokens. Null when absent. */
+        val slidingWindow: Int? = null,
+        /**
+         * `<arch>.attention.sliding_window_pattern`. 1 marks a sliding-window layer.
+         * Null when the file has no per-layer pattern.
+         */
+        val slidingWindowPattern: List<Int>? = null,
+        /** `<arch>.shortconv.l_cache`. Null when the file has no short conv. */
+        val shortconvLCache: Int? = null,
     )
 
     /**
@@ -359,10 +381,26 @@ private const val GGUF_TYPE_BOOL = 7
         var samplingTemp: Float? = null
         var samplingTopK: Int? = null
         var contextLength: Int? = null
+        var blockCount: Int? = null
+        var headCount: Int? = null
+        var kvHeads: List<Int>? = null
+        var keyLength: Int? = null
+        var keyLengthSwa: Int? = null
+        var slidingWindow: Int? = null
+        var slidingWindowPattern: List<Int>? = null
+        var shortconvLCache: Int? = null
 
         for (i in 0 until kvCount.toInt()) {
             val key = reader.readString() ?: return null
+            // Tokenizer blobs follow the hparams. Stop before them.
+            if (architecture != null &&
+                architecture?.contains("clip", ignoreCase = true) != true &&
+                key.startsWith("tokenizer.")
+            ) {
+                break
+            }
             val type = reader.readU32().toInt()
+            val arch = architecture
             when {
                 key == "general.architecture" && type == GGUF_TYPE_STRING -> {
                     architecture = reader.readString() ?: return null
@@ -410,6 +448,46 @@ private const val GGUF_TYPE_BOOL = 7
                     contextLength = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
                 }
 
+                arch != null && key == "$arch.block_count" && (type == 4 || type == 5) -> {
+                    blockCount = reader.readU32().toInt()
+                }
+
+                arch != null && key == "$arch.block_count" && (type == 10 || type == 11) -> {
+                    blockCount = reader.readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                }
+
+                arch != null && key == "$arch.attention.head_count" && (type == 4 || type == 5) -> {
+                    headCount = reader.readU32().toInt()
+                }
+
+                arch != null && key == "$arch.attention.head_count_kv" && (type == 4 || type == 5) -> {
+                    kvHeads = listOf(reader.readU32().toInt())
+                }
+
+                arch != null && key == "$arch.attention.head_count_kv" && type == GGUF_TYPE_ARRAY -> {
+                    kvHeads = reader.readLayerInts() ?: return null
+                }
+
+                arch != null && key == "$arch.attention.key_length" && (type == 4 || type == 5) -> {
+                    keyLength = reader.readU32().toInt()
+                }
+
+                arch != null && key == "$arch.attention.key_length_swa" && (type == 4 || type == 5) -> {
+                    keyLengthSwa = reader.readU32().toInt()
+                }
+
+                arch != null && key == "$arch.attention.sliding_window" && (type == 4 || type == 5) -> {
+                    slidingWindow = reader.readU32().toInt()
+                }
+
+                arch != null && key == "$arch.attention.sliding_window_pattern" && type == GGUF_TYPE_ARRAY -> {
+                    slidingWindowPattern = reader.readLayerInts() ?: return null
+                }
+
+                arch != null && key == "$arch.shortconv.l_cache" && (type == 4 || type == 5) -> {
+                    shortconvLCache = reader.readU32().toInt()
+                }
+
                 // <arch>.embedding_length: read the first occurrence; no need to know arch first.
                 // For base models this is the LLM hidden size. For mmproj files this is the
                 // vision encoder's internal embedding (only projectionDim is used for matching).
@@ -434,10 +512,6 @@ private const val GGUF_TYPE_BOOL = 7
                 if (projectorType != null && embeddingLength != null && projectionDim != null && audioSettled) {
                     break
                 }
-            } else {
-                if (architecture != null && embeddingLength != null) {
-                    break
-                }
             }
         }
 
@@ -454,6 +528,14 @@ private const val GGUF_TYPE_BOOL = 7
             samplingTemp = samplingTemp,
             samplingTopK = samplingTopK,
             contextLength = contextLength,
+            blockCount = blockCount,
+            headCount = headCount,
+            kvHeads = kvHeads,
+            keyLength = keyLength,
+            keyLengthSwa = keyLengthSwa,
+            slidingWindow = slidingWindow,
+            slidingWindowPattern = slidingWindowPattern,
+            shortconvLCache = shortconvLCache,
         )
     }
 
@@ -639,6 +721,44 @@ private const val GGUF_TYPE_BOOL = 7
             if (len < 0 || len > MAX_STRING) return null
             if (len == 0L) return ""
             return String(readExact(len.toInt()), StandardCharsets.UTF_8)
+        }
+
+        /**
+         * A short GGUF array of uint32 or bool, one entry per layer.
+         * An array longer than a layer stack is skipped and returned empty.
+         * Null only when the bytes cannot be skipped.
+         */
+        fun readLayerInts(): List<Int>? {
+            val elemType = readU32().toInt()
+            val count = readU64()
+            if (count < 0 || count > MAX_ARRAY_COUNT) return null
+            if (count > 512L) {
+                return if (skipArrayPayload(elemType, count)) emptyList() else null
+            }
+            val n = count.toInt()
+            return when (elemType) {
+                4, 5 -> List(n) { readU32().toInt() }
+                7, 0, 1 -> List(n) { if (readU8() != 0) 1 else 0 }
+                10, 11 -> List(n) { readU64().coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+                else -> if (skipArrayPayload(elemType, count)) emptyList() else null
+            }
+        }
+
+        private fun skipArrayPayload(elemType: Int, count: Long): Boolean {
+            return when (elemType) {
+                0, 1, 7 -> skip(count)
+                2, 3 -> skip(count * 2L)
+                4, 5, 6 -> skip(count * 4L)
+                10, 11, 12 -> skip(count * 8L)
+                else -> {
+                    var i = 0L
+                    while (i < count) {
+                        if (!skipValue(elemType)) return false
+                        i++
+                    }
+                    true
+                }
+            }
         }
 
         /** A GGUF array of strings; null when the array holds another type or is too long. */

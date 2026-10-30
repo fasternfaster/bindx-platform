@@ -505,7 +505,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_loadModelNative(
 
     int ctx_size = n_ctx > 0 ? (int)n_ctx : 4096;
     if (ctx_size < 512) ctx_size = 512;
-    if (ctx_size > 131072) ctx_size = 131072;
+    if (ctx_size > 262144) ctx_size = 262144;
     int threads = n_threads > 0 ? (int)n_threads : 4;
     if (threads < 1) threads = 1;
     if (threads > 16) threads = 16;
@@ -2345,6 +2345,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     jintArray jaudio_counts,
     jboolean japply_chat_template,
     jint max_thought_tokens,
+    jint thought_context_reserve,
     jboolean jwarm_suffix,
     jboolean jframes_are_video,
     jobject jlistener
@@ -2640,6 +2641,28 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
     int n_cur = n_tokens;
     call_turn_beat(env, thiz, beatMethod, context_base + n_cur);
     int max_steps = max_tokens > 0 ? max_tokens : 128;
+    // The sheet's tier budget is already capped. Once the prompt is known, leave the answer reserve and headroom.
+    bool thought_room_closed = false;
+    if (max_thought_tokens > 0 && thought_context_reserve > 0) {
+        const int n_ctx = llama_n_ctx(g_active.ctx);
+        const int occupied = context_base + n_tokens;
+        int room = n_ctx - occupied - thought_context_reserve;
+        if (room < 0) room = 0;
+        if (max_thought_tokens > room) {
+            __android_log_print(
+                ANDROID_LOG_INFO,
+                TAG,
+                "TEST_THOUGHT_ROOM max_thought_tokens %d -> %d (n_ctx=%d occupied=%d reserve=%d)",
+                max_thought_tokens,
+                room,
+                n_ctx,
+                occupied,
+                thought_context_reserve
+            );
+            max_thought_tokens = room;
+            thought_room_closed = room == 0;
+        }
+    }
     bool saw_think_open = false;
     bool saw_think_close = false;
     llama_pos think_lo = -1;
@@ -2761,7 +2784,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         note_think(piece_str);
 
         // Positive budget only. -1 is unlimited and must not force-close.
-        if (in_thinking && max_thought_tokens > 0 && thought_tokens >= max_thought_tokens) {
+        // A budget that the prompt clamp reduced to zero still closes, so thinking cannot fill the window.
+        if (in_thinking && (thought_room_closed || (max_thought_tokens > 0 && thought_tokens >= max_thought_tokens))) {
             __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
             in_thinking = false;
             max_steps = std::max(max_steps, step + 512);

@@ -201,29 +201,6 @@ internal class TextInferencePath(
         val topK = ModelTuningPrefs.resolveTopK(prefs, modelId, selectedModel.defaultTopK)
         val topP = ModelTuningPrefs.resolveTopP(prefs, modelId)
         val askedThought = request.maxThoughtTokens ?: askedText?.maxThoughtTokens
-        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, maxTokens)
-        // An STT transcription (silent + clips) always runs with thinking off, over any hub lock: it is not a chat turn.
-        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
-            silent = request.silent,
-            clipCount = request.audioMemories.size,
-            resolved = resolvedThought.value,
-        )
-        if (request.silent && request.audioMemories.isNotEmpty()) {
-            Log.i(
-                tag,
-                "TEST_STT_THROWAWAY_DAEMON requestId=${request.requestId} model=$modelId clips=${request.audioMemories.size} " +
-                    "thinking=off resolvedBefore=${resolvedThought.value}",
-            )
-        }
-        val resolvedSampling = org.bindx.core.ResolvedSamplingParams(
-            maxTokens = maxTokens,
-            temperature = temperature,
-            topK = topK,
-            topP = topP,
-            maxThoughtTokens = maxThoughtTokens,
-            applyChatTemplate = applyChatTemplate,
-        )
-        Log.i(tag, "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP maxThoughtTokens=$maxThoughtTokens applyChatTemplate=$applyChatTemplate")
         val modelDefaultNCtx = ModelTuningPrefs.modelDefaultNCtx(selectedModel.contextWindow, selectedModel.hasSidecar)
         val askedNCtx = ModelTuningPrefs.resolveNCtx(prefs, modelId, modelDefaultNCtx)
         Log.i(
@@ -274,6 +251,30 @@ internal class TextInferencePath(
                 nCtx = fit.nCtx
             }
         }
+        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx)
+        // An STT transcription (silent + clips) always runs with thinking off, over any hub lock: it is not a chat turn.
+        val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
+            silent = request.silent,
+            clipCount = request.audioMemories.size,
+            resolved = resolvedThought.value,
+        )
+        val thoughtContextReserve = if (maxThoughtTokens <= 0) {
+            0
+        } else {
+            ModelTuningPrefs.thoughtContextReserve(prefs, modelId, askedThought, nCtx)
+        }
+        if (request.silent && request.audioMemories.isNotEmpty()) {
+            Log.i(
+                tag,
+                "TEST_STT_THROWAWAY_DAEMON requestId=${request.requestId} model=$modelId clips=${request.audioMemories.size} " +
+                    "thinking=off resolvedBefore=${resolvedThought.value}",
+            )
+        }
+        Log.i(
+            tag,
+            "TEXT_LLM sampling model=$modelId maxTokens=$maxTokens temp=$temperature topK=$topK topP=$topP " +
+                "maxThoughtTokens=$maxThoughtTokens thoughtReserve=$thoughtContextReserve applyChatTemplate=$applyChatTemplate",
+        )
         val contextResolution = ContextResolution(asked = askedNCtx, provided = nCtx, cause = contextCause)
         InferenceAckSupport.emitInferenceAckIfNeeded(
             callback = callback,
@@ -339,6 +340,7 @@ internal class TextInferencePath(
             swapFrom = swapFrom,
             swapTo = swapTo,
             maxThoughtTokens = maxThoughtTokens,
+            thoughtContextReserve = thoughtContextReserve,
         )
         // Room stores the client turn. The worker receives the replayed transcript.
         val workerPrompt = promptForWorker(request)

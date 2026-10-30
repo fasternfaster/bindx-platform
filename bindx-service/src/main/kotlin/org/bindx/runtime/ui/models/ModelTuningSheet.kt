@@ -67,6 +67,7 @@ import org.bindx.runtime.engine.LlamaGpuSupport
 import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.OptimizationTier
 import org.bindx.runtime.storage.Lfm3DepthManifest
+import org.bindx.runtime.storage.ModelWeightHeader
 import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.storage.SafModelLoader
@@ -230,22 +231,14 @@ fun ModelTuningSheet(
     } else {
         defaultTemperature
     }
-    val savedMaxThoughtTokens = if (prefs.contains(ModelTuningPrefs.maxThoughtTokensKey(model.modelId))) {
-        val raw = prefs.getInt(ModelTuningPrefs.maxThoughtTokensKey(model.modelId), ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS)
-        if (raw == ModelTuningPrefs.MAX_THOUGHT_TOKENS_UNLIMITED) {
-            ModelTuningPrefs.MAX_THOUGHT_TOKENS_UNLIMITED
-        } else {
-            raw.coerceIn(0, savedMaxTokens)
-        }
-    } else {
-        ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS
-    }
+    val savedThinking = ModelTuningPrefs.loadThinkingChoice(prefs, model.modelId)
 
     var maxTokens by remember { mutableFloatStateOf(savedMaxTokens.toFloat()) }
     var topK by remember { mutableFloatStateOf(savedTopK.toFloat()) }
     var topP by remember { mutableFloatStateOf(savedTopP) }
     var temperature by remember { mutableFloatStateOf(savedTemp) }
-    var maxThoughtTokens by remember { mutableFloatStateOf(savedMaxThoughtTokens.toFloat()) }
+    var thinkingTier by remember { mutableStateOf(savedThinking.tier) }
+    var thinkingCustom by remember { mutableIntStateOf(savedThinking.customTokens) }
     var maxTokensImportant by remember {
         mutableStateOf(prefs.getBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), false))
     }
@@ -431,6 +424,16 @@ fun ModelTuningSheet(
                             contextWindow = model.contextWindow,
                         )
                         if (!isTextToImage && !isTts) {
+                            val weightHeader = remember(model.fileUriString) {
+                                ModelWeightHeader.read(model.fileUriString)
+                            }
+                            val contextSliderMax = if (linearContext) {
+                                val weights = weightHeader.weightBytes.takeIf { it > 0L } ?: model.sizeBytes
+                                val declared = maxOf(model.contextWindow, weightHeader.declaredContext)
+                                maxContextSliderTokens(weights, tuningBudget.totalMemBytes, weightHeader.layout, declared)
+                            } else {
+                                TEXT_CONTEXT_SLIDER_MAX
+                            }
                             ModelContextKnob(
                                 contextSize = contextSize,
                                 onContextSizeChange = { contextSize = it },
@@ -440,6 +443,7 @@ fun ModelTuningSheet(
                                 recommendedSource = ModelTuningPrefs.contextSourceLabel(model.contextWindow, model.hasSidecar),
                                 budgetWarning = contextBudget?.warning,
                                 lmkdNote = lmkdNote,
+                                sliderMax = contextSliderMax,
                             )
                             ModelThreadKnob(
                                 threadCount = threadCount,
@@ -520,18 +524,16 @@ fun ModelTuningSheet(
                         if (isTextLikeSampling) {
                             ModelSamplingKnobs(
                                 maxTokens = maxTokens,
-                                onMaxTokensChange = {
-                                    maxTokens = it
-                                    if (maxThoughtTokens > 0f && maxThoughtTokens > it) {
-                                        maxThoughtTokens = it
-                                    }
-                                },
+                                onMaxTokensChange = { maxTokens = it },
                                 maxTokensImportant = maxTokensImportant,
                                 onMaxTokensImportantChange = { maxTokensImportant = it },
-                                maxThoughtTokens = maxThoughtTokens,
-                                onMaxThoughtTokensChange = { maxThoughtTokens = it },
-                                maxThoughtTokensImportant = maxThoughtTokensImportant,
-                                onMaxThoughtTokensImportantChange = { maxThoughtTokensImportant = it },
+                                thinkingTier = thinkingTier,
+                                onThinkingTierChange = { thinkingTier = it },
+                                thinkingCustom = thinkingCustom,
+                                onThinkingCustomChange = { thinkingCustom = it },
+                                contextTokens = contextSize,
+                                thinkingImportant = maxThoughtTokensImportant,
+                                onThinkingImportantChange = { maxThoughtTokensImportant = it },
                                 temperature = temperature,
                                 onTemperatureChange = { temperature = it },
                                 temperatureImportant = temperatureImportant,
@@ -688,7 +690,8 @@ fun ModelTuningSheet(
                                 temperature = defaultTemperature
                                 maxTokensImportant = false
                                 temperatureImportant = false
-                                maxThoughtTokens = ModelTuningPrefs.DEFAULT_MAX_THOUGHT_TOKENS.toFloat()
+                                thinkingTier = ThinkingTier.MEDIUM
+                                thinkingCustom = 0
                                 maxThoughtTokensImportant = false
                             }
 
@@ -748,7 +751,12 @@ fun ModelTuningSheet(
                                     .putFloat(ModelTuningPrefs.tempKey(model.modelId), temperature)
                                     .putBoolean(ModelTuningPrefs.maxTokensImportantKey(model.modelId), maxTokensImportant)
                                     .putBoolean(ModelTuningPrefs.tempImportantKey(model.modelId), temperatureImportant)
-                                    .putInt(ModelTuningPrefs.maxThoughtTokensKey(model.modelId), maxThoughtTokens.toInt())
+                                    .putString(ModelTuningPrefs.thoughtTierKey(model.modelId), thinkingTier.stored())
+                                    .putInt(ModelTuningPrefs.thoughtCustomKey(model.modelId), thinkingCustom)
+                                    .putInt(
+                                        ModelTuningPrefs.maxThoughtTokensKey(model.modelId),
+                                        ThinkingBudget.effective(thinkingTier, contextSize, 0, thinkingCustom),
+                                    )
                                     .putBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey(model.modelId), maxThoughtTokensImportant)
                             }
                             if (isTextToImage) {

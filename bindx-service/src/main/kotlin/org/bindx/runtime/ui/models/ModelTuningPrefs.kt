@@ -72,6 +72,10 @@ object ModelTuningPrefs {
 
     fun maxThoughtTokensKey(modelId: String) = "max_thought_tokens_$modelId"
 
+    fun thoughtTierKey(modelId: String) = "thought_tier_$modelId"
+
+    fun thoughtCustomKey(modelId: String) = "thought_custom_$modelId"
+
     fun accelKey(modelId: String) = "accel_$modelId"
 
     /** `npu` or `gguf`. Absent means the model manifest's tts_backend (`npu` when this device's graph is declared). */
@@ -219,20 +223,44 @@ object ModelTuningPrefs {
         return modelDefault?.coerceIn(TEMP_MIN, TEMP_MAX) ?: DEFAULT_TEMPERATURE
     }
 
-    private fun hubMaxThoughtTokens(
-        prefs: SharedPreferences,
-        modelId: String?,
-        maxResponseTokens: Int,
-    ): Int {
+    /**
+     * Saved tier, or the old thought-token int when the tier has never been saved.
+     * No saved value is Medium. A saved 0 is Off. A saved -1 is Custom unlimited.
+     * Any other saved count is Custom.
+     */
+    internal fun loadThinkingChoice(prefs: SharedPreferences, modelId: String?): ThinkingChoice {
+        if (modelId != null && prefs.contains(thoughtTierKey(modelId))) {
+            val tier = ThinkingTier.fromStored(prefs.getString(thoughtTierKey(modelId), null)) ?: ThinkingTier.MEDIUM
+            val custom = prefs.getInt(thoughtCustomKey(modelId), 0)
+            return ThinkingChoice(tier, if (custom < 0) MAX_THOUGHT_TOKENS_UNLIMITED else custom)
+        }
         if (modelId != null && prefs.contains(maxThoughtTokensKey(modelId))) {
             val raw = prefs.getInt(maxThoughtTokensKey(modelId), DEFAULT_MAX_THOUGHT_TOKENS)
-            return if (raw == MAX_THOUGHT_TOKENS_UNLIMITED) {
-                MAX_THOUGHT_TOKENS_UNLIMITED
-            } else {
-                raw.coerceIn(0, maxResponseTokens)
+            return when {
+                raw == MAX_THOUGHT_TOKENS_OFF -> ThinkingChoice(ThinkingTier.OFF, 0)
+                raw < 0 -> ThinkingChoice(ThinkingTier.CUSTOM, MAX_THOUGHT_TOKENS_UNLIMITED)
+                else -> ThinkingChoice(ThinkingTier.CUSTOM, raw)
             }
         }
-        return DEFAULT_MAX_THOUGHT_TOKENS
+        return ThinkingChoice(ThinkingTier.MEDIUM, 0)
+    }
+
+    private fun choiceFromRequest(request: Int): ThinkingChoice = when {
+        request == MAX_THOUGHT_TOKENS_OFF -> ThinkingChoice(ThinkingTier.OFF, 0)
+        request == MAX_THOUGHT_TOKENS_UNLIMITED -> ThinkingChoice(ThinkingTier.CUSTOM, MAX_THOUGHT_TOKENS_UNLIMITED)
+        request < 0 -> ThinkingChoice(ThinkingTier.OFF, 0)
+        else -> ThinkingChoice(ThinkingTier.CUSTOM, request)
+    }
+
+    private fun winningThinkingChoice(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestThoughtTokens: Int?,
+    ): ThinkingChoice {
+        val hub = loadThinkingChoice(prefs, modelId)
+        val important = modelId != null && prefs.getBoolean(maxThoughtTokensImportantKey(modelId), false)
+        if (important || requestThoughtTokens == null) return hub
+        return choiceFromRequest(requestThoughtTokens)
     }
 
     /**
@@ -263,26 +291,45 @@ object ModelTuningPrefs {
     }
 
     /**
-     * Resolves max thought tokens (ENG-01.3.6).
-     * Bounded between 0 (off) and [maxResponseTokens], with -1 for unlimited.
-     * [requestThoughtTokens] null = unset.
+     * Thinking budget for this context (ENG-01.3.6).
+     * Null request uses the hub tier. 0 is off. -1 is unlimited and is not capped like High.
+     * A positive request is a custom budget. The result is the effective limit at [promptTokens].
      */
     fun resolveMaxThoughtTokens(
         prefs: SharedPreferences,
         modelId: String?,
         requestThoughtTokens: Int?,
-        maxResponseTokens: Int,
+        contextTokens: Int,
+        promptTokens: Int = 0,
     ): ResolvedScalar<Int> {
         val important = modelId != null && prefs.getBoolean(maxThoughtTokensImportantKey(modelId), false)
-        val hub = hubMaxThoughtTokens(prefs, modelId, maxResponseTokens)
-        val clamp: (Int) -> Int = { v ->
-            if (v == MAX_THOUGHT_TOKENS_UNLIMITED) {
-                MAX_THOUGHT_TOKENS_UNLIMITED
-            } else {
-                v.coerceIn(0, maxResponseTokens)
+        val hub = loadThinkingChoice(prefs, modelId)
+        val hubValue = ThinkingBudget.effective(hub.tier, contextTokens, promptTokens, hub.customTokens)
+        if (important) {
+            val askedValue = requestThoughtTokens?.let { asked ->
+                val choice = choiceFromRequest(asked)
+                ThinkingBudget.effective(choice.tier, contextTokens, promptTokens, choice.customTokens)
             }
+            val override = requestThoughtTokens != null && askedValue != hubValue
+            return ResolvedScalar(hubValue, requestThoughtTokens, important = true, importantOverride = override)
         }
-        return resolveComparableDial(hub, requestThoughtTokens, important, clamp)
+        if (requestThoughtTokens != null) {
+            val choice = choiceFromRequest(requestThoughtTokens)
+            val value = ThinkingBudget.effective(choice.tier, contextTokens, promptTokens, choice.customTokens)
+            return ResolvedScalar(value, requestThoughtTokens, clamped = value != requestThoughtTokens)
+        }
+        return ResolvedScalar(hubValue)
+    }
+
+    /** Tokens held back from the thinking budget so the answer and a headroom remain. */
+    fun thoughtContextReserve(
+        prefs: SharedPreferences,
+        modelId: String?,
+        requestThoughtTokens: Int?,
+        contextTokens: Int,
+    ): Int {
+        val choice = winningThinkingChoice(prefs, modelId, requestThoughtTokens)
+        return ThinkingBudget.contextReserve(choice.tier, contextTokens, choice.customTokens)
     }
 
     /** [modelDefault] is the model's own recommendation (GGUF `general.sampling.top_k`); a hub setting wins. */
@@ -313,9 +360,9 @@ object ModelTuningPrefs {
         fallback: Int = DEFAULT_N_CTX,
     ): Int {
         if (modelId != null && prefs.contains(ctxKey(modelId))) {
-            return prefs.getInt(ctxKey(modelId), fallback).coerceIn(512, 131072)
+            return prefs.getInt(ctxKey(modelId), fallback).coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
         }
-        return fallback.coerceIn(512, 131072)
+        return fallback.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX)
     }
 
     /** Set after a pre-token LMKD backoff loaded a smaller context (ENG-07.5.3). */
@@ -338,7 +385,7 @@ object ModelTuningPrefs {
     /** Stores the context that loaded and keeps the rejected value that caused lmkd. */
     fun recordLmkdBackoff(prefs: SharedPreferences, modelId: String, loaded: Int, rejected: Int) {
         prefs.edit()
-            .putInt(ctxKey(modelId), loaded.coerceIn(512, 131072))
+            .putInt(ctxKey(modelId), loaded.coerceIn(TEXT_CONTEXT_TYPED_MIN, TEXT_CONTEXT_TYPED_MAX))
             .putInt(lmkdRejectedKey(modelId), rejected)
             .putBoolean(lmkdFlagKey(modelId), true)
             .apply()

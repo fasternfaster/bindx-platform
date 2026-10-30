@@ -28,6 +28,8 @@ internal data class WorkerLoadSpec(
     val negativePrompt: String? = null,
     val inspectAllSteps: Boolean = false,
     val maxThoughtTokens: Int = -1,
+    /** Answer reserve plus headroom. The llama loop subtracts this and the prompt from n_ctx. */
+    val thoughtContextReserve: Int = 0,
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -54,6 +56,7 @@ internal data class WorkerLoadSpec(
         .put("negativePrompt", negativePrompt ?: JSONObject.NULL)
         .put("inspectAllSteps", inspectAllSteps)
         .put("maxThoughtTokens", maxThoughtTokens)
+        .put("thoughtContextReserve", thoughtContextReserve)
         .toString()
 
     companion object {
@@ -90,6 +93,7 @@ internal data class WorkerLoadSpec(
                 negativePrompt = negative,
                 inspectAllSteps = o.optBoolean("inspectAllSteps", false),
                 maxThoughtTokens = o.optInt("maxThoughtTokens", -1),
+                thoughtContextReserve = o.optInt("thoughtContextReserve", 0),
             )
         }
     }

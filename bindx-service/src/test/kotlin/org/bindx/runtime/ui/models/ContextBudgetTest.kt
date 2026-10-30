@@ -5,6 +5,7 @@ import org.bindx.runtime.engine.LoadAccelerator
 import org.bindx.runtime.engine.MemoryBudget
 import org.bindx.runtime.engine.PeakResourceInput
 import org.bindx.runtime.engine.PeakResourcePredictor
+import org.bindx.runtime.storage.AttentionLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,7 +23,8 @@ class ContextBudgetTest {
         assertEquals(1000, parseTypedContext("01000"))
         assertEquals(131072, parseTypedContext("131072"))
         assertEquals(512, parseTypedContext("100"))
-        assertEquals(131072, parseTypedContext("200000"))
+        assertEquals(200000, parseTypedContext("200000"))
+        assertEquals(262144, parseTypedContext("300000"))
         assertNull(parseTypedContext(""))
         assertNull(parseTypedContext("12.5"))
         assertEquals(10000, initialContextSelection(linear = true, savedOrRecommended = 10000, steps = textVisionContextSteps()))
@@ -103,6 +105,63 @@ class ContextBudgetTest {
         assertEquals(peak.totalBytes, result.peakBytes)
         assertEquals(peak.totalBytes > permissible!!, result.overBudget)
         assertEquals(nCtx, result.contextTokens)
+    }
+
+    @Test
+    fun sliderTopLeavesTwoGigabytesAfterWeightsKvAndScratch() {
+        val gib = 1024L * 1024L * 1024L
+        val weights = (1.05 * gib).toLong()
+        val hybrid = hybridLayout(declaredContext = 262_144)
+        assertEquals(262_144, maxContextSliderTokens(weights, 12L * gib, hybrid, 262_144))
+        val hybridOnSix = maxContextSliderTokens(weights, 6L * gib, hybrid, 262_144)
+        assertTrue(hybridOnSix < 262_144)
+        assertTrue(contextFootprintBytes(hybridOnSix, weights, hybrid) <= 6L * gib - CONTEXT_RAM_BUFFER_BYTES)
+        assertTrue(contextFootprintBytes(hybridOnSix + 512, weights, hybrid) > 6L * gib - CONTEXT_RAM_BUFFER_BYTES)
+
+        val dense = AttentionLayout(
+            kvHeadsPerLayer = List(24) { 4 },
+            slidingWindowPerLayer = List(24) { false },
+            headDim = 128,
+            swaHeadDim = 128,
+            slidingWindow = 0,
+            convKernel = 0,
+            embeddingLength = 2048,
+            declaredContext = 262_144,
+        )
+        val denseOnSix = maxContextSliderTokens(weights, 6L * gib, dense, 262_144)
+        assertTrue(denseOnSix < hybridOnSix)
+
+        // No header: the name is not a stand-in for the layer mix, so 256K does not fit.
+        val unnamed = maxContextSliderTokens(weights, 12L * gib, null, 262_144)
+        assertTrue(unnamed < 262_144)
+
+        assertEquals(512, maxContextSliderTokens(8L * gib, 8L * gib, hybrid, 262_144))
+        assertEquals(32_768, maxContextSliderTokens(weights, 0L, hybrid, 262_144))
+
+        val kv256 = contextKvBytes(262_144, weights, hybrid)
+        assertTrue(kv256 in 3_200_000_000L..3_300_000_000L)
+    }
+
+    private fun hybridLayout(declaredContext: Int): AttentionLayout {
+        val kinds = listOf(
+            "c", "c",
+            "f", "c", "s", "c",
+            "f", "c", "s", "c",
+            "f", "c", "s", "c",
+            "f", "c", "s", "c",
+            "f", "c", "s", "c",
+            "f", "c",
+        )
+        return AttentionLayout(
+            kvHeadsPerLayer = kinds.map { if (it == "c") 0 else 4 },
+            slidingWindowPerLayer = kinds.map { it == "s" },
+            headDim = 128,
+            swaHeadDim = 128,
+            slidingWindow = 256,
+            convKernel = 7,
+            embeddingLength = 2048,
+            declaredContext = declaredContext,
+        )
     }
 
     @Test

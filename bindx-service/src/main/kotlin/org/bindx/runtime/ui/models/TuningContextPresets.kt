@@ -20,7 +20,7 @@ fun defaultCpuThreads(): Int {
  * missing — that must NOT become a hard max for TEXT_LLM / VISION. Those modalities
  * use a linear slider from 512 to 32768 with step 512. A sidecar value is the
  * recommendation and is not added as an off-step tick. TTS/STT stay on small presets.
- * Recommended remains the sidecar value when it is inside 512..131072, else 4096.
+ * Recommended remains the sidecar value when it is inside 512..262144, else 4096.
  *
  * @return steps for the slider and a recommended value.
  */

@@ -1050,6 +1050,7 @@ internal class WorkerTextTurn(
             images = images,
             applyChatTemplate = if (warm) false else spec.applyChatTemplate,
             maxThoughtTokens = spec.maxThoughtTokens,
+            thoughtContextReserve = spec.thoughtContextReserve,
             warmSuffix = warm,
             listener = listener,
         )
