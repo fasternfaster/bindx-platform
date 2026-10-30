@@ -182,6 +182,15 @@ fun TtsPlaygroundHarness(
         isSynthesizing = false
     }
 
+    /** Drop the saved clip so Listen cannot play beside a new synthesis. */
+    fun clearSavedClip() {
+        val previous = audioFile
+        audioFile = null
+        decodedWav = null
+        replayAutomatically = false
+        previous?.delete()
+    }
+
     fun synthesizeAndPlay() {
         val text = promptText.trim()
         if (text.isBlank() || isSynthesizing) return
@@ -194,6 +203,7 @@ fun TtsPlaygroundHarness(
             }
             errorMessage = null
             stopAll()
+            clearSavedClip()
             isSynthesizing = true
             val startTime = System.currentTimeMillis()
             var firstAudioTime = 0L
@@ -266,6 +276,7 @@ fun TtsPlaygroundHarness(
 
         errorMessage = null
         stopAll()
+        clearSavedClip()
         isSynthesizing = true
 
         activeJob = coroutineScope.launch {
