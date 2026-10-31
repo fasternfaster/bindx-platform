@@ -26,6 +26,8 @@ data class PlaygroundChatMessage(
     val audioMs: Long = 0L,
     /** The video clip the user turn carried, as [PlaygroundVideo.summary] wrote it (user rows). */
     val videoLabel: String? = null,
+    /** The clip's URI string and file name, for the thumbnail that opens a player (user rows). */
+    val video: Pair<String, String>? = null,
     /** Load, read and generate marks of this reply (assistant rows). Drives the live phase timers. */
     val phaseMarks: TurnPhaseMarks = TurnPhaseMarks(),
     /**

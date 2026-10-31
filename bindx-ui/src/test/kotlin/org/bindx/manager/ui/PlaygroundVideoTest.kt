@@ -1,6 +1,7 @@
 package org.bindx.manager.ui
 
 import org.bindx.manager.ui.components.playground.PlaygroundVideo
+import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,20 +12,20 @@ import org.junit.Test
 class PlaygroundVideoTest {
     @Test
     fun samplesTwoFramesPerSecondCapped() {
-        assertEquals(listOf(0L), PlaygroundVideo.sampleTimesUs(0))
-        assertEquals(listOf(0L, 500_000L, 1_000_000L), PlaygroundVideo.sampleTimesUs(1_200))
-        assertEquals(4, PlaygroundVideo.sampleTimesUs(2_000).size)
-        val long = PlaygroundVideo.sampleTimesUs(60_000)
+        assertEquals(listOf(0L), VideoClipFrames.sampleTimesUs(0))
+        assertEquals(listOf(0L, 500_000L, 1_000_000L), VideoClipFrames.sampleTimesUs(1_200))
+        assertEquals(4, VideoClipFrames.sampleTimesUs(2_000).size)
+        val long = VideoClipFrames.sampleTimesUs(60_000)
         assertEquals(PlaygroundVideo.MAX_FRAMES, long.size)
         assertEquals(15_500_000L, long.last())
     }
 
     @Test
     fun frameSizeKeepsAspectWithEvenEdges() {
-        assertEquals(512 to 288, PlaygroundVideo.frameSize(1920, 1080, 512))
-        assertEquals(288 to 512, PlaygroundVideo.frameSize(1080, 1920, 512))
-        assertEquals(320 to 240, PlaygroundVideo.frameSize(320, 240, 512))
-        assertEquals(2 to 2, PlaygroundVideo.frameSize(1, 1, 512))
+        assertEquals(512 to 288, VideoClipFrames.frameSize(1920, 1080, 512))
+        assertEquals(288 to 512, VideoClipFrames.frameSize(1080, 1920, 512))
+        assertEquals(320 to 240, VideoClipFrames.frameSize(320, 240, 512))
+        assertEquals(2 to 2, VideoClipFrames.frameSize(1, 1, 512))
     }
 
     @Test

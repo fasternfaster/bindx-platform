@@ -46,6 +46,7 @@ import org.bindx.runtime.common.ui.TtsOptionsDialog
 fun ChatScreen(
     viewModel: ChatViewModel,
     onAttachImageClick: () -> Unit,
+    onAttachVideoClick: () -> Unit,
     onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
     onMicClick: () -> Unit,
@@ -194,6 +195,8 @@ fun ChatScreen(
                                 }
                             },
                             onAttachFileClick = onAttachFileClick,
+                            onAttachVideoClick = onAttachVideoClick,
+                            hasVideoModel = viewModel.hasVideoModel,
                             isListening = viewModel.isListening,
                             onMicClick = onMicClick,
                             isGenerating = viewModel.isGenerating,

@@ -44,6 +44,8 @@ fun ChatInputDock(
     onAttachImageClick: () -> Unit,
     onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
+    onAttachVideoClick: () -> Unit,
+    hasVideoModel: Boolean,
     isListening: Boolean,
     onMicClick: () -> Unit,
     isGenerating: Boolean,
@@ -222,6 +224,8 @@ fun ChatInputDock(
                         hasLocalVision = hasLocalVision,
                         onTakePhotoClick = onTakePhotoClick,
                         onAttachFileClick = onAttachFileClick,
+                        hasVideoModel = hasVideoModel,
+                        onAttachVideoClick = onAttachVideoClick,
                         onAttachImageClick = onAttachImageClick,
                     )
                 }
@@ -238,6 +242,8 @@ private fun SpokeAttachMenu(
     onTakePhotoClick: () -> Unit,
     onAttachFileClick: () -> Unit,
     onAttachImageClick: () -> Unit,
+    hasVideoModel: Boolean,
+    onAttachVideoClick: () -> Unit,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -287,5 +293,17 @@ private fun SpokeAttachMenu(
                 Icon(Icons.Default.Image, contentDescription = null, tint = if (hasLocalVision) Color(0xFF64B5F6) else Color.Gray)
             },
         )
+        if (hasVideoModel) {
+            DropdownMenuItem(
+                text = { Text("Attach Video") },
+                onClick = {
+                    onDismiss()
+                    onAttachVideoClick()
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Videocam, contentDescription = null, tint = Color(0xFFF97316))
+                },
+            )
+        }
     }
 }

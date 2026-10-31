@@ -192,6 +192,9 @@ class MainActivity : ComponentActivity() {
                     onAttachFileClick = {
                         leaveForCapture { openDocumentLauncher.launch(arrayOf("*/*")) }
                     },
+                    onAttachVideoClick = {
+                        leaveForCapture { openDocumentLauncher.launch(arrayOf("video/*")) }
+                    },
                     onMicClick = {
                         viewModel.toggleDictation(
                             hasMicPermission =

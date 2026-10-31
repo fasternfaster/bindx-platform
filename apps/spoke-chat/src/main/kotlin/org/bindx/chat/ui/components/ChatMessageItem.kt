@@ -97,7 +97,9 @@ fun ChatMessageItem(
                                     } else {
                                         false
                                     }
-                                    if (isImage && isAvailable) {
+                                    if (att.mimeType.startsWith("video/") && !att.uriString.isNullOrBlank()) {
+                                        org.bindx.runtime.common.ui.chat.VideoAttachmentCard(att.uriString!!, att.name)
+                                    } else if (isImage && isAvailable) {
                                         ImagePreviewCard(
                                             alt = "",
                                             url = att.uriString!!,

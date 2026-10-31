@@ -45,6 +45,7 @@ import org.bindx.chat.data.AttachmentItem
 import org.bindx.core.AudioMemoryHelper
 import org.bindx.core.BindXError
 import org.bindx.core.FrameMemoryHelper
+import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.core.InferenceRequest
 import org.bindx.core.InferenceStatus
 import org.bindx.core.InferenceStatusDetail
@@ -260,6 +261,34 @@ class InferenceCoordinator(private val context: Context) {
             } else {
                 emptyList()
             }
+            // Video: this turn's clip is sampled into JPEG frames off the main thread and rides as one video clip.
+            // A clip cannot share a turn with pictures, so earlier branch pictures are not sent on a video turn.
+            val videoAttachment = if (isImageGen) null else thisTurnAttachments(conversationTree, aiNodeId)
+                .firstOrNull { it.mimeType.startsWith("video/") && !it.uriString.isNullOrBlank() }
+            val videoFrames: List<FrameMemoryHelper.FrameInput>? = if (videoAttachment != null) {
+                try {
+                    if (turnImageUris.isNotEmpty()) throw IllegalArgumentException("A video cannot be sent together with pictures.")
+                    withContext(Dispatchers.IO) {
+                        val uri = Uri.parse(videoAttachment.uriString)
+                        val clip = VideoClipFrames.probe(context, uri)
+                        val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: VideoClipFrames.MAX_FRAME_EDGE
+                        VideoClipFrames.decode(context, uri, clip, maxEdge)
+                    }.also { FrameMemoryHelper.requireInputsWithinBudget(it, video = true) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("SpokeChat", "TEST_SPOKE_VIDEO_FAIL ${e.message}")
+                    aiNode.isError = true
+                    aiNode.isGenerating = false
+                    aiNode.text = e.message ?: "Could not read the attached video."
+                    onDisplayRefresh()
+                    onInferenceFailed?.invoke(BindXError.ERROR_BAD_REQUEST, aiNode.text)
+                    setGenerating(false)
+                    return@launch
+                }
+            } else {
+                null
+            }
             // Speech-in (Task 15): this turn's dictation recordings ride on the request as clips, in the order
             // they were attached, and only when the chat model hears. A recording that cannot be read or is
             // over the budget fails the turn here, before any request.
@@ -284,6 +313,22 @@ class InferenceCoordinator(private val context: Context) {
             } else {
                 emptyList()
             }
+            // A clip's soundtrack rides beside its frames, only when the chat model hears (Omni, not VL). A clip
+            // with no audio track, or one that cannot be decoded, still goes out as silent video.
+            val videoAudio: AudioMemoryHelper.AudioInput? = if (videoAttachment != null && speechInModel != null) {
+                try {
+                    withContext(Dispatchers.IO) { VideoClipFrames.decodeAudio(context, Uri.parse(videoAttachment.uriString)) }
+                        ?.let { AudioMemoryHelper.AudioInput(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("SpokeChat", "TEST_SPOKE_VIDEO_AUDIO_FAIL ${e.message}")
+                    null
+                }
+            } else {
+                null
+            }
+            val requestAudio = speechInClips + listOfNotNull(videoAudio)
             if (speechInModel != null && speechInClips.isEmpty()) {
                 Log.i("SpokeChat", "TEST_GEMMA_SPEECH_IN_NONE model=${speechInModel.name} (no recording attached to this turn; a dictated transcript is text)")
             }
@@ -430,14 +475,16 @@ class InferenceCoordinator(private val context: Context) {
                         // not add the session's stored rows, which also hold discarded and regenerated turns.
                         historyInPrompt = true,
                     )
-                    if (nativeFrames.isNotEmpty()) {
+                    if (videoFrames != null) {
+                        request = FrameMemoryHelper.attachVideoFrames(request, videoFrames)
+                    } else if (nativeFrames.isNotEmpty()) {
                         // One request carries every picture, in order. streamEvents closes the regions when
                         // the call returns, so each attempt attaches again.
                         request = FrameMemoryHelper.attachFrames(request, nativeFrames.map { it.toFrameInput() })
                     }
-                    if (speechInClips.isNotEmpty()) {
+                    if (requestAudio.isNotEmpty()) {
                         // Beside the prompt and any pictures; replaces neither. Closed with the frames.
-                        request = AudioMemoryHelper.attachAudio(request, speechInClips)
+                        request = AudioMemoryHelper.attachAudio(request, requestAudio)
                     }
 
                     // Walls stay 300s text / 120s vision / 60s image. Fresh heartbeats,

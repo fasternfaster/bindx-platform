@@ -362,6 +362,7 @@ fun VisionPlaygroundHarness(
             audioClips = clips.size,
             audioMs = clipsMs,
             videoLabel = videoSnapshot?.let { PlaygroundVideo.summary(it) },
+            video = videoSnapshot?.let { it.uri.toString() to it.name },
         )
         messages.add(userMessage)
 
@@ -741,8 +742,9 @@ fun VisionPlaygroundHarness(
                                     UserMessageBubble(
                                         text = PlaygroundVideo.bubbleText(
                                             PlaygroundAudio.bubbleText(msg.text, msg.audioClips, msg.audioMs),
-                                            msg.videoLabel,
+                                            if (msg.video != null) null else msg.videoLabel,
                                         ),
+                                        video = msg.video,
                                         attachments = msg.attachments,
                                         captionSlot = { PlaygroundReadCaption(reply) },
                                         onImageClick = { bmp, title, specs ->

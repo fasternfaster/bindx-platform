@@ -5,15 +5,14 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.chat.data.AttachmentItem
 import org.bindx.chat.engine.ConversationEngine
 import org.bindx.runtime.common.attachment.ImageAttachmentHelper
 import org.bindx.runtime.common.attachment.ImageAttachmentPicker
+import org.bindx.runtime.common.attachment.VideoClipFrames
 
 class AttachmentCoordinator(
     private val context: Context,
@@ -30,8 +29,40 @@ class AttachmentCoordinator(
         val extension = name.substringAfterLast('.', "").lowercase()
         if (mime.startsWith("image/") || extension in ImageAttachmentHelper.IMAGE_EXTENSIONS) {
             handleImageUri(uri)
+        } else if (VideoClipFrames.isVideo(mime, name)) {
+            handleVideoUri(uri, name)
         } else {
             handleDocumentUri(uri)
+        }
+    }
+
+    /** Stages one video clip. Frames are sampled at send time; only the file's URI is kept. */
+    fun handleVideoUri(uri: Uri, name: String) {
+        if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
+            try {
+                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            return
+        }
+        if (pendingAttachments.any { it.mimeType.startsWith("video/") }) {
+            try {
+                Toast.makeText(context, "One video per message.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {}
+            return
+        }
+        try {
+            VideoClipFrames.probe(context, uri)
+            pendingAttachments.add(
+                AttachmentItem(
+                    name = name.ifBlank { "video" },
+                    mimeType = "video/mp4",
+                    uriString = uri.toString(),
+                ),
+            )
+        } catch (e: Exception) {
+            try {
+                Toast.makeText(context, e.message ?: "Could not read the video.", Toast.LENGTH_LONG).show()
+            } catch (_: Exception) {}
         }
     }
 
@@ -47,18 +78,24 @@ class AttachmentCoordinator(
                     if (sizeIdx >= 0) fileSize = cursor.getLong(sizeIdx)
                 }
             }
-            val textBuilder: StringBuilder = StringBuilder()
-            context.contentResolver?.openInputStream(uri)?.use { stream ->
-                BufferedReader(InputStreamReader(stream)).use { reader ->
-                    var line: String? = reader.readLine()
-                    var count: Int = 0
-                    while (line != null && count < 500) {
-                        textBuilder.append(line).append("\n")
-                        line = reader.readLine()
-                        count++
-                    }
+            // Bounded read: a binary file has no line breaks, so a line read could pull the whole file into the prompt.
+            val head: ByteArray = context.contentResolver?.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(MAX_TEXT_BYTES)
+                var filled = 0
+                while (filled < buffer.size) {
+                    val n = stream.read(buffer, filled, buffer.size - filled)
+                    if (n < 0) break
+                    filled += n
                 }
+                buffer.copyOf(filled)
+            } ?: ByteArray(0)
+            if (head.any { it == 0.toByte() }) {
+                try {
+                    Toast.makeText(context, "$fileName is not a text file and cannot be attached.", Toast.LENGTH_LONG).show()
+                } catch (_: Exception) {}
+                return
             }
+            val textBuilder: StringBuilder = StringBuilder(String(head, Charsets.UTF_8))
             if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
                 try {
                     Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
@@ -173,6 +210,9 @@ class AttachmentCoordinator(
     }
 
     companion object {
+        /** Most bytes of a text attachment that go into the prompt (about 16k tokens). */
+        const val MAX_TEXT_BYTES: Int = 64 * 1024
+
         /** Strips a cache-style `<uuid>_` prefix so users see the original file name. */
         fun cleanDisplayName(name: String): String = ImageAttachmentHelper.cleanDisplayName(name)
 

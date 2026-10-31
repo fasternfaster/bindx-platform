@@ -184,6 +184,9 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains(Modality.VISION) ||
                 it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
         }
+    /** True when the chat model reads video (LFM3-VL, LFM3-Omni): its catalog row carries the VIDEO tag. */
+    val hasVideoModel: Boolean
+        get() = selectedTextModel?.modalitiesCsv.orEmpty().split(',', ';', '|').any { it.trim().equals("VIDEO", ignoreCase = true) }
     val hasLocalImageGen: Boolean
         get() = hubCoordinator.availableModels.any {
             it.modality == Modality.TEXT_TO_IMAGE ||
