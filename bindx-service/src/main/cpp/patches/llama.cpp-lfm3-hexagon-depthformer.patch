@@ -1,0 +1,1412 @@
+From c13f83ca509906f3c3301328a8a328e986714d38 Mon Sep 17 00:00:00 2001
+From: Lev <lev@bindx.org>
+Date: Thu, 29 Oct 2026 23:05:20 -0400
+Subject: [PATCH] LFM3 speech-out runs the depthformer on Hexagon and leaves a
+ Q8 feedback table on the CPU.
+
+OpenCL get_rows cannot read Q8, so that table was copied off the GPU every frame. The Adreno Q6_K launch uses a legal work-group size.
+---
+ ggml/src/ggml-opencl/ggml-opencl.cpp          | 189 +++++++++++-
+ .../kernels/gemm_noshuffle_q6_k_f32_tiled.cl  |   5 +
+ tools/mtmd/clip-model.h                       |   5 +
+ tools/mtmd/clip.cpp                           | 256 +++++++++++++--
+ tools/mtmd/clip.h                             |   8 +
+ tools/mtmd/models/lfm3a-gen.cpp               |  13 +-
+ tools/mtmd/mtmd-helper-gen.cpp                | 291 +++++++++++++++++-
+ tools/mtmd/mtmd.cpp                           |  65 +++-
+ tools/mtmd/mtmd.h                             |  48 +++
+ 9 files changed, 825 insertions(+), 55 deletions(-)
+
+diff --git a/ggml/src/ggml-opencl/ggml-opencl.cpp b/ggml/src/ggml-opencl/ggml-opencl.cpp
+index 0811fca06..9a20a2f30 100644
+--- a/ggml/src/ggml-opencl/ggml-opencl.cpp
++++ b/ggml/src/ggml-opencl/ggml-opencl.cpp
+@@ -1230,7 +1230,24 @@ struct ggml_backend_opencl_context {
+         }
+ #else
+         GGML_UNUSED(tensor);
+-        CL_CHECK(clEnqueueNDRangeKernel(queue, kernel, work_dim, NULL, global_work_size, local_work_size, 0, NULL, NULL));
++        const cl_int err_enq = clEnqueueNDRangeKernel(queue, kernel, work_dim, NULL, global_work_size, local_work_size, 0, NULL, NULL);
++        if (err_enq != CL_SUCCESS) {
++            // Several call sites fold into one inlined copy of this function, so the
++            // abort PC does not name the kernel. Log it before the assert.
++            char kname[128];
++            kname[0] = '\0';
++            clGetKernelInfo(kernel, CL_KERNEL_FUNCTION_NAME, sizeof(kname) - 1, kname, nullptr);
++            kname[sizeof(kname) - 1] = '\0';
++            const size_t g0 = (work_dim > 0 && global_work_size) ? global_work_size[0] : 0;
++            const size_t g1 = (work_dim > 1 && global_work_size) ? global_work_size[1] : 0;
++            const size_t g2 = (work_dim > 2 && global_work_size) ? global_work_size[2] : 0;
++            const size_t l0 = (work_dim > 0 && local_work_size) ? local_work_size[0] : 0;
++            const size_t l1 = (work_dim > 1 && local_work_size) ? local_work_size[1] : 0;
++            const size_t l2 = (work_dim > 2 && local_work_size) ? local_work_size[2] : 0;
++            GGML_LOG_ERROR("ggml_opencl: clEnqueueNDRangeKernel(%s) global={%zu %zu %zu} local={%zu %zu %zu} error %d at %s:%d\n",
++                kname[0] ? kname : "?", g0, g1, g2, l0, l1, l2, (int) err_enq, __FILE__, __LINE__);
++            GGML_ASSERT(0);
++        }
+ #endif
+     }
+ 
+@@ -1319,6 +1336,9 @@ struct ggml_backend_opencl_context {
+     cl_kernel kernel_gemv_noshuffle_q6_K_f32_tiled;      // tiled-wide layout (opt-in)
+     cl_kernel kernel_gemv_noshuffle_q6_K_f32_tiled_mc3;  // tiled multi-column (N=3) verify lm_head
+     cl_kernel kernel_gemm_noshuffle_q6_K_f32_tiled;      // batched (N>1) over the tiled layout
++    cl_kernel kernel_gemm_noshuffle_q6_K_f32_tiled_nt2 = nullptr; // same source, -DNTILES=2
++    cl_kernel kernel_gemm_noshuffle_q6_K_f32_tiled_nt1 = nullptr; // same source, -DNTILES=1
++    int q6k_tiled_gemm_ntiles = 4;
+     cl_kernel kernel_convert_block_q6_k_tiled_ns;        // tiled-wide convert (opt-in)
+     cl_kernel kernel_gemv_noshuffle_q6_K_f32_mc3;        // multi-column (N=3) verify GEMV
+     cl_kernel kernel_gemm_noshuffle_q6_K_f32;
+@@ -6046,6 +6066,62 @@ static void load_cl_kernels(ggml_backend_opencl_context *backend_ctx) {
+         CL_CHECK((backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled =
+             clCreateKernel(prog, "kernel_gemm_noshuffle_q6_K_f32_tiled", &err), err));
+         CL_CHECK(clReleaseProgram(prog));
++
++        // Adreno 830 rejects NTILES=4 (local {64,4,1} = 256 threads) with
++        // CL_INVALID_WORK_GROUP_SIZE. Speech-out marks the whole prompt as
++        // outputs, so the tied lm_head takes this wide tiled GEMM. Text decode
++        // keeps ne1 == 1 and stays on the GEMV. NTILES is compile-time, so the
++        // smaller launches are separate programs. Do not enqueue the 256-thread
++        // kernel on A8X, and do not read tiled weights with dp4a.
++        backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt2 = nullptr;
++        backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt1 = nullptr;
++        backend_ctx->q6k_tiled_gemm_ntiles = 4;
++        if (backend_ctx->adreno_gen == ADRENO_GPU_GEN::A8X) {
++            const auto build_ntiles = [&](int ntiles) -> cl_kernel {
++                const std::string opts = compile_opts + " -DNTILES=" + std::to_string(ntiles);
++                cl_program variant = build_program_from_source_cached_ex(
++                    backend_ctx, kernel_src.c_str(), opts, /*fatal=*/false,
++                    ntiles == 2 ? "q6k_tiled_gemm_nt2" : "q6k_tiled_gemm_nt1", nullptr);
++                if (variant == nullptr) {
++                    return nullptr;
++                }
++                cl_int variant_err = CL_SUCCESS;
++                cl_kernel variant_kernel = clCreateKernel(variant, "kernel_gemm_noshuffle_q6_K_f32_tiled", &variant_err);
++                CL_CHECK(clReleaseProgram(variant));
++                if (variant_err != CL_SUCCESS) {
++                    if (variant_kernel) {
++                        clReleaseKernel(variant_kernel);
++                    }
++                    return nullptr;
++                }
++                return variant_kernel;
++            };
++            backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt2 = build_ntiles(2);
++            backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt1 = build_ntiles(1);
++
++            int chosen = 0;
++            size_t max2 = 0;
++            if (backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt2 != nullptr) {
++                max2 = backend_ctx->get_kernel_workgroup_size(backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt2);
++                if (max2 >= 128) {
++                    chosen = 2;
++                }
++            }
++            size_t max1 = 0;
++            if (chosen == 0 && backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt1 != nullptr) {
++                max1 = backend_ctx->get_kernel_workgroup_size(backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt1);
++                if (max1 >= 64) {
++                    chosen = 1;
++                }
++            }
++            backend_ctx->q6k_tiled_gemm_ntiles = chosen;
++            if (chosen == 0) {
++                GGML_LOG_ERROR("ggml_opencl: q6_K tiled GEMM has no legal A8X work-group (nt2 max=%zu nt1 max=%zu)\n", max2, max1);
++            } else {
++                GGML_LOG_WARN("ggml_opencl: q6_K tiled GEMM NTILES=4 local {64,4,1} is not a legal A8X launch; using NTILES=%d (nt2 max=%zu)\n",
++                              chosen, max2);
++            }
++        }
+         GGML_LOG_CONT(".");
+     }
+ 
+@@ -19394,10 +19470,32 @@ static void ggml_cl_flash_attn(ggml_backend_t backend, const ggml_tensor * q, co
+     // Pick split variant only when n_kv crosses the per-(dk,dv) threshold.
+     // the N_SPLIT>1 prefill tile reduces DK partials via subgroup shuffle,
+     // on Intel it uses the non-split BM tile and does not depend on subgroup size
+-    const bool use_split_kernel = (n_q > 1 && is_mixed &&
++    bool use_split_kernel = (n_q > 1 && is_mixed &&
+         backend_ctx->gpu_family != INTEL &&
+         backend_ctx->fa.f32_f16_split.count(dk_dv) > 0 &&
+         n_kv >= backend_ctx->fa.f32_f16_split_nkv_threshold.at(dk_dv));
++    // Adreno 8xx over-reports CL_KERNEL_WORK_GROUP_SIZE (same class of miss as the
++    // q4_K GEMV cap: the query returns 1024 and the enqueue still dies with
++    // CL_INVALID_WORK_GROUP_SIZE). The DK=128 split tile launches at
++    // BLOCK_M * N_SPLIT (128). The non-split f32/f16 tile is already compiled at
++    // BLOCK_M (64), which is the launch decode uses on this GPU. Also skip when
++    // the query itself is below the required size. Do not edit the global dim table.
++    if (use_split_kernel && backend_ctx->fa.f32_f16.count(dk_dv) > 0) {
++        const int split_wg = backend_ctx->fa.f32_f16_split_wg_size.at(dk_dv);
++        const size_t maxwg = backend_ctx->get_kernel_workgroup_size(
++            backend_ctx->fa.f32_f16_split.at(dk_dv));
++        const bool a8x_wide = backend_ctx->adreno_gen == ADRENO_GPU_GEN::A8X && split_wg > 64;
++        const bool reported_narrow = maxwg > 0 && maxwg < (size_t) split_wg;
++        if (a8x_wide || reported_narrow) {
++            static bool logged = false;
++            if (!logged) {
++                logged = true;
++                GGML_LOG_WARN("ggml_opencl: flash_attn f32/f16 split WG %d is not a legal launch (adreno_gen=%d kernel_max=%zu); using the non-split tile\n",
++                              split_wg, (int) backend_ctx->adreno_gen, maxwg);
++            }
++            use_split_kernel = false;
++        }
++    }
+     const bool use_split_q8_0 = (use_native_q8_0 && backend_ctx->gpu_family != INTEL &&
+         backend_ctx->fa.f32_q8_0_split.count(dk_dv) > 0 &&
+         n_kv >= backend_ctx->fa.f32_q8_0_split_nkv_threshold.at(dk_dv));
+@@ -24232,7 +24330,19 @@ static void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_t
+             img_desc.buffer = b_sub_buf_t;
+             CL_CHECK((b_img_t = clCreateImage(context, CL_MEM_READ_ONLY, &img_fmt, &img_desc, NULL, &err), err));
+ 
++            const int ntiles = backend_ctx->q6k_tiled_gemm_ntiles;
+             cl_kernel kt = backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled;
++            if (ntiles == 2) {
++                kt = backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt2;
++            } else if (ntiles == 1) {
++                kt = backend_ctx->kernel_gemm_noshuffle_q6_K_f32_tiled_nt1;
++            }
++            if (kt == nullptr || ntiles < 1) {
++                GGML_LOG_ERROR("ggml_opencl: q6_K tiled GEMM has no launch for ne01=%d ne1=%d ntiles=%d\n", ne01, ne1, ntiles);
++                CL_CHECK(clReleaseMemObject(b_img_t));
++                CL_CHECK(clReleaseMemObject(b_sub_buf_t));
++                GGML_ASSERT(0);
++            }
+             CL_CHECK(clSetKernelArg(kt, 0, sizeof(cl_mem),   &extra0_q6_K->ql));
+             CL_CHECK(clSetKernelArg(kt, 1, sizeof(cl_mem),   &extra0_q6_K->qh));
+             CL_CHECK(clSetKernelArg(kt, 2, sizeof(cl_mem),   &extra0_q6_K->s));
+@@ -24244,12 +24354,11 @@ static void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_t
+             CL_CHECK(clSetKernelArg(kt, 8, sizeof(int),      &ne01));
+             CL_CHECK(clSetKernelArg(kt, 9, sizeof(int),      &ne1));
+ 
+-            // Must match the kernel: NTILES=4 64-row tiles per work-group (256 rows),
+-            // BN=8 output columns per work-group.
++            // Local size is the compiled NTILES. BN is 16 in the kernel.
+             const int BN_T  = 16;
+-            const int WROWS = 4 * 64; // NTILES * TILE_ROWS
+-            size_t local_work_size[3]  = {64, 4, 1};
+-            size_t global_work_size[3] = {(size_t)CEIL_DIV(ne01, WROWS) * 64, 4, (size_t)CEIL_DIV(ne1, BN_T)};
++            const int WROWS = ntiles * 64;
++            size_t local_work_size[3]  = {64, (size_t) ntiles, 1};
++            size_t global_work_size[3] = {(size_t)CEIL_DIV(ne01, WROWS) * 64, (size_t) ntiles, (size_t)CEIL_DIV(ne1, BN_T)};
+             backend_ctx->enqueue_ndrange_kernel(kt, 3, global_work_size, local_work_size, dst);
+ 
+             CL_CHECK(clReleaseMemObject(b_img_t));
+@@ -24349,7 +24458,25 @@ static void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_t
+         const bool is_output_w_dp4a = strncmp(src0->name, "output", 6) == 0 ||
+                                       strncmp(src0->name, "token_embd", 10) == 0;
+ 
+-        if (q6k_dense_dp4a_on && !is_output_w_dp4a && ne1 > 8 && (ne00 % 32 == 0) && (ne01 % 64 == 0)) {
++        // Adreno 830 (A8X) aborts in clEnqueueNDRangeKernel on the noshuffle GEMM
++        // below. That kernel requires a full subgroup and is launched at
++        // local {2, 128, 1} (256 threads), and the grid is not rounded to that
++        // local size. Speech-out prompt decode takes this wide matmul. The
++        // one-column GEMV (ne1 == 1) does not. dp4a is already the prefill path
++        // on this GPU (local 64) and masks a short N, so use it for the shapes
++        // that GEMM would have taken (output name, ne1 <= 8) instead of aborting.
++        const bool a8x = backend_ctx->adreno_gen == ADRENO_GPU_GEN::A8X;
++        const bool dp4a_aligned = (ne00 % 32 == 0) && (ne01 % 64 == 0);
++        const bool a8x_skip_full_sg_gemm = a8x && q6k_dense_dp4a_on && dp4a_aligned;
++        if (a8x_skip_full_sg_gemm && (is_output_w_dp4a || ne1 <= 8)) {
++            static bool logged = false;
++            if (!logged) {
++                logged = true;
++                GGML_LOG_WARN("ggml_opencl: q6_K noshuffle GEMM local {2,128,1} is not a legal A8X launch; using dp4a\n");
++            }
++        }
++        if (q6k_dense_dp4a_on && dp4a_aligned &&
++            (a8x_skip_full_sg_gemm || (!is_output_w_dp4a && ne1 > 8))) {
+             const int M = ne01, N = ne1, K = ne00;
+             const size_t n_blocks = (size_t)N * (K / 32);
+             backend_ctx->prealloc_moe_qa.allocate(context, (size_t)N * K * sizeof(cl_char));
+@@ -24438,7 +24565,19 @@ static void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_t
+         CL_CHECK(clSetKernelArg(kernel, 3, sizeof(int),    &width_B));
+         CL_CHECK(clSetKernelArg(kernel, 4, sizeof(int),    &padded_height_B));
+ 
+-        size_t local_size_t[2] = { 1, 16 };
++        // The transpose kernel uses only global ids. local {1, 16} is illegal
++        // when the padded height is not a multiple of 16 (short speech-out batches).
++        int local_y = 16;
++        while (local_y > 1 && (padded_height_B % local_y) != 0) {
++            local_y >>= 1;
++        }
++        if (local_y > 1 && (padded_height_B % local_y) != 0) {
++            local_y = 1;
++        }
++        if (padded_height_B > 0 && (padded_height_B % local_y) != 0) {
++            local_y = 1;
++        }
++        size_t local_size_t[2] = { 1, (size_t)local_y };
+         size_t global_size_t[2] = { (size_t)width_B, (size_t)padded_height_B };
+         backend_ctx->enqueue_ndrange_kernel(kernel, 2, global_size_t, local_size_t, dst);
+ 
+@@ -24485,11 +24624,35 @@ static void ggml_cl_mul_mat_q6_K_f32_adreno(ggml_backend_t backend, const ggml_t
+             local_work_size[1] = 8;               // COK_NSG
+             local_work_size[2] = 1;
+         } else {
+-            global_work_size[0] = (size_t)CEIL_DIV(ne1, 8);
+-            global_work_size[1] = (size_t)CEIL_DIV(ne01, 4);
++            // Full-subgroup kernel. {2, 128, 1} is 256 threads and does not divide
++            // every grid. On A8X one full subgroup (128) is the launch that matches
++            // the required subgroup; keep {2, 128} elsewhere when the grid divides.
++            const size_t g0 = (size_t)CEIL_DIV(ne1, 8);
++            const size_t g1 = (size_t)CEIL_DIV(ne01, 4);
++            size_t l0 = 2;
++            size_t l1 = 128;
++            const bool a8x_gemm = backend_ctx->adreno_gen == ADRENO_GPU_GEN::A8X;
++            const bool geom_bad = g0 == 0 || g1 == 0 || (g0 % l0) != 0 || (g1 % l1) != 0;
++            if (a8x_gemm || geom_bad) {
++                const size_t bmax = g1 < 128 ? g1 : 128;
++                for (size_t b = bmax; b > 0; --b) {
++                    if ((g1 % b) != 0 || (128 % b) != 0) {
++                        continue;
++                    }
++                    const size_t a = 128 / b;
++                    if (a == 0 || (g0 % a) != 0) {
++                        continue;
++                    }
++                    l0 = a;
++                    l1 = b;
++                    break;
++                }
++            }
++            global_work_size[0] = g0;
++            global_work_size[1] = g1;
+             global_work_size[2] = 1;
+-            local_work_size[0] = 2;
+-            local_work_size[1] = 128;
++            local_work_size[0] = l0;
++            local_work_size[1] = l1;
+             local_work_size[2] = 1;
+         }
+         backend_ctx->enqueue_ndrange_kernel(kernel, 3, global_work_size, local_work_size, dst);
+diff --git a/ggml/src/ggml-opencl/kernels/gemm_noshuffle_q6_k_f32_tiled.cl b/ggml/src/ggml-opencl/kernels/gemm_noshuffle_q6_k_f32_tiled.cl
+index ffd943a27..d3a93ec1a 100644
+--- a/ggml/src/ggml-opencl/kernels/gemm_noshuffle_q6_k_f32_tiled.cl
++++ b/ggml/src/ggml-opencl/kernels/gemm_noshuffle_q6_k_f32_tiled.cl
+@@ -31,7 +31,12 @@
+ #define REQD_SUBGROUP_SIZE_64  __attribute__((qcom_reqd_sub_group_size("half")))
+ #endif
+ 
++// Host passes -DNTILES=2 or -DNTILES=1 for a second program. The launch local
++// size must be {64, NTILES, 1}; a smaller host local size does not match this
++// compile-time row map.
++#ifndef NTILES
+ #define NTILES     4        // 64-row tiles per work-group (NTILES*64 = 256 rows)
++#endif
+ #define TILE_ROWS  64
+ #define BN         16       // output columns handled per work-group (global z step)
+ #define WG_THREADS (NTILES * TILE_ROWS)
+diff --git a/tools/mtmd/clip-model.h b/tools/mtmd/clip-model.h
+index 88aa20de1..7ed2bd2c2 100644
+--- a/tools/mtmd/clip-model.h
++++ b/tools/mtmd/clip-model.h
+@@ -202,6 +202,9 @@ struct clip_hparams {
+     int32_t wav_dac_n_res        = 0;
+     int32_t wav_tfm_swa          = 0; // pre_transformer's KV cache size, in frames
+     int32_t wav_frame_stack      = 0; // lfm3a codec: decoder positions per frame
++    // lfm3a depthformer: shape of a.gen.code.embd. Kept when that tensor is not allocated.
++    int32_t gen_code_n_vocab     = 0;
++    int32_t gen_code_n_cb        = 0;
+ 
+     // mimo-v2.5: LLM-side connector (input_local_transformer)
+     int32_t audio_local_n_layer = 0;
+@@ -978,3 +981,5 @@ struct clip_model {
+ };
+ 
+ const clip_hparams * clip_get_hparams(const struct clip_ctx * ctx);
++size_t clip_gen_depth_skipped_bytes(const struct clip_ctx * ctx);
++bool clip_gen_depth_external(const struct clip_ctx * ctx);
+diff --git a/tools/mtmd/clip.cpp b/tools/mtmd/clip.cpp
+index 033ceaeb0..8f692209a 100644
+--- a/tools/mtmd/clip.cpp
++++ b/tools/mtmd/clip.cpp
+@@ -26,6 +26,7 @@
+ #include <array>
+ #include <functional>
+ #include <float.h>
++#include <chrono>
+ 
+ struct clip_logger_state g_logger_state = {clip_log_callback_default, NULL};
+ 
+@@ -158,6 +159,10 @@ struct clip_ctx {
+     ggml_backend_t backend = nullptr;
+     ggml_backend_t backend_cpu = nullptr;
+     ggml_backend_buffer_ptr buf;
++    // Quantized feedback table that OpenCL get_rows cannot read. Kept on the CPU
++    // so a speech frame does not copy the whole table off the GPU.
++    ggml_context_ptr ctx_host_rows;
++    ggml_backend_buffer_ptr buf_host_rows;
+ 
+ 
+     int max_nodes = 8192;
+@@ -169,6 +174,9 @@ struct clip_ctx {
+ 
+     // for measuring memory usage
+     bool no_alloc = false;
++    bool skip_gen_depthformer = false;
++    bool gen_depth_external = false;
++    size_t gen_depth_skipped_bytes = 0;
+     std::map<ggml_backend_dev_t, size_t> mem_usage;
+     std::map<ggml_backend_dev_t, size_t> mem_compute;
+ 
+@@ -177,6 +185,7 @@ struct clip_ctx {
+     clip_ctx(clip_context_params & ctx_params) {
+         flash_attn_type = ctx_params.flash_attn_type;
+         no_alloc = ctx_params.no_alloc;
++        skip_gen_depthformer = ctx_params.skip_gen_depthformer;
+         backend_cpu = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, nullptr);
+         if (!backend_cpu) {
+             throw std::runtime_error("failed to initialize CPU backend");
+@@ -1203,7 +1212,8 @@ static std::unique_ptr<clip_graph> clip_get_graph_builder(clip_ctx * ctx, const
+         case PROJECTOR_TYPE_LFM3A_GEN:
+             {
+                 const auto    gen_process = params ? params->gen_process : CLIP_GEN_PROCESS_GEN_CODE;
+-                const int64_t n_cb        = ctx->model.gen_code_embd_w->ne[2];
++                const int64_t n_cb        = ctx->model.hparams.gen_code_n_cb;
++                GGML_ASSERT(n_cb > 0);
+                 bool all_known = false;
+                 int  n_frames  = 1;
+                 if (params && params->codes) {
+@@ -2480,6 +2490,7 @@ struct clip_model_loader {
+         auto & hparams = model.hparams;
+         std::map<std::string, size_t> tensor_offset;
+         std::vector<ggml_tensor *> tensors_to_load;
++        std::vector<ggml_tensor *> host_rows_to_load;
+ 
+         auto fin = open_ifstream_binary(fname);
+         if (!fin) {
+@@ -2490,6 +2501,10 @@ struct clip_model_loader {
+         const char * prefix = model.modality == CLIP_MODALITY_AUDIO ? "a"
+                              : model.modality == CLIP_MODALITY_GEN_AUDIO ? "a.gen.code"
+                              : "v";
++        // The NPU file already holds these weights. Unified RAM, so a second copy is wasted.
++        const bool skip_lfm_depth = ctx_clip.skip_gen_depthformer
++            && model.modality == CLIP_MODALITY_GEN_AUDIO
++            && model.proj_type == PROJECTOR_TYPE_LFM3A_GEN;
+ 
+         // get offsets
+         for (int64_t i = 0; i < gguf_get_n_tensors(ctx_gguf.get()); ++i) {
+@@ -2531,6 +2546,40 @@ struct clip_model_loader {
+             return cur;
+         };
+ 
++        // OpenCL get_rows implements f32, f16, and i32. Any other type of this table is
++        // evaluated on the CPU, and a GPU-resident copy is transferred back every frame.
++        auto get_rows_tensor = [&](const std::string & name) {
++            ggml_tensor * meta = ggml_get_tensor(ctx_meta.get(), name.c_str());
++            if (!meta) {
++                throw std::runtime_error(string_format("%s: unable to find tensor %s\n", __func__, name.c_str()));
++            }
++            const bool rows_on_opencl = meta->type == GGML_TYPE_F32 || meta->type == GGML_TYPE_F16 || meta->type == GGML_TYPE_I32;
++            if (rows_on_opencl || ctx_clip.backend == ctx_clip.backend_cpu) {
++                return get_tensor(name);
++            }
++            if (loaded_tensor_names.count(name)) {
++                throw std::runtime_error(string_format("%s: tensor already loaded: %s\n", __func__, name.c_str()));
++            }
++            if (!ctx_clip.ctx_host_rows) {
++                ggml_init_params host_params = {
++                    /*.mem_size   =*/ 4 * ggml_tensor_overhead(),
++                    /*.mem_buffer =*/ nullptr,
++                    /*.no_alloc   =*/ true,
++                };
++                ctx_clip.ctx_host_rows.reset(ggml_init(host_params));
++                if (!ctx_clip.ctx_host_rows) {
++                    throw std::runtime_error(string_format("%s: failed to init host row context\n", __func__));
++                }
++            }
++            ggml_tensor * data_tensor = ggml_dup_tensor(ctx_clip.ctx_host_rows.get(), meta);
++            ggml_set_name(data_tensor, meta->name);
++            loaded_tensor_names.insert(name);
++            host_rows_to_load.push_back(data_tensor);
++            LOG_INF("%s: %s (%s, %.2f MiB) stays on CPU for get_rows\n",
++                    __func__, name.c_str(), ggml_type_name(meta->type), ggml_nbytes(meta) / 1024.0 / 1024.0);
++            return data_tensor;
++        };
++
+         // pocket-tts: the encoder and the decoder share the same layout, only the prefix differs
+         auto load_seanet = [&](clip_seanet & seanet, bool is_decoder) {
+             const char * conv_in  = is_decoder ? TN_A_GEN_WAV_SEANET_CONV_IN    : TN_A_SEANET_CONV_IN;
+@@ -2600,11 +2649,13 @@ struct clip_model_loader {
+ 
+         model.class_embedding = get_tensor(TN_CLASS_EMBD, false);
+ 
+-        model.pre_ln_w = get_tensor(string_format(TN_LN_PRE, prefix, "weight"), false);
+-        model.pre_ln_b = get_tensor(string_format(TN_LN_PRE, prefix, "bias"),   false);
++        if (!skip_lfm_depth) {
++            model.pre_ln_w = get_tensor(string_format(TN_LN_PRE, prefix, "weight"), false);
++            model.pre_ln_b = get_tensor(string_format(TN_LN_PRE, prefix, "bias"),   false);
+ 
+-        model.post_ln_w = get_tensor(string_format(TN_LN_POST, prefix, "weight"), false);
+-        model.post_ln_b = get_tensor(string_format(TN_LN_POST, prefix, "bias"),   false);
++            model.post_ln_w = get_tensor(string_format(TN_LN_POST, prefix, "weight"), false);
++            model.post_ln_b = get_tensor(string_format(TN_LN_POST, prefix, "bias"),   false);
++        }
+ 
+         model.patch_bias = get_tensor(TN_PATCH_BIAS, false);
+         model.patch_embeddings_0 = get_tensor(TN_PATCH_EMBD,   false);
+@@ -2613,17 +2664,20 @@ struct clip_model_loader {
+         model.norm_embd_w = get_tensor(string_format(TN_NORM_EMBD, "weight"), false);
+         model.norm_embd_b = get_tensor(string_format(TN_NORM_EMBD, "bias"),   false);
+ 
+-        model.position_embeddings = get_tensor(string_format(TN_POS_EMBD, prefix), false);
++        if (!skip_lfm_depth) {
++            model.position_embeddings = get_tensor(string_format(TN_POS_EMBD, prefix), false);
+ 
+-        // lfm3vl
+-        model.lfm3vl_embedding_norm_w = get_tensor(string_format(TN_LFM3VL_EMBEDDING_NORM, prefix, "weight"), false);
++            // lfm3vl
++            model.lfm3vl_embedding_norm_w = get_tensor(string_format(TN_LFM3VL_EMBEDDING_NORM, prefix, "weight"), false);
++        }
+ 
+         const bool has_standard_layers = (
+             model.proj_type != PROJECTOR_TYPE_GEMMA3NV &&
+             model.proj_type != PROJECTOR_TYPE_QWEN3TTS_SPKENC &&
+             model.proj_type != PROJECTOR_TYPE_POCKETTTS_GEN &&
+             model.proj_type != PROJECTOR_TYPE_SOPRANO &&
+-            model.proj_type != PROJECTOR_TYPE_MUSE_SPARK_AUDIO);
++            model.proj_type != PROJECTOR_TYPE_MUSE_SPARK_AUDIO
++        ) && !skip_lfm_depth;
+ 
+         // layers
+         const int n_layers_to_load = has_standard_layers ? hparams.n_layer : 0;
+@@ -3504,17 +3558,43 @@ struct clip_model_loader {
+                 } break;
+             case PROJECTOR_TYPE_LFM3A_GEN:
+                 {
+-                    // depthformer, the generic loop above loaded the a.gen.code.blk.* tensors
+-                    for (int il = 0; il < hparams.n_layer; ++il) {
+-                        model.layers[il].attn_gate_w = get_tensor(string_format(TN_ATTN_GATE, prefix, il, "weight"));
++                    // [n_embd, n_vocab, n_codebooks]. The all-known feedback path only needs this shape.
++                    ggml_tensor * embd_meta = ggml_get_tensor(ctx_meta.get(), "a.gen.code.embd.weight");
++                    if (embd_meta == nullptr || embd_meta->ne[1] <= 0 || embd_meta->ne[2] <= 0) {
++                        throw std::runtime_error(string_format("%s: a.gen.code.embd.weight is missing\n", __func__));
+                     }
+-                    model.gen_code_proj_in_w   = get_tensor(string_format(TN_A_GEN_CODE_PROJ_IN,   "weight"));
+-                    model.gen_code_proj_in_b   = get_tensor(string_format(TN_A_GEN_CODE_PROJ_IN,   "bias"));
+-                    model.gen_code_embd_w      = get_tensor(string_format(TN_A_GEN_CODE_EMBD,      "weight")); // tied head
+-                    model.gen_code_out_embd_w  = get_tensor(string_format(TN_A_GEN_CODE_OUT_EMBD,  "weight"));
+-                    model.gen_code_norm_w      = get_tensor(string_format(TN_A_GEN_CODE_NORM,      "weight"));
+-                    model.gen_code_head_norm_w = get_tensor(string_format(TN_A_GEN_CODE_HEAD_NORM, "weight"));
+-                    model.gen_code_mask_embd   = get_tensor(TN_A_GEN_CODE_MASK_EMBD);
++                    hparams.gen_code_n_vocab = (int32_t) embd_meta->ne[1];
++                    hparams.gen_code_n_cb    = (int32_t) embd_meta->ne[2];
++
++                    if (skip_lfm_depth) {
++                        size_t skipped = 0;
++                        for (const auto & kv : tensor_offset) {
++                            const std::string & name = kv.first;
++                            if (name.rfind("a.gen.code.", 0) != 0 || name == "a.gen.code.out_embd.weight") {
++                                continue;
++                            }
++                            ggml_tensor * t = ggml_get_tensor(ctx_meta.get(), name.c_str());
++                            if (t) {
++                                skipped += ggml_nbytes(t);
++                            }
++                        }
++                        ctx_clip.gen_depth_external = true;
++                        ctx_clip.gen_depth_skipped_bytes = skipped;
++                        LOG_INF("%s: LFM3 depthformer stays in the NPU file, skipped %.2f MiB of mmproj tensors\n",
++                                __func__, skipped / (1024.0 * 1024.0));
++                    } else {
++                        // depthformer, the generic loop above loaded the a.gen.code.blk.* tensors
++                        for (int il = 0; il < hparams.n_layer; ++il) {
++                            model.layers[il].attn_gate_w = get_tensor(string_format(TN_ATTN_GATE, prefix, il, "weight"));
++                        }
++                        model.gen_code_proj_in_w   = get_tensor(string_format(TN_A_GEN_CODE_PROJ_IN,   "weight"));
++                        model.gen_code_proj_in_b   = get_tensor(string_format(TN_A_GEN_CODE_PROJ_IN,   "bias"));
++                        model.gen_code_embd_w      = get_tensor(string_format(TN_A_GEN_CODE_EMBD,      "weight")); // tied head
++                        model.gen_code_norm_w      = get_tensor(string_format(TN_A_GEN_CODE_NORM,      "weight"));
++                        model.gen_code_head_norm_w = get_tensor(string_format(TN_A_GEN_CODE_HEAD_NORM, "weight"));
++                        model.gen_code_mask_embd   = get_tensor(TN_A_GEN_CODE_MASK_EMBD);
++                    }
++                    model.gen_code_out_embd_w  = get_rows_tensor(string_format(TN_A_GEN_CODE_OUT_EMBD, "weight"));
+ 
+                     // codec decoder: FSQ level table, one projection over all codebooks, LFM3 decoder -> polar STFT frames
+                     auto & c2w = model.c2w;
+@@ -4244,6 +4324,29 @@ struct clip_model_loader {
+                     }
+                 }
+                 LOG_DBG("%s: loaded %zu tensors from %s\n", __func__, tensors_to_load.size(), fname.c_str());
++                if (!host_rows_to_load.empty()) {
++                    ggml_backend_buffer_type_t cpu_buft = ggml_backend_get_default_buffer_type(ctx_clip.backend_cpu);
++                    ctx_clip.buf_host_rows.reset(ggml_backend_alloc_ctx_tensors_from_buft(ctx_clip.ctx_host_rows.get(), cpu_buft));
++                    if (!ctx_clip.buf_host_rows) {
++                        throw std::runtime_error(string_format("%s: failed to allocate host row buffer\n", __func__));
++                    }
++                    for (ggml_tensor * cur : host_rows_to_load) {
++                        auto it_off = tensor_offset.find(cur->name);
++                        GGML_ASSERT(it_off != tensor_offset.end() && "no offset for host row tensor");
++                        fin.clear();
++                        fin.seekg(it_off->second, std::ios::beg);
++                        if (!fin) {
++                            throw std::runtime_error(string_format("%s: failed to seek for tensor %s\n", __func__, cur->name));
++                        }
++                        const size_t num_bytes = ggml_nbytes(cur);
++                        read_buf.resize(num_bytes);
++                        fin.read(reinterpret_cast<char *>(read_buf.data()), num_bytes);
++                        if (!fin) {
++                            throw std::runtime_error(string_format("%s: failed to read tensor %s\n", __func__, cur->name));
++                        }
++                        ggml_backend_tensor_set(cur, read_buf.data(), 0, num_bytes);
++                    }
++                }
+             } else {
+                 LOG_DBG("%s: no_alloc is set, skipping tensor data loading (%zu tensors)\n", __func__, tensors_to_load.size());
+             }
+@@ -4304,13 +4407,13 @@ struct clip_model_loader {
+         warmup(ctx_clip, batch);
+     }
+ 
+-    static void warmup(clip_ctx & ctx_clip, const clip_image_f32_batch & batch) {
++    static void warmup(clip_ctx & ctx_clip, const clip_image_f32_batch & batch, const clip_encode_params * params = nullptr) {
+         support_info_graph info;
+ 
+         if (ctx_clip.flash_attn_type == CLIP_FLASH_ATTN_TYPE_AUTO) {
+             // try to enable flash attention to see if it's supported
+             ctx_clip.flash_attn_type = CLIP_FLASH_ATTN_TYPE_ENABLED;
+-            info = reserve_compute_meta(ctx_clip, batch);
++            info = reserve_compute_meta(ctx_clip, batch, params);
+             if (!info.fattn && info.fattn_op) {
+                 auto op = info.fattn_op;
+                 LOG_WRN("%s: *****************************************************************\n", __func__);
+@@ -4329,10 +4432,10 @@ struct clip_model_loader {
+                 LOG_WRN("%s: please report this on github as an issue\n", __func__);
+                 LOG_WRN("%s: *****************************************************************\n", __func__);
+                 ctx_clip.flash_attn_type = CLIP_FLASH_ATTN_TYPE_DISABLED;
+-                reserve_compute_meta(ctx_clip, batch);
++                reserve_compute_meta(ctx_clip, batch, params);
+             }
+         } else {
+-            info = reserve_compute_meta(ctx_clip, batch);
++            info = reserve_compute_meta(ctx_clip, batch, params);
+             if (!info.fattn && ctx_clip.flash_attn_type == CLIP_FLASH_ATTN_TYPE_ENABLED) {
+                 LOG_WRN("%s: flash attention is not supported by the current backend; falling back to CPU (performance will be degraded)\n", __func__);
+             }
+@@ -4372,8 +4475,8 @@ struct clip_model_loader {
+     }
+ 
+     // only initialize backend buffers, but do not allocate them yet
+-    static support_info_graph reserve_compute_meta(clip_ctx & ctx_clip, const clip_image_f32_batch & batch) {
+-        ggml_cgraph * gf = clip_get_graph_builder(&ctx_clip, batch)->build();
++    static support_info_graph reserve_compute_meta(clip_ctx & ctx_clip, const clip_image_f32_batch & batch, const clip_encode_params * params = nullptr) {
++        ggml_cgraph * gf = clip_get_graph_builder(&ctx_clip, batch, params)->build();
+         ggml_backend_sched_reserve(ctx_clip.sched.get(), gf);
+ 
+         ctx_clip.mem_compute.clear();
+@@ -4603,7 +4706,11 @@ struct clip_init_result clip_init(const char * fname, struct clip_context_params
+         }
+ 
+         if (loader.has_gen_audio) {
+-            ctx_gen_audio = new clip_ctx(ctx_params);
++            // Codec and feedback weights are allocated with this context. The depthformer blocks
++            // stay out when skip_gen_depthformer is set, because the NPU file already holds them.
++            clip_context_params gen_params = ctx_params;
++            gen_params.use_gpu = ctx_params.gen_audio_use_gpu;
++            ctx_gen_audio = new clip_ctx(gen_params);
+             loader.load_hparams(ctx_gen_audio->model, CLIP_MODALITY_GEN_AUDIO);
+             // TODO: CUDA has no flash attention kernel for the depthformer head dim 32, enable it once it does
+             if (ctx_gen_audio->model.proj_type == PROJECTOR_TYPE_LFM3A_GEN && ctx_gen_audio->flash_attn_type == CLIP_FLASH_ATTN_TYPE_AUTO) {
+@@ -5215,6 +5322,35 @@ void clip_enc_state_free(clip_enc_state * state) {
+     delete state;
+ }
+ 
++namespace {
++struct clip_gen_stage_slot {
++    mtmd_gen_stage_us us;
++    bool valid = false;
++};
++
++thread_local clip_gen_stage_slot g_clip_gen_stage;
++
++int64_t clip_mono_us() {
++    return std::chrono::duration_cast<std::chrono::microseconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++}
++
++bool clip_gen_stage_take(struct mtmd_gen_stage_us * out) {
++    if (out == nullptr || !g_clip_gen_stage.valid) {
++        return false;
++    }
++    *out = g_clip_gen_stage.us;
++    g_clip_gen_stage.valid = false;
++    return true;
++}
++
++void clip_gen_stage_set_istft(int64_t istft_us) {
++    if (g_clip_gen_stage.valid) {
++        g_clip_gen_stage.us.istft_us = istft_us;
++    }
++}
++
+ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+     const clip_image_f32_batch & imgs = *params->imgs;
+     int n_batch_cur = imgs.entries.size();
+@@ -5225,9 +5361,11 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+         return false;
+     }
+ 
+-    // if buffers are not allocated, we need to do a warmup run to allocate them
++    // if buffers are not allocated, we need to do a warmup run to allocate them.
++    // Pass this call's params: a gen-audio measure with no codes builds the depthformer,
++    // and those weights are not resident when the NPU file holds them.
+     if (!ctx->is_allocated) {
+-        clip_model_loader::warmup(*ctx, *params->imgs);
++        clip_model_loader::warmup(*ctx, *params->imgs, params);
+     }
+ 
+     if (params->gen_process != CLIP_GEN_PROCESS_GEN_UNKNOWN && params->gen_state == nullptr) {
+@@ -5235,6 +5373,20 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+         return false;
+     }
+ 
++    // LFM3 speech-out rebuilds this graph on every pass. The clocks split that
++    // rebuild from input upload, host submit, the scheduler's existing queue
++    // wait, and the copy. Other projectors keep the single compute call.
++    const bool stage_on = ctx->model.proj_type == PROJECTOR_TYPE_LFM3A_GEN
++        && params->gen_process != CLIP_GEN_PROCESS_GEN_UNKNOWN;
++    int64_t t_build0 = 0;
++    int64_t t_prep0 = 0;
++    int64_t t_enq0 = 0;
++    int64_t t_enq1 = 0;
++    int64_t t_wait1 = 0;
++    if (stage_on) {
++        t_build0 = clip_mono_us();
++    }
++
+     // build the inference graph
+     ggml_backend_sched_reset(ctx->sched.get());
+     ggml_cgraph * gf = clip_get_graph_builder(ctx, imgs, params)->build();
+@@ -5247,6 +5399,9 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+         LOG_ERR("%s: failed to allocate compute graph\n", __func__);
+         return false;
+     }
++    if (stage_on) {
++        t_prep0 = clip_mono_us();
++    }
+ 
+     // set inputs
+     const auto & model   = ctx->model;
+@@ -6220,8 +6375,9 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+             } break;
+         case PROJECTOR_TYPE_LFM3A_GEN:
+             {
+-                const int64_t n_cb    = model.gen_code_embd_w->ne[2];
+-                const int64_t n_vocab = model.gen_code_embd_w->ne[1];
++                const int64_t n_cb    = hparams.gen_code_n_cb;
++                const int64_t n_vocab = hparams.gen_code_n_vocab;
++                GGML_ASSERT(n_cb > 0 && n_vocab > 0);
+                 if (params->gen_process == CLIP_GEN_PROCESS_GEN_WAV) {
+                     GGML_ASSERT(params->codes != nullptr);
+                     // codes index the FSQ table via ggml_get_rows, the end-of-audio code has no waveform
+@@ -6771,7 +6927,19 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+         }
+     }
+ 
+-    auto status = ggml_backend_sched_graph_compute(ctx->sched.get(), gf);
++    ggml_status status;
++    if (stage_on) {
++        // Same two steps as ggml_backend_sched_graph_compute. The async call
++        // returns after submit; synchronize is the one barrier wait already
++        // inside that function. Splitting them adds no second wait.
++        t_enq0 = clip_mono_us();
++        status = ggml_backend_sched_graph_compute_async(ctx->sched.get(), gf);
++        t_enq1 = clip_mono_us();
++        ggml_backend_sched_synchronize(ctx->sched.get());
++        t_wait1 = clip_mono_us();
++    } else {
++        status = ggml_backend_sched_graph_compute(ctx->sched.get(), gf);
++    }
+     if (status != GGML_STATUS_SUCCESS) {
+         LOG_ERR("%s: ggml_backend_sched_graph_compute failed with error %d\n", __func__, status);
+         return false;
+@@ -6891,6 +7059,24 @@ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params) {
+         }
+     }
+ 
++    if (stage_on) {
++        const int64_t t_read1 = clip_mono_us();
++        mtmd_gen_stage_us s = {};
++        s.build_us = t_prep0 - t_build0;
++        s.prep_us  = t_enq0 - t_prep0;
++        s.enq_us   = t_enq1 - t_enq0;
++        s.gpu_us   = t_wait1 - t_enq1;
++        s.read_us  = t_read1 - t_wait1;
++        s.istft_us = 0;
++        if (params->gen_process == CLIP_GEN_PROCESS_GEN_WAV) {
++            s.kind = 3;
++        } else {
++            s.kind = ggml_graph_get_tensor(gf, "out_feats") != nullptr ? 1 : 2;
++        }
++        g_clip_gen_stage.us = s;
++        g_clip_gen_stage.valid = true;
++    }
++
+     //
+     // Debug: dump final embeddings if MTMD_DEBUG_EMBEDDINGS is set
+     //
+@@ -7120,6 +7306,14 @@ const clip_hparams * clip_get_hparams(const struct clip_ctx * ctx) {
+     return &ctx->model.hparams;
+ }
+ 
++size_t clip_gen_depth_skipped_bytes(const struct clip_ctx * ctx) {
++    return ctx ? ctx->gen_depth_skipped_bytes : 0;
++}
++
++bool clip_gen_depth_external(const struct clip_ctx * ctx) {
++    return ctx && ctx->gen_depth_external;
++}
++
+ std::map<ggml_backend_dev_t, size_t> clip_get_mem_usage(const struct clip_ctx * ctx) {
+     std::map<ggml_backend_dev_t, size_t> result = ctx->mem_usage;
+     for (auto & [dev, size] : ctx->mem_compute) {
+diff --git a/tools/mtmd/clip.h b/tools/mtmd/clip.h
+index a9eb08622..0d25304a6 100644
+--- a/tools/mtmd/clip.h
++++ b/tools/mtmd/clip.h
+@@ -61,6 +61,9 @@ struct clip_context_params {
+     mtmd_progress_callback progress_callback;
+     void * progress_callback_user_data;
+     bool skip_audio; // BindX: never create the audio context, even if the file has audio tensors
++    bool gen_audio_use_gpu; // BindX: speech-out context backend. Encoders follow use_gpu.
++    // BindX: LFM3 NPU file holds the depthformer. Do not allocate those mmproj tensors.
++    bool skip_gen_depthformer;
+ };
+ 
+ struct clip_init_result {
+@@ -128,6 +131,11 @@ struct clip_encode_params {
+ };
+ bool clip_encode(struct clip_ctx * ctx, struct clip_encode_params * params);
+ 
++// Audio-gen graphs only. take() clears the record. set_istft() attaches the
++// host waveform time to the record clip_encode() just published.
++bool clip_gen_stage_take(struct mtmd_gen_stage_us * out);
++void clip_gen_stage_set_istft(int64_t istft_us);
++
+ // persistent state of a causal audio encoder, for streaming input (one per stream)
+ // it holds the sliding window of past keys/values, so each clip_encode() call only takes the new frames
+ // n_frames_max is the maximum number of encoder frames per call
+diff --git a/tools/mtmd/models/lfm3a-gen.cpp b/tools/mtmd/models/lfm3a-gen.cpp
+index 998605711..8df21e211 100644
+--- a/tools/mtmd/models/lfm3a-gen.cpp
++++ b/tools/mtmd/models/lfm3a-gen.cpp
+@@ -111,9 +111,10 @@ ggml_tensor * clip_graph_lfm3a_gen::build_lfm_conv(ggml_tensor * cur, const clip
+ }
+ 
+ ggml_tensor * clip_graph_lfm3a_gen::build_gen_code() {
+-    ggml_tensor * embd_w = model.gen_code_embd_w; // [n_embd, n_vocab, n_codebooks], tied to the output head
+-    const int64_t n_cb    = embd_w->ne[2];
+-    const int64_t n_vocab = embd_w->ne[1];
++    // Shape is recorded at load. The NPU path does not allocate this tied head.
++    const int64_t n_cb    = hparams.gen_code_n_cb;
++    const int64_t n_vocab = hparams.gen_code_n_vocab;
++    GGML_ASSERT(n_cb > 0 && n_vocab > 0);
+ 
+     // rows of the merged per-codebook tables: code + codebook * n_vocab
+     ggml_tensor * inp_codes = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_cb);
+@@ -129,6 +130,9 @@ ggml_tensor * clip_graph_lfm3a_gen::build_gen_code() {
+         return fb;
+     }
+ 
++    ggml_tensor * embd_w = model.gen_code_embd_w; // [n_embd, n_vocab, n_codebooks], tied to the output head
++    GGML_ASSERT(embd_w && "LFM3 depthformer weights were not loaded");
++
+     ggml_tensor * h_state = ggml_new_tensor_1d(ctx0, GGML_TYPE_F32, n_mmproj_embd);
+     ggml_set_name(h_state, "inp_raw");
+     ggml_set_input(h_state);
+@@ -171,7 +175,8 @@ ggml_tensor * clip_graph_lfm3a_gen::build_gen_code() {
+ 
+ ggml_tensor * clip_graph_lfm3a_gen::build_gen_wav() {
+     const auto & c2w = model.c2w;
+-    const int64_t n_cb   = model.gen_code_embd_w->ne[2];
++    const int64_t n_cb   = hparams.gen_code_n_cb;
++    GGML_ASSERT(n_cb > 0);
+     const int64_t n_fs   = hparams.wav_frame_stack;
+     const int64_t n_pos  = n_fs * n_frames;
+     const int64_t prefix = hparams.wav_tfm_swa - 1;
+diff --git a/tools/mtmd/mtmd-helper-gen.cpp b/tools/mtmd/mtmd-helper-gen.cpp
+index d0342b9bd..5b1eb8432 100644
+--- a/tools/mtmd/mtmd-helper-gen.cpp
++++ b/tools/mtmd/mtmd-helper-gen.cpp
+@@ -6,7 +6,10 @@
+ 
+ #include <algorithm>
+ #include <cctype>
++#include <chrono>
+ #include <cmath>
++#include <cstdarg>
++#include <cstdio>
+ #include <cstring>
+ #include <functional>
+ #include <memory>
+@@ -15,6 +18,28 @@
+ #include <unordered_map>
+ #include <vector>
+ 
++#if defined(__ANDROID__)
++#include <android/log.h>
++#endif
++
++static int64_t lfm3_mono_us() {
++    return std::chrono::duration_cast<std::chrono::microseconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++static void lfm3_stage_log(const char * fmt, ...) {
++    char buf[768];
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(buf, sizeof(buf), fmt, ap);
++    va_end(ap);
++#if defined(__ANDROID__)
++    __android_log_print(ANDROID_LOG_INFO, "BindXLlama", "%s", buf);
++#else
++    LOG_INF("%s\n", buf);
++#endif
++}
++
+ #ifdef MTMD_INTERNAL_HEADER
+ #error "mtmd-helper is a public library outside of mtmd. it must not include internal headers"
+ #endif
+@@ -1292,6 +1317,21 @@ public:
+         audio_pcm.clear();
+         h_state_buf.clear();
+         out_buf.clear();
++        stage_frame = 0;
++        stage_legend = false;
++        stage_miss = false;
++        for (auto & s : df_us) s = {};
++        fb_us = {};
++        codec_us = {};
++        istft_us = 0;
++        sum_n = 0;
++        sum_istft = 0;
++        sum_b2 = 0;
++        sum_wall = 0;
++        htp_vocab = 0;
++        for (auto & s : sum_df) s = {};
++        sum_fb = {};
++        sum_codec = {};
+     }
+ 
+     int32_t set_input(const mtmd_helper_gen_audio_inp * inp) override {
+@@ -1389,6 +1429,9 @@ public:
+     // one generate() step: a text token from the caller or an audio frame from the hidden state
+     int32_t step_gen(llama_token sampled, const float * h_state_in, const float ** h_state_out, bool * out_stop) override {
+         const bool interleaving = mode == MODE_MIXED;
++        bool timed_audio = false;
++        int64_t wall0 = 0;
++        int64_t b2_0 = 0;
+         if (next_is_text()) {
+             // <|im_end|> ends the response in any text slot, <|text_end|> outside an interleaved block too
+             if (sampled == tok_im_end || (!interleaving && sampled == tok_text_end)) {
+@@ -1415,6 +1458,7 @@ public:
+                 return 1;
+             }
+         } else {
++            wall0 = lfm3_mono_us();
+             std::vector<int32_t> codes;
+             const float * fb = nullptr;
+             bool is_eos = false;
+@@ -1438,7 +1482,9 @@ public:
+                 if (!decode_wav(codes.data(), codes.size())) {
+                     return 1;
+                 }
++                timed_audio = true;
+             }
++            b2_0 = lfm3_mono_us();
+             decode_embd_batch batch_embd(const_cast<float *>(fb), 1, 1, n_embd);
+             batch_embd.set_position_normal(pos, seq_id);
+             batch_embd.logits[0] = 1;
+@@ -1458,6 +1504,10 @@ public:
+         const float * he = llama_get_embeddings_ith(lctx, -1);
+         h_state_buf.assign(he, he + n_embd);
+         *h_state_out = h_state_buf.data();
++        if (timed_audio) {
++            const int64_t now = lfm3_mono_us();
++            log_audio_frame(now - b2_0, now - wall0);
++        }
+         return 0;
+     }
+ 
+@@ -1517,14 +1567,171 @@ public:
+             }
+             pending_tail = false;
+         }
++        log_stage_window();
+         return 0;
+     }
+ 
+ private:
++    struct stage_us {
++        int64_t build = 0;
++        int64_t prep = 0;
++        int64_t enq = 0;
++        int64_t gpu = 0;
++        int64_t read = 0;
++        int64_t sample = 0;
++        int64_t total() const { return build + prep + enq + gpu + read + sample; }
++        void add(const stage_us & o) {
++            build += o.build; prep += o.prep; enq += o.enq;
++            gpu += o.gpu; read += o.read; sample += o.sample;
++        }
++    };
++
++    static void fmt_stage(char * dst, size_t n, const stage_us & s, int div) {
++        const int d = div > 0 ? div : 1;
++        snprintf(dst, n, "%lld/%lld/%lld/%lld/%lld/%lld",
++            (long long) (s.build / d), (long long) (s.prep / d), (long long) (s.enq / d),
++            (long long) (s.gpu / d), (long long) (s.read / d), (long long) (s.sample / d));
++    }
++
++    bool take_stage(stage_us & out, int64_t * istft, int32_t kind) {
++        mtmd_gen_stage_us got;
++        if (!mtmd_gen_stage_take(&got) || got.kind != kind) {
++            out = {};
++            if (istft) {
++                *istft = 0;
++            }
++            return false;
++        }
++        out.build = got.build_us;
++        out.prep = got.prep_us;
++        out.enq = got.enq_us;
++        out.gpu = got.gpu_us;
++        out.read = got.read_us;
++        out.sample = 0;
++        if (istft) {
++            *istft = got.istft_us;
++        }
++        return true;
++    }
++
++    void note_stage_miss(const char * what) {
++        if (stage_miss) {
++            return;
++        }
++        stage_miss = true;
++        lfm3_stage_log("LFM3_STAGE missing %s split (those clocks stay 0)", what);
++    }
++
++    void log_stage_window() {
++        if (sum_n <= 0) {
++            return;
++        }
++        char df0[96], df1[96], df2[96], fb[96], codec[96];
++        fmt_stage(df0, sizeof(df0), sum_df[0], sum_n);
++        fmt_stage(df1, sizeof(df1), sum_df[1], sum_n);
++        fmt_stage(df2, sizeof(df2), sum_df[2], sum_n);
++        fmt_stage(fb, sizeof(fb), sum_fb, sum_n);
++        fmt_stage(codec, sizeof(codec), sum_codec, sum_n);
++        const int64_t parts = sum_df[0].total() + sum_df[1].total() + sum_df[2].total()
++            + sum_fb.total() + sum_codec.total() + sum_istft + sum_b2;
++        lfm3_stage_log(
++            "LFM3_STAGE_AVG f=%d-%d n=%d df0=%s df1=%s df2=%s fb=%s codec=%s istft=%lld b2=%lld sum=%lld wall=%lld gap=%lld",
++            stage_frame - sum_n + 1, stage_frame, sum_n,
++            df0, df1, df2, fb, codec,
++            (long long) (sum_istft / sum_n), (long long) (sum_b2 / sum_n),
++            (long long) (parts / sum_n), (long long) (sum_wall / sum_n),
++            (long long) ((sum_wall - parts) / sum_n));
++        sum_n = 0;
++        sum_istft = 0;
++        sum_b2 = 0;
++        sum_wall = 0;
++        for (auto & s : sum_df) s = {};
++        sum_fb = {};
++        sum_codec = {};
++    }
++
++    void log_audio_frame(int64_t b2, int64_t wall) {
++        if (!stage_legend) {
++            stage_legend = true;
++            lfm3_stage_log(
++                "LFM3_STAGE units=us cols=build/prep/enq/gpu/read/sample "
++                "build=graph alloc gpu=%s read=host copy after that wait "
++                "enq=host submit prep=input upload istft=host ISTFT b2=2B decode plus hidden-state copy",
++                mtmd_lfm3_depth_enabled() ? "Hexagon depthformer pass" : "scheduler queue wait");
++        }
++        char df0[96], df1[96], df2[96], fb[96], codec[96];
++        fmt_stage(df0, sizeof(df0), df_us[0], 1);
++        fmt_stage(df1, sizeof(df1), df_us[1], 1);
++        fmt_stage(df2, sizeof(df2), df_us[2], 1);
++        fmt_stage(fb, sizeof(fb), fb_us, 1);
++        fmt_stage(codec, sizeof(codec), codec_us, 1);
++        const int64_t parts = df_us[0].total() + df_us[1].total() + df_us[2].total()
++            + fb_us.total() + codec_us.total() + istft_us + b2;
++        stage_frame++;
++        lfm3_stage_log(
++            "LFM3_STAGE f=%d df0=%s df1=%s df2=%s fb=%s codec=%s istft=%lld b2=%lld sum=%lld wall=%lld gap=%lld",
++            stage_frame, df0, df1, df2, fb, codec,
++            (long long) istft_us, (long long) b2,
++            (long long) parts, (long long) wall, (long long) (wall - parts));
++        for (int i = 0; i < 3; i++) {
++            sum_df[i].add(df_us[i]);
++        }
++        sum_fb.add(fb_us);
++        sum_codec.add(codec_us);
++        sum_istft += istft_us;
++        sum_b2 += b2;
++        sum_wall += wall;
++        if (++sum_n == 50) {
++            log_stage_window();
++        }
++    }
++
+     // checked by the converter
+     static constexpr int   n_cb        = 12;
+     static constexpr int   schedule[]  = { 4, 4, 4 }; // codebooks revealed per depthformer pass
+ 
++    // First MaskGIT pass of the turn. fp16 Hexagon logits have to track the mmproj graph.
++    bool depth_matches(const float * ref, const float * htp, size_t n_vocab) {
++        double dot = 0.0, na = 0.0, nb = 0.0, max_abs = 0.0;
++        int mismatch = 0;
++        for (int cb = 0; cb < n_cb; cb++) {
++            int best_ref = 0, best_htp = 0;
++            float top_ref = -INFINITY, top_htp = -INFINITY;
++            const float * a = ref + (size_t) cb * n_vocab;
++            const float * b = htp + (size_t) cb * n_vocab;
++            for (size_t v = 0; v < n_vocab; v++) {
++                if (!std::isfinite(a[v]) || !std::isfinite(b[v])) {
++                    lfm3_stage_log("LFM3_DEPTH_HTP compare non-finite cb=%d", cb);
++                    return false;
++                }
++                dot += (double) a[v] * (double) b[v];
++                na += (double) a[v] * (double) a[v];
++                nb += (double) b[v] * (double) b[v];
++                max_abs = std::max(max_abs, (double) std::fabs(a[v] - b[v]));
++                if (a[v] > top_ref) {
++                    top_ref = a[v];
++                    best_ref = (int) v;
++                }
++                if (b[v] > top_htp) {
++                    top_htp = b[v];
++                    best_htp = (int) v;
++                }
++            }
++            if (best_ref != best_htp) {
++                mismatch++;
++            }
++        }
++        const double cos = (na > 0.0 && nb > 0.0) ? dot / std::sqrt(na * nb) : 0.0;
++        lfm3_stage_log(
++            "LFM3_DEPTH_HTP compare cos=%.4f maxAbs=%.4f argmax_mismatch=%d vocab=%zu",
++            cos, max_abs, mismatch, n_vocab);
++        if (cos < 0.90) {
++            LOG_ERR("mtmd_helper_gen_audio: Hexagon depthformer diverges from the mmproj graph (cos %.3f)\n", cos);
++            return false;
++        }
++        return true;
++    }
++
+     // a random order of the codebooks, revealed by the schedule; fb is the feedback embedding of the codes.
+     // at the end of audio every code is the end code, its feedback embedding is only built when continuing
+     bool sample_frame(const float * h_state, std::vector<int32_t> & codes, const float ** fb, bool * is_eos) {
+@@ -1543,19 +1750,69 @@ private:
+         mtmd_gen_out out{};
+ 
+         int k = 0;
+-        for (int n_pick : schedule) {
+-            if (mtmd_gen_audio_process(mctx, gen_state.get(), &inp, &out) != 0 || out.n_feats == 0 || out.n_feats % n_cb != 0) {
+-                LOG_ERR("mtmd_helper_gen_audio: depthformer pass failed\n");
++        int pass = 0;
++        const bool use_htp = mtmd_lfm3_depth_enabled();
++        if (use_htp && htp_vocab == 0 && mtmd_gen_depth_external(mctx)) {
++            const int32_t ext = mtmd_lfm3_external_depth_vocab(mctx);
++            if (ext <= 0) {
++                LOG_ERR("mtmd_helper_gen_audio: depthformer weights are not loaded and the codebook vocab is unknown\n");
+                 return false;
+             }
+-            const size_t n_vocab = out.n_feats / n_cb;
+-            logits.assign(out.feats, out.feats + out.n_feats);
++            htp_vocab = (size_t) ext;
++            lfm3_stage_log("LFM3_DEPTH_HTP compare skipped mmproj depthformer not resident vocab=%d", ext);
++        }
++        for (int n_pick : schedule) {
++            stage_us got{};
++            size_t n_vocab = htp_vocab;
++            if (!use_htp || htp_vocab == 0) {
++                if (mtmd_gen_audio_process(mctx, gen_state.get(), &inp, &out) != 0 || out.n_feats == 0 || out.n_feats % n_cb != 0) {
++                    LOG_ERR("mtmd_helper_gen_audio: depthformer pass failed\n");
++                    return false;
++                }
++                if (!take_stage(got, nullptr, 1)) {
++                    note_stage_miss("depthformer");
++                }
++                n_vocab = out.n_feats / (size_t) n_cb;
++                const int64_t t_copy = lfm3_mono_us();
++                logits.assign(out.feats, out.feats + out.n_feats);
++                got.read += lfm3_mono_us() - t_copy;
++                if (use_htp) {
++                    std::vector<float> htp_logits(logits.size());
++                    const int64_t t0 = lfm3_mono_us();
++                    if (!mtmd_lfm3_depth(h_state, n_embd, codes.data(), n_cb, htp_logits.data(), (int) htp_logits.size())) {
++                        LOG_ERR("mtmd_helper_gen_audio: Hexagon depthformer pass failed\n");
++                        return false;
++                    }
++                    const int64_t htp_us = lfm3_mono_us() - t0;
++                    if (!depth_matches(logits.data(), htp_logits.data(), n_vocab)) {
++                        return false;
++                    }
++                    logits.swap(htp_logits);
++                    got = {};
++                    got.gpu = htp_us;
++                    htp_vocab = n_vocab;
++                }
++            } else {
++                logits.resize(htp_vocab * (size_t) n_cb);
++                const int64_t t0 = lfm3_mono_us();
++                if (!mtmd_lfm3_depth(h_state, n_embd, codes.data(), n_cb, logits.data(), (int) logits.size())) {
++                    LOG_ERR("mtmd_helper_gen_audio: Hexagon depthformer pass failed\n");
++                    return false;
++                }
++                got.gpu = lfm3_mono_us() - t0;
++            }
++            const int64_t t_sample = lfm3_mono_us();
+             for (int j = 0; j < n_pick; j++, k++) {
+                 const int i = order[(size_t) k];
+                 float * l = logits.data() + (size_t) i * n_vocab;
+                 apply_rep_penalty(l, n_vocab, i);
+                 codes[(size_t) i] = sample(l, n_vocab);
+             }
++            got.sample = lfm3_mono_us() - t_sample;
++            if (pass < 3) {
++                df_us[pass] = got;
++            }
++            pass++;
+         }
+ 
+         // the last code of every codebook ends the audio
+@@ -1574,7 +1831,12 @@ private:
+             LOG_ERR("mtmd_helper_gen_audio: codebook embedding failed\n");
+             return false;
+         }
++        if (!take_stage(fb_us, nullptr, 2)) {
++            note_stage_miss("feedback");
++        }
++        const int64_t t_copy = lfm3_mono_us();
+         fb_buf.assign(out.embd, out.embd + n_embd);
++        fb_us.read += lfm3_mono_us() - t_copy;
+         *fb = fb_buf.data();
+         return true;
+     }
+@@ -1636,6 +1898,9 @@ private:
+             LOG_ERR("mtmd_helper_gen_audio: codec decode failed\n");
+             return false;
+         }
++        if (n_codes > 0 && !take_stage(codec_us, &istft_us, 3)) {
++            note_stage_miss("codec");
++        }
+         audio_pcm.insert(audio_pcm.end(), out.audio, out.audio + out.n_samples);
+         pending_tail = n_codes > 0;
+         return true;
+@@ -1715,6 +1980,22 @@ private:
+     bool   stream          = false;
+     size_t pcm_sent        = 0;     // samples already returned by get_output()
+     bool   wav_header_sent = false;
++
++    size_t htp_vocab = 0; // set after the first Hexagon pass matches the mmproj graph
++    stage_us df_us[3];
++    stage_us fb_us;
++    stage_us codec_us;
++    int64_t istft_us = 0;
++    int stage_frame = 0;
++    bool stage_legend = false;
++    bool stage_miss = false;
++    stage_us sum_df[3];
++    stage_us sum_fb;
++    stage_us sum_codec;
++    int64_t sum_istft = 0;
++    int64_t sum_b2 = 0;
++    int64_t sum_wall = 0;
++    int sum_n = 0;
+ };
+ 
+ static std::unique_ptr<mtmd_gen_audio_pipeline> make_pipeline(llama_context * lctx, mtmd_context * mctx) {
+diff --git a/tools/mtmd/mtmd.cpp b/tools/mtmd/mtmd.cpp
+index 500c0908e..3c4692670 100644
+--- a/tools/mtmd/mtmd.cpp
++++ b/tools/mtmd/mtmd.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <algorithm>
+ #include <cerrno>
++#include <chrono>
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+@@ -547,7 +548,9 @@ mtmd_context_params mtmd_context_params_default() {
+         /* batch_max_tokens  */ 1024,
+         /* progress_callback */ nullptr,
+         /* progress_callback_user_data */ nullptr,
+-        /* skip_audio        */ false,
++        /* skip_audio            */ false,
++        /* gen_audio_use_gpu     */ true,
++        /* skip_gen_depthformer  */ false,
+     };
+     return params;
+ }
+@@ -655,7 +658,9 @@ struct mtmd_context {
+             /* no_alloc          */ no_alloc,
+             /* progress_callback */ ctx_params.progress_callback,
+             /* progress_callback_user_data */ ctx_params.progress_callback_user_data,
+-            /* skip_audio        */ ctx_params.skip_audio,
++            /* skip_audio            */ ctx_params.skip_audio,
++            /* gen_audio_use_gpu     */ ctx_params.gen_audio_use_gpu,
++            /* skip_gen_depthformer  */ ctx_params.skip_gen_depthformer,
+         };
+ 
+         auto res = clip_init(mmproj_fname, ctx_clip_params);
+@@ -665,6 +670,13 @@ struct mtmd_context {
+         // soprano has no speaker encoder, its mmproj only holds the decoder
+         const bool gen_only = ctx_gen_a && clip_get_projector_type(ctx_gen_a) == PROJECTOR_TYPE_SOPRANO;
+         if (!ctx_v && !ctx_a && !gen_only) {
++            // The constructor has not finished, so ~mtmd_context will not free these.
++            clip_free(ctx_v);
++            clip_free(ctx_a);
++            clip_free(ctx_gen_a);
++            ctx_v = nullptr;
++            ctx_a = nullptr;
++            ctx_gen_a = nullptr;
+             throw std::runtime_error(string_format("Failed to load CLIP model from %s\n", mmproj_fname));
+         }
+ 
+@@ -2402,6 +2414,8 @@ static int32_t mtmd_gen_wav_lfm3a(mtmd_context * ctx, mtmd_gen_state * state, co
+         GGML_ASSERT(feats.size() % (2 * (size_t) n_bins) == 0);
+         const size_t n_frames = feats.size() / (2 * (size_t) n_bins);
+         std::vector<float> spec(2 * (size_t) n_bins);
++        const int64_t t_istft0 = std::chrono::duration_cast<std::chrono::microseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count();
+         for (size_t f = 0; f < n_frames; f++) {
+             const float * fr = feats.data() + f * 2 * n_bins;
+             for (int j = 0; j < n_bins; j++) {
+@@ -2412,6 +2426,9 @@ static int32_t mtmd_gen_wav_lfm3a(mtmd_context * ctx, mtmd_gen_state * state, co
+             const std::vector<float> pcm = state->istft->process_frame(spec.data());
+             audio.insert(audio.end(), pcm.begin(), pcm.end());
+         }
++        const int64_t t_istft1 = std::chrono::duration_cast<std::chrono::microseconds>(
++            std::chrono::steady_clock::now().time_since_epoch()).count();
++        clip_gen_stage_set_istft(t_istft1 - t_istft0);
+     }
+ 
+     out->audio     = audio.data();
+@@ -2553,6 +2570,50 @@ int32_t mtmd_gen_audio_process(mtmd_context * ctx, mtmd_gen_state * state, const
+     }
+ }
+ 
++bool mtmd_gen_stage_take(struct mtmd_gen_stage_us * out) {
++    if (out == nullptr) {
++        return false;
++    }
++    return clip_gen_stage_take(out);
++}
++
++static mtmd_lfm3_depth_fn g_lfm3_depth_fn = nullptr;
++static void * g_lfm3_depth_user = nullptr;
++
++void mtmd_lfm3_set_depth_fn(mtmd_lfm3_depth_fn fn, void * user) {
++    g_lfm3_depth_fn = fn;
++    g_lfm3_depth_user = user;
++}
++
++bool mtmd_lfm3_depth_enabled(void) {
++    return g_lfm3_depth_fn != nullptr;
++}
++
++bool mtmd_lfm3_depth(const float * hidden, int n_hidden, const int32_t * codes, int n_codes, float * logits, int n_logits) {
++    if (g_lfm3_depth_fn == nullptr) {
++        return false;
++    }
++    return g_lfm3_depth_fn(hidden, n_hidden, codes, n_codes, logits, n_logits, g_lfm3_depth_user);
++}
++
++size_t mtmd_gen_depth_skipped_bytes(const mtmd_context * ctx) {
++    if (ctx == nullptr || ctx->ctx_gen_a == nullptr) {
++        return 0;
++    }
++    return clip_gen_depth_skipped_bytes(ctx->ctx_gen_a);
++}
++
++bool mtmd_gen_depth_external(const mtmd_context * ctx) {
++    return ctx != nullptr && ctx->ctx_gen_a != nullptr && clip_gen_depth_external(ctx->ctx_gen_a);
++}
++
++int32_t mtmd_lfm3_external_depth_vocab(const mtmd_context * ctx) {
++    if (!mtmd_gen_depth_external(ctx)) {
++        return 0;
++    }
++    return clip_get_hparams(ctx->ctx_gen_a)->gen_code_n_vocab;
++}
++
+ mtmd_batch * mtmd_batch_init(mtmd_context * ctx) {
+     return new mtmd_batch(ctx);
+ }
+diff --git a/tools/mtmd/mtmd.h b/tools/mtmd/mtmd.h
+index 57aec8f81..ee3f4b46e 100644
+--- a/tools/mtmd/mtmd.h
++++ b/tools/mtmd/mtmd.h
+@@ -136,6 +136,14 @@ struct mtmd_context_params {
+     // BindX: do not load the audio encoder even when the mmproj carries one (default: false).
+     // Skips the gemma4a CLIP init (tensor upload, graph reserve) for callers with no audio input.
+     bool skip_audio;
++
++    // BindX: backend for the speech-out context (depthformer + codec). Independent of use_gpu,
++    // which still selects the vision and speech-in encoders. Default true.
++    bool gen_audio_use_gpu;
++
++    // BindX: do not allocate the LFM3 depthformer tensors. An external graph owns them.
++    // The codec and the feedback embedding still load. Default false.
++    bool skip_gen_depthformer;
+ };
+ 
+ MTMD_API const char * mtmd_default_marker(void);
+@@ -546,6 +554,46 @@ MTMD_API int32_t mtmd_gen_audio_process(mtmd_context * ctx,
+                                 const struct mtmd_gen_inp * inp,
+                                 struct mtmd_gen_out * out);
+ 
++// Last audio-generation graph on this thread, in microseconds.
++// kind: 1 = code logits, 2 = feedback embedding, 3 = waveform graph.
++// enq_us is the host submit. gpu_us is the scheduler queue wait that already
++// follows it. read_us is the host copy after that wait. istft_us is host
++// waveform synthesis and is 0 except for kind 3.
++struct mtmd_gen_stage_us {
++    int64_t build_us;
++    int64_t prep_us;
++    int64_t enq_us;
++    int64_t gpu_us;
++    int64_t read_us;
++    int64_t istft_us;
++    int32_t kind;
++};
++
++// Copies the stage and clears it. Returns false when this thread has none.
++MTMD_API bool mtmd_gen_stage_take(struct mtmd_gen_stage_us * out);
++
++// BindX: one MaskGIT depthformer pass on a backend other than the mmproj graph.
++// codes use -1 for a masked codebook. logits are codebook-major, n_codes * (n_logits / n_codes).
++// A null function keeps the mmproj graph.
++typedef bool (*mtmd_lfm3_depth_fn)(
++    const float * hidden, int n_hidden,
++    const int32_t * codes, int n_codes,
++    float * logits, int n_logits,
++    void * user);
++MTMD_API void mtmd_lfm3_set_depth_fn(mtmd_lfm3_depth_fn fn, void * user);
++MTMD_API bool mtmd_lfm3_depth_enabled(void);
++MTMD_API bool mtmd_lfm3_depth(
++    const float * hidden, int n_hidden,
++    const int32_t * codes, int n_codes,
++    float * logits, int n_logits);
++
++// Bytes of LFM3 depthformer tensors left in the mmproj. 0 when those weights were loaded.
++MTMD_API size_t mtmd_gen_depth_skipped_bytes(const struct mtmd_context * ctx);
++// True when this context left the LFM3 depthformer tensors in the file.
++MTMD_API bool mtmd_gen_depth_external(const struct mtmd_context * ctx);
++// Codebook vocab of that external depthformer, or 0 when the mmproj graph is resident.
++MTMD_API int32_t mtmd_lfm3_external_depth_vocab(const struct mtmd_context * ctx);
++
+ /////////////////////////////////////////
+ 
+ // test function, to be used in test-mtmd-c-api.c
+-- 
+2.54.0.windows.1
+
