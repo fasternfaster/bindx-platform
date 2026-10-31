@@ -25,6 +25,8 @@ data class StreamingTtsSnapshot(
     val totalMemBytes: Long = 0L,
     val lowMemory: Boolean = false,
     val loadedLlmSizeBytes: Long = 0L,
+    val ttsFootprintBytes: Long = 80L * 1024 * 1024,
+    val ttsIsHeavyLlm: Boolean = false,
     /** "auto" | "overlap" | "serial" | "degraded" | null */
     val override: String? = null,
 )
@@ -64,6 +66,12 @@ object StreamingTtsBudget {
                 "override=degraded",
             )
         }
+        if (snap.ttsIsHeavyLlm) {
+            return StreamingTtsDecision(
+                StreamingTtsMode.SERIAL,
+                "ttsIsHeavyLlm=true: primary LLM engine is mutually exclusive with active text generation",
+            )
+        }
         if (snap.lowMemory) {
             return StreamingTtsDecision(StreamingTtsMode.SERIAL, "lowMemory=true")
         }
@@ -75,15 +83,16 @@ object StreamingTtsBudget {
                 "availMem ${snap.availMemBytes} below target headroom $targetHeadroom",
             )
         }
-        if (permissibleFootprint >= PIPER_FOOTPRINT_BYTES) {
+        val requiredFootprint = if (snap.ttsFootprintBytes > 0) snap.ttsFootprintBytes else PIPER_FOOTPRINT_BYTES
+        if (permissibleFootprint >= requiredFootprint) {
             return StreamingTtsDecision(
                 StreamingTtsMode.OVERLAP,
-                "permissibleFootprint=$permissibleFootprint >= piper footprint $PIPER_FOOTPRINT_BYTES (targetHeadroom=$targetHeadroom)",
+                "permissibleFootprint=$permissibleFootprint >= tts footprint $requiredFootprint (targetHeadroom=$targetHeadroom)",
             )
         }
         return StreamingTtsDecision(
             StreamingTtsMode.SERIAL,
-            "conservative default: permissibleFootprint=$permissibleFootprint < piper footprint $PIPER_FOOTPRINT_BYTES (avail=${snap.availMemBytes} targetHeadroom=$targetHeadroom)",
+            "conservative default: permissibleFootprint=$permissibleFootprint < tts footprint $requiredFootprint (avail=${snap.availMemBytes} targetHeadroom=$targetHeadroom)",
         )
     }
 }

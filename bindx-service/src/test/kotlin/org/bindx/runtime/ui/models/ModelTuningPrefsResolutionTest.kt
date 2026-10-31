@@ -207,4 +207,49 @@ class ModelTuningPrefsResolutionTest {
         assertTrue(r.important)
         assertTrue(r.importantOverride)
     }
+
+    @Test
+    fun maxThoughtTokens_appThoughtTierOverridesHubWhenNotImportant() {
+        val prefs = mockk<SharedPreferences>(relaxed = true)
+        every { prefs.contains(ModelTuningPrefs.thoughtTierKey("model-1")) } returns true
+        every { prefs.getString(ModelTuningPrefs.thoughtTierKey("model-1"), null) } returns "off"
+        every { prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey("model-1"), false) } returns false
+
+        // Request with "high" tier
+        val high = ModelTuningPrefs.resolveMaxThoughtTokens(
+            prefs = prefs,
+            modelId = "model-1",
+            requestThoughtTokens = null,
+            contextTokens = 32_768,
+            requestThoughtTier = "high",
+        )
+        assertEquals(ThinkingBudget.effective(ThinkingTier.HIGH, 32_768, 0), high.value)
+        assertFalse(high.important)
+        assertFalse(high.importantOverride)
+
+        // Request with "off" tier when Hub is high
+        every { prefs.getString(ModelTuningPrefs.thoughtTierKey("model-1"), null) } returns "high"
+        val off = ModelTuningPrefs.resolveMaxThoughtTokens(
+            prefs = prefs,
+            modelId = "model-1",
+            requestThoughtTokens = null,
+            contextTokens = 32_768,
+            requestThoughtTier = "off",
+        )
+        assertEquals(0, off.value)
+        assertFalse(off.important)
+
+        // Important! blocks app thought tier override
+        every { prefs.getBoolean(ModelTuningPrefs.maxThoughtTokensImportantKey("model-1"), false) } returns true
+        val blocked = ModelTuningPrefs.resolveMaxThoughtTokens(
+            prefs = prefs,
+            modelId = "model-1",
+            requestThoughtTokens = null,
+            contextTokens = 32_768,
+            requestThoughtTier = "off",
+        )
+        assertEquals(ThinkingBudget.effective(ThinkingTier.HIGH, 32_768, 0), blocked.value)
+        assertTrue(blocked.important)
+        assertTrue(blocked.importantOverride)
+    }
 }

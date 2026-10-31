@@ -95,6 +95,10 @@ data class MessageNode(
      * clock may tick. Not persisted.
      */
     var bubbleTurnLive: Boolean = false,
+    /**
+     * Progress (extractedCount, totalFrames) if video frames for this message are decoding. Not persisted.
+     */
+    var videoProgress: Pair<Int, Int>? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)

@@ -266,17 +266,28 @@ class InferenceCoordinator(private val context: Context) {
             val videoAttachment = if (isImageGen) null else thisTurnAttachments(conversationTree, aiNodeId)
                 .firstOrNull { it.mimeType.startsWith("video/") && !it.uriString.isNullOrBlank() }
             val videoFrames: List<FrameMemoryHelper.FrameInput>? = if (videoAttachment != null) {
+                val parentUserNode = aiNode.parentId?.let { conversationTree.nodes[it] }
                 try {
                     if (turnImageUris.isNotEmpty()) throw IllegalArgumentException("A video cannot be sent together with pictures.")
                     withContext(Dispatchers.IO) {
                         val uri = Uri.parse(videoAttachment.uriString)
                         val clip = VideoClipFrames.probe(context, uri)
                         val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: VideoClipFrames.MAX_FRAME_EDGE
-                        VideoClipFrames.decode(context, uri, clip, maxEdge)
-                    }.also { FrameMemoryHelper.requireInputsWithinBudget(it, video = true) }
+                        VideoClipFrames.decode(context, uri, clip, maxEdge) { extracted, total ->
+                            parentUserNode?.videoProgress = extracted to total
+                            onDisplayRefresh()
+                        }
+                    }.also {
+                        parentUserNode?.videoProgress = null
+                        onDisplayRefresh()
+                        FrameMemoryHelper.requireInputsWithinBudget(it, video = true)
+                    }
                 } catch (e: CancellationException) {
+                    parentUserNode?.videoProgress = null
+                    onDisplayRefresh()
                     throw e
                 } catch (e: Exception) {
+                    parentUserNode?.videoProgress = null
                     Log.w("SpokeChat", "TEST_SPOKE_VIDEO_FAIL ${e.message}")
                     aiNode.isError = true
                     aiNode.isGenerating = false
@@ -460,6 +471,11 @@ class InferenceCoordinator(private val context: Context) {
                         onDisplayRefresh()
                     }
 
+                    val spokeChatPrefs = context.getSharedPreferences("spoke_chat_prefs", Context.MODE_PRIVATE)
+                    val modelThoughtTier = chosenModel?.id?.let { id ->
+                        spokeChatPrefs.getString("thought_tier_$id", null)
+                    }
+
                     var request = InferenceRequest(
                         requestId = UUID.randomUUID().toString().also { imageTurnRequestId = it },
                         sessionId = conversationTree.auditSessionId,
@@ -470,7 +486,10 @@ class InferenceCoordinator(private val context: Context) {
                         modality = effectiveModality,
                         preferredModelId = chosenModel?.id,
                         allowCloudFallback = false,
-                        textParams = TextGenerationParams(maxTokens = ConversationEngine.maxTokensFor(nativeFrames.isNotEmpty())),
+                        textParams = TextGenerationParams(
+                            maxTokens = if (nativeFrames.isNotEmpty()) ConversationEngine.PICTURE_TURN_MAX_TOKENS else null,
+                            thoughtTier = modelThoughtTier,
+                        ),
                         // The prompt above already carries every earlier turn of this branch, so the runtime must
                         // not add the session's stored rows, which also hold discarded and regenerated turns.
                         historyInPrompt = true,

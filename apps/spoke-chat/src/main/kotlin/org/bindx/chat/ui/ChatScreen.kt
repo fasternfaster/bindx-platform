@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
+import android.content.res.Configuration
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,6 +39,7 @@ import org.bindx.chat.ui.components.*
 import org.bindx.chat.ui.selection.ConversationalClipboardManager
 import org.bindx.chat.ui.statuschrome.rememberSpokeParkingSlots
 import org.bindx.chat.viewmodel.ChatViewModel
+import org.bindx.client.BindXClient
 import org.bindx.core.Modality
 import org.bindx.runtime.common.ui.TtsOptionsDialog
 
@@ -57,10 +59,19 @@ fun ChatScreen(
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+
+    // Never open drawer automatically on orientation change (e.g. rotating phone to landscape)
+    LaunchedEffect(configuration.orientation) {
+        if (drawerState.isOpen) {
+            drawerState.snapTo(DrawerValue.Closed)
+        }
+    }
 
     var showModelSheet by remember { mutableStateOf(false) }
     var pickingSlot by remember { mutableStateOf<PipelineSlot?>(null) }
     var ttsOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
+    var textOptionsModel by remember { mutableStateOf<ModelOption?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var editingNodeId by remember { mutableStateOf<String?>(null) }
     var editingText by remember { mutableStateOf("") }
@@ -212,13 +223,7 @@ fun ChatScreen(
                             isDictating = viewModel.isDictating,
                             isTranscribing = viewModel.isTranscribingDictation,
                             dictationElapsedMs = viewModel.dictationElapsedMs,
-                            recordingCapSec = if (viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
-                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating)
-                            ) {
-                                30
-                            } else {
-                                0
-                            },
+                            recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
                     },
@@ -452,6 +457,15 @@ fun ChatScreen(
                                                     onRequestModality = { modality ->
                                                         viewModel.requestModalityFromHub(modality, context)
                                                     },
+                                                    onAdjustMaxTokens = viewModel.selectedTextModel?.let { model ->
+                                                        {
+                                                            BindXClient.openModelTuning(
+                                                                context,
+                                                                model.id,
+                                                                BindXClient.TUNE_FOCUS_MAX_TOKENS,
+                                                            )
+                                                        }
+                                                    },
                                                     showMetrics = viewModel.showMetrics,
                                                 )
                                             }
@@ -486,6 +500,7 @@ fun ChatScreen(
                         includeDictationAudio = viewModel.includeDictationAudio,
                         onIncludeDictationAudioChange = { viewModel.updateIncludeDictationAudio(it) },
                         onTtsOptions = { ttsOptionsModel = it },
+                        onTextOptions = { textOptionsModel = it },
                     )
                     val slot = pickingSlot
                     if (slot != null) {
@@ -500,13 +515,16 @@ fun ChatScreen(
                             PipelineSlot.TTS ->
                                 ConversationEngine.speechOutChoices(models, center) + listOf(SpeechInCatalog.platformTtsOption())
 
+                            PipelineSlot.STT ->
+                                ConversationEngine.speechInChoices(models, center) + listOf(SpeechInCatalog.platformSttOption())
+
                             else -> models.filter { model ->
                                 when (slot) {
                                     PipelineSlot.TEXT -> ConversationEngine.isAllInOne(model) || ConversationEngine.isTextOnly(model)
 
                                     PipelineSlot.VISION -> ConversationEngine.isVisionCapable(model)
 
-                                    PipelineSlot.STT -> model.modality == Modality.STT || model.id == includedId
+                                    PipelineSlot.STT -> false
 
                                     PipelineSlot.TTS -> false
 
@@ -542,73 +560,80 @@ fun ChatScreen(
 
                             PipelineSlot.IMAGE_GEN -> viewModel.selectedImageGenModelId
                         }
-                        when (slot) {
-                            PipelineSlot.STT -> SpeechInPickList(
-                                models = choices,
-                                selectedId = selectedId,
-                                outlineColor = pipelineSlotOutline(slot),
-                                includedModelId = includedId,
-                                onSelect = { model ->
-                                    val centerModel = viewModel.selectedTextModel
-                                    if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechIn(centerModel)) {
-                                        viewModel.setSttLinked(true)
-                                    } else {
-                                        viewModel.setSttLinked(false)
-                                        viewModel.selectSttModel(model)
-                                    }
-                                    pickingSlot = null
-                                },
-                                onDismiss = { pickingSlot = null },
-                            )
+                        val currentTtsId = if (viewModel.ttsLinked) {
+                            viewModel.selectedTextModel?.id
+                        } else {
+                            viewModel.preferredTtsVoice
+                        }
+                        val currentSttId = if (viewModel.sttLinked) {
+                            viewModel.selectedTextModel?.id
+                        } else {
+                            viewModel.selectedSttModelId
+                        }
+                        val currentVisionId = if (viewModel.visionLinked) {
+                            viewModel.selectedTextModel?.id
+                        } else {
+                            viewModel.selectedVisionModelId
+                        }
+                        PipelinePickList(
+                            title = when (slot) {
+                                PipelineSlot.TEXT -> "Text engine"
+                                PipelineSlot.VISION -> "Vision"
+                                PipelineSlot.STT -> "Speech in"
+                                PipelineSlot.TTS -> "Speech out"
+                                PipelineSlot.IMAGE_GEN -> "Image generation"
+                            },
+                            models = choices,
+                            selectedId = selectedId,
+                            outlineColor = pipelineSlotOutline(slot),
+                            includedModelId = includedId,
+                            activeModality = org.bindx.chat.ui.components.pipelineSlotParkingModality(slot),
+                            referenceTextModel = center,
+                            selectedTtsModelId = currentTtsId,
+                            selectedSttModelId = currentSttId,
+                            selectedVisionModelId = currentVisionId,
+                            sttLinked = viewModel.sttLinked,
+                            visionLinked = viewModel.visionLinked,
+                            speechLinked = viewModel.ttsLinked,
+                            onSelect = { model ->
+                                when (slot) {
+                                    PipelineSlot.TEXT -> viewModel.selectTextModel(model)
 
-                            else -> PipelinePickList(
-                                title = when (slot) {
-                                    PipelineSlot.TEXT -> "Text engine"
-                                    PipelineSlot.VISION -> "Vision"
-                                    PipelineSlot.STT -> "Speech in"
-                                    PipelineSlot.TTS -> "Speech out"
-                                    PipelineSlot.IMAGE_GEN -> "Image generation"
-                                },
-                                models = choices,
-                                selectedId = selectedId,
-                                outlineColor = pipelineSlotOutline(slot),
-                                includedModelId = includedId,
-                                onSelect = { model ->
-                                    when (slot) {
-                                        PipelineSlot.TEXT -> viewModel.selectTextModel(model)
-
-                                        PipelineSlot.VISION -> {
-                                            if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
-                                                viewModel.setVisionLinked(true)
-                                            } else {
-                                                if (viewModel.visionLinked) viewModel.setVisionLinked(false)
-                                                viewModel.selectVisionModel(model)
-                                            }
+                                    PipelineSlot.VISION -> {
+                                        if (center != null && model.id == center.id && ConversationEngine.seesImages(center)) {
+                                            viewModel.setVisionLinked(true)
+                                        } else {
+                                            if (viewModel.visionLinked) viewModel.setVisionLinked(false)
+                                            viewModel.selectVisionModel(model)
                                         }
+                                    }
 
-                                        PipelineSlot.STT -> {
+                                    PipelineSlot.STT -> {
+                                        val centerModel = viewModel.selectedTextModel
+                                        if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechIn(centerModel)) {
+                                            viewModel.setSttLinked(true)
+                                        } else {
                                             viewModel.setSttLinked(false)
                                             viewModel.selectSttModel(model)
                                         }
-
-                                        PipelineSlot.TTS -> {
-                                            val centerModel = viewModel.selectedTextModel
-                                            if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechOut(centerModel)) {
-                                                viewModel.setTtsLinked(true)
-                                            } else {
-                                                viewModel.setTtsLinked(false)
-                                                viewModel.setTtsVoice(model.id)
-                                            }
-                                        }
-
-                                        PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
                                     }
-                                    pickingSlot = null
-                                },
-                                onDismiss = { pickingSlot = null },
-                                onTtsOptions = { ttsOptionsModel = it },
-                            )
-                        }
+
+                                    PipelineSlot.TTS -> {
+                                        val centerModel = viewModel.selectedTextModel
+                                        if (centerModel != null && model.id == centerModel.id && ConversationEngine.canLinkSpeechOut(centerModel)) {
+                                            viewModel.setTtsLinked(true)
+                                        } else {
+                                            viewModel.setTtsLinked(false)
+                                            viewModel.setTtsVoice(model.id)
+                                        }
+                                    }
+
+                                    PipelineSlot.IMAGE_GEN -> viewModel.selectImageGenModel(model)
+                                }
+                                pickingSlot = null
+                            },
+                            onDismiss = { pickingSlot = null },
+                        )
                     }
                 }
 
@@ -626,6 +651,16 @@ fun ChatScreen(
                         },
                         isPhononModel = isPhonon || org.bindx.chat.audio.Lfm3Voices.isLfm3(ttsTarget.id),
                         onDismiss = { ttsOptionsModel = null },
+                    )
+                }
+
+                val textTarget = textOptionsModel
+                if (textTarget != null) {
+                    org.bindx.chat.ui.components.ThinkingOptionsDialog(
+                        context = context,
+                        modelId = textTarget.id,
+                        modelDisplayName = textTarget.name,
+                        onDismiss = { textOptionsModel = null },
                     )
                 }
 

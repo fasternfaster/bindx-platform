@@ -7,6 +7,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.bindx.core.BindXError
 import org.bindx.core.InferenceRequest
 import org.bindx.core.TextGenerationParams
@@ -49,8 +51,20 @@ internal class TextInferencePath(
     private val replayRows: (suspend (String) -> List<AuditReplayRow>)? = null,
 ) {
     private val tag = "InferencePipeline"
+    private val executionMutex = Mutex()
 
     suspend fun execute(
+        request: InferenceRequest,
+        selectedModel: LocalModelEntity?,
+        appInfo: AuthorizedApp,
+        callback: PipedCallback,
+        startTime: Long,
+        tokenWriteEnd: ParcelFileDescriptor?,
+    ) = executionMutex.withLock {
+        executeInternal(request, selectedModel, appInfo, callback, startTime, tokenWriteEnd)
+    }
+
+    private suspend fun executeInternal(
         request: InferenceRequest,
         selectedModel: LocalModelEntity?,
         appInfo: AuthorizedApp,
@@ -251,7 +265,14 @@ internal class TextInferencePath(
                 nCtx = fit.nCtx
             }
         }
-        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx)
+        val askedThoughtTier = request.textParams?.thoughtTier?.lowercase()
+        val resolvedThought = ModelTuningPrefs.resolveMaxThoughtTokens(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
+        val isThoughtAppOverride = !resolvedThought.important && (askedThoughtTier != null || askedThought != null)
+        val appliedThoughtTier = if (askedThoughtTier != null && !resolvedThought.important) {
+            askedThoughtTier
+        } else {
+            ModelTuningPrefs.loadThinkingChoice(prefs, modelId).tier.stored()
+        }
         // An STT transcription (silent + clips) always runs with thinking off, over any hub lock: it is not a chat turn.
         val maxThoughtTokens = SpeechInGate.transcriptionThoughtTokens(
             silent = request.silent,
@@ -261,7 +282,7 @@ internal class TextInferencePath(
         val thoughtContextReserve = if (maxThoughtTokens <= 0) {
             0
         } else {
-            ModelTuningPrefs.thoughtContextReserve(prefs, modelId, askedThought, nCtx)
+            ModelTuningPrefs.thoughtContextReserve(prefs, modelId, askedThought, nCtx, requestThoughtTier = askedThoughtTier)
         }
         if (request.silent && request.audioMemories.isNotEmpty()) {
             Log.i(
@@ -629,6 +650,9 @@ internal class TextInferencePath(
                             coldLoad = coldLoad,
                             splicedBytes = bridgeResult.totalBytes,
                             finishReason = finishReason,
+                            thoughtTier = appliedThoughtTier,
+                            thoughtBudget = maxThoughtTokens,
+                            thoughtAppOverride = isThoughtAppOverride,
                         ),
                         attachmentUris = cachedAttachmentUris,
                         speechIn = speechInAudit,

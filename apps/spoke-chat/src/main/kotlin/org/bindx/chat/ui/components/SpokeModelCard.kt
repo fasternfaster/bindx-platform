@@ -1,6 +1,8 @@
 package org.bindx.chat.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -40,6 +42,8 @@ fun SpokeModelCard(
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    activeModality: org.bindx.chat.ui.statuschrome.ParkingModality? = null,
+    activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
     outlineColor: Color = modalityOutlineColor(model.modality, model.modalitiesCsv),
     detailOverride: String? = null,
     detailColor: Color = Color(0xFFAAAAAA),
@@ -60,6 +64,28 @@ fun SpokeModelCard(
         else -> null
     }
     val effectiveLine2Note: (@Composable () -> Unit)? = when {
+        line2Note != null && platform && platformInfoText != null -> {
+            {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    line2Note()
+                    IconButton(
+                        onClick = { showPlatformInfo = true },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = "Platform privacy info",
+                            tint = Color(0xFFFFB74D),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         line2Note != null -> line2Note
 
         platform && platformInfoText != null -> {
@@ -92,7 +118,7 @@ fun SpokeModelCard(
         detailColor = detailColor,
         detailFontWeight = detailFontWeight,
         tier = if (platform) "" else model.tier,
-        modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model)) },
+        modality = { SpokeModalityBadge(badgeTitle, badgeColor, spokeModalityTags(model), activeModality, activeModalities) },
         line1Extra = line1Extra,
         line2Note = effectiveLine2Note,
         line2Extra = line2Extra,
@@ -143,12 +169,20 @@ private fun contextSuffix(model: ModelOption): String {
 }
 
 @Composable
-private fun SpokeModalityBadge(title: String, color: Color, tags: List<String>) {
+private fun SpokeModalityBadge(
+    title: String,
+    color: Color,
+    tags: List<String>,
+    activeModality: org.bindx.chat.ui.statuschrome.ParkingModality? = null,
+    activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
+) {
     val multimodal = tags.size > 1
+    var showModalityInfo by remember { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(4.dp),
         color = color.copy(alpha = 0.18f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+        modifier = Modifier.clickable { showModalityInfo = true },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -170,19 +204,83 @@ private fun SpokeModalityBadge(title: String, color: Color, tags: List<String>) 
                 color = color,
             )
             if (multimodal) {
-                // One icon per modality, each in its own colour, inside the white multimodal badge.
+                // One icon per modality. When activeModality is routed, inactive icons are greyed out.
                 Spacer(modifier = Modifier.width(3.dp))
                 tags.forEach { tag ->
                     val (t, c) = spokeSingleBadge(tag)
+                    val iconColor = resolveSpokeTagIconColor(tag, c, activeModality, activeModalities)
                     Icon(
                         painter = painterResource(id = resolveSpokeModalityIcon(t)),
                         contentDescription = t,
-                        tint = c,
+                        tint = iconColor,
                         modifier = Modifier.padding(horizontal = 1.dp).size(11.dp),
                     )
                 }
             }
         }
+    }
+    if (showModalityInfo) {
+        val (mTitle, mDesc) = modalityExplainer(title, tags)
+        org.bindx.runtime.common.ui.InfoTooltipDialog(
+            title = mTitle,
+            infoText = mDesc,
+            onDismiss = { showModalityInfo = false },
+        )
+    }
+}
+
+fun modalityExplainer(title: String, tags: List<String>): Pair<String, String> {
+    if (tags.size > 1) {
+        val labels = tags.map { tag ->
+            when (tag.uppercase()) {
+                "TEXT_LLM", "TEXT", "LLM" -> "Text generation"
+                "VISION", "VIDEO" -> "Vision understanding"
+                "STT" -> "Speech-to-text"
+                "TTS" -> "Text-to-speech"
+                "TEXT_TO_IMAGE", "IMAGE" -> "Image generation"
+                else -> tag
+            }
+        }.distinct().joinToString(", ")
+        return "Multimodal Model" to "This model natively supports multiple modalities: $labels. Coupled modalities switch instantaneously with zero weight reload."
+    }
+    return when (title) {
+        "Text Gen" -> "Text Generation (LLM)" to "Generates text responses, conversational reasoning, and summaries using local on-device autoregressive generation."
+        "Vision" -> "Vision Model" to "Processes images and video frames to understand scene context, extract text, and answer visual questions."
+        "TTS" -> "Speech Output (TTS)" to "Synthesizes natural-sounding speech audio from text tokens in real time."
+        "STT" -> "Speech Input (STT)" to "Transcribes spoken voice audio into text on-device for live dictation and voice commands."
+        "Img Gen" -> "Image Generation" to "Generates images from descriptive text prompts directly on your device."
+        else -> "$title Modality" to "Provides on-device $title processing capabilities."
+    }
+}
+
+/** Inactive modality icon colour inside a multimodal badge when routed to a specific slot (Sprint 24 Task 3). */
+internal val SpokeInactiveModalityColor = Color(0xFF64748B)
+
+internal fun resolveSpokeTagIconColor(
+    tag: String,
+    naturalColor: Color,
+    activeModality: org.bindx.chat.ui.statuschrome.ParkingModality?,
+    activeModalities: Set<org.bindx.chat.ui.statuschrome.ParkingModality>? = null,
+): Color {
+    if (activeModalities != null) {
+        val matches = activeModalities.any { spokeTagMatchesParkingModality(tag, it) }
+        return if (matches) naturalColor else SpokeInactiveModalityColor
+    }
+    if (activeModality == null) return naturalColor
+    return if (spokeTagMatchesParkingModality(tag, activeModality)) naturalColor else SpokeInactiveModalityColor
+}
+
+internal fun spokeTagMatchesParkingModality(
+    tag: String,
+    modality: org.bindx.chat.ui.statuschrome.ParkingModality,
+): Boolean {
+    val norm = tag.trim().uppercase()
+    return when (modality) {
+        org.bindx.chat.ui.statuschrome.ParkingModality.TEXT -> norm in setOf("TEXT_LLM", "TEXT", "LLM")
+        org.bindx.chat.ui.statuschrome.ParkingModality.VISION -> norm in setOf("VISION", "VIDEO")
+        org.bindx.chat.ui.statuschrome.ParkingModality.STT -> norm == "STT"
+        org.bindx.chat.ui.statuschrome.ParkingModality.TTS -> norm == "TTS"
+        org.bindx.chat.ui.statuschrome.ParkingModality.IMAGE -> norm in setOf("IMAGE", "IMAGE_GEN", "TEXT_TO_IMAGE")
     }
 }
 

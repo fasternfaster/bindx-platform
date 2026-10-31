@@ -63,33 +63,39 @@ internal fun ModelSamplingKnobs(
     defaultTopK: Int = ModelTuningPrefs.DEFAULT_TOP_K,
     /** True when the defaults come from the model file (GGUF general.sampling.*), not the hub. */
     defaultsFromModel: Boolean = false,
+    /** Applied to the max-tokens control, so a deep link can scroll to it and highlight it. */
+    maxTokensModifier: Modifier = Modifier,
 ) {
     val defaultSuffix = if (defaultsFromModel) " (from model)" else ""
     val maxEntry = rememberExactEntry()
     val temperatureEntry = rememberExactEntry()
     val topKEntry = rememberExactEntry()
     val topPEntry = rememberExactEntry()
-    Column {
+    val rawThoughtBudget = ThinkingBudget.effective(thinkingTier, contextTokens, 0, thinkingCustom)
+    val thoughtBudget = if (rawThoughtBudget > 0) rawThoughtBudget else 0
+    val minMaxTokens = maxOf(ModelTuningPrefs.MAX_TOKENS_MIN, thoughtBudget)
+    val effectiveMaxTokens = maxTokens.coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+    Column(modifier = maxTokensModifier) {
         TuningKnobLabel(
             title = "Longest answer allowed",
-            valueText = "${maxTokens.toInt()}",
-            help = "Caps how long a single reply can be",
+            valueText = "${effectiveMaxTokens.toInt()}",
+            help = "Caps how long a single reply can be (clamped to at least the thinking budget)",
             onValueClick = {
-                val raw = maxEntry.takeBadgeTap(maxTokens.toInt().toString())
+                val raw = maxEntry.takeBadgeTap(effectiveMaxTokens.toInt().toString())
                 if (raw != null) {
-                    parseExactInt(raw, ModelTuningPrefs.MAX_TOKENS_MIN, ModelTuningPrefs.MAX_TOKENS_MAX)
+                    parseExactInt(raw, minMaxTokens, ModelTuningPrefs.MAX_TOKENS_MAX)
                         ?.let { onMaxTokensChange(it.toFloat()) }
                 }
             },
         )
         KnobExactField(
             entry = maxEntry,
-            current = maxTokens.toInt().toString(),
+            current = effectiveMaxTokens.toInt().toString(),
             label = "Tokens",
             accent = Color(0xFFAB47BC),
             decimal = false,
             onCommit = { raw ->
-                parseExactInt(raw, ModelTuningPrefs.MAX_TOKENS_MIN, ModelTuningPrefs.MAX_TOKENS_MAX)
+                parseExactInt(raw, minMaxTokens, ModelTuningPrefs.MAX_TOKENS_MAX)
                     ?.let { onMaxTokensChange(it.toFloat()) }
             },
         )
@@ -99,18 +105,18 @@ internal fun ModelSamplingKnobs(
         ) {
             IconButton(
                 onClick = {
-                    val next = (maxTokens - 64f).coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    val next = (effectiveMaxTokens - 64f).coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
                     onMaxTokensChange(kotlin.math.round(next))
                 },
-                enabled = maxTokens > ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(),
+                enabled = effectiveMaxTokens > minMaxTokens.toFloat(),
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(Icons.Default.Remove, contentDescription = "Decrease max tokens", tint = Color.LightGray)
             }
             Slider(
-                value = maxTokens,
-                onValueChange = { onMaxTokensChange(kotlin.math.round(it)) },
-                valueRange = ModelTuningPrefs.MAX_TOKENS_MIN.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                value = effectiveMaxTokens,
+                onValueChange = { onMaxTokensChange(kotlin.math.round(it.coerceAtLeast(minMaxTokens.toFloat()))) },
+                valueRange = minMaxTokens.toFloat()..ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
                 modifier = Modifier.weight(1f),
                 colors = SliderDefaults.colors(
                     thumbColor = Color(0xFFAB47BC),
@@ -119,10 +125,10 @@ internal fun ModelSamplingKnobs(
             )
             IconButton(
                 onClick = {
-                    val next = (maxTokens + 64f).coerceIn(ModelTuningPrefs.MAX_TOKENS_MIN.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
+                    val next = (effectiveMaxTokens + 64f).coerceIn(minMaxTokens.toFloat(), ModelTuningPrefs.MAX_TOKENS_MAX.toFloat())
                     onMaxTokensChange(kotlin.math.round(next))
                 },
-                enabled = maxTokens < ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
+                enabled = effectiveMaxTokens < ModelTuningPrefs.MAX_TOKENS_MAX.toFloat(),
                 modifier = Modifier.size(32.dp),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Increase max tokens", tint = Color.LightGray)
@@ -132,7 +138,7 @@ internal fun ModelSamplingKnobs(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text("256", fontSize = 10.sp, color = Color.Gray)
+            Text("${minMaxTokens}", fontSize = 10.sp, color = Color.Gray)
             Text("Default: ${ModelTuningPrefs.DEFAULT_MAX_TOKENS}", fontSize = 10.sp, color = Color(0xFF81C784))
             Text("32K", fontSize = 10.sp, color = Color.Gray)
         }

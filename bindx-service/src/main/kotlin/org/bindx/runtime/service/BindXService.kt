@@ -33,6 +33,7 @@ import org.bindx.runtime.BindXApplication
 import org.bindx.runtime.R
 import org.bindx.runtime.engine.KeepWarm
 import org.bindx.runtime.security.AppAuthenticator
+import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -643,6 +644,8 @@ class BindXService : Service() {
     }
 
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var serviceWakeLockAcquireTimeMs: Long = 0L
+    private val telemetryLogger by lazy { BatteryLifecycleTelemetryLogger.getInstance(this) }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     private var lastCaller: TurnHeartbeat.CallingApp? = null
@@ -652,7 +655,10 @@ class BindXService : Service() {
             TurnHeartbeat.lease.released()
             try {
                 if (wakeLock?.isHeld == true) {
+                    val heldDuration = if (serviceWakeLockAcquireTimeMs > 0) System.currentTimeMillis() - serviceWakeLockAcquireTimeMs else 0L
+                    serviceWakeLockAcquireTimeMs = 0L
                     wakeLock?.release()
+                    telemetryLogger.logWakeLockRelease("bindx:inference_wakelock", lastCaller?.packageName, heldDuration)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Could not release WakeLock: ${e.message}")
@@ -709,7 +715,12 @@ class BindXService : Service() {
         if (!lease.held || lease.activeTurns() > 0) return
         if (!app.lifecycleManager.anyResident() || !lease.keepsWarm()) return
         synchronized(this) {
-            if (wakeLock?.isHeld == true) wakeLock?.release()
+            if (wakeLock?.isHeld == true) {
+                val heldDuration = if (serviceWakeLockAcquireTimeMs > 0) System.currentTimeMillis() - serviceWakeLockAcquireTimeMs else 0L
+                serviceWakeLockAcquireTimeMs = 0L
+                wakeLock?.release()
+                telemetryLogger.logWakeLockRelease("bindx:inference_wakelock", caller.packageName, heldDuration)
+            }
             val lifecycle = app.lifecycleManager
             val textId = if (lifecycle.isModelLoaded.get()) lifecycle.loadedModelId ?: "Model" else null
             val label = app.workerResidency.keptReadyLabel(textId)
@@ -728,7 +739,9 @@ class BindXService : Service() {
                 }
                 if (wakeLock?.isHeld != true) {
                     // Held until the lease drops. A live turn may run longer than 3 minutes.
+                    serviceWakeLockAcquireTimeMs = System.currentTimeMillis()
                     wakeLock?.acquire()
+                    telemetryLogger.logWakeLockAcquire("bindx:inference_wakelock", caller.packageName)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Could not acquire WakeLock: ${e.message}")

@@ -88,16 +88,30 @@ class InferenceOrchestrator(
         val am: ActivityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi: ActivityManager.MemoryInfo = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
+        val allModels = availableModelsProvider()
         val llm: ModelOption? =
-            availableModelsProvider().find {
+            allModels.find {
                 it.name == currentModelNameProvider() ||
                     it.id == currentModelNameProvider()
             }
+        val ttsVoiceId = voiceCoordinator.currentSelectedTtsVoice()
+        val tts: ModelOption? = if (ttsVoiceId != null) {
+            allModels.find { it.id == ttsVoiceId || it.name == ttsVoiceId }
+        } else {
+            null
+        }
+        val ttsIsHeavy = if (tts != null && llm != null && !tts.id.equals(llm.id, ignoreCase = true)) {
+            org.bindx.chat.audio.PipelineConcurrencyGovernor.isHeavyLlm(tts)
+        } else {
+            false
+        }
         return StreamingTtsSnapshot(
             availMemBytes = mi.availMem,
             totalMemBytes = mi.totalMem,
             lowMemory = mi.lowMemory,
             loadedLlmSizeBytes = llm?.sizeBytes ?: 0L,
+            ttsFootprintBytes = tts?.sizeBytes ?: org.bindx.chat.audio.StreamingTtsBudget.PIPER_FOOTPRINT_BYTES,
+            ttsIsHeavyLlm = ttsIsHeavy,
             override = ttsStreamOverrideReader(prefs),
         )
     }

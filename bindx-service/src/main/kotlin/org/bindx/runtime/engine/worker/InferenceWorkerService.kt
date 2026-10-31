@@ -15,6 +15,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.bindx.core.BindXError
 import org.bindx.core.DiffusionPreview
 import org.bindx.core.DiffusionProgress
@@ -42,6 +44,7 @@ class InferenceWorkerService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val releaseGate = WorkerReleaseGate { kind -> releaseNow(kind) }
+    private val textTurnMutex = Mutex()
     private var engines: CompositeInferenceEngine? = null
     private var textTurn: WorkerTextTurn? = null
     private var sherpaEngine: SherpaSttEngine? = null
@@ -277,7 +280,9 @@ class InferenceWorkerService : Service() {
 
                         // LFM3 speech-out runs on the resident llama model (one load for text, STT and TTS).
                         modality.equals(Modality.TTS, ignoreCase = true) && spec.format.equals("GGUF", ignoreCase = true) ->
-                            turn().run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+                            textTurnMutex.withLock {
+                                turn().run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
+                            }
 
                         modality.equals(Modality.TTS, ignoreCase = true) ->
                             tts().run(request, outboundTokenPipe, spec, events, isCancelled = { !isActive })
@@ -285,14 +290,16 @@ class InferenceWorkerService : Service() {
                         modality.equals(Modality.STT, ignoreCase = true) ->
                             batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)
 
-                        else -> turn().run(
-                            request,
-                            outboundTokenPipe,
-                            largePromptPipe,
-                            spec,
-                            events,
-                            isCancelled = { !isActive },
-                        )
+                        else -> textTurnMutex.withLock {
+                            turn().run(
+                                request,
+                                outboundTokenPipe,
+                                largePromptPipe,
+                                spec,
+                                events,
+                                isCancelled = { !isActive },
+                            )
+                        }
                     }
                 } finally {
                     events.close()

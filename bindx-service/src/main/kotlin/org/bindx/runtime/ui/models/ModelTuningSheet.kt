@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,10 +74,12 @@ import org.bindx.runtime.storage.LiteRtModelCache
 import org.bindx.runtime.storage.LiteRtPeakCache
 import org.bindx.runtime.storage.SafModelLoader
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ModelTuningSheet(
     app: BindXApplication,
     model: LocalModelEntity,
+    focusControl: String? = null,
     onDismiss: () -> Unit,
     onRename: ((LocalModelEntity) -> Unit)? = null,
     onDelete: ((LocalModelEntity) -> Unit)? = null,
@@ -319,6 +323,17 @@ fun ModelTuningSheet(
     val configuration = LocalConfiguration.current
     val dialogMaxHeight = (configuration.screenHeightDp * 0.88f).dp
     val scrollState = rememberScrollState()
+    val maxTokensFocused = focusControl == org.bindx.client.BindXClient.TUNE_FOCUS_MAX_TOKENS
+    val maxTokensBring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    var maxTokensHighlight by remember { mutableStateOf(maxTokensFocused) }
+    androidx.compose.runtime.LaunchedEffect(maxTokensFocused) {
+        if (maxTokensFocused) {
+            kotlinx.coroutines.delay(400)
+            maxTokensBring.bringIntoView()
+            kotlinx.coroutines.delay(3000)
+            maxTokensHighlight = false
+        }
+    }
     val canScrollDown by remember { derivedStateOf { scrollState.canScrollForward } }
 
     Dialog(
@@ -525,12 +540,31 @@ fun ModelTuningSheet(
                             ModelSamplingKnobs(
                                 maxTokens = maxTokens,
                                 onMaxTokensChange = { maxTokens = it },
+                                maxTokensModifier = Modifier
+                                    .then(
+                                        if (maxTokensHighlight) {
+                                            Modifier
+                                                .border(1.5.dp, Color(0xFFFFB74D), RoundedCornerShape(10.dp))
+                                                .padding(6.dp)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .bringIntoViewRequester(maxTokensBring),
                                 maxTokensImportant = maxTokensImportant,
                                 onMaxTokensImportantChange = { maxTokensImportant = it },
                                 thinkingTier = thinkingTier,
-                                onThinkingTierChange = { thinkingTier = it },
+                                onThinkingTierChange = {
+                                    thinkingTier = it
+                                    val b = ThinkingBudget.effective(it, contextSize, 0, thinkingCustom)
+                                    if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                },
                                 thinkingCustom = thinkingCustom,
-                                onThinkingCustomChange = { thinkingCustom = it },
+                                onThinkingCustomChange = {
+                                    thinkingCustom = it
+                                    val b = ThinkingBudget.effective(thinkingTier, contextSize, 0, it)
+                                    if (b > 0 && maxTokens < b) maxTokens = b.toFloat()
+                                },
                                 contextTokens = contextSize,
                                 thinkingImportant = maxThoughtTokensImportant,
                                 onThinkingImportantChange = { maxThoughtTokensImportant = it },

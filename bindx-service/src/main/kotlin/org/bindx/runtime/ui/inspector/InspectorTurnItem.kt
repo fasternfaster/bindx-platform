@@ -486,13 +486,17 @@ fun NormalChatTurnItem(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     // durationMs is generation-only (excludes model load). tok/s must use gen time.
-                    val loadMs = try {
-                        log.appliedParamsJson
-                            ?.let { org.json.JSONObject(it).optLong("loadDurationMs", 0L) }
-                            ?: 0L
-                    } catch (_: Exception) {
-                        0L
+                    val appliedJsonObj = remember(log.appliedParamsJson) {
+                        try {
+                            log.appliedParamsJson?.let { org.json.JSONObject(it) }
+                        } catch (_: Exception) {
+                            null
+                        }
                     }
+                    val loadMs = appliedJsonObj?.optLong("loadDurationMs", 0L) ?: 0L
+                    val thoughtTier = if (appliedJsonObj != null && appliedJsonObj.has("thoughtTier")) appliedJsonObj.optString("thoughtTier") else null
+                    val thoughtBudget = appliedJsonObj?.optInt("thoughtBudget", 0) ?: 0
+                    val isThoughtOverride = appliedJsonObj?.optBoolean("thoughtAppOverride", false) == true
                     val tokensPerSec = if (log.durationMs > 0 && log.completionTokens > 0 && !isImageTurn) {
                         String.format(Locale.US, "%.1f t/s", (log.completionTokens * 1000f) / log.durationMs)
                     } else {
@@ -536,11 +540,36 @@ fun NormalChatTurnItem(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 if (!isImageTurn) {
-                                    Text(
-                                        text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
-                                        fontSize = 10.sp,
-                                        color = Color(0xFF78909C),
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "Tokens: ${log.promptTokens} in / ${log.completionTokens} out",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF78909C),
+                                        )
+                                        if (thoughtTier != null) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Surface(
+                                                shape = RoundedCornerShape(3.dp),
+                                                color = if (isThoughtOverride) Color(0xFF2A1C36) else Color(0xFF1E222A),
+                                                border = BorderStroke(0.5.dp, if (isThoughtOverride) Color(0xFFBA68C8) else Color(0xFF455A64)),
+                                            ) {
+                                                val tierName = when (thoughtTier.lowercase()) {
+                                                    "off" -> "Off"
+                                                    "low" -> "Low"
+                                                    "med" -> "Med"
+                                                    "high" -> "High"
+                                                    else -> thoughtTier.replaceFirstChar { it.uppercase() }
+                                                }
+                                                val label = if (isThoughtOverride) "Thinking: $tierName (App)" else "Thinking: $tierName"
+                                                Text(
+                                                    text = label,
+                                                    fontSize = 9.sp,
+                                                    color = if (isThoughtOverride) Color(0xFFCE93D8) else Color(0xFF90A4AE),
+                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Spacer(modifier = Modifier.weight(1f))
                                 }

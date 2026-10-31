@@ -85,5 +85,7 @@ class SpeechInClipsTest {
         assertEquals(false, SpeechInClips.strippedOnSend(rec, attachRecording = true))
         // Never touches anything else.
         assertEquals(false, SpeechInClips.strippedOnSend(photo, attachRecording = false))
+        // A picked audio file is not a dictation recording: it stays.
+        assertEquals(false, SpeechInClips.strippedOnSend(att("song.mp3", kind = "file", mime = "audio/mpeg"), attachRecording = false))
     }
 }

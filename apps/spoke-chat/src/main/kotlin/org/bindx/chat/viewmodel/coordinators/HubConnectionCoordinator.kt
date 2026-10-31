@@ -432,8 +432,9 @@ class HubConnectionCoordinator(
         prefs: SharedPreferences? = null,
     ) {
         selectedSttModelId = model.id
-        // Selecting a BindX STT pack unlinks multimodal speech-in on the center card.
-        if (model.modality == Modality.STT && model.id != SpeechInCatalog.PLATFORM_STT_ID) {
+        val center = availableModels.find { it.name == currentModelName || it.id == currentModelName }
+        // Selecting a decoupled STT model unlinks multimodal speech-in on the center card.
+        if (model.id != center?.id && model.id != SpeechInCatalog.PLATFORM_STT_ID) {
             sttLinked = false
             prefs?.edit()
                 ?.putString("preferred_stt_model", model.id)

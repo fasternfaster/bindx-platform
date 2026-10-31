@@ -169,8 +169,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
             }
     val selectedSttModel: ModelOption?
-        get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedSttModelId }
-            ?: hubCoordinator.availableModels.find { it.modality == Modality.STT }
+        get() = if (hubCoordinator.selectedSttModelId == SpeechInCatalog.PLATFORM_STT_ID) {
+            SpeechInCatalog.platformSttOption()
+        } else {
+            hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedSttModelId }
+                ?: hubCoordinator.availableModels.find { ConversationEngine.canHear(it) }
+        }
     val selectedImageGenModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedImageGenModelId }
             ?: hubCoordinator.availableModels.find {
@@ -238,9 +242,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var residentModalities: Set<ParkingModality> by mutableStateOf(emptySet())
         private set
 
-    /** Modalities the one resident multimodal model serves (white-bordered group in the parking strip). */
-    var coupledModalities: Set<ParkingModality> by mutableStateOf(emptySet())
-        private set
+    /** Raw coupled modalities reported by Hub worker residency for the multimodal model. */
+    private var rawCoupledModalities: Set<ParkingModality> by mutableStateOf(emptySet())
+
+    /**
+     * Modalities that should sit inside the white border in the parking lot.
+     * Only actively coupled modalities sit inside the white border. When a modality
+     * (STT, TTS, Vision) is decoupled, it is excluded from the border group.
+     * If fewer than 2 modalities remain coupled, no border is drawn (emptySet).
+     */
+    val coupledModalities: Set<ParkingModality>
+        get() {
+            val raw = rawCoupledModalities
+            if (raw.isEmpty()) return emptySet()
+            val filtered = raw.filter { modality ->
+                when (modality) {
+                    ParkingModality.STT -> hubCoordinator.sttLinked
+                    ParkingModality.TTS -> hubCoordinator.ttsLinked
+                    ParkingModality.VISION -> hubCoordinator.visionLinked
+                    else -> true
+                }
+            }.toSet()
+            return if (filtered.size > 1) filtered else emptySet()
+        }
 
     /**
      * Reads Hub worker residency. A failed read is logged and shows no icons: an unknown
@@ -250,17 +274,17 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         val client = hubCoordinator.hubClient
         if (client == null) {
             residentModalities = emptySet()
-            coupledModalities = emptySet()
+            rawCoupledModalities = emptySet()
             return
         }
         try {
             val codes = withContext(Dispatchers.IO) { client.getResidentModalities() }
             residentModalities = parkingResidents(codes)
-            coupledModalities = parkingCoupled(codes)
+            rawCoupledModalities = parkingCoupled(codes)
         } catch (e: Exception) {
             Log.e("SpokeChat", "TEST_SPOKE_RESIDENCY_FAILED ${e.javaClass.simpleName}: ${e.message}")
             residentModalities = emptySet()
-            coupledModalities = emptySet()
+            rawCoupledModalities = emptySet()
         }
     }
 
@@ -291,6 +315,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     var includeDictationAudio by mutableStateOf(prefs.getBoolean("include_dictation_audio", true))
         private set
 
+    /** Active dictation anchor: captures composer prefix/suffix when dictation begins so live partials stream in place. */
+    private var dictationAnchor: DictationComposer.Anchor? = null
+
+    /** Composer text snapshot when dictation begins for rolling back on cancel/error. */
+    private var dictationBaseField: TextFieldValue? = null
+
     // Voice state pass-through - getters, safe
     val showVoiceOverlay: Boolean get() = voiceCoordinator.showVoiceOverlay
     val voiceState: LiveVoiceState get() = voiceCoordinator.voiceState
@@ -318,6 +348,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
             return SpeechInCatalog.hubModeForSelection(selectedSttModel)
         }
     val usesHubStt: Boolean get() = hubSttMode != HubSttMode.NONE
+
+    /** True when speech-in streams partial tokens directly into the composer (Sherpa ONNX or Platform SpeechRecognizer). */
+    val isStreamingStt: Boolean
+        get() = (hubSttMode == HubSttMode.STREAMING) || (hubSttMode == HubSttMode.NONE && !hubCoordinator.sttLinked)
+
+    /** True when speech-in is a batch job (Whisper or Linked center model throwaway turn) capped at 30s. */
+    val isBatchStt: Boolean
+        get() = (hubSttMode == HubSttMode.BATCH) || hubCoordinator.sttLinked
 
     /** Local speech-in: Hub STT pack OR linked multimodal (Gemma) audio tensor path — not Sys/platform. */
     val hasLocalStt: Boolean get() = usesHubStt || hubCoordinator.sttLinked
@@ -587,20 +625,29 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun wireDictationStaging() {
-        // Sprint 22 Task 15: nothing is written into the composer while recording or transcribing (no live
-        // partial, no placeholder), so text the user types meanwhile is never overwritten.
         voiceCoordinator.onDictationStaged = { staged, wav ->
-            insertComposerDictation(staged)
-            if (wav != null) {
+            finalizeComposerDictation(staged)
+            // Sprint 24 Task 5: with "Attach recording" off the clip is never staged, so neither the composer
+            // nor the sent bubble shows an audio card; the transcript alone goes into the message.
+            if (wav != null && includeDictationAudio) {
                 attachmentCoordinator.attachDictationWav(wav)
+            } else if (wav != null) {
+                Log.i("SpokeChat", "TEST_DICTATION_WAV_NOT_ATTACHED bytes=${wav.size}")
             }
         }
         voiceCoordinator.onDictationFailed = { message ->
-            // Recording or transcription failed: the composer stays as it is; say why.
+            // Recording or transcription failed: rollback composer if live streaming was active.
+            dictationBaseField?.let { composerField = it }
+            dictationAnchor = null
+            dictationBaseField = null
             Log.w("SpokeChat", "TEST_DICTATION_FAILED $message")
             Toast.makeText(getApplication(), "Dictation: $message", Toast.LENGTH_LONG).show()
         }
-        voiceCoordinator.onDictationPartial = null
+        voiceCoordinator.onDictationPartial = { partial ->
+            if (isStreamingStt) {
+                applyDictationPartial(partial)
+            }
+        }
         voiceCoordinator.onReadAloudFailed = { message ->
             // Fail fast: the read-aloud stopped; say why instead of speaking with Android's voice.
             Log.w("SpokeChat", "TEST_READ_ALOUD_FAILED $message")
@@ -618,6 +665,14 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Composer mic: Gboard-style hold-for-review (stages text + clip; no auto-send). */
     fun toggleDictation(hasMicPermission: Boolean, requestPermission: () -> Unit) {
+        if (!isDictating && !isTranscribingDictation) {
+            dictationBaseField = composerField
+            dictationAnchor = DictationComposer.createAnchor(
+                composerField.text,
+                composerField.selection.start,
+                composerField.selection.end,
+            )
+        }
         privacyCoordinator.requestVoiceActionWithPrivacyCheck(showVoiceOverlay) {
             voiceCoordinator.toggleDictation(isHubInstalled, hasMicPermission, requestPermission)
         }
@@ -626,7 +681,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Cancel the dictation transcription (the composer status line); the same as tapping the pulsing mic. */
     fun cancelDictationTranscription() {
+        dictationBaseField?.let { composerField = it }
+        dictationAnchor = null
+        dictationBaseField = null
         voiceCoordinator.cancelDictationTranscription()
+    }
+
+    private fun applyDictationPartial(partial: String) {
+        val anchor = dictationAnchor ?: return
+        val inserted = anchor.apply(partial) ?: return
+        composerField = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor))
+    }
+
+    private fun finalizeComposerDictation(staged: String) {
+        val anchor = dictationAnchor
+        if (anchor != null) {
+            val inserted = anchor.apply(staged)
+            if (inserted != null) {
+                composerField = TextFieldValue(inserted.text, selection = TextRange(inserted.cursor))
+            } else {
+                dictationBaseField?.let { composerField = it }
+            }
+            dictationAnchor = null
+            dictationBaseField = null
+        } else {
+            insertComposerDictation(staged)
+        }
     }
 
     /** [text] inserted at the composer's caret, or over its selection; the caret goes after it. */
@@ -649,6 +729,15 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateComposerField(value: TextFieldValue) {
         composerField = value
+        // If the user places the cursor or edits text during dictation, update anchor
+        if (isDictating && dictationAnchor != null) {
+            dictationBaseField = value
+            dictationAnchor = DictationComposer.createAnchor(
+                value.text,
+                value.selection.start,
+                value.selection.end,
+            )
+        }
     }
 
     fun updateIncludeDictationAudio(enabled: Boolean) {

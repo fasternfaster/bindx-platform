@@ -32,19 +32,19 @@ def planning_chapters(base_dir):
     names = []
     for name in os.listdir(sprint_dir):
         if (
-            re.fullmatch(r'SPRINT_\d+\.md', name)
+            re.fullmatch(r'SPRINT_\d+[A-Z]?\.md', name)
             or re.fullmatch(r'EPIC_[A-Z0-9_]+\.md', name)
             or name == 'DEFERRED_BACKLOG.md'
         ):
             names.append(name)
 
     def sort_key(name):
-        match = re.fullmatch(r'SPRINT_(\d+)\.md', name)
+        match = re.fullmatch(r'SPRINT_(\d+)([A-Z]?)\.md', name)
         if match:
-            return (0, int(match.group(1)), name)
+            return (0, int(match.group(1)), match.group(2), name)
         if name.startswith('EPIC_'):
-            return (1, 0, name)
-        return (2, 0, name)
+            return (1, 0, '', name)
+        return (2, 0, '', name)
 
     names.sort(key=sort_key)
     chapters = []

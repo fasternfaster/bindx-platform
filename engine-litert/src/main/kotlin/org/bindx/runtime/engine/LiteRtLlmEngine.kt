@@ -15,7 +15,9 @@ import com.google.ai.edge.litertlm.ExperimentalFlags
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.CancellationException as JvmCancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.runBlocking
@@ -81,7 +83,20 @@ class LiteRtLlmEngine(
     fun getActiveBackendName(): String = activeBackendName
 
     fun updateConfig(config: EngineConfig) {
+        val old = activeConfig
         activeConfig = config
+        // If sampling, temperature, or thought budget changed while a conversation is open,
+        // drop sessions so the next turn opens a fresh conversation with the updated ConversationConfig.
+        if (old != null && (
+                old.temperature != config.temperature ||
+                old.topP != config.topP ||
+                old.topK != config.topK ||
+                old.maxThoughtTokens != config.maxThoughtTokens
+            )
+        ) {
+            Log.i(TAG, "Tuning parameters changed (thoughtBudget ${old.maxThoughtTokens}->${config.maxThoughtTokens}, temp ${old.temperature}->${config.temperature}); dropping warm LiteRT sessions")
+            dropSessions()
+        }
     }
 
     override fun loadModel(
@@ -261,11 +276,12 @@ class LiteRtLlmEngine(
         images: List<VisionImage>,
         callback: TokenListener,
         system: String? = null,
+        maxTokens: Int = 0,
     ): Boolean {
         require(images.isNotEmpty()) { "streamWithImages needs at least one image" }
         val jpegs = jpegsOf(images)
         Log.i(TAG, "TEST_LITERT_IMAGE_COUNT ${jpegs.size}")
-        return stream(prompt, jpegs, callback, system)
+        return stream(prompt, jpegs, callback, system, maxTokens = maxTokens)
     }
 
     /** True when the loaded bundle has an audio encoder and the engine was built with an audio backend. */
@@ -282,6 +298,7 @@ class LiteRtLlmEngine(
         audio: List<AudioClip>,
         callback: TokenListener,
         system: String? = null,
+        maxTokens: Int = 0,
     ): Boolean {
         require(audio.isNotEmpty()) { "streamWithMedia needs at least one audio clip" }
         if (!hearsAudio) {
@@ -294,7 +311,7 @@ class LiteRtLlmEngine(
             "TEST_GEMMA_SPEECH_IN_LITERT clips=${wavs.size} ms=${audio.sumOf { it.durationMs }} " +
                 "wavBytes=${wavs.sumOf { it.size }} images=${jpegs.size}",
         )
-        return stream(prompt, jpegs, callback, system, audioWav = wavs)
+        return stream(prompt, jpegs, callback, system, audioWav = wavs, maxTokens = maxTokens)
     }
 
     /**
@@ -370,7 +387,8 @@ class LiteRtLlmEngine(
         warmUserText: String? = null,
         silent: Boolean = false,
         allowPark: Boolean = false,
-    ): Boolean = stream(prompt, emptyList(), callback, system, sessionKey, warmUserText, silent, allowPark)
+        maxTokens: Int = 0,
+    ): Boolean = stream(prompt, emptyList(), callback, system, sessionKey, warmUserText, silent, allowPark, maxTokens = maxTokens)
 
     /** Drop parked text sessions. The loaded weights stay. */
     fun dropSessions() {
@@ -399,19 +417,20 @@ class LiteRtLlmEngine(
         silent: Boolean = false,
         allowPark: Boolean = false,
         audioWav: List<ByteArray> = emptyList(),
+        maxTokens: Int = 0,
     ): Boolean {
         val engine = activeEngine ?: throw InferenceException("LiteRtLlmEngine is not ready: activeEngine is null.")
         val config = activeConfig ?: EngineConfig()
         if (audioWav.isNotEmpty()) {
             // Speech-in reads the clips through their own conversation, like images, and keeps no warm session.
             dropSessions()
-            val conversation = openStatelessConversation(engine, config, system)
-            return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, audioWav)
+            val conversation = openStatelessConversation(engine, config, system, maxTokens = maxTokens)
+            return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, audioWav, maxTokens = maxTokens)
         }
         if (imagesJpeg.isEmpty() && silent) {
             val throwaway = createConversationWithConfig(engine, config, system)
             return try {
-                collectFromConversation(throwaway, prompt, imagesJpeg, callback)
+                collectFromConversation(throwaway, prompt, imagesJpeg, callback, maxTokens = maxTokens)
             } finally {
                 closeConversation(throwaway)
             }
@@ -420,7 +439,7 @@ class LiteRtLlmEngine(
             val warm = conversationFor(sessionKey, allowPark)
             if (warm != null) {
                 Log.i(TAG, "TEST_RT_04_6_WARM")
-                return collectFromConversation(warm, warmUserText, emptyList(), callback)
+                return collectFromConversation(warm, warmUserText, emptyList(), callback, maxTokens = maxTokens)
             }
         }
         if (imagesJpeg.isNotEmpty()) {
@@ -428,12 +447,12 @@ class LiteRtLlmEngine(
         } else {
             parkCurrent(allowPark)
         }
-        val conversation = openStatelessConversation(engine, config, system)
+        val conversation = openStatelessConversation(engine, config, system, maxTokens = maxTokens)
         if (imagesJpeg.isEmpty()) {
             activeSessionKey = sessionKey
             Log.i(TAG, "TEST_RT_04_6_PREFILL")
         }
-        return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback)
+        return runTurn(engine, config, system, conversation, prompt, imagesJpeg, callback, maxTokens = maxTokens)
     }
 
     private fun runTurn(
@@ -445,16 +464,20 @@ class LiteRtLlmEngine(
         imagesJpeg: List<ByteArray>,
         callback: TokenListener,
         audioWav: List<ByteArray> = emptyList(),
+        maxTokens: Int = 0,
     ): Boolean = try {
-        collectFromConversation(conversation, prompt, imagesJpeg, callback, audioWav)
+        collectFromConversation(conversation, prompt, imagesJpeg, callback, audioWav, maxTokens = maxTokens)
     } catch (e: Exception) {
+        if (e is CancellationException || e is JvmCancellationException) {
+            throw e
+        }
         val isSamplerOrOpenClError =
             e.message?.contains("OpenCL", ignoreCase = true) == true ||
                 e.message?.contains("sampler", ignoreCase = true) == true
         if (isSamplerOrOpenClError) {
             Log.w(TAG, "GPU sampler encountered OpenCL error (${e.message}). Falling back to greedy decoding (topK=1)...")
             try {
-                val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1)
+                val greedyConv = createConversationWithConfig(engine, config, system, topKOverride = 1, maxTokens = maxTokens)
                 try {
                     activeConversation?.close()
                 } catch (closeEx: Exception) {
@@ -462,8 +485,11 @@ class LiteRtLlmEngine(
                 }
                 activeConversation = greedyConv
                 activeSessionKey = null
-                collectFromConversation(greedyConv, prompt, imagesJpeg, callback, audioWav)
+                collectFromConversation(greedyConv, prompt, imagesJpeg, callback, audioWav, maxTokens = maxTokens)
             } catch (fallbackEx: Exception) {
+                if (fallbackEx is CancellationException || fallbackEx is JvmCancellationException) {
+                    throw fallbackEx
+                }
                 Log.e(TAG, "Greedy topK=1 fallback stream failed: ${fallbackEx.message}", fallbackEx)
                 throw acceleratorFaultOrInference(
                     "LiteRT-LM stream failed on both custom and greedy sampler: ${fallbackEx.message}",
@@ -482,9 +508,16 @@ class LiteRtLlmEngine(
         imagesJpeg: List<ByteArray>,
         callback: TokenListener,
         audioWav: List<ByteArray> = emptyList(),
+        maxTokens: Int = 0,
     ): Boolean {
         var shouldContinue = true
         var receivedTokens = 0
+        var thoughtTokens = 0
+        var answerTokens = 0
+        var hitMaxTokens = false
+        val requestedThoughtBudget = activeConfig?.maxThoughtTokens ?: -1
+        val thoughtCutByMaxTokens = maxTokens > 0 && requestedThoughtBudget > maxTokens
+        val allowedAnswerTokens = if (thoughtCutByMaxTokens) 512 else if (maxTokens > 0) maxTokens else 0
         turnCounts = null
         val text = prompt.ifBlank { if (audioWav.isNotEmpty()) "Answer what I said." else "Describe this image." }
         val messages =
@@ -518,6 +551,10 @@ class LiteRtLlmEngine(
                                 .filterIsInstance<Content.Text>()
                                 .joinToString("") { it.text }
                         val thought = message.channels["thought"]
+                        val inThinking = !thought.isNullOrEmpty()
+                        val isAnswer = !inThinking && answer.isNotEmpty()
+                        if (inThinking) thoughtTokens++
+                        if (isAnswer) answerTokens++
                         if (!thought.isNullOrEmpty() || answer.isNotEmpty()) {
                             emitContext(live.onDecodeStep())
                         }
@@ -533,45 +570,61 @@ class LiteRtLlmEngine(
                             if (!keepGoing) {
                                 shouldContinue = false
                                 conv.cancelProcess()
+                            } else if (isAnswer && allowedAnswerTokens > 0 && answerTokens >= allowedAnswerTokens) {
+                                shouldContinue = false
+                                hitMaxTokens = true
+                                Log.i(TAG, "LiteRT reached max answer tokens ($answerTokens >= $allowedAnswerTokens). Cancelling turn.")
+                                conv.cancelProcess()
                             }
                         }
                     }
                 }
             }
-            if (shouldContinue) {
-                val tail = thoughts.finish()
-                if (tail.isNotEmpty()) {
-                    if (firstPieceMs < 0L) {
-                        firstPieceMs = System.currentTimeMillis() - started
-                        prefillWatch.noteOutputStarted()
-                    }
-                    rendered.append(tail)
-                    receivedTokens++
-                    callback.onToken(tail)
-                }
+        } catch (e: Throwable) {
+            if (hitMaxTokens) {
+                Log.i(TAG, "LiteRT turn ended cleanly at maxTokens ($receivedTokens tokens): ${e.message}")
+            } else if (!shouldContinue || e is JvmCancellationException || e is CancellationException) {
+                Log.i(TAG, "LiteRT stream cancelled cleanly: ${e.message}")
+                throw CancellationException("Generation stopped by user")
+            } else {
+                throw e
             }
         } finally {
             prefillWatch.close()
+        }
+        val tail = thoughts.finish()
+        if (tail.isNotEmpty()) {
+            if (firstPieceMs < 0L) {
+                firstPieceMs = System.currentTimeMillis() - started
+                prefillWatch.noteOutputStarted()
+            }
+            rendered.append(tail)
+            callback.onToken(tail)
+        }
+        if (hitMaxTokens) {
+            activeSessionKey = null
         }
         val elapsed = System.currentTimeMillis() - started
         Log.i(
             TAG,
             "LiteRT stream pieces=$receivedTokens chars=${rendered.length} " +
-                "firstPieceMs=$firstPieceMs elapsedMs=$elapsed " +
+                "firstPieceMs=$firstPieceMs elapsedMs=$elapsed hitMaxTokens=$hitMaxTokens " +
                 "preview=${rendered.toString().replace("\n", " ").take(180)}",
         )
-        recordTurn(conv)
+        val finalHitMaxTokens = hitMaxTokens || thoughtCutByMaxTokens
+        recordTurn(conv, finalHitMaxTokens)
         turnCounts?.contextTokens?.takeIf { it > 0 }?.let { contextBeat?.invoke(it) }
         return receivedTokens > 0
     }
 
     @OptIn(ExperimentalApi::class)
-    private fun recordTurn(conv: Conversation) {
+    private fun recordTurn(conv: Conversation, hitMaxTokens: Boolean = false) {
+        val reason = if (hitMaxTokens) EngineTurnCounts.FINISH_LENGTH else EngineTurnCounts.FINISH_STOP
         val info = try {
             conv.getBenchmarkInfo()
         } catch (_: Throwable) {
             null
-        } ?: return
+        }
         val context = try {
             conv.getTokenCount()
         } catch (t: Throwable) {
@@ -579,6 +632,17 @@ class LiteRtLlmEngine(
             0
         }
         if (context > 0) residentContextTokens = context
+        if (info == null) {
+            turnCounts = EngineTurnCounts(
+                promptTokens = 0,
+                completionTokens = 0,
+                contextTokens = residentContextTokens,
+                prefillMs = 0L,
+                finishReason = reason,
+            )
+            Log.i(TAG, "LiteRT counts without benchmarkInfo: context=$residentContextTokens finishReason=$reason")
+            return
+        }
         val prefillCount = info.lastPrefillTokenCount
         val prefillMs = prefillDurationMs(prefillCount, info.lastPrefillTokensPerSecond)
         turnCounts = EngineTurnCounts(
@@ -586,12 +650,13 @@ class LiteRtLlmEngine(
             completionTokens = info.lastDecodeTokenCount,
             contextTokens = context,
             prefillMs = prefillMs,
+            finishReason = reason,
         )
         Log.i(
             TAG,
             "LiteRT counts prompt=$prefillCount prefillMs=$prefillMs " +
                 "completion=${info.lastDecodeTokenCount} " +
-                "decodeTps=${info.lastDecodeTokensPerSecond} context=$context",
+                "decodeTps=${info.lastDecodeTokensPerSecond} context=$context finishReason=$reason",
         )
     }
 
@@ -684,6 +749,9 @@ class LiteRtLlmEngine(
     }
 
     private fun acceleratorFaultOrInference(message: String, cause: Exception): RuntimeException {
+        if (cause is CancellationException || cause is JvmCancellationException) {
+            return (cause as? RuntimeException) ?: RuntimeException(cause)
+        }
         val tier = when (activeBackendName) {
             "Qualcomm Hexagon NPU" -> AcceleratorTier.NPU
             "Qualcomm Adreno GPU" -> AcceleratorTier.GPU
@@ -768,8 +836,9 @@ class LiteRtLlmEngine(
         engine: Engine,
         config: EngineConfig,
         system: String?,
+        maxTokens: Int = 0,
     ): Conversation {
-        val fresh = createConversationWithConfig(engine, config, system)
+        val fresh = createConversationWithConfig(engine, config, system, maxTokens = maxTokens)
         val previous = activeConversation
         activeConversation = fresh
         if (previous != null && previous !== fresh) {
@@ -788,6 +857,7 @@ class LiteRtLlmEngine(
         params: EngineConfig,
         system: String?,
         topKOverride: Int? = null,
+        maxTokens: Int = 0,
     ): Conversation {
         val topK = topKOverride ?: if (params.topK > 0) params.topK else 40
         val sampler =
@@ -799,7 +869,12 @@ class LiteRtLlmEngine(
             )
         val instruction = system?.trim()?.takeIf { it.isNotEmpty() }?.let { Contents.of(it) }
         val enableThinking = params.maxThoughtTokens != 0
-        val thinkingBudget = if (params.maxThoughtTokens > 0) params.maxThoughtTokens else -1
+        val requestedBudget = if (params.maxThoughtTokens > 0) params.maxThoughtTokens else -1
+        val thinkingBudget = if (enableThinking && maxTokens > 0 && requestedBudget > maxTokens) {
+            maxTokens
+        } else {
+            requestedBudget
+        }
         return try {
             engine.createConversation(
                 com.google.ai.edge.litertlm.ConversationConfig(
