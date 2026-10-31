@@ -169,8 +169,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                     it.modalitiesCsv.split(',', ';', '|').map { c -> c.trim().uppercase() }.contains("MULTIMODAL")
             }
     val selectedSttModel: ModelOption?
-        get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedSttModelId }
-            ?: hubCoordinator.availableModels.find { it.modality == Modality.STT }
+        get() = if (hubCoordinator.selectedSttModelId == SpeechInCatalog.PLATFORM_STT_ID) {
+            SpeechInCatalog.platformSttOption()
+        } else {
+            hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedSttModelId }
+                ?: hubCoordinator.availableModels.find { ConversationEngine.canHear(it) }
+        }
     val selectedImageGenModel: ModelOption?
         get() = hubCoordinator.availableModels.find { it.id == hubCoordinator.selectedImageGenModelId }
             ?: hubCoordinator.availableModels.find {

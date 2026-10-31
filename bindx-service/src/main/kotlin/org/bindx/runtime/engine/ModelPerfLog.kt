@@ -80,6 +80,9 @@ object ModelPerfLog {
         coldLoad: Boolean,
         splicedBytes: Long = 0L,
         finishReason: String? = null,
+        thoughtTier: String? = null,
+        thoughtBudget: Int? = null,
+        thoughtAppOverride: Boolean = false,
     ): String = "{" +
         "\"loadDurationMs\":$loadDurationMs," +
         "\"ttftMs\":$ttftMs," +
@@ -87,5 +90,8 @@ object ModelPerfLog {
         "\"coldLoad\":$coldLoad," +
         "\"splicedBytes\":$splicedBytes" +
         (finishReason?.let { ",\"finishReason\":\"$it\"" } ?: "") +
+        (thoughtTier?.let { ",\"thoughtTier\":\"$it\"" } ?: "") +
+        (thoughtBudget?.let { ",\"thoughtBudget\":$it" } ?: "") +
+        (if (thoughtAppOverride) ",\"thoughtAppOverride\":true" else "") +
         "}"
 }

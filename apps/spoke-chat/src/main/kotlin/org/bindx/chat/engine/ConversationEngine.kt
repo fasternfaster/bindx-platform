@@ -61,6 +61,10 @@ object ConversationEngine {
      */
     fun canLinkSpeechIn(model: ModelOption): Boolean = hasText(model) && tags(model).contains(Modality.STT)
 
+    /** A dedicated speech-in model, or a text model whose catalog row carries STT. */
+    fun canHear(model: ModelOption): Boolean =
+        model.modality == Modality.STT || tags(model).contains(Modality.STT)
+
     /** A dedicated voice, or a text model whose catalog row carries TTS (LFM3-Audio / LFM3-Omni). */
     fun canSpeak(model: ModelOption): Boolean =
         model.modality == Modality.TTS || tags(model).contains(Modality.TTS)
@@ -92,6 +96,18 @@ object ConversationEngine {
         val included = center?.takeIf { canLinkSpeechOut(it) }
         val rest = models.filter { model ->
             model.id != included?.id && canSpeak(model) && !SpeechInCatalog.isPlatformRow(model)
+        }
+        return listOfNotNull(included) + rest
+    }
+
+    /**
+     * Speech-in picker rows. The text model leads when it hears, so it can be linked.
+     * Every other installed speech-in model follows, including a different multimodal LLM used on its own.
+     */
+    fun speechInChoices(models: List<ModelOption>, center: ModelOption?): List<ModelOption> {
+        val included = center?.takeIf { canLinkSpeechIn(it) }
+        val rest = models.filter { model ->
+            model.id != included?.id && canHear(model) && !SpeechInCatalog.isPlatformRow(model)
         }
         return listOfNotNull(included) + rest
     }

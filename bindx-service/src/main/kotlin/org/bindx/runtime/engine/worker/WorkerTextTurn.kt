@@ -700,7 +700,7 @@ internal class WorkerTextTurn(
             return generateSilentLlama(llama, engine, sessionId, oneShot, prompt, system, spec, listener, permissible)
         }
         if (request.silent && liteRt != null) {
-            return liteRt.streamText(prompt, system, listener, silent = true)
+            return liteRt.streamText(prompt, system, listener, silent = true, maxTokens = spec.maxTokens)
         }
         if (oneShot) {
             parkLeaving(sessionId, llama, liteRt, permissible, allowParkLite)
@@ -739,7 +739,7 @@ internal class WorkerTextTurn(
         if (llama == null) {
             val lite = liteRt ?: throw IllegalStateException("No engine can hear the ${SpeechInTurn.clipNoun(audio.size)}.")
             slots.dropActive()
-            return lite.streamWithMedia(prompt, images, audio, listener, system)
+            return lite.streamWithMedia(prompt, images, audio, listener, system, maxTokens = spec.maxTokens)
         }
         if (oneShot) {
             parkLeaving(sessionId, llama, null, permissible, false)
@@ -1020,7 +1020,7 @@ internal class WorkerTextTurn(
         silent: Boolean,
         allowPark: Boolean,
     ): Boolean = if (liteRt != null && images.isNotEmpty()) {
-        liteRt.streamWithImages(prompt, images, listener, system)
+        liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
     } else if (liteRt != null) {
         liteRt.streamText(
             prompt,
@@ -1030,6 +1030,7 @@ internal class WorkerTextTurn(
             warmUserText = warmUser,
             silent = silent,
             allowPark = allowPark,
+            maxTokens = spec.maxTokens,
         )
     } else if (llama != null) {
         val warm = warmUser != null && images.isEmpty()

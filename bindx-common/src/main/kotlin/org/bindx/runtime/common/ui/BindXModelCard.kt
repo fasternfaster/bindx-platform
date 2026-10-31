@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,6 +19,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -84,6 +89,8 @@ fun BindXModelCard(
     below: @Composable (() -> Unit)? = null,
 ) {
     val stroke = strokeColor ?: if (selected) outlineColor else ModelCardIdleStroke
+    var showFormatInfo by remember { mutableStateOf(false) }
+    var showTierInfo by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         shape = RoundedCornerShape(10.dp),
@@ -130,6 +137,7 @@ fun BindXModelCard(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF2C323D),
                             border = BorderStroke(1.dp, Color(0xFF3F4756)),
+                            modifier = Modifier.clickable { showFormatInfo = true },
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -182,10 +190,13 @@ fun BindXModelCard(
                             shape = RoundedCornerShape(4.dp),
                             color = Color(0xFF252A34),
                             border = BorderStroke(1.dp, Color(0xFF3D4452)),
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clickable { showTierInfo = true },
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp),
                             ) {
                                 ModelTierBars(
                                     tier = tier,
@@ -206,6 +217,39 @@ fun BindXModelCard(
             if (below != null) below()
         }
     }
+    if (showFormatInfo) {
+        val (fTitle, fDesc) = formatExplainer(formatLabel)
+        InfoTooltipDialog(
+            title = fTitle,
+            infoText = fDesc,
+            onDismiss = { showFormatInfo = false },
+        )
+    }
+    if (showTierInfo) {
+        val (tTitle, tDesc) = tierExplainer(tier)
+        InfoTooltipDialog(
+            title = tTitle,
+            infoText = tDesc,
+            onDismiss = { showTierInfo = false },
+        )
+    }
+}
+
+fun formatExplainer(format: String): Pair<String, String> = when (format.trim().uppercase()) {
+    "GGUF" -> "GGUF Model Format" to "GGUF is a binary model format optimized for fast CPU and GPU execution via llama.cpp. It supports advanced quantization to fit large language models into mobile memory."
+    "LITERT", "TFLITE" -> "LiteRT Runtime" to "LiteRT (formerly TensorFlow Lite) is Google's runtime for on-device machine learning, leveraging mobile hardware accelerators (NPU, GPU, and CPU)."
+    "ONNX" -> "ONNX Runtime" to "ONNX is an open format built to accelerate machine learning across diverse mobile chipsets, NPUs, and GPUs."
+    "SAFETENSORS" -> "SafeTensors Format" to "SafeTensors is a secure, zero-copy storage format for neural network tensors, preventing arbitrary code execution during loading."
+    "PLATFORM" -> "Platform System Engine" to "Platform engines utilize Android's built-in system speech services, running on-device without loading separate neural network weights."
+    else -> "$format Format" to "$format is an on-device model serialization format executed by the local inference engine."
+}
+
+fun tierExplainer(tier: String): Pair<String, String> = when (tier.trim().lowercase()) {
+    "nano", "tiny", "micro", "t1", "tier 1" -> "Tier 1: Nano" to "Ultra-lightweight models designed for low memory footprint and rapid response times. Runs smoothly on almost any mobile device with minimal RAM."
+    "small", "t2", "tier 2" -> "Tier 2: Small" to "Compact models (~1B-3B parameters) balancing reasoning capability with moderate memory usage. Recommended for standard smartphones."
+    "medium", "t3", "tier 3" -> "Tier 3: Medium" to "Mid-sized models (~4B-8B parameters) offering high-quality reasoning and multi-turn fluency. Requires a device with 8 GB+ RAM and available GPU/NPU acceleration."
+    "large", "xlarge", "flagship", "t4", "tier 4" -> "Tier 4: Flagship" to "Large high-capacity models requiring substantial memory and compute. Designed for flagship devices with ample RAM headroom."
+    else -> "Hardware Tier: ${tier.uppercase()}" to "The hardware tier indicates the device compute performance and memory headroom required to run this model comfortably without memory pressure."
 }
 
 fun modelTierLevel(tier: String): Int = when (tier.trim().lowercase()) {

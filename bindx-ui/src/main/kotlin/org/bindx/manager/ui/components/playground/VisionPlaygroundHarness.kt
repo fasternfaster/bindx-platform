@@ -365,6 +365,7 @@ fun VisionPlaygroundHarness(
             video = videoSnapshot?.let { it.uri.toString() to it.name },
         )
         messages.add(userMessage)
+        val userIdx = messages.size - 1
 
         val assistantMessage = PlaygroundChatMessage(
             role = ChatRole.ASSISTANT,
@@ -450,7 +451,17 @@ fun VisionPlaygroundHarness(
                     emptyList()
                 } else {
                     try {
-                        withContext(Dispatchers.IO) { PlaygroundVideo.decodeFrames(context, videoSnapshot, maxEdge) }
+                        withContext(Dispatchers.IO) {
+                            PlaygroundVideo.decodeFrames(context, videoSnapshot, maxEdge) { extracted, total ->
+                                if (userIdx in messages.indices) {
+                                    messages[userIdx] = messages[userIdx].copy(videoProgress = extracted to total)
+                                }
+                            }
+                        }.also {
+                            if (userIdx in messages.indices) {
+                                messages[userIdx] = messages[userIdx].copy(videoProgress = null)
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -745,6 +756,7 @@ fun VisionPlaygroundHarness(
                                             if (msg.video != null) null else msg.videoLabel,
                                         ),
                                         video = msg.video,
+                                        videoProgress = msg.videoProgress,
                                         attachments = msg.attachments,
                                         captionSlot = { PlaygroundReadCaption(reply) },
                                         onImageClick = { bmp, title, specs ->

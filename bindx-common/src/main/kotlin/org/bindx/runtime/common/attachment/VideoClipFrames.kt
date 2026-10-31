@@ -65,12 +65,20 @@ object VideoClipFrames {
     }
 
     /** Decodes the sampled frames as JPEG at one size. Fails on the first frame it cannot decode. */
-    fun decode(context: Context, uri: Uri, clip: Clip, maxEdge: Int): List<FrameMemoryHelper.FrameInput> {
+    fun decode(
+        context: Context,
+        uri: Uri,
+        clip: Clip,
+        maxEdge: Int,
+        onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
+    ): List<FrameMemoryHelper.FrameInput> {
         val (fw, fh) = frameSize(clip.width, clip.height, maxEdge.coerceIn(1, MAX_FRAME_EDGE))
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
-            return sampleTimesUs(clip.durationMs).mapIndexed { index, us ->
+            val times = sampleTimesUs(clip.durationMs)
+            val total = times.size
+            return times.mapIndexed { index, us ->
                 val raw = frameAt(retriever, us, fw, fh)
                     ?: throw IllegalArgumentException("Could not decode frame ${index + 1} at ${us / 1000} ms")
                 val sized = if (raw.width == fw && raw.height == fh) raw else Bitmap.createScaledBitmap(raw, fw, fh, true)
@@ -78,12 +86,22 @@ object VideoClipFrames {
                 sized.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                 if (sized !== raw) sized.recycle()
                 raw.recycle()
+                onProgress?.invoke(index + 1, total)
                 FrameMemoryHelper.FrameInput(out.toByteArray(), fw, fh, FrameMemoryHelper.FORMAT_JPEG)
             }
         } finally {
             retriever.release()
         }
     }
+
+    /** Alias for [decode] reporting (extractedCount, totalFrames) as frames are extracted. */
+    fun extractFrames(
+        context: Context,
+        uri: Uri,
+        clip: Clip,
+        maxEdge: Int,
+        onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
+    ): List<FrameMemoryHelper.FrameInput> = decode(context, uri, clip, maxEdge, onProgress)
 
     /** Seconds of the clip the frames cover; the soundtrack is cut to the same span. */
     const val MAX_SECONDS = FrameMemoryHelper.MAX_VIDEO_FRAMES / FrameMemoryHelper.VIDEO_FPS

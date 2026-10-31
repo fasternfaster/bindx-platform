@@ -252,15 +252,28 @@ object ModelTuningPrefs {
         else -> ThinkingChoice(ThinkingTier.CUSTOM, request)
     }
 
+    private fun choiceFromTierOrTokens(requestTier: String?, requestTokens: Int?): ThinkingChoice? {
+        val tier = ThinkingTier.fromStored(requestTier)
+        if (tier != null) {
+            return ThinkingChoice(tier, requestTokens ?: 0)
+        }
+        if (requestTokens != null) {
+            return choiceFromRequest(requestTokens)
+        }
+        return null
+    }
+
     private fun winningThinkingChoice(
         prefs: SharedPreferences,
         modelId: String?,
         requestThoughtTokens: Int?,
+        requestThoughtTier: String? = null,
     ): ThinkingChoice {
         val hub = loadThinkingChoice(prefs, modelId)
         val important = modelId != null && prefs.getBoolean(maxThoughtTokensImportantKey(modelId), false)
-        if (important || requestThoughtTokens == null) return hub
-        return choiceFromRequest(requestThoughtTokens)
+        val appChoice = choiceFromTierOrTokens(requestThoughtTier, requestThoughtTokens)
+        if (important || appChoice == null) return hub
+        return appChoice
     }
 
     /**
@@ -293,7 +306,8 @@ object ModelTuningPrefs {
     /**
      * Thinking budget for this context (ENG-01.3.6).
      * Null request uses the hub tier. 0 is off. -1 is unlimited and is not capped like High.
-     * A positive request is a custom budget. The result is the effective limit at [promptTokens].
+     * A positive request is a custom budget. If [requestThoughtTier] is provided, it maps to that tier.
+     * The result is the effective limit at [promptTokens].
      */
     fun resolveMaxThoughtTokens(
         prefs: SharedPreferences,
@@ -301,22 +315,22 @@ object ModelTuningPrefs {
         requestThoughtTokens: Int?,
         contextTokens: Int,
         promptTokens: Int = 0,
+        requestThoughtTier: String? = null,
     ): ResolvedScalar<Int> {
         val important = modelId != null && prefs.getBoolean(maxThoughtTokensImportantKey(modelId), false)
         val hub = loadThinkingChoice(prefs, modelId)
         val hubValue = ThinkingBudget.effective(hub.tier, contextTokens, promptTokens, hub.customTokens)
+        val appChoice = choiceFromTierOrTokens(requestThoughtTier, requestThoughtTokens)
         if (important) {
-            val askedValue = requestThoughtTokens?.let { asked ->
-                val choice = choiceFromRequest(asked)
+            val askedValue = appChoice?.let { choice ->
                 ThinkingBudget.effective(choice.tier, contextTokens, promptTokens, choice.customTokens)
             }
-            val override = requestThoughtTokens != null && askedValue != hubValue
+            val override = appChoice != null && askedValue != hubValue
             return ResolvedScalar(hubValue, requestThoughtTokens, important = true, importantOverride = override)
         }
-        if (requestThoughtTokens != null) {
-            val choice = choiceFromRequest(requestThoughtTokens)
-            val value = ThinkingBudget.effective(choice.tier, contextTokens, promptTokens, choice.customTokens)
-            return ResolvedScalar(value, requestThoughtTokens, clamped = value != requestThoughtTokens)
+        if (appChoice != null) {
+            val value = ThinkingBudget.effective(appChoice.tier, contextTokens, promptTokens, appChoice.customTokens)
+            return ResolvedScalar(value, requestThoughtTokens, clamped = requestThoughtTokens != null && value != requestThoughtTokens)
         }
         return ResolvedScalar(hubValue)
     }
@@ -327,8 +341,9 @@ object ModelTuningPrefs {
         modelId: String?,
         requestThoughtTokens: Int?,
         contextTokens: Int,
+        requestThoughtTier: String? = null,
     ): Int {
-        val choice = winningThinkingChoice(prefs, modelId, requestThoughtTokens)
+        val choice = winningThinkingChoice(prefs, modelId, requestThoughtTokens, requestThoughtTier)
         return ThinkingBudget.contextReserve(choice.tier, contextTokens, choice.customTokens)
     }
 

@@ -40,6 +40,8 @@ fun UserMessageBubble(
     attachments: List<ImageAttachmentMeta> = emptyList(),
     /** A video the turn carried (URI string, file name): shown as a tappable poster frame that opens a player. */
     video: Pair<String, String>? = null,
+    /** Progress (extractedCount, totalFrames) if video frames are currently decoding. */
+    videoProgress: Pair<Int, Int>? = null,
     onImageClick: ((Bitmap, String, String) -> Unit)? = null,
     /** Small line under the bubble, such as the prompt-read timer. Runs in its own scope so a ticking clock redraws only itself. */
     captionSlot: (@Composable () -> Unit)? = null,
@@ -60,7 +62,7 @@ fun UserMessageBubble(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (video != null) VideoAttachmentCard(video.first, video.second)
+                if (video != null) VideoAttachmentCard(video.first, video.second, videoProgress)
                 if (attachments.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (att in attachments) {

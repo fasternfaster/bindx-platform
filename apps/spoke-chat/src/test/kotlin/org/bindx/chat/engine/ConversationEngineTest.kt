@@ -48,6 +48,15 @@ class ConversationEngineTest {
         val choices = ConversationEngine.speechOutChoices(listOf(qwen, piper, audio, omni), omni)
         assertEquals(listOf("omni", "piper", "audio"), choices.map { it.id })
         assertEquals(listOf("piper", "audio"), ConversationEngine.speechOutChoices(listOf(qwen, piper, audio), qwen).map { it.id })
+
+        assertTrue(ConversationEngine.canHear(whisper))
+        assertTrue(ConversationEngine.canHear(omni))
+        assertTrue(ConversationEngine.canHear(audio))
+        assertFalse(ConversationEngine.canHear(qwen))
+        assertFalse(ConversationEngine.canHear(piper))
+        val sttChoices = ConversationEngine.speechInChoices(listOf(qwen, whisper, audio, omni), omni)
+        assertEquals(listOf("omni", "whisper", "audio"), sttChoices.map { it.id })
+        assertEquals(listOf("whisper", "audio"), ConversationEngine.speechInChoices(listOf(qwen, whisper, audio), qwen).map { it.id })
     }
 
     @Test

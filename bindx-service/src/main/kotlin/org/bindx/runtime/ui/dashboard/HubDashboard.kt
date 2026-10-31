@@ -53,6 +53,9 @@ fun HubDashboard(
     isManagerInstalled: Boolean,
     requestedModality: String? = null,
     onClearRequestedModality: () -> Unit = {},
+    requestedTuneModelId: String? = null,
+    requestedTuneFocus: String? = null,
+    onClearRequestedTune: () -> Unit = {},
     onOpenManager: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -114,6 +117,7 @@ fun HubDashboard(
     var showSettings by remember { mutableStateOf(false) }
     var modelToDelete by remember { mutableStateOf<LocalModelEntity?>(null) }
     var modelToTune by remember { mutableStateOf<LocalModelEntity?>(null) }
+    var tuneFocus by remember { mutableStateOf<String?>(null) }
     var modelToRename by remember { mutableStateOf<LocalModelEntity?>(null) }
     var selectedAppForPermissions by remember { mutableStateOf<AuthorizedApp?>(null) }
     var showStarterGuideDialog by remember { mutableStateOf(false) }
@@ -146,11 +150,24 @@ fun HubDashboard(
         }
     }
 
+    // Deep link from a spoke app (e.g. the max-token truncation notice): open this model's tuning sheet on one control.
+    LaunchedEffect(requestedTuneModelId, models) {
+        val id = requestedTuneModelId ?: return@LaunchedEffect
+        val target = models.firstOrNull { it.modelId == id } ?: return@LaunchedEffect
+        tuneFocus = requestedTuneFocus
+        modelToTune = target
+        onClearRequestedTune()
+    }
+
     if (modelToTune != null) {
         ModelTuningSheet(
             app = app,
             model = modelToTune!!,
-            onDismiss = { modelToTune = null },
+            focusControl = tuneFocus,
+            onDismiss = {
+                modelToTune = null
+                tuneFocus = null
+            },
             onRename = { target ->
                 modelToRename = target
             },

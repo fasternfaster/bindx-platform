@@ -97,7 +97,8 @@ Inference engines are decoupled from the daemon: model weights are mapped direct
     *   *Engine Enforcement:*
         *   *GGUF (`llama.cpp`):* The native token generation loop in `llama_engine.cpp` tracks tokens between `<think>` and `</think>`, forcefully encoding closure tokens into the decode loop when the budget is reached.
         *   *LiteRT-LM:* Sets `enable_thinking` on the Jinja template and configures channel token ceilings.
-    *   *Spoke Chat UX Scope:* Chat-side effort selector is deferred to future work; Spoke Chat renders thinking accordions according to whatever thought tokens are emitted by the runtime.
+    *   *App override (`thoughtTier`):* `TextGenerationParams.thoughtTier` (`off`, `low`, `med`, `high`) lets an app pick a tier without a token count. Precedence is User, then App, then Hub, and the Hub Important lock still has the final say. The runtime resolves the tier against the loaded context like the Hub sheet does. `appliedParamsJson` records `thoughtTier`, `thoughtBudget`, and `thoughtAppOverride`, and the Inspector turn footer shows a `Thinking: Med (App)` pill (plain `Thinking: Med` when the Hub value applied).
+    *   *Spoke Chat UX Scope:* The Text card in the Spoke Models screen has an Options button that opens a Thinking Effort dialog (Default (Hub), Off, Low, Medium, High), saved per model in `spoke_chat_prefs` as `thought_tier_<modelId>` and sent as `thoughtTier`. Default sends nothing. Spoke Chat no longer sends `maxTokens` on text turns, so the Hub's tuned max-token value applies (it had sent 1024, which won over a Hub value of 8192). A turn that sends pictures keeps its 4096 cap. JVM tests cover the tier resolution; the phone is not reinstalled.
 
 ### ENG-01.4 Runtime token accounting
 ###### req-eng-01-4

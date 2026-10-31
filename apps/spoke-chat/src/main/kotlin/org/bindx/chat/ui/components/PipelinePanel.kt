@@ -22,7 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -46,13 +51,15 @@ import org.bindx.runtime.common.ui.BindXModelCard
 
 enum class PipelineSlot { TEXT, VISION, STT, TTS, IMAGE_GEN }
 
-fun pipelineSlotOutline(slot: PipelineSlot): Color = when (slot) {
-    PipelineSlot.TEXT -> ParkingModality.TEXT.tint
-    PipelineSlot.VISION -> ParkingModality.VISION.tint
-    PipelineSlot.STT -> ParkingModality.STT.tint
-    PipelineSlot.TTS -> ParkingModality.TTS.tint
-    PipelineSlot.IMAGE_GEN -> ParkingModality.IMAGE.tint
+fun pipelineSlotParkingModality(slot: PipelineSlot): ParkingModality = when (slot) {
+    PipelineSlot.TEXT -> ParkingModality.TEXT
+    PipelineSlot.VISION -> ParkingModality.VISION
+    PipelineSlot.STT -> ParkingModality.STT
+    PipelineSlot.TTS -> ParkingModality.TTS
+    PipelineSlot.IMAGE_GEN -> ParkingModality.IMAGE
 }
+
+fun pipelineSlotOutline(slot: PipelineSlot): Color = pipelineSlotParkingModality(slot).tint
 
 @Composable
 fun PipelinePanel(
@@ -70,6 +77,7 @@ fun PipelinePanel(
     includeDictationAudio: Boolean = true,
     onIncludeDictationAudioChange: (Boolean) -> Unit = {},
     onTtsOptions: ((ModelOption) -> Unit)? = null,
+    onTextOptions: ((ModelOption) -> Unit)? = null,
 ) {
     BackHandler(onBack = onDismiss)
     val centerSees = textModel?.let { ConversationEngine.seesImages(it) } == true
@@ -85,37 +93,108 @@ fun PipelinePanel(
             .padding(horizontal = 20.dp, vertical = 12.dp),
     ) {
         ScreenHeader(title = "Models", onBack = onDismiss)
-        SectionLabel("Input")
-        if (!sttLinked) {
-            SlotCard(
-                modality = ParkingModality.STT,
-                model = sttModel,
-                emptyLabel = "No speech-in model",
-                linkHint = centerHears && sttModel != null,
-                onClick = { onPick(PipelineSlot.STT) },
-            )
-            Spacer(Modifier.height(12.dp))
+        val inputEmpty = sttLinked && visionLinked
+        val outputEmpty = speechLinked && imageModel == null
+        val textSectionTitle = when {
+            inputEmpty && outputEmpty -> "Input, text reasoning and output"
+            inputEmpty -> "Input and text reasoning"
+            else -> "Text and reasoning"
         }
-        if (!visionLinked) {
-            SlotCard(
-                modality = ParkingModality.VISION,
-                model = visionModel,
-                emptyLabel = "No vision model",
-                linkHint = centerSees && visionModel != null,
-                onClick = { onPick(PipelineSlot.VISION) },
-            )
-            Spacer(Modifier.height(12.dp))
+
+        if (!inputEmpty) {
+            SectionLabel("Input")
+            if (!sttLinked) {
+                val sttConcurrency = androidx.compose.runtime.remember(textModel, sttModel) {
+                    org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateStt(
+                        textModel = textModel,
+                        sttModel = sttModel,
+                    )
+                }
+                SlotCard(
+                    modality = ParkingModality.STT,
+                    model = sttModel,
+                    emptyLabel = "No speech-in model",
+                    linkHint = centerHears && sttModel != null,
+                    onClick = { onPick(PipelineSlot.STT) },
+                    concurrencyBadge = if (sttConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL) {
+                        { PipelineExecutionBadge(decision = sttConcurrency) }
+                    } else null,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            if (!visionLinked) {
+                val visionConcurrency = androidx.compose.runtime.remember(textModel, visionModel) {
+                    org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateVision(
+                        textModel = textModel,
+                        visionModel = visionModel,
+                    )
+                }
+                SlotCard(
+                    modality = ParkingModality.VISION,
+                    model = visionModel,
+                    emptyLabel = "No vision model",
+                    linkHint = centerSees && visionModel != null,
+                    onClick = { onPick(PipelineSlot.VISION) },
+                    concurrencyBadge = if (visionConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL) {
+                        { PipelineExecutionBadge(decision = visionConcurrency) }
+                    } else null,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
         }
-        SectionLabel("Text and reasoning")
+        SectionLabel(textSectionTitle)
+        val textActiveModalities = androidx.compose.runtime.remember(sttLinked, centerHears, visionLinked, centerSees, speechLinked) {
+            buildSet {
+                add(ParkingModality.TEXT)
+                if (sttLinked && centerHears) add(ParkingModality.STT)
+                if (visionLinked && centerSees) add(ParkingModality.VISION)
+                if (speechLinked) add(ParkingModality.TTS)
+            }
+        }
         SlotCard(
             modality = ParkingModality.TEXT,
             model = textModel,
+            activeModalities = textActiveModalities,
             emptyLabel = "No text model",
             onClick = { onPick(PipelineSlot.TEXT) },
+            line2Extra = if (textModel != null && onTextOptions != null) {
+                {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFF263238),
+                        border = BorderStroke(1.dp, ParkingModality.TEXT.tint),
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clickable { onTextOptions(textModel) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Default.Tune,
+                                contentDescription = "Options",
+                                tint = ParkingModality.TEXT.tint,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Options",
+                                color = ParkingModality.TEXT.tint,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            } else {
+                null
+            },
             below = if ((visionLinked && centerSees) || (sttLinked && centerHears) || speechLinked) {
                 {
                     Spacer(Modifier.height(4.dp))
                     HorizontalDivider(color = Color(0xFF334155))
+                    Spacer(Modifier.height(2.dp))
                     if (sttLinked && centerHears) {
                         IntegratedRow(ParkingModality.STT, "Integrated speech-in") {
                             onPick(PipelineSlot.STT)
@@ -143,6 +222,7 @@ fun PipelinePanel(
 
         if (showDictationAudioToggle) {
             Spacer(Modifier.height(12.dp))
+            var showDictationInfo by remember { mutableStateOf(false) }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = Color(0xFF1E1E1E),
@@ -150,21 +230,28 @@ fun PipelinePanel(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { showDictationInfo = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             "Also attach the recording to the message",
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text(
-                            "Raw audio on the chat turn, for sounds as well as words (30 s per clip). " +
-                                "Integrated speech-in transcribes every recording either way; off sends the transcript alone.",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 11.sp,
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = "Attach recording info",
+                            tint = Color(0xFF94A3B8),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                     Switch(
@@ -173,27 +260,55 @@ fun PipelinePanel(
                     )
                 }
             }
+            if (showDictationInfo) {
+                org.bindx.runtime.common.ui.InfoTooltipDialog(
+                    title = "Attach Audio Recording",
+                    infoText = "Raw audio on the chat turn, for sounds as well as words (30 s per clip). " +
+                        "Integrated speech-in transcribes every recording either way; off sends the transcript alone.",
+                    onDismiss = { showDictationInfo = false },
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
         SectionLabel("Output")
         if (!speechLinked) {
+            val ttsContext = androidx.compose.ui.platform.LocalContext.current
+            val ttsConcurrency = androidx.compose.runtime.remember(textModel, ttsModel) {
+                val am = ttsContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                val mi = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluate(
+                    textModel = textModel,
+                    ttsModel = ttsModel,
+                    availMemBytes = mi.availMem,
+                    totalMemBytes = mi.totalMem,
+                    lowMemory = mi.lowMemory,
+                )
+            }
         SlotCard(
             modality = ParkingModality.TTS,
             model = ttsModel,
             emptyLabel = "No speech-out model",
             linkHint = centerSpeaks && ttsModel != null,
             onClick = { onPick(PipelineSlot.TTS) },
+            concurrencyBadge = if (ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL) {
+                {
+                    PipelineExecutionBadge(decision = ttsConcurrency)
+                }
+            } else null,
             line2Extra = if (ttsModel != null && !SpeechInCatalog.isPlatformRow(ttsModel) && onTtsOptions != null) {
                 {
                     Surface(
                         shape = RoundedCornerShape(6.dp),
                         color = Color(0xFF263238),
                         border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
-                        modifier = Modifier.clickable { onTtsOptions(ttsModel) },
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clickable { onTtsOptions(ttsModel) },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -223,15 +338,6 @@ fun PipelinePanel(
             model = imageModel,
             emptyLabel = "No image model",
             onClick = { onPick(PipelineSlot.IMAGE_GEN) },
-        )
-        Spacer(Modifier.height(12.dp))
-        // EPIC_MULTIMODAL_UX: subtle, informational only (never blocks a pick).
-        Text(
-            text = pipelineHint(textModel, ttsModel),
-            color = Color(0xFF78909C),
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
         )
         Spacer(Modifier.height(8.dp))
     }
@@ -311,6 +417,8 @@ private fun SlotCard(
     emptyLabel: String,
     onClick: () -> Unit,
     linkHint: Boolean = false,
+    activeModalities: Set<ParkingModality>? = null,
+    concurrencyBadge: @Composable (() -> Unit)? = null,
     line1Extra: @Composable (() -> Unit)? = null,
     line2Extra: @Composable (() -> Unit)? = null,
     below: @Composable (() -> Unit)? = null,
@@ -329,6 +437,23 @@ private fun SlotCard(
     } else {
         null
     }
+    val effectiveLine2Note: (@Composable () -> Unit)? = concurrencyBadge
+    val effectiveBelow: (@Composable () -> Unit)? = when {
+        hint != null && below != null -> {
+            {
+                Spacer(Modifier.height(4.dp))
+                hint()
+                below()
+            }
+        }
+        hint != null -> {
+            {
+                Spacer(Modifier.height(4.dp))
+                hint()
+            }
+        }
+        else -> below
+    }
     if (model == null) {
         BindXModelCard(
             name = emptyLabel,
@@ -338,7 +463,7 @@ private fun SlotCard(
             outlineColor = modality.tint,
             selected = true,
             onClick = onClick,
-            below = below,
+            below = effectiveBelow,
         )
         return
     }
@@ -346,11 +471,13 @@ private fun SlotCard(
         model = model,
         isSelected = true,
         onClick = onClick,
+        activeModality = modality,
+        activeModalities = activeModalities,
         outlineColor = modality.tint,
         line1Extra = line1Extra,
-        line2Note = hint,
+        line2Note = effectiveLine2Note,
         line2Extra = line2Extra,
-        below = below,
+        below = effectiveBelow,
     )
 }
 
@@ -362,40 +489,67 @@ private fun IntegratedRow(
     onDecouple: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(modality.iconRes),
             contentDescription = null,
             tint = modality.tint,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(15.dp),
         )
-        Spacer(Modifier.width(10.dp))
-        Text(text = label, color = Color(0xFFCBD5E1), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, color = Color(0xFFCBD5E1), fontSize = 12.sp, modifier = Modifier.weight(1f))
         if (onOptions != null) {
-            LinkPill("Options", Color(0xFF4DD0A7), onOptions)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF263238),
+                border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
+                modifier = Modifier
+                    .height(30.dp)
+                    .clickable { onOptions() },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Default.Tune,
+                        contentDescription = "Options",
+                        tint = Color(0xFF4DD0A7),
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Options",
+                        color = Color(0xFF4DD0A7),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
             Spacer(Modifier.width(8.dp))
         }
-        LinkPill("Decouple", modality.tint, onDecouple)
-    }
-}
-
-@Composable
-private fun LinkPill(label: String, color: Color, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(6.dp),
-        color = color.copy(alpha = 0.18f),
-        border = BorderStroke(1.dp, color),
-    ) {
-        Text(
-            text = label,
-            color = color,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
+        Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF263238),
+            border = BorderStroke(1.dp, modality.tint),
+            modifier = Modifier
+                .height(30.dp)
+                .clickable { onDecouple() },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Decouple",
+                    color = modality.tint,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
     }
 }
 
@@ -408,7 +562,14 @@ fun PipelinePickList(
     includedModelId: String?,
     onSelect: (ModelOption) -> Unit,
     onDismiss: () -> Unit,
-    onTtsOptions: ((ModelOption) -> Unit)? = null,
+    activeModality: ParkingModality? = null,
+    referenceTextModel: ModelOption? = null,
+    selectedTtsModelId: String? = null,
+    selectedSttModelId: String? = null,
+    selectedVisionModelId: String? = null,
+    sttLinked: Boolean = false,
+    visionLinked: Boolean = false,
+    speechLinked: Boolean = false,
 ) {
     BackHandler(onBack = onDismiss)
     Column(
@@ -428,15 +589,96 @@ fun PipelinePickList(
         val filterState = org.bindx.runtime.common.ui.rememberModalityListState()
         val available = org.bindx.runtime.common.ui.availableModalityFilters(models.map { pickListKeys(it).tags })
         org.bindx.runtime.common.ui.ModalityFilterBar(state = filterState, available = available, modelCount = models.size)
-        filterPickList(models, filterState.filterIn(available), filterState.sort).forEach { model ->
+        val pickListContext = androidx.compose.ui.platform.LocalContext.current
+        val isTtsPicker = activeModality == ParkingModality.TTS || title.equals("Speech out", ignoreCase = true)
+        val isSttPicker = activeModality == ParkingModality.STT || title.equals("Speech in", ignoreCase = true)
+        val isVisionPicker = activeModality == ParkingModality.VISION || title.equals("Vision", ignoreCase = true)
+        val isTextPicker = activeModality == ParkingModality.TEXT || title.equals("Text engine", ignoreCase = true) || title.equals("Text & reasoning", ignoreCase = true)
+        val pickListMemInfo = if (isTtsPicker && referenceTextModel != null) {
+            val am = pickListContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            mi
+        } else null
+        val availableFilters = when {
+            isSttPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.STT }
+            isTtsPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.TTS }
+            isVisionPicker -> available.filter { it == org.bindx.runtime.common.ui.ModalityFilter.ALL || it == org.bindx.runtime.common.ui.ModalityFilter.MULTIMODAL || it == org.bindx.runtime.common.ui.ModalityFilter.VISION }
+            else -> available
+        }
+        filterPickList(models, filterState.filterIn(availableFilters), filterState.sort).forEach { model ->
+            val isCurrentTextModel = referenceTextModel != null && (model.id.equals(referenceTextModel.id, ignoreCase = true) || model.name.equals(referenceTextModel.name, ignoreCase = true))
+            val candidateActiveModalities: Set<ParkingModality>? = when {
+                isTextPicker -> buildSet {
+                    add(ParkingModality.TEXT)
+                    val canSpeak = ConversationEngine.canLinkSpeechOut(model) || hasLlmCoupledSpeechOut(model)
+                    val wouldCoupleTts = canSpeak && ConversationEngine.linksSpeechOut(model, selectedTtsModelId, speechLinked)
+                    if (wouldCoupleTts) add(ParkingModality.TTS)
+
+                    val canHear = ConversationEngine.canLinkSpeechIn(model)
+                    val wouldCoupleStt = canHear && (sttLinked || (selectedSttModelId != null && (selectedSttModelId.equals(model.id, ignoreCase = true) || selectedSttModelId.equals(model.name, ignoreCase = true))))
+                    if (wouldCoupleStt) add(ParkingModality.STT)
+
+                    val canSee = ConversationEngine.seesImages(model)
+                    val wouldCoupleVision = canSee && (visionLinked || (selectedVisionModelId != null && (selectedVisionModelId.equals(model.id, ignoreCase = true) || selectedVisionModelId.equals(model.name, ignoreCase = true))))
+                    if (wouldCoupleVision) add(ParkingModality.VISION)
+                }
+                isCurrentTextModel -> buildSet {
+                    add(ParkingModality.TEXT)
+                    if (isSttPicker || (sttLinked && ConversationEngine.canLinkSpeechIn(referenceTextModel))) {
+                        add(ParkingModality.STT)
+                    }
+                    if (isTtsPicker || (speechLinked && ConversationEngine.canLinkSpeechOut(referenceTextModel))) {
+                        add(ParkingModality.TTS)
+                    }
+                    if (activeModality == ParkingModality.VISION || (visionLinked && ConversationEngine.seesImages(referenceTextModel))) {
+                        add(ParkingModality.VISION)
+                    }
+                }
+                else -> null
+            }
+            val ttsConcurrency = if (isTtsPicker && referenceTextModel != null && pickListMemInfo != null) {
+                org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluate(
+                    textModel = referenceTextModel,
+                    ttsModel = model,
+                    availMemBytes = pickListMemInfo.availMem,
+                    totalMemBytes = pickListMemInfo.totalMem,
+                    lowMemory = pickListMemInfo.lowMemory,
+                )
+            } else null
+            val sttConcurrency = if (isSttPicker && referenceTextModel != null) {
+                org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateStt(
+                    textModel = referenceTextModel,
+                    sttModel = model,
+                )
+            } else null
+            val visionConcurrency = if (isVisionPicker && referenceTextModel != null) {
+                org.bindx.chat.audio.PipelineConcurrencyGovernor.evaluateVision(
+                    textModel = referenceTextModel,
+                    visionModel = model,
+                )
+            } else null
             val selected = model.id == selectedId || model.name == selectedId
             val included = includedModelId != null && model.id == includedModelId
-            val showOptions = onTtsOptions != null && !SpeechInCatalog.isPlatformRow(model) &&
-                (model.modality == Modality.TTS || title.equals("Speech out", ignoreCase = true))
+            val concurrencyBadge: (@Composable () -> Unit)? = when {
+                ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL || ttsConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.PARALLEL -> {
+                    { PipelineExecutionBadge(ttsConcurrency) }
+                }
+                sttConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL -> {
+                    { PipelineExecutionBadge(sttConcurrency) }
+                }
+                visionConcurrency?.mode == org.bindx.chat.audio.PipelineExecutionMode.SERIAL -> {
+                    { PipelineExecutionBadge(visionConcurrency) }
+                }
+                else -> null
+            }
             SpokeModelCard(
                 model = model,
                 isSelected = selected,
+                activeModality = if (isTextPicker || isCurrentTextModel) null else activeModality,
+                activeModalities = candidateActiveModalities,
                 outlineColor = outlineColor,
+                line2Note = concurrencyBadge,
                 detailOverride = if (included) {
                     ConversationEngine.includedModalityDetail(model.contextWindow)
                 } else {
@@ -444,37 +686,6 @@ fun PipelinePickList(
                 },
                 detailColor = if (included) outlineColor else Color(0xFFAAAAAA),
                 detailFontWeight = if (included) FontWeight.SemiBold else FontWeight.Normal,
-                line2Extra = if (showOptions) {
-                    {
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = Color(0xFF263238),
-                            border = BorderStroke(1.dp, Color(0xFF4DD0A7)),
-                            modifier = Modifier.clickable { onTtsOptions(model) },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    Icons.Default.Tune,
-                                    contentDescription = "Options",
-                                    tint = Color(0xFF4DD0A7),
-                                    modifier = Modifier.size(13.dp),
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "Options",
-                                    color = Color(0xFF4DD0A7),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    null
-                },
                 onClick = { onSelect(model) },
             )
         }
@@ -510,6 +721,7 @@ fun SpeechInPickList(
             SpokeModelCard(
                 model = included,
                 isSelected = selectedId == included.id,
+                activeModality = ParkingModality.STT,
                 outlineColor = outlineColor,
                 detailOverride = ConversationEngine.includedModalityDetail(included.contextWindow),
                 detailColor = outlineColor,
@@ -525,6 +737,7 @@ fun SpeechInPickList(
                 SpokeModelCard(
                     model = model,
                     isSelected = model.id == selectedId,
+                    activeModality = ParkingModality.STT,
                     outlineColor = outlineColor,
                     onClick = { onSelect(model) },
                 )
@@ -538,6 +751,7 @@ fun SpeechInPickList(
                 SpokeModelCard(
                     model = model,
                     isSelected = model.id == selectedId,
+                    activeModality = ParkingModality.STT,
                     outlineColor = outlineColor,
                     onClick = { onSelect(model) },
                 )

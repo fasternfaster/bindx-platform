@@ -50,6 +50,7 @@ fun ChatMessageItem(
     onSpeakRestart: (String, String) -> Unit, // (nodeId, text)
     onRetry: (String) -> Unit, // (nodeId)
     onRequestModality: (String) -> Unit,
+    onAdjustMaxTokens: (() -> Unit)? = null,
     showMetrics: Boolean = false,
     ttsPlaybackState: TtsPlaybackState = TtsPlaybackState.IDLE,
     ttsPlayingNodeId: String? = null,
@@ -98,7 +99,11 @@ fun ChatMessageItem(
                                         false
                                     }
                                     if (att.mimeType.startsWith("video/") && !att.uriString.isNullOrBlank()) {
-                                        org.bindx.runtime.common.ui.chat.VideoAttachmentCard(att.uriString!!, att.name)
+                                        org.bindx.runtime.common.ui.chat.VideoAttachmentCard(
+                                            uriString = att.uriString!!,
+                                            name = att.name,
+                                            progress = node.videoProgress,
+                                        )
                                     } else if (isImage && isAvailable) {
                                         ImagePreviewCard(
                                             alt = "",
@@ -372,13 +377,27 @@ fun ChatMessageItem(
                     // A reply that stopped at the max-token cap is cut off. Say so whether or not metrics are on.
                     if (!node.isGenerating && !node.isError && node.finishReason == ConversationEngine.FINISH_LENGTH) {
                         DisableSelection {
-                            Text(
-                                text = TurnPhases.LENGTH_NOTICE,
-                                fontSize = 11.sp,
-                                color = Color(0xFFFFB74D),
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(top = 4.dp, start = 2.dp),
-                            )
+                            Column(modifier = Modifier.padding(top = 4.dp, start = 2.dp)) {
+                                Text(
+                                    text = TurnPhases.LENGTH_NOTICE,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFFFB74D),
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                if (onAdjustMaxTokens != null) {
+                                    TextButton(
+                                        onClick = onAdjustMaxTokens,
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                    ) {
+                                        Text(
+                                            text = "Adjust in Tuning",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF80D8FF),
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

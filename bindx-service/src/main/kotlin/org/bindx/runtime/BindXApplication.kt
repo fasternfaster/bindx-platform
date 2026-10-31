@@ -22,6 +22,7 @@ import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.security.AppAuthenticator
 import org.bindx.runtime.storage.ModelModalityClassifier
 import org.bindx.runtime.storage.SafModelLoader
+import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 
 class BindXApplication : Application() {
     companion object {
@@ -128,6 +129,7 @@ class BindXApplication : Application() {
             return
         }
         createNotificationChannels()
+        BatteryLifecycleTelemetryLogger.getInstance(this).registerBatteryMonitor(this)
         appScope.launch {
             AuditRetention.pruneIfNeeded(this@BindXApplication, database)
         }
@@ -137,6 +139,14 @@ class BindXApplication : Application() {
         super.onTrimMemory(level)
         if (getProcessNameCompat(this).endsWith(":inference_worker")) return
         android.util.Log.i("BindXApp", "TEST_KEEP_WARM_TRIM level=$level")
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        val memInfo = android.app.ActivityManager.MemoryInfo().also { am?.getMemoryInfo(it) }
+        BatteryLifecycleTelemetryLogger.getInstance(this).logTrimMemory(
+            level = level,
+            availBytes = memInfo?.availMem,
+            thresholdBytes = memInfo?.threshold,
+            lowMemory = memInfo?.lowMemory,
+        )
         if (!MemoryPressure.releasesOnTrim(level)) return
         lifecycleManager.onMemoryPressure("onTrimMemory level $level")
     }

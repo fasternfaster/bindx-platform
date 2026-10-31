@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import org.bindx.core.Modality
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.service.BindXService
+import org.bindx.runtime.telemetry.BatteryLifecycleTelemetryLogger
 import org.bindx.runtime.ui.statuschrome.HubModelChromeBus
 import org.bindx.runtime.ui.statuschrome.ModelChromeStatus
 import org.bindx.runtime.ui.statuschrome.ParkingModality
@@ -54,6 +55,10 @@ class LifecycleManager(
     private var watchJob: Job? = null
     private val gate = KeepWarmGate()
     val isModelLoaded = AtomicBoolean(false)
+    private val telemetryLogger: BatteryLifecycleTelemetryLogger by lazy {
+        BatteryLifecycleTelemetryLogger.getInstance(context)
+    }
+    private var wakeLockAcquireTimeMs: Long = 0L
 
     private val wakeLock: PowerManager.WakeLock? by lazy {
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -117,7 +122,11 @@ class LifecycleManager(
             )
         }
         // The CPU must run (and not be frozen) for the turn. Released when the turn ends.
-        if (wakeLock?.isHeld != true) wakeLock?.acquire()
+        if (wakeLock?.isHeld != true) {
+            wakeLockAcquireTimeMs = System.currentTimeMillis()
+            wakeLock?.acquire()
+            telemetryLogger.logWakeLockAcquire("bindx:inference_lifecycle", loadedModelId)
+        }
         val intent = Intent(context, BindXService::class.java).apply {
             action = BindXService.ACTION_ELEVATE_FOREGROUND
         }
@@ -146,7 +155,12 @@ class LifecycleManager(
                 modelId = loadedModelId,
             )
         }
-        if (wakeLock?.isHeld == true) wakeLock?.release()
+        if (wakeLock?.isHeld == true) {
+            val heldDuration = if (wakeLockAcquireTimeMs > 0) System.currentTimeMillis() - wakeLockAcquireTimeMs else 0L
+            wakeLockAcquireTimeMs = 0L
+            wakeLock?.release()
+            telemetryLogger.logWakeLockRelease("bindx:inference_lifecycle", loadedModelId, heldDuration)
+        }
         if (deferred != null) {
             Log.i(TAG, "TEST_KEEP_WARM_RELEASE deferred memory pressure ($deferred)")
             scope.launch { if (releaseForPressure(deferred)) startKeepWarm() }
@@ -177,7 +191,14 @@ class LifecycleManager(
     fun onLowMemoryCallback() {
         val m = memorySample()
         val numbers = numbers(m)
-        if (MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)) {
+        val willRelease = MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)
+        telemetryLogger.logLowMemory(
+            availBytes = m.availBytes,
+            thresholdBytes = m.thresholdBytes,
+            lowMemory = m.lowMemory,
+            ignored = !willRelease,
+        )
+        if (willRelease) {
             onMemoryPressure("onLowMemory $numbers")
         } else {
             Log.i(TAG, "TEST_KEEP_WARM_LOWMEM_IGNORED $numbers model=$loadedModelId")
@@ -200,6 +221,14 @@ class LifecycleManager(
             return
         }
         Log.i(TAG, "TEST_KEEP_WARM_HOLD ${policy.prefValue} model=$loadedModelId residents=${residents.joinToString(",")}")
+        val m = memorySample()
+        telemetryLogger.logKeepWarmEnter(
+            policy = policy.prefValue,
+            modelId = loadedModelId,
+            residents = residents,
+            availMemBytes = m.availBytes,
+            thresholdBytes = m.thresholdBytes,
+        )
         if (hold != null) {
             holdJob = scope.launch {
                 delay(hold)
@@ -248,10 +277,18 @@ class LifecycleManager(
             !MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)
         }
         val kept = ResidencyEviction.ordered(residentKinds())
+        val sample = memorySample()
+        telemetryLogger.logKeepWarmExit(
+            reason = reason,
+            unloadedKinds = unloaded,
+            keptKinds = kept,
+            availMemBytes = sample.availBytes,
+            thresholdBytes = sample.thresholdBytes,
+        )
         Log.i(
             TAG,
             "TEST_KEEP_WARM_EVICT order=${unloaded.joinToString(",")} kept=${kept.joinToString(",")} " +
-                "reason=$reason after: ${numbers(memorySample())}",
+                "reason=$reason after: ${numbers(sample)}",
         )
         if (kept.isNotEmpty()) return true
         cancelKeepWarm()
@@ -270,7 +307,15 @@ class LifecycleManager(
 
     private fun unloadAll(reason: String) {
         val order = ResidencyEviction.ordered(residentKinds())
-        Log.i(TAG, "TEST_KEEP_WARM_EVICT order=${order.joinToString(",")} kept= reason=$reason ${numbers(memorySample())}")
+        val sample = memorySample()
+        telemetryLogger.logKeepWarmExit(
+            reason = reason,
+            unloadedKinds = order,
+            keptKinds = emptyList(),
+            availMemBytes = sample.availBytes,
+            thresholdBytes = sample.thresholdBytes,
+        )
+        Log.i(TAG, "TEST_KEEP_WARM_EVICT order=${order.joinToString(",")} kept= reason=$reason ${numbers(sample)}")
         order.forEach(::unload)
     }
 
@@ -325,7 +370,12 @@ class LifecycleManager(
 
     /** Nothing is warm: release the wake lock and let [BindXService] leave the foreground. */
     private fun dropForeground() {
-        if (wakeLock?.isHeld == true) wakeLock?.release()
+        if (wakeLock?.isHeld == true) {
+            val heldDuration = if (wakeLockAcquireTimeMs > 0) System.currentTimeMillis() - wakeLockAcquireTimeMs else 0L
+            wakeLockAcquireTimeMs = 0L
+            wakeLock?.release()
+            telemetryLogger.logWakeLockRelease("bindx:inference_lifecycle", loadedModelId, heldDuration)
+        }
         context.startService(
             Intent(context, BindXService::class.java).apply {
                 action = BindXService.ACTION_DROP_FOREGROUND

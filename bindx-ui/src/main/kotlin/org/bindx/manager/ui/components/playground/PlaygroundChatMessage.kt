@@ -28,6 +28,8 @@ data class PlaygroundChatMessage(
     val videoLabel: String? = null,
     /** The clip's URI string and file name, for the thumbnail that opens a player (user rows). */
     val video: Pair<String, String>? = null,
+    /** Progress (extractedCount, totalFrames) if video frames are currently decoding. */
+    val videoProgress: Pair<Int, Int>? = null,
     /** Load, read and generate marks of this reply (assistant rows). Drives the live phase timers. */
     val phaseMarks: TurnPhaseMarks = TurnPhaseMarks(),
     /**

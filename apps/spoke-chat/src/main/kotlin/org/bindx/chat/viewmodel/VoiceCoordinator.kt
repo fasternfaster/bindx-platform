@@ -76,6 +76,8 @@ class VoiceCoordinator(private val context: Context) {
         selectedTtsVoice = provider
     }
 
+    fun currentSelectedTtsVoice(): String? = selectedTtsVoice()
+
     fun initialize(
         hubClientProvider: (() -> BindXClient?)? = null,
         sessionIdProvider: (() -> String?)? = null,

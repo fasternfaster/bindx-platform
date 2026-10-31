@@ -1,5 +1,7 @@
 package org.bindx.manager.ui
 
+import org.bindx.manager.ui.components.playground.ChatRole
+import org.bindx.manager.ui.components.playground.PlaygroundChatMessage
 import org.bindx.manager.ui.components.playground.PlaygroundVideo
 import org.bindx.runtime.common.attachment.VideoClipFrames
 import org.bindx.manager.ui.model.PlaygroundModel
@@ -40,5 +42,16 @@ class PlaygroundVideoTest {
     fun onlyVideoTaggedModelsOfferClips() {
         assertTrue(PlaygroundVideo.seesVideo(PlaygroundModel("vl", "LFM3-VL", "VISION", modalitiesCsv = "TEXT_LLM,VISION,VIDEO")))
         assertFalse(PlaygroundVideo.seesVideo(PlaygroundModel("g", "Gemma", "VISION", modalitiesCsv = "TEXT_LLM,VISION")))
+    }
+
+    @Test
+    fun chatMessageSupportsVideoProgress() {
+        val msg = PlaygroundChatMessage(
+            role = ChatRole.USER,
+            text = "Video test",
+            video = "content://media/1" to "clip.mp4",
+            videoProgress = 8 to 16,
+        )
+        assertEquals(8 to 16, msg.videoProgress)
     }
 }

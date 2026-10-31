@@ -9,6 +9,8 @@ import io.mockk.slot
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.bindx.core.BindXError
 import org.bindx.core.IInferenceCallback
@@ -434,6 +436,45 @@ class TextInferencePathHandoffTest {
         }
         every { editor.apply() } returns Unit
         return prefs
+    }
+
+    @Test
+    fun concurrentTurnsAreSerializedByExecutionMutex() = runBlocking {
+        val executionOrder = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val path = path(mutableListOf()) { worker ->
+            every { worker.executeInference(any(), any(), any(), any(), any()) } answers {
+                val req = invocation.args[0] as InferenceRequest
+                executionOrder.add("start:" + req.requestId)
+                Thread.sleep(50)
+                val callback = invocation.args[3] as IInferenceWorkerCallback
+                callback.onExecutionFinished(1, 1, 10L, null)
+                executionOrder.add("end:" + req.requestId)
+            }
+        }
+        val j1 = launch(kotlinx.coroutines.Dispatchers.IO) {
+            path.execute(
+                request = InferenceRequest(requestId = "turn1", prompt = "p1", modality = "TEXT_LLM"),
+                selectedModel = model("m1"),
+                appInfo = appInfo(),
+                callback = PipedCallback(mockk(relaxed = true), null),
+                startTime = 1L,
+                tokenWriteEnd = mockk(relaxed = true),
+            )
+        }
+        kotlinx.coroutines.delay(10)
+        val j2 = launch(kotlinx.coroutines.Dispatchers.IO) {
+            path.execute(
+                request = InferenceRequest(requestId = "turn2", prompt = "p2", modality = "TEXT_LLM"),
+                selectedModel = model("m1"),
+                appInfo = appInfo(),
+                callback = PipedCallback(mockk(relaxed = true), null),
+                startTime = 1L,
+                tokenWriteEnd = mockk(relaxed = true),
+            )
+        }
+        j1.join()
+        j2.join()
+        assertEquals(listOf("start:turn1", "end:turn1", "start:turn2", "end:turn2"), executionOrder)
     }
 
     private fun path(

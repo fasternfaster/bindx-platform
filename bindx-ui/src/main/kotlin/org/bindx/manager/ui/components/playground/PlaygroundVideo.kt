@@ -57,8 +57,19 @@ object PlaygroundVideo {
     }
 
     /** Decodes the sampled frames, all at one size, as JPEG. Fails on the first frame it cannot decode. */
-    fun decodeFrames(context: Context, video: StagedVideo, maxEdge: Int): List<FrameMemoryHelper.FrameInput> =
-        VideoClipFrames.decode(context, video.uri, VideoClipFrames.Clip(video.durationMs, video.width, video.height), maxEdge)
+    fun decodeFrames(
+        context: Context,
+        video: StagedVideo,
+        maxEdge: Int,
+        onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
+    ): List<FrameMemoryHelper.FrameInput> =
+        VideoClipFrames.decode(
+            context,
+            video.uri,
+            VideoClipFrames.Clip(video.durationMs, video.width, video.height),
+            maxEdge,
+            onProgress,
+        )
     private fun displayName(context: Context, uri: Uri): String = try {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
             if (c.moveToFirst()) c.getString(0) else null

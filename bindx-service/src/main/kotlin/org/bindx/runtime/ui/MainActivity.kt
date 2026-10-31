@@ -16,10 +16,13 @@ import org.bindx.runtime.ui.dashboard.HubDashboard
 
 class MainActivity : ComponentActivity() {
     private var requestedModalityState = mutableStateOf<String?>(null)
+    private var tuneModelIdState = mutableStateOf<String?>(null)
+    private var tuneFocusState = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestedModalityState.value = intent?.getStringExtra("EXTRA_MODALITY")
+        readTuneRequest(intent)
 
         val app = application as BindXApplication
 
@@ -34,6 +37,12 @@ class MainActivity : ComponentActivity() {
                         isManagerInstalled = isAppInstalled("org.bindx.manager"),
                         requestedModality = requestedModalityState.value,
                         onClearRequestedModality = { requestedModalityState.value = null },
+                        requestedTuneModelId = tuneModelIdState.value,
+                        requestedTuneFocus = tuneFocusState.value,
+                        onClearRequestedTune = {
+                            tuneModelIdState.value = null
+                            tuneFocusState.value = null
+                        },
                         onOpenManager = { openApp("org.bindx.manager") },
                     )
                 }
@@ -45,6 +54,13 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         requestedModalityState.value = intent.getStringExtra("EXTRA_MODALITY")
+        readTuneRequest(intent)
+    }
+
+    private fun readTuneRequest(intent: Intent?) {
+        val modelId = intent?.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_MODEL_ID) ?: return
+        tuneModelIdState.value = modelId
+        tuneFocusState.value = intent.getStringExtra(org.bindx.client.BindXClient.EXTRA_TUNE_FOCUS)
     }
 
     private fun isAppInstalled(packageName: String): Boolean = try {

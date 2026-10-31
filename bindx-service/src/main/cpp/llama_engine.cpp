@@ -2942,6 +2942,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
     // 1 = the loop ran to max_steps (the reply was cut at the cap). Every other exit clears it.
     bool hit_cap = true;
+    bool thought_cut_by_max_tokens = false;
     for (int step = 0; step < max_steps; ++step) {
         llama_token new_token_id = llama_sampler_sample(smpl, g_active.ctx, -1);
         llama_sampler_accept(smpl, new_token_id);
@@ -3004,8 +3005,15 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
 
         // Positive budget only. -1 is unlimited and must not force-close.
         // A budget that the prompt clamp reduced to zero still closes, so thinking cannot fill the window.
-        if (in_thinking && (thought_room_closed || (max_thought_tokens > 0 && thought_tokens >= max_thought_tokens))) {
-            __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
+        bool thought_budget_reached = in_thinking && (thought_room_closed || (max_thought_tokens > 0 && thought_tokens >= max_thought_tokens));
+        bool max_tokens_hit_in_thought = in_thinking && (step + 1 >= max_steps);
+        if (thought_budget_reached || max_tokens_hit_in_thought) {
+            if (max_tokens_hit_in_thought && !thought_budget_reached) {
+                thought_cut_by_max_tokens = true;
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Max tokens reached during thinking at step %d. Force-closing thinking with 512 token answer allowance.", step);
+            } else {
+                __android_log_print(ANDROID_LOG_INFO, TAG, "Thought budget reached (%d >= %d). Force-closing thinking block.", thought_tokens, max_thought_tokens);
+            }
             in_thinking = false;
             max_steps = std::max(max_steps, step + 512);
 
@@ -3131,7 +3139,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
                         "CONTEXT_TURN_NATIVE prompt_tokens=%d completion_tokens=%d context_base=%d n_cur=%d context_total=%d n_ctx=%d warm=%d media=%d finish=%s",
                         n_tokens, gen_tokens, context_base, n_cur, context_base + n_cur,
                         (int)llama_n_ctx(g_active.ctx), warm ? 1 : 0, frame_bitmaps.empty() ? 0 : 1,
-                        hit_cap ? "LENGTH" : "STOP");
+                        (hit_cap || thought_cut_by_max_tokens) ? "LENGTH" : "STOP");
     call_turn_counts(
         env,
         thiz,
@@ -3140,7 +3148,7 @@ Java_org_bindx_runtime_engine_LlamaEngine_generateTokens(
         gen_tokens,
         context_base + n_cur,
         static_cast<jlong>(std::llround(prefill_ms)),
-        hit_cap ? 1 : 0,
+        (hit_cap || thought_cut_by_max_tokens) ? 1 : 0,
         media_stats);
     return JNI_TRUE;
 }
