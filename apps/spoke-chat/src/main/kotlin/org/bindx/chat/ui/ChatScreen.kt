@@ -666,9 +666,12 @@ fun ChatScreen(
 
                 val videoPrompt = viewModel.videoPromptRequest
                 if (videoPrompt != null) {
+                    val activeCtx = viewModel.selectedVisionModel?.contextWindow ?: viewModel.selectedTextModel?.contextWindow ?: 0
+                    val maxFrames = org.bindx.runtime.common.attachment.VideoSamplingConfig.maxFramesForContext(activeCtx)
                     org.bindx.runtime.common.ui.chat.VideoSamplingSheet(
                         videoName = videoPrompt.name,
                         durationMs = videoPrompt.durationMs,
+                        maxVideoFrames = maxFrames,
                         onApply = { config ->
                             viewModel.applyVideoConfig(videoPrompt.uri, videoPrompt.name, config)
                         },

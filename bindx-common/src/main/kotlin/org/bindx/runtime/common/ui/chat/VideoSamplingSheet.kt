@@ -53,7 +53,7 @@ import org.bindx.runtime.common.attachment.VideoSamplingConfig
 fun VideoSamplingSheet(
     videoName: String,
     durationMs: Long,
-    maxVideoFrames: Int = FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI,
+    maxVideoFrames: Int = FrameMemoryHelper.PROTOCOL_MAX_VIDEO_FRAMES,
     onApply: (VideoSamplingConfig) -> Unit,
     onDismiss: () -> Unit,
 ) {
