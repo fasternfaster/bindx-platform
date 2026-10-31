@@ -664,6 +664,20 @@ fun ChatScreen(
                     )
                 }
 
+                val videoPrompt = viewModel.videoPromptRequest
+                if (videoPrompt != null) {
+                    org.bindx.runtime.common.ui.chat.VideoSamplingSheet(
+                        videoName = videoPrompt.name,
+                        durationMs = videoPrompt.durationMs,
+                        onApply = { config ->
+                            viewModel.applyVideoConfig(videoPrompt.uri, videoPrompt.name, config)
+                        },
+                        onDismiss = {
+                            viewModel.clearVideoPrompt()
+                        },
+                    )
+                }
+
                 // Conversation Branching: Inline Edit Prompt Dialog
                 if (showEditDialog && editingNodeId != null) {
                     AlertDialog(

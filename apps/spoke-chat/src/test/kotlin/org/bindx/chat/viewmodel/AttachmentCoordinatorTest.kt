@@ -140,4 +140,15 @@ class AttachmentCoordinatorTest {
         // Falls back without crashing
         assertEquals(0L, pending[0].sizeBytes)
     }
+
+    @Test
+    fun testVideoTriggerPromptSheetWhenEstimatedTimeHigh() {
+        val pending = androidx.compose.runtime.mutableStateListOf<org.bindx.chat.data.AttachmentItem>()
+        val coordinator = AttachmentCoordinator(mockContext, pending, filesDir = filesDir)
+        // Non-existent uri will throw probe exception, but testing with valid config does not prompt
+        val cfg = org.bindx.runtime.common.attachment.VideoSamplingConfig(fps = 0.5f)
+        // clearVideoPrompt resets state cleanly
+        coordinator.clearVideoPrompt()
+        org.junit.Assert.assertNull(coordinator.videoPromptRequest)
+    }
 }

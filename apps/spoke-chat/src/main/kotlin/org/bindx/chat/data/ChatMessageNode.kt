@@ -13,6 +13,9 @@ data class AttachmentItem(
     val sizeBytes: Long = 0,
     val sourceKind: String = "unknown",
     val sourceLabel: String? = null,
+    val videoSamplingStartMs: Long? = null,
+    val videoSamplingEndMs: Long? = null,
+    val videoSamplingFps: Float? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -23,6 +26,9 @@ data class AttachmentItem(
         put("sizeBytes", sizeBytes)
         put("sourceKind", sourceKind)
         put("sourceLabel", sourceLabel ?: JSONObject.NULL)
+        if (videoSamplingStartMs != null) put("videoSamplingStartMs", videoSamplingStartMs)
+        if (videoSamplingEndMs != null) put("videoSamplingEndMs", videoSamplingEndMs)
+        if (videoSamplingFps != null) put("videoSamplingFps", videoSamplingFps.toDouble())
     }
 
     companion object {
@@ -35,6 +41,9 @@ data class AttachmentItem(
             sizeBytes = obj.optLong("sizeBytes", 0L),
             sourceKind = obj.optString("sourceKind", "unknown").ifBlank { "unknown" },
             sourceLabel = if (obj.isNull("sourceLabel")) null else obj.optString("sourceLabel").ifBlank { null },
+            videoSamplingStartMs = if (obj.has("videoSamplingStartMs")) obj.getLong("videoSamplingStartMs") else null,
+            videoSamplingEndMs = if (obj.has("videoSamplingEndMs")) obj.getLong("videoSamplingEndMs") else null,
+            videoSamplingFps = if (obj.has("videoSamplingFps")) obj.getDouble("videoSamplingFps").toFloat() else null,
         )
     }
 }

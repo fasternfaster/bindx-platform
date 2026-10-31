@@ -36,6 +36,31 @@ object VideoClipFrames {
         return List(count) { it * stepUs }
     }
 
+    /**
+     * Adaptive sample times honoring [config]:
+     * - Constrained to [config.startMs] .. [config.endMs] (defaulting to full duration).
+     * - Sampled at [config.fps] frames per second.
+     * - Capped at [config.maxFrames].
+     * - Ensures an even number of frames (factor of 2, minimum 4 if possible) for LFM3 temporal stride pairing.
+     */
+    fun sampleTimesUs(durationMs: Long, config: VideoSamplingConfig): List<Long> {
+        val totalDurationMs = max(durationMs, 0L)
+        val startMs = config.startMs.coerceIn(0L, totalDurationMs)
+        val endMs = (config.endMs ?: totalDurationMs).coerceIn(startMs, totalDurationMs)
+        val spanMs = endMs - startMs
+        if (spanMs <= 0L) return listOf(startMs * 1000L)
+
+        val stepUs = (1_000_000.0 / config.fps).toLong().coerceAtLeast(10_000L)
+        val spanUs = spanMs * 1000L
+        var count = ((spanUs + stepUs - 1) / stepUs).toInt().coerceIn(1, config.maxFrames)
+        // Ensure even count for temporal factor 2 if count > 1
+        if (count > 1 && count % 2 != 0) {
+            count = if (count + 1 <= config.maxFrames) count + 1 else count - 1
+        }
+        val actualStepUs = if (count > 1) spanUs / (count - 1) else stepUs
+        return List(count) { index -> (startMs * 1000L) + (index * actualStepUs) }
+    }
+
     /** The clip's display size scaled so its longest edge is at most [maxEdge], both edges even. */
     fun frameSize(width: Int, height: Int, maxEdge: Int): Pair<Int, Int> {
         require(width > 0 && height > 0) { "Video size unknown" }
@@ -70,13 +95,14 @@ object VideoClipFrames {
         uri: Uri,
         clip: Clip,
         maxEdge: Int,
+        config: VideoSamplingConfig? = null,
         onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
     ): List<FrameMemoryHelper.FrameInput> {
         val (fw, fh) = frameSize(clip.width, clip.height, maxEdge.coerceIn(1, MAX_FRAME_EDGE))
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(context, uri)
-            val times = sampleTimesUs(clip.durationMs)
+            val times = if (config != null) sampleTimesUs(clip.durationMs, config) else sampleTimesUs(clip.durationMs)
             val total = times.size
             return times.mapIndexed { index, us ->
                 val raw = frameAt(retriever, us, fw, fh)
@@ -100,8 +126,9 @@ object VideoClipFrames {
         uri: Uri,
         clip: Clip,
         maxEdge: Int,
+        config: VideoSamplingConfig? = null,
         onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
-    ): List<FrameMemoryHelper.FrameInput> = decode(context, uri, clip, maxEdge, onProgress)
+    ): List<FrameMemoryHelper.FrameInput> = decode(context, uri, clip, maxEdge, config, onProgress)
 
     /** Seconds of the clip the frames cover; the soundtrack is cut to the same span. */
     const val MAX_SECONDS = FrameMemoryHelper.MAX_VIDEO_FRAMES / FrameMemoryHelper.VIDEO_FPS

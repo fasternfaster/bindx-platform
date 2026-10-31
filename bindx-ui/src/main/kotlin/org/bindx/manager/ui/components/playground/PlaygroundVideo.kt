@@ -61,6 +61,7 @@ object PlaygroundVideo {
         context: Context,
         video: StagedVideo,
         maxEdge: Int,
+        config: org.bindx.runtime.common.attachment.VideoSamplingConfig? = null,
         onProgress: ((extractedCount: Int, totalFrames: Int) -> Unit)? = null,
     ): List<FrameMemoryHelper.FrameInput> =
         VideoClipFrames.decode(
@@ -68,6 +69,7 @@ object PlaygroundVideo {
             video.uri,
             VideoClipFrames.Clip(video.durationMs, video.width, video.height),
             maxEdge,
+            config,
             onProgress,
         )
     private fun displayName(context: Context, uri: Uri): String = try {

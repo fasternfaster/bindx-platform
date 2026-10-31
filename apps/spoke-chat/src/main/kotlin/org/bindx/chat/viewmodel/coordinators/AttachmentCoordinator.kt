@@ -36,11 +36,24 @@ class AttachmentCoordinator(
         }
     }
 
-    /** Stages one video clip. Frames are sampled at send time; only the file's URI is kept. */
-    fun handleVideoUri(uri: Uri, name: String) {
+    data class VideoPromptRequest(
+        val uri: Uri,
+        val name: String,
+        val durationMs: Long,
+    )
+
+    var videoPromptRequest: VideoPromptRequest? = null
+        private set
+
+    fun clearVideoPrompt() {
+        videoPromptRequest = null
+    }
+
+    /** Stages one video clip. */
+    fun handleVideoUri(uri: Uri, name: String, config: org.bindx.runtime.common.attachment.VideoSamplingConfig? = null) {
         if (!ConversationEngine.canAddAttachment(pendingAttachments.size)) {
             try {
-                Toast.makeText(context, "Up to ${ConversationEngine.MAX_ATTACHMENTS} attachments.", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Up to " + ConversationEngine.MAX_ATTACHMENTS + " attachments.", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {}
             return
         }
@@ -51,12 +64,23 @@ class AttachmentCoordinator(
             return
         }
         try {
-            VideoClipFrames.probe(context, uri)
+            val clip = VideoClipFrames.probe(context, uri)
+            if (config == null) {
+                val defaultFrames = VideoClipFrames.sampleTimesUs(clip.durationMs).size
+                val estSec = org.bindx.runtime.common.attachment.VideoLatencyEstimator.estimateLatencySeconds(defaultFrames)
+                if (estSec > org.bindx.runtime.common.attachment.VideoLatencyEstimator.SHEET_TRIGGER_ESTIMATED_SECONDS) {
+                    videoPromptRequest = VideoPromptRequest(uri, name.ifBlank { "video" }, clip.durationMs)
+                    return
+                }
+            }
             pendingAttachments.add(
                 AttachmentItem(
                     name = name.ifBlank { "video" },
                     mimeType = "video/mp4",
                     uriString = uri.toString(),
+                    videoSamplingStartMs = config?.startMs,
+                    videoSamplingEndMs = config?.endMs,
+                    videoSamplingFps = config?.fps,
                 ),
             )
         } catch (e: Exception) {

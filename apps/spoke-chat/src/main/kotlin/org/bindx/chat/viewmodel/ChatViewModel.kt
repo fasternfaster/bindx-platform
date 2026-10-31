@@ -592,6 +592,16 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Attachments - force lazy init
+    val videoPromptRequest: AttachmentCoordinator.VideoPromptRequest?
+        get() = attachmentCoordinator.videoPromptRequest
+
+    fun clearVideoPrompt() = attachmentCoordinator.clearVideoPrompt()
+
+    fun applyVideoConfig(uri: android.net.Uri, name: String, config: org.bindx.runtime.common.attachment.VideoSamplingConfig) {
+        attachmentCoordinator.clearVideoPrompt()
+        attachmentCoordinator.handleVideoUri(uri, name, config)
+    }
+
     fun handlePickedUri(uri: android.net.Uri) = attachmentCoordinator.handlePickedUri(uri)
     fun handleDocumentUri(uri: android.net.Uri) = attachmentCoordinator.handleDocumentUri(uri)
     fun handleImageUri(uri: android.net.Uri, fromCamera: Boolean = false) = attachmentCoordinator.handleImageUri(uri, fromCamera)

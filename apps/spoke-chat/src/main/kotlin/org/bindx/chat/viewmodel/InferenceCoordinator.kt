@@ -273,14 +273,22 @@ class InferenceCoordinator(private val context: Context) {
                         val uri = Uri.parse(videoAttachment.uriString)
                         val clip = VideoClipFrames.probe(context, uri)
                         val maxEdge = chosenTextModel?.maxImageEdge?.takeIf { it > 0 } ?: VideoClipFrames.MAX_FRAME_EDGE
-                        VideoClipFrames.decode(context, uri, clip, maxEdge) { extracted, total ->
+                        val config = if (videoAttachment.videoSamplingFps != null) {
+                            org.bindx.runtime.common.attachment.VideoSamplingConfig(
+                                startMs = videoAttachment.videoSamplingStartMs ?: 0L,
+                                endMs = videoAttachment.videoSamplingEndMs,
+                                fps = videoAttachment.videoSamplingFps,
+                                maxFrames = FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI,
+                            )
+                        } else null
+                        VideoClipFrames.decode(context, uri, clip, maxEdge, config) { extracted, total ->
                             parentUserNode?.videoProgress = extracted to total
                             onDisplayRefresh()
                         }
                     }.also {
                         parentUserNode?.videoProgress = null
                         onDisplayRefresh()
-                        FrameMemoryHelper.requireInputsWithinBudget(it, video = true)
+                        FrameMemoryHelper.requireInputsWithinBudget(it, video = true, maxVideoFrames = FrameMemoryHelper.MAX_VIDEO_FRAMES_OMNI)
                     }
                 } catch (e: CancellationException) {
                     parentUserNode?.videoProgress = null
