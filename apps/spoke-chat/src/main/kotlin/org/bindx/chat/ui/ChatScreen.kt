@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Warning
+import android.content.res.Configuration
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,6 +59,14 @@ fun ChatScreen(
     val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+
+    // Never open drawer automatically on orientation change (e.g. rotating phone to landscape)
+    LaunchedEffect(configuration.orientation) {
+        if (drawerState.isOpen) {
+            drawerState.snapTo(DrawerValue.Closed)
+        }
+    }
 
     var showModelSheet by remember { mutableStateOf(false) }
     var pickingSlot by remember { mutableStateOf<PipelineSlot?>(null) }
@@ -214,13 +223,7 @@ fun ChatScreen(
                             isDictating = viewModel.isDictating,
                             isTranscribing = viewModel.isTranscribingDictation,
                             dictationElapsedMs = viewModel.dictationElapsedMs,
-                            recordingCapSec = if (viewModel.hubSttMode == org.bindx.client.HubSttMode.BATCH ||
-                                (viewModel.hubSttMode == org.bindx.client.HubSttMode.NONE && viewModel.isDictating)
-                            ) {
-                                30
-                            } else {
-                                0
-                            },
+                            recordingCapSec = if (viewModel.isBatchStt) 30 else 0,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
                         )
                     },

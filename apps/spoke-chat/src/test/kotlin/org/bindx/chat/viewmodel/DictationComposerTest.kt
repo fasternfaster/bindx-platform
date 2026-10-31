@@ -68,4 +68,30 @@ class DictationComposerTest {
     fun outOfRangeCaretIsClamped() {
         assertEquals(DictationComposer.Inserted("typed words", 11), DictationComposer.insert("typed", 99, 99, "words"))
     }
+
+    @Test
+    fun anchorAllowsStreamingPartialUpdatesAndFinalReplacement() {
+        // User typed 'Hello world' and caret is between 'Hello' and 'world' (index 5)
+        val anchor = DictationComposer.createAnchor("Hello world", 5, 5)
+
+        // First streaming partial
+        val partial1 = anchor.apply("brave")
+        assertEquals(DictationComposer.Inserted("Hello brave world", 11), partial1)
+
+        // Second streaming partial replaces previous partial cleanly
+        val partial2 = anchor.apply("brave new")
+        assertEquals(DictationComposer.Inserted("Hello brave new world", 15), partial2)
+
+        // Final transcript cleanly finalizes at anchor
+        val finalResult = anchor.apply("wonderful")
+        assertEquals(DictationComposer.Inserted("Hello wonderful world", 15), finalResult)
+    }
+
+    @Test
+    fun anchorReplacesSelectionDuringStreaming() {
+        // 'the red car' with 'red' selected (4..7)
+        val anchor = DictationComposer.createAnchor("the red car", 4, 7)
+        val partial = anchor.apply("fast")
+        assertEquals(DictationComposer.Inserted("the fast car", 8), partial)
+    }
 }
