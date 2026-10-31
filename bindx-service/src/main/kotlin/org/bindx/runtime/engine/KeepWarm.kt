@@ -29,7 +29,7 @@ enum class KeepWarm(val prefValue: String, val label: String, val holdMs: Long?)
     companion object {
         const val PREF = "keep_warm"
         const val PREFS_FILE = "bindx_prefs"
-        val DEFAULT = UNTIL_MEMORY_NEEDED
+        val DEFAULT = MINUTES_5
 
         /** Unknown values fail fast: only BindX writes this preference. */
         fun fromPref(value: String?): KeepWarm {

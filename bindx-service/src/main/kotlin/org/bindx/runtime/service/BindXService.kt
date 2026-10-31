@@ -3,8 +3,11 @@ package org.bindx.runtime.service
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import java.util.concurrent.atomic.AtomicInteger
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Binder
@@ -46,17 +49,41 @@ class BindXService : Service() {
     private val consentManager by lazy { ConsentNotificationManager(this) }
     private val inferencePipeline by lazy { InferencePipeline(this, consentManager) }
     private val audioStreamHandler by lazy { AudioStreamHandler(this, consentManager) }
+    private val activeBindingsCount = AtomicInteger(0)
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    Log.i(TAG, "Screen turned OFF broadcast received")
+                    app.lifecycleManager.onScreenOff()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    Log.i(TAG, "Screen turned ON broadcast received")
+                    app.lifecycleManager.onScreenOn()
+                }
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         TurnHeartbeat.listener = TurnHeartbeat.Listener { caller -> mainHandler.post { onTurnChanged(caller) } }
         TurnHeartbeat.lease.keepsWarm = { KeepWarm.read(this).holds }
-        Log.i(TAG, "BindXService initialized")
+        val screenFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        registerReceiver(screenReceiver, screenFilter)
+        Log.i(TAG, "BindXService initialized and registered screenReceiver")
     }
 
     override fun onDestroy() {
         TurnHeartbeat.listener = null
         mainHandler.removeCallbacks(leaseCheck)
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -333,7 +360,24 @@ class BindXService : Service() {
         return START_NOT_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder = binder
+    override fun onBind(intent: Intent?): IBinder {
+        val count = activeBindingsCount.incrementAndGet()
+        Log.d(TAG, "onBind: active bindings=$count")
+        return binder
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        val remaining = activeBindingsCount.decrementAndGet()
+        Log.d(TAG, "onUnbind: remaining active bindings=$remaining")
+        if (remaining <= 0) {
+            activeBindingsCount.set(0)
+            if (TurnHeartbeat.lease.dropAllowed()) {
+                Log.i(TAG, "All client bindings disconnected and idle: unloading residents")
+                serviceScope.launch { app.lifecycleManager.onAllClientsDisconnected() }
+            }
+        }
+        return false
+    }
 
     private suspend fun handleInference(
         callingUid: Int,

@@ -53,6 +53,8 @@ class LifecycleManager(
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var holdJob: Job? = null
     private var watchJob: Job? = null
+    private var screenOffJob: Job? = null
+    private val isScreenInteractive = AtomicBoolean(true)
     private val gate = KeepWarmGate()
     val isModelLoaded = AtomicBoolean(false)
     private val telemetryLogger: BatteryLifecycleTelemetryLogger by lazy {
@@ -235,7 +237,18 @@ class LifecycleManager(
                 if (gate.activeTurns() == 0) unloadIdle("keep-warm ${policy.label} elapsed")
             }
         }
-        startWatch()
+        if (!isScreenInteractive.get()) {
+            screenOffJob?.cancel()
+            screenOffJob = scope.launch {
+                Log.i(TAG, "Screen off during keep-warm enter: 1-minute idle grace timer started")
+                delay(60_000L)
+                if (gate.activeTurns() == 0 && !isScreenInteractive.get() && anyResident()) {
+                    unloadIdle("screen off 1 min grace elapsed")
+                }
+            }
+        } else {
+            startWatch()
+        }
     }
 
     /**
@@ -244,8 +257,12 @@ class LifecycleManager(
      */
     private fun startWatch() {
         watchJob?.cancel()
+        if (!isScreenInteractive.get()) {
+            Log.d(TAG, "Screen off: memory watch paused to save battery")
+            return
+        }
         watchJob = scope.launch {
-            while (isActive && gate.activeTurns() == 0 && anyResident()) {
+            while (isActive && gate.activeTurns() == 0 && anyResident() && isScreenInteractive.get()) {
                 val m = memorySample()
                 if (MemoryPressure.releases(m.lowMemory, m.availBytes, m.thresholdBytes)) {
                     onMemoryPressure("low memory: ${numbers(m)}")
@@ -262,6 +279,7 @@ class LifecycleManager(
     private fun cancelKeepWarm() {
         holdJob?.cancel()
         holdJob = null
+        cancelScreenOffGrace()
         watchJob?.cancel()
         watchJob = null
     }
@@ -428,6 +446,46 @@ class LifecycleManager(
             )
         }
         HubModelChromeBus.setPrimaryModelName(modelId)
+    }
+
+
+    fun onScreenOff() {
+        isScreenInteractive.set(false)
+        Log.i(TAG, "onScreenOff: pausing memory watch")
+        watchJob?.cancel()
+        watchJob = null
+        if (gate.activeTurns() == 0 && anyResident()) {
+            screenOffJob?.cancel()
+            screenOffJob = scope.launch {
+                Log.i(TAG, "Screen off: 1-minute idle grace timer started")
+                delay(60_000L)
+                if (gate.activeTurns() == 0 && !isScreenInteractive.get() && anyResident()) {
+                    unloadIdle("screen off 1 min grace elapsed")
+                }
+            }
+        }
+    }
+
+    fun onScreenOn() {
+        isScreenInteractive.set(true)
+        Log.i(TAG, "onScreenOn: canceling screen-off timer and resuming watch")
+        cancelScreenOffGrace()
+        if (gate.activeTurns() == 0 && anyResident()) {
+            startWatch()
+        }
+    }
+
+    private fun cancelScreenOffGrace() {
+        screenOffJob?.cancel()
+        screenOffJob = null
+    }
+
+    /** Unload immediately because all clients unbound/disconnected while idle. */
+    fun onAllClientsDisconnected() {
+        if (gate.activeTurns() == 0 && anyResident()) {
+            Log.i(TAG, "All clients disconnected: unloading idle residents")
+            unloadIdle("all clients disconnected")
+        }
     }
 
     /** The notification's Unload action: every resident goes, text last. */

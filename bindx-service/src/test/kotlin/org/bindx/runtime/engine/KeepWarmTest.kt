@@ -11,9 +11,9 @@ import org.junit.Test
 @Suppress("DEPRECATION")
 class KeepWarmTest {
     @Test
-    fun defaultKeepsWarmUntilMemoryIsNeeded() {
-        assertEquals(KeepWarm.UNTIL_MEMORY_NEEDED, KeepWarm.fromPref(null))
-        assertNull(KeepWarm.DEFAULT.holdMs)
+    fun defaultKeepsWarmForFiveMinutes() {
+        assertEquals(KeepWarm.MINUTES_5, KeepWarm.fromPref(null))
+        assertEquals(5L * 60_000L, KeepWarm.DEFAULT.holdMs)
         assertTrue(KeepWarm.DEFAULT.holds)
     }
 

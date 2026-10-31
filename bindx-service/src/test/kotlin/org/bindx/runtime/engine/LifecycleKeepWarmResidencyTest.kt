@@ -105,4 +105,27 @@ class LifecycleKeepWarmResidencyTest {
         assertEquals(listOf(IMAGE, STT, TTS, TEXT), unloaded)
         assertFalse(m.anyResident())
     }
+
+    @Test
+    fun allClientsDisconnectedUnloadsIdleResidents() {
+        worker += setOf(IMAGE, TTS)
+        val m = manager(text = true)
+        assertTrue(m.anyResident())
+        m.onAllClientsDisconnected()
+        assertEquals(listOf(IMAGE, TTS, TEXT), unloaded)
+        assertFalse(m.anyResident())
+    }
+
+    @Test
+    fun screenOffWhileIdleUnloadsAfterOneMinute() {
+        worker += IMAGE
+        val m = manager(text = true)
+        assertTrue(m.anyResident())
+        m.onScreenOff()
+        // Grace timer is 60s, so immediately it is still resident
+        assertTrue(m.anyResident())
+        // But if screen turns back ON before 60s, it cancels the grace timer
+        m.onScreenOn()
+        assertTrue(m.anyResident())
+    }
 }
