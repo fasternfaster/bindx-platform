@@ -595,8 +595,12 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
         // partial, no placeholder), so text the user types meanwhile is never overwritten.
         voiceCoordinator.onDictationStaged = { staged, wav ->
             insertComposerDictation(staged)
-            if (wav != null) {
+            // Sprint 24 Task 5: with "Attach recording" off the clip is never staged, so neither the composer
+            // nor the sent bubble shows an audio card; the transcript alone goes into the message.
+            if (wav != null && includeDictationAudio) {
                 attachmentCoordinator.attachDictationWav(wav)
+            } else if (wav != null) {
+                Log.i("SpokeChat", "TEST_DICTATION_WAV_NOT_ATTACHED bytes=${wav.size}")
             }
         }
         voiceCoordinator.onDictationFailed = { message ->

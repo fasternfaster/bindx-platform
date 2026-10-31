@@ -23,9 +23,11 @@ object SpeechInClips {
      * True when Send leaves [att] off the chat turn. "Attach the recording" ([attachRecording]) only decides
      * whether the raw audio rides on the chat turn; the speech itself reached the composer as text, from a
      * separate STT model or, with integrated speech-in, from [SpeechInTranscription] on the linked model.
+     * An audio file the user picked is never stripped (Sprint 24 Task 5).
      */
     fun strippedOnSend(att: AttachmentItem, attachRecording: Boolean): Boolean =
-        !attachRecording && (att.sourceKind == "dictation" || att.mimeType.startsWith("audio/"))
+        !attachRecording && att.mimeType.startsWith("audio/") &&
+            (att.sourceKind == "dictation" || att.sourceKind == "dictation-clip")
 
     /**
      * The clips of [attachments], in the order they were attached, each recording split into pieces of at
