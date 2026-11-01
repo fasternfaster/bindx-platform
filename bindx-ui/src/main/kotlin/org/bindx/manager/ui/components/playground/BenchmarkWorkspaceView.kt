@@ -190,6 +190,8 @@ fun BenchmarkWorkspaceView(
     var currentExecutionStatus by remember { mutableStateOf<ModelChromeStatus?>(null) }
     var currentActiveModality by remember { mutableStateOf<ParkingModality?>(null) }
     var cooldownStatusText by remember { mutableStateOf<String?>(null) }
+    var isCoolingDown by remember { mutableStateOf(false) }
+    var skipCooldownRequested by remember { mutableStateOf(false) }
     var cancelRequested by remember { mutableStateOf(false) }
 
     // Results per candidate key (Accumulated across runs & restored on startup)
@@ -541,6 +543,8 @@ fun BenchmarkWorkspaceView(
             isBenchmarkRunning = isBenchmarkRunning,
             currentRunningCandidateIndex = currentRunningCandidateIndex,
             cooldownStatusText = cooldownStatusText,
+            isCoolingDown = isCoolingDown,
+            onSkipCooldown = { skipCooldownRequested = true },
             currentExecutionStatus = currentExecutionStatus,
             currentActiveModality = currentActiveModality,
             currentTempCelsius = HardwareThermalMonitor.getBatteryTemperature(context),
@@ -775,7 +779,7 @@ fun BenchmarkWorkspaceView(
                     }
                 }
 
-                val snapshot = HardwareThermalMonitor.takeSnapshot(context)
+                val snapshot = rememberLiveThermalSnapshot()
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF1E1E22),
@@ -794,7 +798,7 @@ fun BenchmarkWorkspaceView(
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
-                            text = "SoC ${String.format("%.0f", snapshot.socTempCelsius)}° • Bat ${String.format("%.0f", snapshot.batteryTempCelsius)}°C",
+                            text = formatThermalChip(snapshot),
                             color = Color.LightGray,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
@@ -1033,10 +1037,16 @@ fun BenchmarkWorkspaceView(
                                                     currentActiveModality = modality
                                                 },
                                                 isCancelRequested = { cancelRequested },
+                                                isSkipCooldownRequested = { skipCooldownRequested },
+                                                onCooldownActive = { active ->
+                                                    skipCooldownRequested = false
+                                                    isCoolingDown = active
+                                                },
                                             )
                                             isBenchmarkRunning = false
                                             currentRunningCandidateIndex = -1
                                             cooldownStatusText = null
+                                            isCoolingDown = false
                                             currentExecutionStatus = ModelChromeStatus.IDLE
                                             currentActiveModality = null
                                             sendUnloadBroadcast(context)
@@ -1098,10 +1108,16 @@ fun BenchmarkWorkspaceView(
                                             currentActiveModality = modality
                                         },
                                         isCancelRequested = { cancelRequested },
+                                                isSkipCooldownRequested = { skipCooldownRequested },
+                                                onCooldownActive = { active ->
+                                                    skipCooldownRequested = false
+                                                    isCoolingDown = active
+                                                },
                                     )
                                     isBenchmarkRunning = false
                                     currentRunningCandidateIndex = -1
                                     cooldownStatusText = null
+                                    isCoolingDown = false
                                     currentExecutionStatus = ModelChromeStatus.IDLE
                                     currentActiveModality = null
                                     sendUnloadBroadcast(context)
@@ -1145,6 +1161,8 @@ fun BenchmarkResultsFullScreen(
     isBenchmarkRunning: Boolean,
     currentRunningCandidateIndex: Int,
     cooldownStatusText: String?,
+    isCoolingDown: Boolean = false,
+    onSkipCooldown: () -> Unit = {},
     currentExecutionStatus: ModelChromeStatus?,
     currentActiveModality: ParkingModality?,
     currentTempCelsius: Float,
@@ -1213,11 +1231,10 @@ fun BenchmarkResultsFullScreen(
                     border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
                     modifier = Modifier.clickable(onClick = onOpenThermalGraph),
                 ) {
-                    val localContext = androidx.compose.ui.platform.LocalContext.current
-                    val snapshot = HardwareThermalMonitor.takeSnapshot(localContext)
+                    val snapshot = rememberLiveThermalSnapshot()
                     Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.Thermostat, contentDescription = null, tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676), modifier = Modifier.size(13.dp))
-                        Text(text = "SoC ${String.format("%.0f", snapshot.socTempCelsius)}° • Bat ${String.format("%.0f", snapshot.batteryTempCelsius)}°C", color = Color.LightGray, fontSize = 10.5.sp)
+                        Text(text = formatThermalChip(snapshot), color = Color.LightGray, fontSize = 10.5.sp)
                     }
                 }
 
@@ -1253,14 +1270,36 @@ fun BenchmarkResultsFullScreen(
 
         // Subtitle Status Text on its own dedicated full-width line so it never pushes or wraps top-bar elements
         val subStatusText = if (isBenchmarkRunning) (cooldownStatusText ?: "Running benchmark suite...") else "Benchmark Completed"
-        Text(
-            text = subStatusText,
-            color = if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = subStatusText,
+                color = if (isCoolingDown) Color(0xFF00B0FF) else if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (isBenchmarkRunning && isCoolingDown) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF1E1E22),
+                    border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+                    modifier = Modifier.clickable(onClick = onSkipCooldown),
+                ) {
+                    Text(
+                        text = "Skip Cooldown",
+                        color = Color(0xFF00B0FF),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
 
         // Pager Indicators
         Row(
@@ -1601,7 +1640,7 @@ fun CandidateModelExecutionCard(
 }
 
 /**
- * Execution runner running Load -> Turn 1 -> Turn 2 -> Unload -> Cooldown serially.
+ * Execution runner running Thermal gate -> Load -> Turn 1 -> Turn 2 -> Unload serially.
  */
 private suspend fun runSerialBenchmarkSuite(
     context: Context,
@@ -1614,6 +1653,8 @@ private suspend fun runSerialBenchmarkSuite(
     onRecordThermal: (BenchmarkThermalPoint) -> Unit,
     onStatusChange: (Int, String?, ModelChromeStatus, ParkingModality) -> Unit,
     isCancelRequested: () -> Boolean,
+    isSkipCooldownRequested: () -> Boolean = { false },
+    onCooldownActive: (Boolean) -> Unit = {},
 ) {
     if (client == null) return
 
@@ -1622,6 +1663,70 @@ private suspend fun runSerialBenchmarkSuite(
 
         val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
         val candidateNumber = index + 1
+
+        // Thermal gate before EVERY run (first one included): hold until SoC/Bat are at or below resume.
+        if (settings.enableThermalCooldown) {
+            val batResume = settings.cooldownTargetCelsius
+            var cooldownStarted = false
+            val outcome = try {
+                BenchmarkCooldownPolicy.awaitResume(
+                    batteryResumeCelsius = batResume,
+                    read = {
+                        val snap = HardwareThermalMonitor.takeSnapshot(context)
+                        BenchmarkCooldownPolicy.Reading(snap.socTempCelsius, snap.batteryTempCelsius)
+                    },
+                    isCancelled = isCancelRequested,
+                    isSkipped = isSkipCooldownRequested,
+                    onWaiting = { r, elapsedMs ->
+                        if (!cooldownStarted) {
+                            cooldownStarted = true
+                            onCooldownActive(true)
+                        }
+                        onRecordThermal(
+                            BenchmarkThermalPoint(
+                                timestampMs = System.currentTimeMillis(),
+                                tempCelsius = r.socCelsius,
+                                batteryTempCelsius = r.batteryCelsius,
+                                eventLabel = if (elapsedMs == 0L) "$candidateNumber Cooldown Start" else null,
+                                isCooldown = elapsedMs == 0L,
+                            )
+                        )
+                        onStatusChange(
+                            index,
+                            BenchmarkCooldownPolicy.statusText(r, batResume, elapsedMs),
+                            ModelChromeStatus.IDLE,
+                            candidateModality,
+                        )
+                    },
+                )
+            } catch (e: BenchmarkCooldownPolicy.SensorUnavailableException) {
+                onCooldownActive(false)
+                onUpdateResult(
+                    BenchmarkCandidateResult(
+                        candidate = candidate,
+                        isFinished = true,
+                        errorMessage = e.message,
+                    )
+                )
+                onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
+                break
+            }
+            if (cooldownStarted) {
+                val endCd = HardwareThermalMonitor.takeSnapshot(context)
+                onRecordThermal(
+                    BenchmarkThermalPoint(
+                        timestampMs = System.currentTimeMillis(),
+                        tempCelsius = endCd.socTempCelsius,
+                        batteryTempCelsius = endCd.batteryTempCelsius,
+                        eventLabel = if (outcome == BenchmarkCooldownPolicy.Outcome.SKIPPED) "$candidateNumber Cooldown Skipped" else "$candidateNumber Cooldown End",
+                        isCooldown = true,
+                    )
+                )
+                onCooldownActive(false)
+            }
+            if (outcome == BenchmarkCooldownPolicy.Outcome.CANCELLED) break
+        }
+
         val startSnap = HardwareThermalMonitor.takeSnapshot(context)
         val startTemp = startSnap.socTempCelsius
         onRecordThermal(
@@ -1850,49 +1955,6 @@ private suspend fun runSerialBenchmarkSuite(
             sendUnloadBroadcast(context)
             delay(250)
 
-            // Adaptive Cooldown pause: targets Battery threshold (42°C pause, 36°C resume) and SoC threshold (75°C pause, 50°C resume)
-            if (settings.enableThermalCooldown && index < candidates.size - 1 && !isCancelRequested()) {
-                var currentSnap = HardwareThermalMonitor.takeSnapshot(context)
-                val needsCooldown = currentSnap.batteryTempCelsius >= 42.0f ||
-                    currentSnap.socTempCelsius >= 75.0f ||
-                    currentSnap.batteryTempCelsius > settings.cooldownTargetCelsius
-
-                if (needsCooldown) {
-                    onRecordThermal(
-                        BenchmarkThermalPoint(
-                            timestampMs = System.currentTimeMillis(),
-                            tempCelsius = currentSnap.socTempCelsius,
-                            batteryTempCelsius = currentSnap.batteryTempCelsius,
-                            eventLabel = "$candidateNumber Cooldown Start",
-                            isCooldown = true,
-                        )
-                    )
-                    for (cd in 30 downTo 1) {
-                        if (isCancelRequested()) break
-                        currentSnap = HardwareThermalMonitor.takeSnapshot(context)
-                        val safeToResume = currentSnap.batteryTempCelsius <= 36.5f && currentSnap.socTempCelsius <= 50.0f
-                        if (safeToResume && cd <= 20) break
-
-                        onStatusChange(
-                            index,
-                            "Cooling down: SoC ${String.format("%.1f", currentSnap.socTempCelsius)}°C | Bat ${String.format("%.1f", currentSnap.batteryTempCelsius)}°C (Pause ${cd}s)...",
-                            ModelChromeStatus.IDLE,
-                            candidateModality,
-                        )
-                        delay(1000)
-                    }
-                    val postCdSnap = HardwareThermalMonitor.takeSnapshot(context)
-                    onRecordThermal(
-                        BenchmarkThermalPoint(
-                            timestampMs = System.currentTimeMillis(),
-                            tempCelsius = postCdSnap.socTempCelsius,
-                            batteryTempCelsius = postCdSnap.batteryTempCelsius,
-                            eventLabel = "$candidateNumber Cooldown End",
-                            isCooldown = true,
-                        )
-                    )
-                }
-            }
             onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
         }
     }
