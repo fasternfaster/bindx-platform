@@ -1,0 +1,326 @@
+package org.bindx.manager.ui.components.playground
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Saved Named Benchmark Configuration & Snapshot.
+ */
+data class SavedBenchmarkConfig(
+    val name: String,
+    val settings: BenchmarkSettings = BenchmarkSettings(),
+    val prompts: List<String> = emptyList(),
+    val expectedAnswers: List<String> = emptyList(),
+    val candidateKeys: List<String> = emptyList(),
+    val savedResults: List<SavedCandidateResultData> = emptyList(),
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+        obj.put("name", name)
+        obj.put("contextWindow", settings.contextWindow)
+        obj.put("maxTokens", settings.maxTokens)
+        obj.put("temperature", settings.temperature.toDouble())
+        obj.put("topP", settings.topP.toDouble())
+        obj.put("topK", settings.topK)
+        obj.put("thoughtTier", settings.thoughtTier)
+        obj.put("runMode", settings.runMode.name)
+        obj.put("enableThermalCooldown", settings.enableThermalCooldown)
+        obj.put("cooldownTargetCelsius", settings.cooldownTargetCelsius.toDouble())
+        obj.put("enableAutomatedEval", settings.enableAutomatedEval)
+
+        val promptsArr = JSONArray()
+        prompts.forEach { promptsArr.put(it) }
+        obj.put("prompts", promptsArr)
+
+        val answersArr = JSONArray()
+        expectedAnswers.forEach { answersArr.put(it) }
+        obj.put("expectedAnswers", answersArr)
+
+        val candsArr = JSONArray()
+        candidateKeys.forEach { candsArr.put(it) }
+        obj.put("candidateKeys", candsArr)
+
+        val resArr = JSONArray()
+        savedResults.forEach { resArr.put(it.toJson()) }
+        obj.put("savedResults", resArr)
+
+        return obj
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): SavedBenchmarkConfig {
+            val name = obj.optString("name", "Default Benchmark")
+            val settings = BenchmarkSettings(
+                contextWindow = obj.optInt("contextWindow", 2048),
+                maxTokens = obj.optInt("maxTokens", 2048),
+                temperature = obj.optDouble("temperature", 0.0).toFloat(),
+                topP = obj.optDouble("topP", 1.0).toFloat(),
+                topK = obj.optInt("topK", 40),
+                thoughtTier = obj.optString("thoughtTier", "MEDIUM"),
+                runMode = try {
+                    BenchmarkRunMode.valueOf(obj.optString("runMode", BenchmarkRunMode.COLD_LOAD.name))
+                } catch (_: Throwable) {
+                    BenchmarkRunMode.COLD_LOAD
+                },
+                enableThermalCooldown = obj.optBoolean("enableThermalCooldown", true),
+                cooldownTargetCelsius = obj.optDouble("cooldownTargetCelsius", 36.0).toFloat(),
+                enableAutomatedEval = obj.optBoolean("enableAutomatedEval", true),
+            )
+
+            val prompts = mutableListOf<String>()
+            val promptsArr = obj.optJSONArray("prompts")
+            if (promptsArr != null) {
+                for (i in 0 until promptsArr.length()) {
+                    prompts.add(promptsArr.getString(i))
+                }
+            }
+
+            val expectedAnswers = mutableListOf<String>()
+            val answersArr = obj.optJSONArray("expectedAnswers")
+            if (answersArr != null) {
+                for (i in 0 until answersArr.length()) {
+                    expectedAnswers.add(answersArr.getString(i))
+                }
+            }
+
+            val cands = mutableListOf<String>()
+            val candsArr = obj.optJSONArray("candidateKeys")
+            if (candsArr != null) {
+                for (i in 0 until candsArr.length()) {
+                    cands.add(candsArr.getString(i))
+                }
+            }
+
+            val savedResults = mutableListOf<SavedCandidateResultData>()
+            val resArr = obj.optJSONArray("savedResults")
+            if (resArr != null) {
+                for (i in 0 until resArr.length()) {
+                    val rObj = resArr.optJSONObject(i) ?: continue
+                    savedResults.add(SavedCandidateResultData.fromJson(rObj))
+                }
+            }
+
+            return SavedBenchmarkConfig(
+                name = name,
+                settings = settings,
+                prompts = prompts,
+                expectedAnswers = expectedAnswers,
+                candidateKeys = cands,
+                savedResults = savedResults,
+            )
+        }
+    }
+}
+
+/** Lightweight serializable turn result. */
+data class SavedTurnResultData(
+    val prompt: String,
+    val expectedAnswer: String = "",
+    val response: String,
+    val thinkingText: String? = null,
+    val ttftMs: Long = 0L,
+    val tokPerSec: Double = 0.0,
+    val promptTokens: Int = 0,
+    val prefillMs: Long = 0L,
+    val prefillTokPerSec: Double = 0.0,
+    val tokens: Int = 0,
+    val thoughtTokens: Int = 0,
+    val durationMs: Long = 0L,
+    val evalPassed: Boolean? = null,
+) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("prompt", prompt)
+        o.put("expectedAnswer", expectedAnswer)
+        o.put("response", response)
+        thinkingText?.let { o.put("thinkingText", it) }
+        o.put("ttftMs", ttftMs)
+        o.put("tokPerSec", tokPerSec)
+        o.put("promptTokens", promptTokens)
+        o.put("prefillMs", prefillMs)
+        o.put("prefillTokPerSec", prefillTokPerSec)
+        o.put("tokens", tokens)
+        o.put("thoughtTokens", thoughtTokens)
+        o.put("durationMs", durationMs)
+        evalPassed?.let { o.put("evalPassed", it) }
+        return o
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): SavedTurnResultData = SavedTurnResultData(
+            prompt = o.optString("prompt", ""),
+            expectedAnswer = o.optString("expectedAnswer", ""),
+            response = o.optString("response", ""),
+            thinkingText = if (o.has("thinkingText")) o.optString("thinkingText") else null,
+            ttftMs = o.optLong("ttftMs", 0L),
+            tokPerSec = o.optDouble("tokPerSec", 0.0),
+            promptTokens = o.optInt("promptTokens", 0),
+            prefillMs = o.optLong("prefillMs", 0L),
+            prefillTokPerSec = o.optDouble("prefillTokPerSec", 0.0),
+            tokens = o.optInt("tokens", 0),
+            thoughtTokens = o.optInt("thoughtTokens", 0),
+            durationMs = o.optLong("durationMs", 0L),
+            evalPassed = if (o.has("evalPassed")) o.optBoolean("evalPassed") else null,
+        )
+    }
+}
+
+/** Lightweight serializable candidate result. */
+data class SavedCandidateResultData(
+    val candidateKey: String,
+    val displayLabel: String,
+    val modelFormat: String = "",
+    val modality: String = "",
+    val turns: List<SavedTurnResultData> = emptyList(),
+    val totalTokens: Int = 0,
+    val totalDurationMs: Long = 0L,
+    val startTempCelsius: Float = 0.0f,
+    val endTempCelsius: Float = 0.0f,
+    val isFinished: Boolean = true,
+    val errorMessage: String? = null,
+) {
+    fun toJson(): JSONObject {
+        val o = JSONObject()
+        o.put("candidateKey", candidateKey)
+        o.put("displayLabel", displayLabel)
+        o.put("modelFormat", modelFormat)
+        o.put("modality", modality)
+        val arr = JSONArray()
+        turns.forEach { arr.put(it.toJson()) }
+        o.put("turns", arr)
+        o.put("totalTokens", totalTokens)
+        o.put("totalDurationMs", totalDurationMs)
+        o.put("startTempCelsius", startTempCelsius.toDouble())
+        o.put("endTempCelsius", endTempCelsius.toDouble())
+        o.put("isFinished", isFinished)
+        errorMessage?.let { o.put("errorMessage", it) }
+        return o
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): SavedCandidateResultData {
+            val turns = mutableListOf<SavedTurnResultData>()
+            val tArr = o.optJSONArray("turns")
+            if (tArr != null) {
+                for (i in 0 until tArr.length()) {
+                    val tObj = tArr.optJSONObject(i) ?: continue
+                    turns.add(SavedTurnResultData.fromJson(tObj))
+                }
+            }
+            return SavedCandidateResultData(
+                candidateKey = o.optString("candidateKey", ""),
+                displayLabel = o.optString("displayLabel", ""),
+                modelFormat = o.optString("modelFormat", ""),
+                modality = o.optString("modality", ""),
+                turns = turns,
+                totalTokens = o.optInt("totalTokens", 0),
+                totalDurationMs = o.optLong("totalDurationMs", 0L),
+                startTempCelsius = o.optDouble("startTempCelsius", 0.0).toFloat(),
+                endTempCelsius = o.optDouble("endTempCelsius", 0.0).toFloat(),
+                isFinished = o.optBoolean("isFinished", true),
+                errorMessage = if (o.has("errorMessage")) o.optString("errorMessage") else null,
+            )
+        }
+    }
+}
+
+/**
+ * Preset sample benchmarks with pre-filled reasoning & logic evaluation prompts.
+ */
+val SAMPLE_BENCHMARKS = listOf(
+    SavedBenchmarkConfig(
+        name = "Bakery Arithmetic",
+        settings = BenchmarkSettings(temperature = 0.0f),
+        prompts = listOf(
+            "A bakery starts the morning with 48 croissants and 32 muffins. \n" +
+                "By noon, they sell 3/4 of the croissants and 18 muffins. \n" +
+                "At 1:00 PM, they bake 20 fresh croissants. \n" +
+                "At 2:00 PM, a customer buys half of the remaining croissants and 4 muffins. \n" +
+                "How many total baked goods (croissants + muffins) remain?\n" +
+                "Show your step-by-step arithmetic, then write 'Final Answer: [number]'."
+        ),
+        expectedAnswers = listOf("26"),
+        candidateKeys = emptyList(),
+    ),
+    SavedBenchmarkConfig(
+        name = "Syllogism Logic",
+        settings = BenchmarkSettings(temperature = 0.0f),
+        prompts = listOf(
+            "Assume the following premises are true, regardless of real-world facts:\n" +
+                "1. All fish can fly.\n" +
+                "2. Trout are a type of fish.\n" +
+                "3. Anything that can fly can write computer software.\n\n" +
+                "Question: Can trout write computer software?\n" +
+                "Answer strictly with 'Yes' or 'No', followed by a one-sentence justification based solely on the provided premises."
+        ),
+        expectedAnswers = listOf("Yes"),
+        candidateKeys = emptyList(),
+    ),
+)
+object BenchmarkStorageManager {
+    private const val PREFS_NAME = "bindx_benchmarks_store"
+    private const val KEY_SAVED_LIST = "saved_benchmark_configs"
+    private const val KEY_LAST_ACTIVE_NAME = "last_active_benchmark_name"
+
+    fun getLastActiveBenchmarkName(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_LAST_ACTIVE_NAME, null)
+    }
+
+    fun setLastActiveBenchmarkName(context: Context, name: String) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LAST_ACTIVE_NAME, name)
+            .apply()
+    }
+
+    fun loadAllMergedBenchmarks(context: Context): List<SavedBenchmarkConfig> {
+        val userSaved = loadAllBenchmarks(context)
+        return userSaved + SAMPLE_BENCHMARKS.filterNot { sample ->
+            userSaved.any { user -> user.name.equals(sample.name, ignoreCase = true) }
+        }
+    }
+
+    fun loadAllBenchmarks(context: Context): List<SavedBenchmarkConfig> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SAVED_LIST, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<SavedBenchmarkConfig>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(SavedBenchmarkConfig.fromJson(item))
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    fun saveBenchmark(context: Context, config: SavedBenchmarkConfig) {
+        val existing = loadAllBenchmarks(context).toMutableList()
+        val existingIdx = existing.indexOfFirst { it.name.equals(config.name, ignoreCase = true) }
+        if (existingIdx >= 0) {
+            existing[existingIdx] = config
+        } else {
+            existing.add(config)
+        }
+        val arr = JSONArray()
+        existing.forEach { arr.put(it.toJson()) }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_LIST, arr.toString())
+            .apply()
+    }
+
+    fun deleteBenchmark(context: Context, name: String) {
+        val existing = loadAllBenchmarks(context).filterNot { it.name.equals(name, ignoreCase = true) }
+        val arr = JSONArray()
+        existing.forEach { arr.put(it.toJson()) }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SAVED_LIST, arr.toString())
+            .apply()
+    }
+}

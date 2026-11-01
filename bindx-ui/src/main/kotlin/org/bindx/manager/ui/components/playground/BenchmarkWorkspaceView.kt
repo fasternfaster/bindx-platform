@@ -2,15 +2,23 @@ package org.bindx.manager.ui.components.playground
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import org.bindx.runtime.common.ui.chat.pinFollowGrowth
+import org.bindx.runtime.common.ui.chat.rememberFollowStreamConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,6 +50,11 @@ import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.manager.ui.components.ModelChromeStatus
+import org.bindx.manager.ui.components.ModelStatusParkingStrip
+import org.bindx.manager.ui.components.ParkingModality
+import org.bindx.manager.ui.components.PlaygroundTestBadge
+import org.bindx.manager.ui.components.ResidentModalitySlot
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.hardware.HardwareThermalMonitor
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
@@ -49,18 +62,31 @@ import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
 data class TurnResult(
     val prompt: String,
+    val expectedAnswer: String = "",
     val response: String,
+    val thinkingText: String? = null,
     val ttftMs: Long = 0L,
     val tokPerSec: Double = 0.0,
+    val promptTokens: Int = 0,
+    val prefillMs: Long = 0L,
+    val prefillTokPerSec: Double = 0.0,
     val tokens: Int = 0,
+    val thoughtTokens: Int = 0,
     val durationMs: Long = 0L,
+    val evalPassed: Boolean? = null,
 )
 
 data class BenchmarkCandidateResult(
     val candidate: BenchmarkCandidate,
     val turns: List<TurnResult> = emptyList(),
     val currentStreamingResponse: String = "",
+    val currentStreamingThinking: String? = null,
+    val isStillThinking: Boolean = false,
+    val activeTurnStartTime: Long = 0L,
+    val activeTurnFirstTokenTime: Long = 0L,
+    val activeTurnTokenCount: Int = 0,
     val totalTokens: Int = 0,
+    val totalThoughtTokens: Int = 0,
     val totalDurationMs: Long = 0L,
     val startTempCelsius: Float = 0.0f,
     val endTempCelsius: Float = 0.0f,
@@ -78,69 +104,431 @@ data class BenchmarkCandidateResult(
  *
  * SPRINT_25:
  * - 4th Tab in ManagerDashboard
- * - Full-screen Benchmark Settings
- * - Pre-run guidance banner
- * - Dynamic list of prompts (User can add as many follow-up prompts as wished)
- * - Dedicated full-screen Execution / Results View with rich rendered message bubbles
+ * - Benchmark Calibration with compact header
+ * - Dropdown-based model selection matching Playground
+ * - Named Benchmark Persistence (create, save, load, and accumulate model runs)
+ * - Dynamic prompt list (User can add as many follow-up prompts as wished)
+ * - Dedicated full-screen Execution / Results View with parsed thinking disclosures
  * - Swipable cards with summary matrix as the final page, plus prev/next navigation
- * - Interactive thermal progression graph dialog with event milestones and baseline
+ * - Thermal progression graph dialog with periodic sampling, labeled axes, and event tags
  */
 @Composable
 fun BenchmarkWorkspaceView(
     availableModels: List<PlaygroundModel>,
     bindxClient: BindXClient?,
+    onNavigateBack: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
 
+    // Load all benchmarks (user saved configs take precedence over built-in presets)
+    val initialSavedBenchmarks = remember {
+        BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+    }
+    var savedBenchmarks by remember { mutableStateOf(initialSavedBenchmarks) }
+
+    // Resolve initial benchmark configuration:
+    // 1. Check last active benchmark name
+    // 2. Or pick the first benchmark that has saved results
+    // 3. Fallback to first available benchmark or default
+    val initialConfig = remember(availableModels) {
+        val lastActiveName = BenchmarkStorageManager.getLastActiveBenchmarkName(context)
+        val matchedByName = if (lastActiveName != null) {
+            initialSavedBenchmarks.firstOrNull { it.name.equals(lastActiveName, ignoreCase = true) }
+        } else null
+
+        val withResults = initialSavedBenchmarks.firstOrNull { it.savedResults.isNotEmpty() }
+        matchedByName ?: withResults ?: initialSavedBenchmarks.firstOrNull()
+    }
+
     var selectedCandidates by remember {
-        val initial = availableModels.take(2).map { BenchmarkCandidate(it) }.toSet()
+        val candidatesFromConfig = initialConfig?.let { cfg ->
+            val matching = availableModels.filter { cfg.candidateKeys.contains(it.id) }.map { BenchmarkCandidate(it) }
+            if (matching.isNotEmpty()) matching.toSet() else null
+        }
+        val initial = candidatesFromConfig ?: availableModels.take(1).map { BenchmarkCandidate(it) }.toSet()
         mutableStateOf(initial)
     }
 
-    var benchmarkSettings by remember { mutableStateOf(BenchmarkSettings()) }
+    var benchmarkSettings by remember {
+        mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
+    }
     var isSettingsFullScreen by remember { mutableStateOf(false) }
     var showGuidanceCard by remember { mutableStateOf(true) }
     var showThermalDialog by remember { mutableStateOf(false) }
 
     // Dynamic prompt list: Initial prompt + optional follow-ups
     var prompts by remember {
-        mutableStateOf(listOf("Explain quantum computing in three clear, simple sentences."))
+        val initPrompts = initialConfig?.prompts?.takeIf { it.isNotEmpty() }
+            ?: listOf("Explain quantum computing in three clear, simple sentences.")
+        mutableStateOf(initPrompts)
     }
+    var expectedAnswers by remember {
+        val initAnswers = initialConfig?.let { cfg ->
+            if (cfg.expectedAnswers.isNotEmpty()) cfg.expectedAnswers else List(cfg.prompts.size) { "" }
+        } ?: listOf("")
+        mutableStateOf(initAnswers)
+    }
+    var showExpectedAnswerInfoDialog by remember { mutableStateOf(false) }
+    var expandedPromptIndex by remember { mutableStateOf<Int?>(null) }
+
+    // Benchmark Suite Name & Management
+    var currentBenchmarkName by remember {
+        mutableStateOf(initialConfig?.name ?: "Quick Benchmark")
+    }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var newBenchmarkNameInput by remember { mutableStateOf("") }
+    var showBenchmarkListMenu by remember { mutableStateOf(false) }
 
     // Execution & Screen states
     var isResultsViewActive by remember { mutableStateOf(false) }
+    var resultsInitialPageIndex by remember { mutableIntStateOf(0) }
     var isBenchmarkRunning by remember { mutableStateOf(false) }
     var currentRunningCandidateIndex by remember { mutableIntStateOf(-1) }
+    var currentExecutionStatus by remember { mutableStateOf<ModelChromeStatus?>(null) }
+    var currentActiveModality by remember { mutableStateOf<ParkingModality?>(null) }
     var cooldownStatusText by remember { mutableStateOf<String?>(null) }
     var cancelRequested by remember { mutableStateOf(false) }
 
-    // Results per candidate key
-    var results by remember { mutableStateOf(mapOf<String, BenchmarkCandidateResult>()) }
+    // Results per candidate key (Accumulated across runs & restored on startup)
+    var results by remember {
+        val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
+        initialConfig?.savedResults?.forEach { s ->
+            val cand = availableModels.firstOrNull { it.id == s.candidateKey }?.let { BenchmarkCandidate(it, isModelAvailable = true) }
+                ?: BenchmarkCandidate(
+                    model = PlaygroundModel(
+                        id = s.candidateKey,
+                        displayName = s.displayLabel,
+                        format = s.modelFormat,
+                        modality = s.modality,
+                    ),
+                    isModelAvailable = false,
+                )
+            initialResultsMap[s.candidateKey] = BenchmarkCandidateResult(
+                candidate = cand,
+                turns = s.turns.map { t ->
+                    TurnResult(
+                        prompt = t.prompt,
+                        expectedAnswer = t.expectedAnswer,
+                        response = t.response,
+                        thinkingText = t.thinkingText,
+                        ttftMs = t.ttftMs,
+                        tokPerSec = t.tokPerSec,
+                        promptTokens = t.promptTokens,
+                        prefillMs = t.prefillMs,
+                        prefillTokPerSec = t.prefillTokPerSec,
+                        tokens = t.tokens,
+                        thoughtTokens = t.thoughtTokens,
+                        durationMs = t.durationMs,
+                        evalPassed = t.evalPassed,
+                    )
+                },
+                totalTokens = s.totalTokens,
+                totalThoughtTokens = s.turns.sumOf { it.thoughtTokens },
+                totalDurationMs = s.totalDurationMs,
+                startTempCelsius = s.startTempCelsius,
+                endTempCelsius = s.endTempCelsius,
+                isFinished = s.isFinished,
+                errorMessage = s.errorMessage,
+            )
+        }
+        mutableStateOf<Map<String, BenchmarkCandidateResult>>(initialResultsMap)
+    }
 
     // Thermal history points
     var thermalPoints by remember { mutableStateOf(listOf<BenchmarkThermalPoint>()) }
     var suiteStartingTemp by remember { mutableFloatStateOf(HardwareThermalMonitor.getBatteryTemperature(context)) }
 
+    // Invalidation confirmation dialog when user edits settings of a run with existing results
+    var pendingNewSettings by remember { mutableStateOf<BenchmarkSettings?>(null) }
+    var showSettingsInvalidateDialog by remember { mutableStateOf(false) }
+
+    // Intercept system back button hierarchically
+    BackHandler(enabled = true) {
+        when {
+            expandedPromptIndex != null -> expandedPromptIndex = null
+            showThermalDialog -> showThermalDialog = false
+            showExpectedAnswerInfoDialog -> showExpectedAnswerInfoDialog = false
+            showSettingsInvalidateDialog -> {
+                showSettingsInvalidateDialog = false
+                pendingNewSettings = null
+            }
+            showSaveDialog -> showSaveDialog = false
+            isSettingsFullScreen -> isSettingsFullScreen = false
+            isResultsViewActive -> isResultsViewActive = false
+            else -> onNavigateBack()
+        }
+    }
+
+    fun autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>) {
+        if (currentResults.isEmpty()) return
+        val resultsList = selectedCandidates.map { candidate ->
+            val candidateResult = currentResults[candidate.uniqueKey]
+            SavedCandidateResultData(
+                candidateKey = candidate.uniqueKey,
+                displayLabel = candidate.displayLabel,
+                modelFormat = candidate.model.format,
+                modality = candidate.model.modality,
+                turns = candidateResult?.turns?.map { t ->
+                    SavedTurnResultData(
+                        prompt = t.prompt,
+                        expectedAnswer = t.expectedAnswer,
+                        response = t.response,
+                        thinkingText = t.thinkingText,
+                        ttftMs = t.ttftMs,
+                        tokPerSec = t.tokPerSec,
+                        promptTokens = t.promptTokens,
+                        prefillMs = t.prefillMs,
+                        prefillTokPerSec = t.prefillTokPerSec,
+                        tokens = t.tokens,
+                        thoughtTokens = t.thoughtTokens,
+                        durationMs = t.durationMs,
+                        evalPassed = t.evalPassed,
+                    )
+                } ?: emptyList(),
+                totalTokens = candidateResult?.totalTokens ?: 0,
+                totalDurationMs = candidateResult?.totalDurationMs ?: 0L,
+                startTempCelsius = candidateResult?.startTempCelsius ?: 0.0f,
+                endTempCelsius = candidateResult?.endTempCelsius ?: 0.0f,
+                isFinished = candidateResult?.isFinished ?: false,
+                errorMessage = candidateResult?.errorMessage,
+            )
+        }
+        val config = SavedBenchmarkConfig(
+            name = currentBenchmarkName,
+            settings = benchmarkSettings,
+            prompts = prompts,
+            expectedAnswers = expectedAnswers,
+            candidateKeys = selectedCandidates.map { it.uniqueKey },
+            savedResults = resultsList,
+        )
+        BenchmarkStorageManager.saveBenchmark(context, config)
+        BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
+        savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+    }
+
     // Full-screen Settings sub-view
     if (isSettingsFullScreen) {
         BenchmarkSettingsFullScreen(
             settings = benchmarkSettings,
-            onSettingsChange = { benchmarkSettings = it },
+            onSettingsChange = { newSettings ->
+                if (results.isNotEmpty() && newSettings != benchmarkSettings) {
+                    // Changing locked parameters invalidates previous results. Offer Save as New or Overwrite.
+                    pendingNewSettings = newSettings
+                    showSettingsInvalidateDialog = true
+                } else {
+                    benchmarkSettings = newSettings
+                }
+            },
             onBack = { isSettingsFullScreen = false },
             modifier = modifier,
         )
         return
     }
 
-    // Thermal Graph Dialog
+    // Settings Invalidation Dialog (Save as New Suite vs Overwrite)
+    if (showSettingsInvalidateDialog && pendingNewSettings != null) {
+        AlertDialog(
+            onDismissRequest = {
+                showSettingsInvalidateDialog = false
+                pendingNewSettings = null
+            },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(22.dp))
+                    Text("Calibration Settings Changed", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Modifying calibration parameters invalidates existing benchmark results for '$currentBenchmarkName'.",
+                        color = Color(0xFFDDDDDD),
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = "Would you like to save these changes into a new benchmark suite or overwrite the current suite (clearing existing results)?",
+                        color = Color.Gray,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(
+                        onClick = {
+                            val newSt = pendingNewSettings ?: benchmarkSettings
+                            pendingNewSettings = null
+                            showSettingsInvalidateDialog = false
+                            benchmarkSettings = newSt
+                            results = emptyMap()
+                            newBenchmarkNameInput = "$currentBenchmarkName (Modified)"
+                            showSaveDialog = true
+                        },
+                    ) {
+                        Text("Save as New", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = {
+                            val newSt = pendingNewSettings ?: benchmarkSettings
+                            pendingNewSettings = null
+                            showSettingsInvalidateDialog = false
+                            benchmarkSettings = newSt
+                            results = emptyMap()
+                            autoSaveResults(emptyMap())
+                        },
+                    ) {
+                        Text("Overwrite", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showSettingsInvalidateDialog = false
+                        pendingNewSettings = null
+                    },
+                ) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            },
+            containerColor = Color(0xFF1E1E24),
+        )
+    }
+
+    // Thermal Graph Dialog (Full-screen view)
     if (showThermalDialog) {
         BenchmarkThermalGraphDialog(
             points = thermalPoints,
             startingTemp = suiteStartingTemp,
             onDismiss = { showThermalDialog = false },
+            modifier = modifier,
+        )
+        return
+    }
+
+    // Expected Answer (Eval) Info Dialog
+    if (showExpectedAnswerInfoDialog) {
+        AlertDialog(
+            onDismissRequest = { showExpectedAnswerInfoDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(20.dp))
+                    Text("Automated Answer Verification", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Specify an expected answer or key phrase to automatically verify accuracy for each turn.",
+                        color = Color(0xFFDDDDDD),
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = "• Verification strips internal reasoning (<think> tags) and tests the final response.\n" +
+                            "• Matches case-insensitively as a substring or exact token.\n" +
+                            "• Adds an 'Eval' column in the Summary Matrix showing PASS or FAIL.",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExpectedAnswerInfoDialog = false }) {
+                    Text("Got It", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                }
+            },
+            containerColor = Color(0xFF1E1E24),
+        )
+    }
+
+    // Save Named Benchmark Dialog
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("Save Benchmark Configuration", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a unique name to save the current parameters, prompts, and candidate models.", color = Color.Gray, fontSize = 12.sp)
+                    OutlinedTextField(
+                        value = newBenchmarkNameInput,
+                        onValueChange = { newBenchmarkNameInput = it },
+                        placeholder = { Text("e.g. Reasoning Depth Suite") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color(0xFF00E676),
+                            unfocusedBorderColor = Color(0xFF333333),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = newBenchmarkNameInput.trim().ifBlank { "Benchmark ${savedBenchmarks.size + 1}" }
+                        val resultsList = selectedCandidates.map { candidate ->
+                            val candidateResult = results[candidate.uniqueKey]
+                            SavedCandidateResultData(
+                                candidateKey = candidate.uniqueKey,
+                                displayLabel = candidate.displayLabel,
+                                modelFormat = candidate.model.format,
+                                modality = candidate.model.modality,
+                                turns = candidateResult?.turns?.map { t ->
+                                    SavedTurnResultData(
+                                        prompt = t.prompt,
+                                        expectedAnswer = t.expectedAnswer,
+                                        response = t.response,
+                                        thinkingText = t.thinkingText,
+                                        ttftMs = t.ttftMs,
+                                        tokPerSec = t.tokPerSec,
+                                        promptTokens = t.promptTokens,
+                                        prefillMs = t.prefillMs,
+                                        prefillTokPerSec = t.prefillTokPerSec,
+                                        tokens = t.tokens,
+                                        thoughtTokens = t.thoughtTokens,
+                                        durationMs = t.durationMs,
+                                        evalPassed = t.evalPassed,
+                                    )
+                                } ?: emptyList(),
+                                totalTokens = candidateResult?.totalTokens ?: 0,
+                                totalDurationMs = candidateResult?.totalDurationMs ?: 0L,
+                                startTempCelsius = candidateResult?.startTempCelsius ?: 0.0f,
+                                endTempCelsius = candidateResult?.endTempCelsius ?: 0.0f,
+                                isFinished = candidateResult?.isFinished ?: false,
+                                errorMessage = candidateResult?.errorMessage,
+                            )
+                        }
+
+                        val config = SavedBenchmarkConfig(
+                            name = name,
+                            settings = benchmarkSettings,
+                            prompts = prompts,
+                            expectedAnswers = expectedAnswers,
+                            candidateKeys = selectedCandidates.map { it.uniqueKey },
+                            savedResults = resultsList,
+                        )
+                        BenchmarkStorageManager.saveBenchmark(context, config)
+                        val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
+                        savedBenchmarks = SAMPLE_BENCHMARKS + userSaved.filterNot { u -> SAMPLE_BENCHMARKS.any { s -> s.name.equals(u.name, ignoreCase = true) } }
+                        currentBenchmarkName = name
+                        showSaveDialog = false
+                    },
+                ) {
+                    Text("Save", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("Cancel", color = Color.Gray)
+                }
+            },
+            containerColor = Color(0xFF1E1E24),
         )
     }
 
@@ -153,12 +541,18 @@ fun BenchmarkWorkspaceView(
             isBenchmarkRunning = isBenchmarkRunning,
             currentRunningCandidateIndex = currentRunningCandidateIndex,
             cooldownStatusText = cooldownStatusText,
+            currentExecutionStatus = currentExecutionStatus,
+            currentActiveModality = currentActiveModality,
             currentTempCelsius = HardwareThermalMonitor.getBatteryTemperature(context),
+            initialPageIndex = resultsInitialPageIndex,
+            showEvalColumn = benchmarkSettings.enableAutomatedEval,
+            benchmarkName = currentBenchmarkName,
+            benchmarkSettings = benchmarkSettings,
             onStop = { cancelRequested = true },
             onBackToSetup = { isResultsViewActive = false },
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
-                val md = generateMarkdownSummary(results.values.toList(), prompts)
+                val md = generateMarkdownSummary(results.values.toList(), prompts, benchmarkSettings.enableAutomatedEval)
                 clipboardManager.setText(AnnotatedString(md))
             },
             modifier = modifier,
@@ -170,7 +564,7 @@ fun BenchmarkWorkspaceView(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -183,63 +577,253 @@ fun BenchmarkWorkspaceView(
             )
         }
 
-        // Top Toolbar: Settings Button & Live Thermal Clickable Gauge
+        // Top Toolbar: Named Benchmark Selector & Live Thermal Clickable Gauge
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF222228),
-                border = BorderStroke(1.dp, Color(0xFF333333)),
-                modifier = Modifier.clickable { isSettingsFullScreen = true },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            // Benchmark Name Pill with Dropdown Menu
+            Box {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF222228),
+                    border = BorderStroke(1.dp, Color(0xFF333333)),
+                    modifier = Modifier.clickable { showBenchmarkListMenu = true },
                 ) {
-                    Icon(imageVector = Icons.Default.Tune, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
-                    Text(text = "Benchmark Settings (${benchmarkSettings.runMode.label})", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(imageVector = Icons.Default.Bookmark, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(14.dp))
+                        Text(text = currentBenchmarkName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = showBenchmarkListMenu,
+                    onDismissRequest = { showBenchmarkListMenu = false },
+                    modifier = Modifier.background(Color(0xFF1E1E22)),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("+ Save Benchmark As...", color = Color(0xFF00E676), fontSize = 12.5.sp, fontWeight = FontWeight.Bold) },
+                        onClick = {
+                            showBenchmarkListMenu = false
+                            newBenchmarkNameInput = currentBenchmarkName
+                            showSaveDialog = true
+                        },
+                    )
+                    HorizontalDivider(color = Color(0xFF333333))
+                    savedBenchmarks.forEach { config ->
+                        val isPreset = SAMPLE_BENCHMARKS.any { it.name.equals(config.name, ignoreCase = true) }
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f, fill = false)) {
+                                        Text(
+                                            text = config.name,
+                                            color = if (config.name == currentBenchmarkName) Color(0xFF00E676) else Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (config.name == currentBenchmarkName) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                        if (isPreset) {
+                                            Text("Built-in Preset", color = Color(0xFF00B0FF), fontSize = 10.sp)
+                                        }
+                                    }
+                                    if (!isPreset) {
+                                        IconButton(
+                                            onClick = {
+                                                BenchmarkStorageManager.deleteBenchmark(context, config.name)
+                                                savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+                                                if (currentBenchmarkName == config.name) {
+                                                    currentBenchmarkName = "Quick Benchmark"
+                                                }
+                                            },
+                                            modifier = Modifier.size(24.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete Benchmark",
+                                                tint = Color(0xFFFF5252),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onClick = {
+                                showBenchmarkListMenu = false
+                                currentBenchmarkName = config.name
+                                BenchmarkStorageManager.setLastActiveBenchmarkName(context, config.name)
+                                benchmarkSettings = config.settings
+                                if (config.prompts.isNotEmpty()) prompts = config.prompts
+                                expectedAnswers = if (config.expectedAnswers.isNotEmpty()) {
+                                    config.expectedAnswers
+                                } else {
+                                    List(config.prompts.size) { "" }
+                                }
+                                val candidatesList = mutableListOf<BenchmarkCandidate>()
+                                config.candidateKeys.forEach { key ->
+                                    val available = availableModels.firstOrNull { it.id == key }
+                                    if (available != null) {
+                                        candidatesList.add(BenchmarkCandidate(available, isModelAvailable = true))
+                                    } else {
+                                        val savedMatch = config.savedResults.firstOrNull { it.candidateKey == key }
+                                        candidatesList.add(
+                                            BenchmarkCandidate(
+                                                model = PlaygroundModel(
+                                                    id = key,
+                                                    displayName = savedMatch?.displayLabel ?: key,
+                                                    format = savedMatch?.modelFormat ?: "",
+                                                    modality = savedMatch?.modality ?: "",
+                                                ),
+                                                isModelAvailable = false,
+                                            )
+                                        )
+                                    }
+                                }
+                                if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
+
+                                // Restore previous runs and results matrix from saved config
+                                if (config.savedResults.isNotEmpty()) {
+                                    val restored = mutableMapOf<String, BenchmarkCandidateResult>()
+                                    config.savedResults.forEach { s ->
+                                        val cand = selectedCandidates.firstOrNull { it.uniqueKey == s.candidateKey }
+                                            ?: availableModels.firstOrNull { it.id == s.candidateKey }?.let { BenchmarkCandidate(it, isModelAvailable = true) }
+                                            ?: BenchmarkCandidate(
+                                                model = PlaygroundModel(
+                                                    id = s.candidateKey,
+                                                    displayName = s.displayLabel,
+                                                    format = s.modelFormat,
+                                                    modality = s.modality,
+                                                ),
+                                                isModelAvailable = false,
+                                            )
+                                        restored[s.candidateKey] = BenchmarkCandidateResult(
+                                            candidate = cand,
+                                            turns = s.turns.map { t ->
+                                                TurnResult(
+                                                    prompt = t.prompt,
+                                                    expectedAnswer = t.expectedAnswer,
+                                                    response = t.response,
+                                                    thinkingText = t.thinkingText,
+                                                    ttftMs = t.ttftMs,
+                                                    tokPerSec = t.tokPerSec,
+                                                    promptTokens = t.promptTokens,
+                                                    prefillMs = t.prefillMs,
+                                                    prefillTokPerSec = t.prefillTokPerSec,
+                                                    tokens = t.tokens,
+                                                    thoughtTokens = t.thoughtTokens,
+                                                    durationMs = t.durationMs,
+                                                    evalPassed = t.evalPassed,
+                                                )
+                                            },
+                                            totalTokens = s.totalTokens,
+                                            totalThoughtTokens = s.turns.sumOf { it.thoughtTokens },
+                                            totalDurationMs = s.totalDurationMs,
+                                            startTempCelsius = s.startTempCelsius,
+                                            endTempCelsius = s.endTempCelsius,
+                                            isFinished = s.isFinished,
+                                            errorMessage = s.errorMessage,
+                                        )
+                                    }
+                                    results = restored
+                                } else {
+                                    results = emptyMap()
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
-            val curTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color(0xFF1E1E22),
-                border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
-                modifier = Modifier.clickable { showThermalDialog = true },
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Thermostat,
-                        contentDescription = null,
-                        tint = if (curTemp >= 38f) Color(0xFFFF5252) else Color(0xFF00E676),
-                        modifier = Modifier.size(14.dp),
+            // Right side: Settings Button & Thermal Clickable Badge with Modality Parking Strip
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Modality status parking strip: only visible when a model is active/transitioning, or executing
+                if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
+                    val parkingModality = currentActiveModality ?: ParkingModality.TEXT
+                    ModelStatusParkingStrip(
+                        slots = listOf(
+                            ResidentModalitySlot(
+                                modality = parkingModality,
+                                status = currentExecutionStatus ?: ModelChromeStatus.IDLE,
+                            )
+                        ),
+                        modifier = Modifier.height(34.dp),
                     )
-                    Text(text = "${String.format("%.1f", curTemp)}°C (Tap for Graph)", color = Color.LightGray, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF222228),
+                    border = BorderStroke(1.dp, Color(0xFF333333)),
+                    modifier = Modifier.clickable { isSettingsFullScreen = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(imageVector = Icons.Default.Tune, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(14.dp))
+                        Text(text = "Settings", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+
+                val snapshot = HardwareThermalMonitor.takeSnapshot(context)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFF1E1E22),
+                    border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
+                    modifier = Modifier.clickable { showThermalDialog = true },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Thermostat,
+                            contentDescription = null,
+                            tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676),
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "SoC ${String.format("%.0f", snapshot.socTempCelsius)}° • Bat ${String.format("%.0f", snapshot.batteryTempCelsius)}°C",
+                            color = Color.LightGray,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
 
-        // Candidate Selector Card
-        BenchmarkCandidateSelector(
-            availableModels = availableModels,
+        // Candidate Selector Dropdown (Replaces static card, uses single-model dropdown design)
+        BenchmarkCandidateDropdownSelector(
+            models = availableModels,
             selectedCandidates = selectedCandidates,
-            onToggleCandidate = { candidate ->
-                selectedCandidates = if (selectedCandidates.any { it.uniqueKey == candidate.uniqueKey }) {
-                    selectedCandidates.filterNot { it.uniqueKey == candidate.uniqueKey }.toSet()
+            completedCandidateKeys = results.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys,
+            onToggleCandidate = { cand ->
+                selectedCandidates = if (selectedCandidates.any { it.uniqueKey == cand.uniqueKey }) {
+                    selectedCandidates.filterNot { it.uniqueKey == cand.uniqueKey }.toSet()
                 } else {
-                    selectedCandidates + candidate
+                    selectedCandidates + cand
                 }
             },
-            activeModality = null,
+            onRemoveCandidate = { cand ->
+                selectedCandidates = selectedCandidates.filterNot { it.uniqueKey == cand.uniqueKey }.toSet()
+            },
+            onViewCandidateResult = { cand ->
+                val candIndex = selectedCandidates.indexOfFirst { it.uniqueKey == cand.uniqueKey }
+                resultsInitialPageIndex = if (candIndex >= 0) candIndex else 0
+                isResultsViewActive = true
+            },
         )
 
         // Prompt Queue Card (Prompt 1 + Follow-ups)
@@ -270,68 +854,236 @@ fun BenchmarkWorkspaceView(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            if (index > 0) {
-                                TextButton(
-                                    onClick = { prompts = prompts.filterIndexed { i, _ -> i != index } },
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(24.dp),
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val isExpanded = expandedPromptIndex == index
+                                IconButton(
+                                    onClick = { expandedPromptIndex = if (isExpanded) null else index },
+                                    modifier = Modifier.size(24.dp),
                                 ) {
-                                    Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                        contentDescription = if (isExpanded) "Collapse" else "Expand Editor",
+                                        tint = if (isExpanded) Color(0xFF00E676) else Color.Gray,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                if (index > 0) {
+                                    TextButton(
+                                        onClick = {
+                                            prompts = prompts.filterIndexed { i, _ -> i != index }
+                                            expectedAnswers = expectedAnswers.filterIndexed { i, _ -> i != index }
+                                            if (expandedPromptIndex == index) expandedPromptIndex = null
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(24.dp),
+                                    ) {
+                                        Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
+                                    }
                                 }
                             }
                         }
 
+                        val isCurrentExpanded = expandedPromptIndex == index
                         OutlinedTextField(
                             value = promptText,
                             onValueChange = { newTxt ->
                                 prompts = prompts.mapIndexed { i, txt -> if (i == index) newTxt else txt }
                             },
                             placeholder = { Text("Enter prompt text...", fontSize = 12.sp, color = Color.Gray) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isCurrentExpanded) Modifier.heightIn(min = 180.dp, max = 320.dp) else Modifier),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color(0xFF00E676),
                                 unfocusedBorderColor = Color(0xFF333333),
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White,
                             ),
-                            maxLines = 3,
+                            maxLines = if (isCurrentExpanded) 16 else 3,
                         )
+
+                        // Automated Expected Answer input (Optional for TEXT_LLM eval)
+                        val curExpected = expectedAnswers.getOrNull(index) ?: ""
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            OutlinedTextField(
+                                value = curExpected,
+                                onValueChange = { newExp ->
+                                    val updated = expectedAnswers.toMutableList()
+                                    while (updated.size <= index) updated.add("")
+                                    updated[index] = newExp
+                                    expectedAnswers = updated
+                                },
+                                placeholder = { Text("Expected Answer / Substring (Optional for auto-eval)...", fontSize = 11.sp, color = Color.DarkGray) },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFF00E676),
+                                    unfocusedBorderColor = Color(0xFF262626),
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White,
+                                ),
+                            )
+                            IconButton(
+                                onClick = { showExpectedAnswerInfoDialog = true },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Info,
+                                    contentDescription = "Expected Answer Info",
+                                    tint = Color.Gray,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Add Follow-up Prompt Button & Run Button
-                Row(
+                // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
+                val unexecutedCandidates = selectedCandidates.filter { cand ->
+                    cand.isModelAvailable && !results.containsKey(cand.uniqueKey)
+                }
+                val runnableCandidates = selectedCandidates.filter { it.isModelAvailable }.toList()
+                val targetCandidates = if (unexecutedCandidates.isEmpty()) runnableCandidates else unexecutedCandidates
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = { prompts = prompts + "Now summarize the above in exactly ten words." },
-                        border = BorderStroke(1.dp, Color(0xFF00B0FF)),
-                        shape = RoundedCornerShape(8.dp),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Add Follow-up Prompt", color = Color(0xFF00B0FF), fontSize = 12.sp)
+                        OutlinedButton(
+                            onClick = {
+                                prompts = prompts + "Now summarize the above in exactly ten words."
+                                expectedAnswers = expectedAnswers + ""
+                            },
+                            border = BorderStroke(1.dp, Color(0xFF00B0FF)),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Add Follow-up", color = Color(0xFF00B0FF), fontSize = 11.5.sp, maxLines = 1)
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // "View Results" button takes user to final result matrix
+                            if (results.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        resultsInitialPageIndex = selectedCandidates.size
+                                        isResultsViewActive = true
+                                    },
+                                    border = BorderStroke(1.dp, Color(0xFF00E676)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Assessment, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("View Results", color = Color(0xFF00E676), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+
+                                // Re-run All option (only re-runs available models)
+                                OutlinedButton(
+                                    onClick = {
+                                        results = emptyMap()
+                                        cancelRequested = false
+                                        isBenchmarkRunning = true
+                                        resultsInitialPageIndex = 0
+                                        isResultsViewActive = true
+                                        val snap = HardwareThermalMonitor.takeSnapshot(context)
+                                        suiteStartingTemp = snap.socTempCelsius
+                                        thermalPoints = listOf(
+                                            BenchmarkThermalPoint(
+                                                timestampMs = System.currentTimeMillis(),
+                                                tempCelsius = snap.socTempCelsius,
+                                                batteryTempCelsius = snap.batteryTempCelsius,
+                                                eventLabel = "Suite Restarted",
+                                            )
+                                        )
+
+                                        coroutineScope.launch {
+                                            runSerialBenchmarkSuite(
+                                                context = context,
+                                                client = bindxClient,
+                                                candidates = runnableCandidates,
+                                                prompts = prompts,
+                                                expectedAnswers = expectedAnswers,
+                                                settings = benchmarkSettings,
+                                                onUpdateResult = { res ->
+                                                    results = results + (res.candidate.uniqueKey to res)
+                                                },
+                                                onRecordThermal = { pt ->
+                                                    thermalPoints = thermalPoints + pt
+                                                },
+                                                onStatusChange = { idx, status, chromeStatus, modality ->
+                                                    currentRunningCandidateIndex = idx
+                                                    cooldownStatusText = status
+                                                    currentExecutionStatus = chromeStatus
+                                                    currentActiveModality = modality
+                                                },
+                                                isCancelRequested = { cancelRequested },
+                                            )
+                                            isBenchmarkRunning = false
+                                            currentRunningCandidateIndex = -1
+                                            cooldownStatusText = null
+                                            currentExecutionStatus = ModelChromeStatus.IDLE
+                                            currentActiveModality = null
+                                            sendUnloadBroadcast(context)
+                                            autoSaveResults(results)
+                                        }
+                                    },
+                                    enabled = runnableCandidates.isNotEmpty(),
+                                    border = BorderStroke(1.dp, Color(0xFFFFA726)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Re-run All", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
                     }
 
+                    // Row 2: Run Benchmark button on its own line so it has full width and never wraps
                     Button(
                         onClick = {
-                            if (selectedCandidates.size >= 2 && prompts.all { it.isNotBlank() }) {
+                            if (runnableCandidates.isNotEmpty() && prompts.all { it.isNotBlank() }) {
                                 cancelRequested = false
                                 isBenchmarkRunning = true
+                                resultsInitialPageIndex = 0
                                 isResultsViewActive = true
-                                suiteStartingTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-                                thermalPoints = listOf(BenchmarkThermalPoint(System.currentTimeMillis(), suiteStartingTemp, "Suite Started"))
+                                val snap = HardwareThermalMonitor.takeSnapshot(context)
+                                suiteStartingTemp = snap.socTempCelsius
+                                if (thermalPoints.isEmpty()) {
+                                    thermalPoints = listOf(
+                                        BenchmarkThermalPoint(
+                                            timestampMs = System.currentTimeMillis(),
+                                            tempCelsius = snap.socTempCelsius,
+                                            batteryTempCelsius = snap.batteryTempCelsius,
+                                            eventLabel = "Suite Started",
+                                        )
+                                    )
+                                }
 
                                 coroutineScope.launch {
                                     runSerialBenchmarkSuite(
                                         context = context,
                                         client = bindxClient,
-                                        candidates = selectedCandidates.toList(),
+                                        candidates = targetCandidates,
                                         prompts = prompts,
+                                        expectedAnswers = expectedAnswers,
                                         settings = benchmarkSettings,
                                         onUpdateResult = { res ->
                                             results = results + (res.candidate.uniqueKey to res)
@@ -339,25 +1091,40 @@ fun BenchmarkWorkspaceView(
                                         onRecordThermal = { pt ->
                                             thermalPoints = thermalPoints + pt
                                         },
-                                        onStatusChange = { idx, status ->
+                                        onStatusChange = { idx, status, chromeStatus, modality ->
                                             currentRunningCandidateIndex = idx
                                             cooldownStatusText = status
+                                            currentExecutionStatus = chromeStatus
+                                            currentActiveModality = modality
                                         },
                                         isCancelRequested = { cancelRequested },
                                     )
                                     isBenchmarkRunning = false
                                     currentRunningCandidateIndex = -1
                                     cooldownStatusText = null
+                                    currentExecutionStatus = ModelChromeStatus.IDLE
+                                    currentActiveModality = null
+                                    sendUnloadBroadcast(context)
+                                    autoSaveResults(results)
                                 }
                             }
                         },
-                        enabled = selectedCandidates.size >= 2 && prompts.all { it.isNotBlank() },
+                        enabled = runnableCandidates.isNotEmpty() && prompts.all { it.isNotBlank() },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                         shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Run Benchmark", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val btnLabel = if (results.isNotEmpty() && unexecutedCandidates.isNotEmpty()) {
+                            "Run Added Models (${unexecutedCandidates.size})"
+                        } else if (runnableCandidates.isEmpty() && selectedCandidates.isNotEmpty()) {
+                            "Models Unavailable to Re-run"
+                        } else {
+                            "Run Benchmark (${runnableCandidates.size} Models)"
+                        }
+                        Text(btnLabel, color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -378,7 +1145,13 @@ fun BenchmarkResultsFullScreen(
     isBenchmarkRunning: Boolean,
     currentRunningCandidateIndex: Int,
     cooldownStatusText: String?,
+    currentExecutionStatus: ModelChromeStatus?,
+    currentActiveModality: ParkingModality?,
     currentTempCelsius: Float,
+    initialPageIndex: Int = 0,
+    showEvalColumn: Boolean = true,
+    benchmarkName: String? = null,
+    benchmarkSettings: BenchmarkSettings? = null,
     onStop: () -> Unit,
     onBackToSetup: () -> Unit,
     onOpenThermalGraph: () -> Unit,
@@ -388,18 +1161,19 @@ fun BenchmarkResultsFullScreen(
     val coroutineScope = rememberCoroutineScope()
     // Total pages = Candidates count + 1 (for Summary Matrix on final page)
     val pageCount = candidates.size + 1
-    val pagerState = rememberPagerState(pageCount = { pageCount })
+    val pagerState = rememberPagerState(
+        initialPage = initialPageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+        pageCount = { pageCount },
+    )
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF141416))
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        // Top Bar: Back, Status Indicator, Prev/Next buttons
+        // Top Bar: Back, Model index Title, Prev/Next & Stop / Thermal buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -409,32 +1183,41 @@ fun BenchmarkResultsFullScreen(
                 IconButton(onClick = onBackToSetup, modifier = Modifier.size(30.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Setup", tint = Color.White)
                 }
-                Column {
-                    val pageTitle = if (pagerState.currentPage < candidates.size) {
-                        "Model ${pagerState.currentPage + 1} of ${candidates.size}"
-                    } else {
-                        "Summary Matrix"
-                    }
-                    Text(text = pageTitle, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = if (isBenchmarkRunning) (cooldownStatusText ?: "Running benchmark suite...") else "Benchmark Completed",
-                        color = if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
-                        fontSize = 11.sp,
-                    )
+                val pageTitle = if (pagerState.currentPage < candidates.size) {
+                    "Model ${pagerState.currentPage + 1} of ${candidates.size}"
+                } else {
+                    "Summary Matrix"
                 }
+                Text(text = pageTitle, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
             }
 
-            // Thermal & Stop / Prev-Next controls
+            // Parking Strip, Thermal & Stop / Prev-Next controls
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Modality status parking strip visible during generation on Results screen
+                if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
+                    val parkingModality = currentActiveModality ?: ParkingModality.TEXT
+                    ModelStatusParkingStrip(
+                        slots = listOf(
+                            ResidentModalitySlot(
+                                modality = parkingModality,
+                                status = currentExecutionStatus ?: ModelChromeStatus.IDLE,
+                            )
+                        ),
+                        modifier = Modifier.height(34.dp),
+                    )
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0xFF1E1E22),
                     border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
                     modifier = Modifier.clickable(onClick = onOpenThermalGraph),
                 ) {
-                    Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Thermostat, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(13.dp))
-                        Text(text = "${String.format("%.1f", currentTempCelsius)}°C", color = Color.LightGray, fontSize = 11.sp)
+                    val localContext = androidx.compose.ui.platform.LocalContext.current
+                    val snapshot = HardwareThermalMonitor.takeSnapshot(localContext)
+                    Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Thermostat, contentDescription = null, tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676), modifier = Modifier.size(13.dp))
+                        Text(text = "SoC ${String.format("%.0f", snapshot.socTempCelsius)}° • Bat ${String.format("%.0f", snapshot.batteryTempCelsius)}°C", color = Color.LightGray, fontSize = 10.5.sp)
                     }
                 }
 
@@ -467,6 +1250,17 @@ fun BenchmarkResultsFullScreen(
                 }
             }
         }
+
+        // Subtitle Status Text on its own dedicated full-width line so it never pushes or wraps top-bar elements
+        val subStatusText = if (isBenchmarkRunning) (cooldownStatusText ?: "Running benchmark suite...") else "Benchmark Completed"
+        Text(
+            text = subStatusText,
+            color = if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
+        )
 
         // Pager Indicators
         Row(
@@ -516,6 +1310,10 @@ fun BenchmarkResultsFullScreen(
             } else {
                 BenchmarkSummaryMatrixView(
                     results = results.values.toList(),
+                    prompts = prompts,
+                    showEvalColumn = showEvalColumn,
+                    benchmarkName = benchmarkName,
+                    benchmarkSettings = benchmarkSettings,
                     onCopyMarkdown = onCopyMarkdown,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -552,7 +1350,7 @@ fun CandidateModelExecutionCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = candidate.displayLabel,
                                 color = Color.White,
@@ -561,11 +1359,38 @@ fun CandidateModelExecutionCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "${candidate.model.format} · ${candidate.model.sizeMb} MB · Modality: ${candidate.model.modality}",
-                                color = Color.Gray,
-                                fontSize = 11.sp,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                // Format chip
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF2B2B32),
+                                    border = BorderStroke(0.5.dp, Color(0xFF44444C)),
+                                ) {
+                                    Text(
+                                        text = candidate.model.format,
+                                        color = Color.LightGray,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
+                                if (candidate.model.sizeBytes > 0L) {
+                                    Text(
+                                        text = "${candidate.model.sizeMb} MB",
+                                        color = Color.Gray,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                // Modality Badge
+                                PlaygroundTestBadge(
+                                    tag = candidate.model.modality.ifBlank { "TEXT_LLM" },
+                                    selected = false,
+                                    onClick = null,
+                                )
+                            }
                         }
 
                         val statusBadge = when {
@@ -595,18 +1420,39 @@ fun CandidateModelExecutionCard(
                         }
                     }
 
-                    // Telemetry Stats Row
+                    // Telemetry Stats Row (live updating during generation)
                     if (result != null) {
+                        val liveNow by rememberTickingNowMs(result.isRunning)
+                        val liveElapsedMs = if (result.isRunning && result.activeTurnStartTime > 0L) {
+                            (liveNow - result.activeTurnStartTime).coerceAtLeast(0L)
+                        } else 0L
+                        val liveTtftMs = if (result.isRunning && result.activeTurnFirstTokenTime > 0L) {
+                            (result.activeTurnFirstTokenTime - result.activeTurnStartTime).coerceAtLeast(0L)
+                        } else 0L
+                        val liveTurnTokens = if (result.isRunning) result.activeTurnTokenCount else 0
+                        val currentTotalTokens = result.totalTokens + liveTurnTokens
+
+                        val displayTtft = when {
+                            liveTtftMs > 0L -> liveTtftMs
+                            result.turns.isNotEmpty() -> result.turns.firstOrNull()?.ttftMs ?: 0L
+                            else -> 0L
+                        }
+                        val currentTotalDurationMs = result.totalDurationMs + liveElapsedMs
+                        val displayTps = if (currentTotalDurationMs > 0L && currentTotalTokens > 0) {
+                            (currentTotalTokens.toDouble() * 1000.0) / currentTotalDurationMs
+                        } else {
+                            result.overallTokPerSec
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val firstTtft = result.turns.firstOrNull()?.ttftMs ?: 0L
-                            MetricPill(label = "TTFT", value = if (firstTtft > 0) "${firstTtft}ms" else "---", color = Color(0xFF00B0FF))
-                            MetricPill(label = "Throughput", value = if (result.overallTokPerSec > 0) String.format("%.1f t/s", result.overallTokPerSec) else "---", color = Color(0xFF00E676))
-                            MetricPill(label = "Tokens", value = "${result.totalTokens}", color = Color(0xFFF59E0B))
-                            MetricPill(label = "Total Duration", value = String.format("%.2fs", result.totalDurationMs / 1000.0), color = Color(0xFFEC4899))
+                            MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                            MetricPill(label = "Throughput", value = if (displayTps > 0) String.format("%.1f t/s", displayTps) else "---", color = Color(0xFF00E676))
+                            MetricPill(label = "Tokens", value = "$currentTotalTokens", color = Color(0xFFF59E0B))
+                            MetricPill(label = "Total Duration", value = String.format("%.2fs", currentTotalDurationMs / 1000.0), color = Color(0xFFEC4899))
                             MetricPill(label = "ΔTemp", value = "+${String.format("%.1f", result.tempDeltaCelsius)}°C", color = Color(0xFFFF5252))
                         }
                     }
@@ -614,11 +1460,26 @@ fun CandidateModelExecutionCard(
             }
 
             // Rendered Conversation View (Prompts + Streaming/Finished Responses)
+            // Auto-scrolls smoothly as tokens arrive using FollowStream
+            val listScrollState = rememberScrollState()
+            val followingBottom = remember { mutableStateOf(true) }
+            val followMaxPx = remember { intArrayOf(-1) }
+            val totalTurnUnits = (result?.turns?.size ?: 0) + (if (result?.isRunning == true) 1 else 0)
+            val streamFollow = rememberFollowStreamConnection(listScrollState, followingBottom, totalTurnUnits)
+
+            LaunchedEffect(result?.currentStreamingResponse, result?.currentStreamingThinking) {
+                if (result?.isRunning == true && followingBottom.value) {
+                    listScrollState.animateScrollTo(listScrollState.maxValue)
+                }
+            }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(10.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .nestedScroll(streamFollow)
+                    .pinFollowGrowth(listScrollState, followingBottom, followMaxPx)
+                    .verticalScroll(listScrollState),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (result == null) {
@@ -642,15 +1503,44 @@ fun CandidateModelExecutionCard(
                         }
                     }
 
-                    // Render completed turns
+                    // Render completed turns with parsed thinking disclosures & Spoke Chat metrics
+                    val isMultiTurn = prompts.size > 1
                     result.turns.forEachIndexed { turnIdx, turn ->
                         UserMessageBubble(
                             text = turn.prompt,
+                            captionSlot = if (isMultiTurn) {
+                                {
+                                    Text(
+                                        text = "Turn ${turnIdx + 1}",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFF78909C),
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            } else null,
                         )
                         AssistantMessageBubble(
                             text = turn.response,
+                            thinkingText = turn.thinkingText,
                             isGenerating = false,
+                            isStillThinking = false,
                             modelName = candidate.model.displayName,
+                            ttftMs = turn.ttftMs,
+                            tokensPerSec = turn.tokPerSec,
+                            totalTokens = turn.tokens,
+                            durationMs = if (isMultiTurn) turn.durationMs else 0L,
+                            captionSlot = if (turn.evalPassed != null) {
+                                {
+                                    val (evalStr, evalClr) = if (turn.evalPassed) "EVAL: PASS" to Color(0xFF00E676) else "EVAL: FAIL" to Color(0xFFFF5252)
+                                    Text(
+                                        text = "$evalStr (Expected: \"${turn.expectedAnswer}\")",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = evalClr,
+                                        fontFamily = FontFamily.Monospace,
+                                    )
+                                }
+                            } else null,
                         )
                     }
 
@@ -660,12 +1550,48 @@ fun CandidateModelExecutionCard(
                         if (activeTurnIdx < prompts.size) {
                             UserMessageBubble(
                                 text = prompts[activeTurnIdx],
+                                captionSlot = if (isMultiTurn) {
+                                    {
+                                        Text(
+                                            text = "Turn ${activeTurnIdx + 1}",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF00E676),
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                    }
+                                } else null,
                             )
                         }
+                        val liveNow by rememberTickingNowMs(result.isRunning)
+                        val liveElapsedMs = if (result.activeTurnStartTime > 0L) (liveNow - result.activeTurnStartTime).coerceAtLeast(0L) else 0L
+                        val liveTtftMs = if (result.activeTurnFirstTokenTime > 0L) {
+                            (result.activeTurnFirstTokenTime - result.activeTurnStartTime).coerceAtLeast(0L)
+                        } else 0L
+                        val liveTps = if (liveElapsedMs > 0L && result.activeTurnTokenCount > 0) {
+                            (result.activeTurnTokenCount.toDouble() * 1000.0) / liveElapsedMs
+                        } else 0.0
+
                         AssistantMessageBubble(
                             text = result.currentStreamingResponse,
+                            thinkingText = result.currentStreamingThinking,
                             isGenerating = true,
+                            isStillThinking = result.isStillThinking,
                             modelName = candidate.model.displayName,
+                            captionSlot = {
+                                Text(
+                                    text = buildString {
+                                        if (liveTtftMs > 0L) append(String.format(java.util.Locale.US, "%.2fs TTFT • ", liveTtftMs / 1000.0))
+                                        if (liveTps > 0.0) append(String.format(java.util.Locale.US, "%.1f t/s • ", liveTps))
+                                        if (result.activeTurnTokenCount > 0) append("${result.activeTurnTokenCount} tok • ")
+                                        if (isMultiTurn) {
+                                            append(String.format(java.util.Locale.US, "%.1fs", liveElapsedMs / 1000.0))
+                                        }
+                                    }.removeSuffix(" • "),
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF78909C),
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                            },
                         )
                     }
                 }
@@ -682,10 +1608,11 @@ private suspend fun runSerialBenchmarkSuite(
     client: BindXClient?,
     candidates: List<BenchmarkCandidate>,
     prompts: List<String>,
+    expectedAnswers: List<String>,
     settings: BenchmarkSettings,
     onUpdateResult: (BenchmarkCandidateResult) -> Unit,
     onRecordThermal: (BenchmarkThermalPoint) -> Unit,
-    onStatusChange: (Int, String?) -> Unit,
+    onStatusChange: (Int, String?, ModelChromeStatus, ParkingModality) -> Unit,
     isCancelRequested: () -> Boolean,
 ) {
     if (client == null) return
@@ -693,8 +1620,18 @@ private suspend fun runSerialBenchmarkSuite(
     for ((index, candidate) in candidates.withIndex()) {
         if (isCancelRequested()) break
 
-        val startTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-        onRecordThermal(BenchmarkThermalPoint(System.currentTimeMillis(), startTemp, "Start: ${candidate.model.displayName}"))
+        val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
+        val candidateNumber = index + 1
+        val startSnap = HardwareThermalMonitor.takeSnapshot(context)
+        val startTemp = startSnap.socTempCelsius
+        onRecordThermal(
+            BenchmarkThermalPoint(
+                timestampMs = System.currentTimeMillis(),
+                tempCelsius = startSnap.socTempCelsius,
+                batteryTempCelsius = startSnap.batteryTempCelsius,
+                eventLabel = "$candidateNumber Start: ${candidate.model.displayName}",
+            )
+        )
 
         var result = BenchmarkCandidateResult(
             candidate = candidate,
@@ -702,26 +1639,27 @@ private suspend fun runSerialBenchmarkSuite(
             startTempCelsius = startTemp,
         )
         onUpdateResult(result)
-        onStatusChange(index, null)
+        onStatusChange(index, null, ModelChromeStatus.LOADING_WEIGHTS, candidateModality)
 
         val completedTurns = mutableListOf<TurnResult>()
         var suiteTokens = 0
         var totalDuration = 0L
 
         try {
+            onStatusChange(index, "Unloading previous model...", ModelChromeStatus.UNLOADING, candidateModality)
             sendUnloadBroadcast(context)
             delay(250)
 
             // Warm Priming if enabled
             if (settings.runMode == BenchmarkRunMode.WARM_PRIMED) {
-                onStatusChange(index, "Priming ${candidate.model.displayName}...")
+                onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
                 val primeReq = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
                     prompt = "Hi",
                     modality = Modality.TEXT_LLM,
                     preferredModelId = candidate.model.id,
                     executionMode = ExecutionMode.INTERACTIVE,
-                    textParams = TextGenerationParams(temperature = 0.7f, maxTokens = 4),
+                    textParams = TextGenerationParams(temperature = 0.0f, maxTokens = 4),
                 )
                 try {
                     client.streamEvents(primeReq).collect {}
@@ -732,12 +1670,17 @@ private suspend fun runSerialBenchmarkSuite(
             // Execute each prompt in queue
             for ((turnIdx, promptText) in prompts.withIndex()) {
                 if (isCancelRequested()) break
-                onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...")
+                val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
+                onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...", ModelChromeStatus.GENERATING, candidateModality)
 
                 val turnStartTime = System.currentTimeMillis()
                 var firstTokenTime = 0L
                 var tokenCount = 0
-                val sb = StringBuilder()
+                val rawAccumulated = StringBuilder()
+                var lastThermalSampleTime = turnStartTime
+                var promptTokensCount = 0
+                var prefillDurationMs = 0L
+                var prefillTps = 0.0
 
                 val req = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
@@ -759,14 +1702,59 @@ private suspend fun runSerialBenchmarkSuite(
                     }
                     .collect { event ->
                         when (event) {
+                            is InferenceEvent.Prefill -> {
+                                promptTokensCount = event.promptTokens
+                                prefillDurationMs = event.prefillMs
+                                if (prefillDurationMs > 0 && promptTokensCount > 0) {
+                                    prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                }
+                            }
                             is InferenceEvent.Token -> {
+                                val now = System.currentTimeMillis()
                                 if (firstTokenTime == 0L) {
-                                    firstTokenTime = System.currentTimeMillis()
+                                    firstTokenTime = now
                                 }
                                 tokenCount++
-                                sb.append(event.text)
-                                result = result.copy(currentStreamingResponse = sb.toString())
+                                rawAccumulated.append(event.text)
+
+                                // Periodic fine-grained thermal sampling (every 2.5s)
+                                if (now - lastThermalSampleTime >= 2500L) {
+                                    lastThermalSampleTime = now
+                                    val sampledSnap = HardwareThermalMonitor.takeSnapshot(context)
+                                    onRecordThermal(
+                                        BenchmarkThermalPoint(
+                                            timestampMs = now,
+                                            tempCelsius = sampledSnap.socTempCelsius,
+                                            batteryTempCelsius = sampledSnap.batteryTempCelsius,
+                                            eventLabel = null,
+                                        )
+                                    )
+                                }
+
+                                val parsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = true)
+                                result = result.copy(
+                                    currentStreamingResponse = parsed.answer,
+                                    currentStreamingThinking = parsed.thinking,
+                                    isStillThinking = parsed.isStillThinking,
+                                    activeTurnStartTime = turnStartTime,
+                                    activeTurnFirstTokenTime = firstTokenTime,
+                                    activeTurnTokenCount = tokenCount,
+                                )
                                 onUpdateResult(result)
+                            }
+                            is InferenceEvent.Complete -> {
+                                val stats = event.stats
+                                if (stats != null) {
+                                    if (promptTokensCount == 0 && stats.promptTokens > 0) {
+                                        promptTokensCount = stats.promptTokens
+                                    }
+                                    if (prefillDurationMs == 0L && stats.prefillMs > 0L) {
+                                        prefillDurationMs = stats.prefillMs
+                                    }
+                                    if (prefillDurationMs > 0L && promptTokensCount > 0) {
+                                        prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                                    }
+                                }
                             }
                             is InferenceEvent.Error -> {
                                 result = result.copy(errorMessage = event.message)
@@ -780,14 +1768,44 @@ private suspend fun runSerialBenchmarkSuite(
                 val ttft = if (firstTokenTime > 0) firstTokenTime - turnStartTime else 0L
                 val tps = if (turnDuration > 0 && tokenCount > 0) (tokenCount.toDouble() / (turnDuration / 1000.0)) else 0.0
 
+                // Fallback for prefill if engine did not report explicit prefill event
+                if (prefillDurationMs == 0L && ttft > 0L) {
+                    prefillDurationMs = ttft
+                }
+                if (promptTokensCount == 0) {
+                    promptTokensCount = (promptText.length / 4).coerceAtLeast(1)
+                }
+                if (prefillTps == 0.0 && prefillDurationMs > 0L) {
+                    prefillTps = (promptTokensCount.toDouble() * 1000.0) / prefillDurationMs
+                }
+
+                val finalParsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = false)
+                val isEvalTurn = settings.enableAutomatedEval && turnExpected.isNotBlank()
+                val evalPassed = if (isEvalTurn) {
+                    finalParsed.answer.contains(turnExpected.trim(), ignoreCase = true)
+                } else {
+                    null
+                }
+
+                val thoughtTokensCount = if (!finalParsed.thinking.isNullOrBlank()) {
+                    (finalParsed.thinking.length / 4).coerceAtLeast(1)
+                } else 0
+
                 completedTurns.add(
                     TurnResult(
                         prompt = promptText,
-                        response = sb.toString(),
+                        expectedAnswer = turnExpected,
+                        response = finalParsed.answer,
+                        thinkingText = finalParsed.thinking,
                         ttftMs = ttft,
                         tokPerSec = tps,
+                        promptTokens = promptTokensCount,
+                        prefillMs = prefillDurationMs,
+                        prefillTokPerSec = prefillTps,
                         tokens = tokenCount,
+                        thoughtTokens = thoughtTokensCount,
                         durationMs = turnDuration,
+                        evalPassed = evalPassed,
                     )
                 )
 
@@ -797,7 +1815,13 @@ private suspend fun runSerialBenchmarkSuite(
                 result = result.copy(
                     turns = completedTurns.toList(),
                     currentStreamingResponse = "",
+                    currentStreamingThinking = null,
+                    isStillThinking = false,
+                    activeTurnStartTime = 0L,
+                    activeTurnFirstTokenTime = 0L,
+                    activeTurnTokenCount = 0,
                     totalTokens = suiteTokens,
+                    totalThoughtTokens = completedTurns.sumOf { it.thoughtTokens },
                     totalDurationMs = totalDuration,
                 )
                 onUpdateResult(result)
@@ -805,33 +1829,71 @@ private suspend fun runSerialBenchmarkSuite(
         } catch (e: Exception) {
             result = result.copy(errorMessage = e.message ?: "Execution failed")
         } finally {
-            val endTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-            onRecordThermal(BenchmarkThermalPoint(System.currentTimeMillis(), endTemp, "End: ${candidate.model.displayName}"))
+            val endSnap = HardwareThermalMonitor.takeSnapshot(context)
+            onRecordThermal(
+                BenchmarkThermalPoint(
+                    timestampMs = System.currentTimeMillis(),
+                    tempCelsius = endSnap.socTempCelsius,
+                    batteryTempCelsius = endSnap.batteryTempCelsius,
+                    eventLabel = "$candidateNumber End: ${candidate.model.displayName}",
+                )
+            )
 
             result = result.copy(
                 isRunning = false,
                 isFinished = true,
-                endTempCelsius = endTemp,
+                endTempCelsius = endSnap.socTempCelsius,
             )
             onUpdateResult(result)
 
+            onStatusChange(index, "Unloading model...", ModelChromeStatus.UNLOADING, candidateModality)
             sendUnloadBroadcast(context)
             delay(250)
 
-            // Adaptive Cooldown pause
+            // Adaptive Cooldown pause: targets Battery threshold (42°C pause, 36°C resume) and SoC threshold (75°C pause, 50°C resume)
             if (settings.enableThermalCooldown && index < candidates.size - 1 && !isCancelRequested()) {
-                val currentTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-                if (currentTemp > settings.cooldownTargetCelsius) {
-                    onRecordThermal(BenchmarkThermalPoint(System.currentTimeMillis(), currentTemp, "Cooldown Start", isCooldown = true))
-                    for (cd in 15 downTo 1) {
+                var currentSnap = HardwareThermalMonitor.takeSnapshot(context)
+                val needsCooldown = currentSnap.batteryTempCelsius >= 42.0f ||
+                    currentSnap.socTempCelsius >= 75.0f ||
+                    currentSnap.batteryTempCelsius > settings.cooldownTargetCelsius
+
+                if (needsCooldown) {
+                    onRecordThermal(
+                        BenchmarkThermalPoint(
+                            timestampMs = System.currentTimeMillis(),
+                            tempCelsius = currentSnap.socTempCelsius,
+                            batteryTempCelsius = currentSnap.batteryTempCelsius,
+                            eventLabel = "$candidateNumber Cooldown Start",
+                            isCooldown = true,
+                        )
+                    )
+                    for (cd in 30 downTo 1) {
                         if (isCancelRequested()) break
-                        onStatusChange(index, "Cooling down SoC: ${String.format("%.1f", currentTemp)}°C (Pause ${cd}s)...")
+                        currentSnap = HardwareThermalMonitor.takeSnapshot(context)
+                        val safeToResume = currentSnap.batteryTempCelsius <= 36.5f && currentSnap.socTempCelsius <= 50.0f
+                        if (safeToResume && cd <= 20) break
+
+                        onStatusChange(
+                            index,
+                            "Cooling down: SoC ${String.format("%.1f", currentSnap.socTempCelsius)}°C | Bat ${String.format("%.1f", currentSnap.batteryTempCelsius)}°C (Pause ${cd}s)...",
+                            ModelChromeStatus.IDLE,
+                            candidateModality,
+                        )
                         delay(1000)
                     }
-                    val postCdTemp = HardwareThermalMonitor.getBatteryTemperature(context)
-                    onRecordThermal(BenchmarkThermalPoint(System.currentTimeMillis(), postCdTemp, "Cooldown End", isCooldown = true))
+                    val postCdSnap = HardwareThermalMonitor.takeSnapshot(context)
+                    onRecordThermal(
+                        BenchmarkThermalPoint(
+                            timestampMs = System.currentTimeMillis(),
+                            tempCelsius = postCdSnap.socTempCelsius,
+                            batteryTempCelsius = postCdSnap.batteryTempCelsius,
+                            eventLabel = "$candidateNumber Cooldown End",
+                            isCooldown = true,
+                        )
+                    )
                 }
             }
+            onStatusChange(index, null, ModelChromeStatus.IDLE, candidateModality)
         }
     }
 }
@@ -839,7 +1901,7 @@ private suspend fun runSerialBenchmarkSuite(
 private fun sendUnloadBroadcast(context: Context) {
     try {
         val intent = Intent("org.bindx.runtime.action.UNLOAD_KEEP_WARM").apply {
-            setPackage("org.bindx.platform")
+            setPackage("org.bindx.runtime")
         }
         context.startService(intent)
     } catch (_: Throwable) {}
@@ -848,17 +1910,21 @@ private fun sendUnloadBroadcast(context: Context) {
 @Composable
 private fun MetricPill(label: String, value: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = label, color = Color.Gray, fontSize = 9.sp)
+        Text(text = label, color = Color.Gray, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
         Text(text = value, color = color, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
     }
 }
 
 /**
- * Tabular Performance Matrix on the final swipable page.
+ * Summary Performance Matrix View comparing all tested candidates.
  */
 @Composable
 fun BenchmarkSummaryMatrixView(
     results: List<BenchmarkCandidateResult>,
+    prompts: List<String>,
+    showEvalColumn: Boolean = true,
+    benchmarkName: String? = null,
+    benchmarkSettings: BenchmarkSettings? = null,
     onCopyMarkdown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -879,12 +1945,22 @@ fun BenchmarkSummaryMatrixView(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Summary Performance Matrix",
-                    color = Color.White,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Summary Performance Matrix",
+                        color = Color.White,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!benchmarkName.isNullOrBlank()) {
+                        Text(
+                            text = benchmarkName,
+                            color = Color(0xFF00E676),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 Button(
                     onClick = onCopyMarkdown,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
@@ -898,73 +1974,238 @@ fun BenchmarkSummaryMatrixView(
                 }
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // Table Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF222226), RoundedCornerShape(4.dp))
-                        .padding(vertical = 6.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            // Screenshot-friendly Settings Chip Header
+            if (benchmarkSettings != null) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFF1C1C22),
+                    border = BorderStroke(1.dp, Color(0xFF2A2A30)),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Model", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.weight(1.5f), fontWeight = FontWeight.Bold)
-                    Text("TTFT", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    Text("Tok/s", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    Text("Total", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                    Text("ΔTemp", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                }
-
-                results.forEach { res ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 6.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = res.candidate.displayLabel,
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1.5f),
-                        )
-                        val firstTtft = res.turns.firstOrNull()?.ttftMs ?: 0L
-                        Text(
-                            text = if (firstTtft > 0) "${firstTtft}ms" else "---",
-                            color = Color(0xFF00B0FF),
-                            fontSize = 11.sp,
+                            text = "CTX: ${benchmarkSettings.contextWindow}",
+                            color = Color(0xFF81D4FA),
+                            fontSize = 10.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = if (res.overallTokPerSec > 0) String.format("%.1f", res.overallTokPerSec) else "---",
-                            color = Color(0xFF00E676),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "MAX: ${benchmarkSettings.maxTokens}",
+                            color = Color(0xFF80CBC4),
+                            fontSize = 10.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = String.format("%.2fs", res.totalDurationMs / 1000.0),
-                            color = Color(0xFFEC4899),
-                            fontSize = 11.sp,
+                            text = "TEMP: ${benchmarkSettings.temperature}",
+                            color = Color(0xFFFFD54F),
+                            fontSize = 10.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "+${String.format("%.1f", res.tempDeltaCelsius)}°C",
-                            color = Color(0xFFFF5252),
-                            fontSize = 11.sp,
+                            text = "TOP-P: ${benchmarkSettings.topP}",
+                            color = Color(0xFFCE93D8),
+                            fontSize = 10.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.weight(1f),
                         )
+                        Text(
+                            text = "TOP-K: ${benchmarkSettings.topK}",
+                            color = Color(0xFFFFAB91),
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                        Text(
+                            text = "THOUGHT: ${benchmarkSettings.thoughtTier}",
+                            color = Color(0xFFB0BEC5),
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+
+            val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
+            val isMultiPrompt = maxTurnCount > 1
+            val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
+            val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
+
+            val horizontalScrollState = androidx.compose.foundation.rememberScrollState()
+            val verticalScrollState = androidx.compose.foundation.rememberScrollState()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(verticalScrollState),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                // Horizontal scrolling container with standard scrollbar support
+                Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {
+                    Column(
+                        modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // Table Header
+                        Row(
+                            modifier = Modifier
+                                .background(Color(0xFF222226), RoundedCornerShape(4.dp))
+                                .padding(vertical = 6.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text("Model", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold)
+                            Text("Format", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(55.dp), fontWeight = FontWeight.Bold)
+
+                            if (isMultiPrompt) {
+                                for (i in 1..maxTurnCount) {
+                                    Text("P$i Prefill", color = Color(0xFF81D4FA), fontSize = 10.5.sp, modifier = Modifier.width(72.dp), fontWeight = FontWeight.Bold)
+                                    Text("P$i Gen t/s", color = Color(0xFF80CBC4), fontSize = 10.5.sp, modifier = Modifier.width(68.dp), fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Text("Prefill t/s", color = Color(0xFF81D4FA), fontSize = 10.5.sp, modifier = Modifier.width(72.dp), fontWeight = FontWeight.Bold)
+                                Text("Gen t/s", color = Color(0xFF80CBC4), fontSize = 10.5.sp, modifier = Modifier.width(65.dp), fontWeight = FontWeight.Bold)
+                            }
+
+                            Text("Avg t/s", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold)
+                            Text("Tokens", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(55.dp), fontWeight = FontWeight.Bold)
+                            if (hasAnyReasoning) {
+                                Text("Reasoning", color = Color(0xFFCE93D8), fontSize = 10.5.sp, modifier = Modifier.width(68.dp), fontWeight = FontWeight.Bold)
+                            }
+                            Text("Total Time", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(65.dp), fontWeight = FontWeight.Bold)
+                            Text("ΔTemp", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(50.dp), fontWeight = FontWeight.Bold)
+                            if (hasAnyEval) {
+                                Text("Eval", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(50.dp), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        results.forEach { res ->
+                            Row(
+                                modifier = Modifier
+                                    .padding(vertical = 6.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = res.candidate.displayLabel,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.width(130.dp),
+                                )
+                                Text(
+                                    text = res.candidate.model.format,
+                                    color = Color(0xFF90CAF9),
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(55.dp),
+                                )
+
+                                if (isMultiPrompt) {
+                                    for (i in 0 until maxTurnCount) {
+                                        val turn = res.turns.getOrNull(i)
+                                        val pTps = if (turn != null && turn.prefillTokPerSec > 0) String.format("%.1f", turn.prefillTokPerSec) else "---"
+                                        val gTps = if (turn != null && turn.tokPerSec > 0) String.format("%.1f", turn.tokPerSec) else "---"
+                                        Text(
+                                            text = pTps,
+                                            color = Color(0xFF81D4FA),
+                                            fontSize = 10.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            modifier = Modifier.width(72.dp),
+                                        )
+                                        Text(
+                                            text = gTps,
+                                            color = Color(0xFF80CBC4),
+                                            fontSize = 10.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            modifier = Modifier.width(68.dp),
+                                        )
+                                    }
+                                } else {
+                                    val firstTurn = res.turns.firstOrNull()
+                                    val prefillStr = if (firstTurn != null && firstTurn.prefillTokPerSec > 0) String.format("%.1f", firstTurn.prefillTokPerSec) else "---"
+                                    val genStr = if (firstTurn != null && firstTurn.tokPerSec > 0) String.format("%.1f", firstTurn.tokPerSec) else "---"
+                                    Text(
+                                        text = prefillStr,
+                                        color = Color(0xFF81D4FA),
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(72.dp),
+                                    )
+                                    Text(
+                                        text = genStr,
+                                        color = Color(0xFF80CBC4),
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(65.dp),
+                                    )
+                                }
+
+                                Text(
+                                    text = if (res.overallTokPerSec > 0) String.format("%.1f", res.overallTokPerSec) else "---",
+                                    color = Color(0xFF00E676),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(60.dp),
+                                )
+                                Text(
+                                    text = "${res.totalTokens}",
+                                    color = Color(0xFFFFD54F),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(55.dp),
+                                )
+                                if (hasAnyReasoning) {
+                                    val thoughtStr = if (res.totalThoughtTokens > 0) "${res.totalThoughtTokens}" else "---"
+                                    Text(
+                                        text = thoughtStr,
+                                        color = if (res.totalThoughtTokens > 0) Color(0xFFCE93D8) else Color.DarkGray,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (res.totalThoughtTokens > 0) FontWeight.Bold else FontWeight.Normal,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(68.dp),
+                                    )
+                                }
+                                Text(
+                                    text = String.format("%.2fs", res.totalDurationMs / 1000.0),
+                                    color = Color(0xFFEC4899),
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(65.dp),
+                                )
+                                Text(
+                                    text = "+${String.format("%.1f", res.tempDeltaCelsius)}°C",
+                                    color = Color(0xFFFF5252),
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(50.dp),
+                                )
+                                if (hasAnyEval) {
+                                    val evalTurns = res.turns.mapNotNull { it.evalPassed }
+                                    val allPassed = evalTurns.isNotEmpty() && evalTurns.all { it }
+                                    val (evalText, evalColor) = when {
+                                        evalTurns.isEmpty() -> "--" to Color.Gray
+                                        allPassed -> "PASS" to Color(0xFF00E676)
+                                        else -> "FAIL" to Color(0xFFFF5252)
+                                    }
+                                    Text(
+                                        text = evalText,
+                                        color = evalColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.width(50.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -972,18 +2213,66 @@ fun BenchmarkSummaryMatrixView(
     }
 }
 
-private fun generateMarkdownSummary(results: List<BenchmarkCandidateResult>, prompts: List<String>): String {
+private fun generateMarkdownSummary(results: List<BenchmarkCandidateResult>, prompts: List<String>, showEval: Boolean): String {
     val sb = StringBuilder()
     sb.appendLine("### BindX Serial Multi-Model Benchmark Report")
     prompts.forEachIndexed { idx, p ->
         sb.appendLine("**Turn ${idx + 1} Prompt:** \"$p\"")
     }
     sb.appendLine()
-    sb.appendLine("| Model | Format | TTFT (ms) | Tok/s | Total Time | Tokens | ΔTemp (°C) |")
-    sb.appendLine("| :--- | :--- | :---: | :---: | :---: | :---: | :---: |")
+    val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
+    val isMultiPrompt = maxTurnCount > 1
+    val hasEval = showEval && results.any { r -> r.turns.any { it.evalPassed != null } }
+    val hasReasoning = results.any { it.totalThoughtTokens > 0 }
+
+    val headers = mutableListOf("Model", "Format")
+    if (isMultiPrompt) {
+        for (i in 1..maxTurnCount) {
+            headers.add("P$i Prefill (t/s)")
+            headers.add("P$i Gen (t/s)")
+        }
+    } else {
+        headers.add("Prefill (t/s)")
+        headers.add("Gen (t/s)")
+    }
+    headers.add("Avg t/s")
+    headers.add("Output Tokens")
+    if (hasReasoning) {
+        headers.add("Reasoning Tokens")
+    }
+    headers.add("Total Time")
+    headers.add("ΔTemp (°C)")
+    if (hasEval) headers.add("Eval")
+
+    sb.appendLine("| " + headers.joinToString(" | ") + " |")
+    sb.appendLine("| " + headers.map { ":---:" }.joinToString(" | ") + " |")
+
     results.forEach { r ->
-        val firstTtft = r.turns.firstOrNull()?.ttftMs ?: 0L
-        sb.appendLine("| ${r.candidate.displayLabel} | ${r.candidate.model.format} | $firstTtft | ${String.format("%.1f", r.overallTokPerSec)} | ${String.format("%.2fs", r.totalDurationMs / 1000.0)} | ${r.totalTokens} | +${String.format("%.1f", r.tempDeltaCelsius)} |")
+        val row = mutableListOf(r.candidate.displayLabel, r.candidate.model.format)
+        if (isMultiPrompt) {
+            for (i in 0 until maxTurnCount) {
+                val turn = r.turns.getOrNull(i)
+                row.add(if (turn != null && turn.prefillTokPerSec > 0) String.format("%.1f", turn.prefillTokPerSec) else "---")
+                row.add(if (turn != null && turn.tokPerSec > 0) String.format("%.1f", turn.tokPerSec) else "---")
+            }
+        } else {
+            val first = r.turns.firstOrNull()
+            row.add(if (first != null && first.prefillTokPerSec > 0) String.format("%.1f", first.prefillTokPerSec) else "---")
+            row.add(if (first != null && first.tokPerSec > 0) String.format("%.1f", first.tokPerSec) else "---")
+        }
+        row.add(if (r.overallTokPerSec > 0) String.format("%.1f", r.overallTokPerSec) else "---")
+        row.add("${r.totalTokens}")
+        if (hasReasoning) {
+            row.add(if (r.totalThoughtTokens > 0) "${r.totalThoughtTokens}" else "---")
+        }
+        row.add(String.format("%.2fs", r.totalDurationMs / 1000.0))
+        row.add("+${String.format("%.1f", r.tempDeltaCelsius)}")
+        if (hasEval) {
+            val evalTurns = r.turns.mapNotNull { it.evalPassed }
+            val evalLabel = if (evalTurns.isEmpty()) "--" else if (evalTurns.all { it }) "PASS" else "FAIL"
+            row.add(evalLabel)
+        }
+        sb.appendLine("| " + row.joinToString(" | ") + " |")
     }
     return sb.toString()
 }

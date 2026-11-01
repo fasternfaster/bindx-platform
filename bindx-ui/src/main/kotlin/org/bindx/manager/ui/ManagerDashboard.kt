@@ -456,6 +456,7 @@ fun ManagerDashboard(
                         org.bindx.manager.ui.components.playground.BenchmarkWorkspaceView(
                             availableModels = playgroundModels,
                             bindxClient = bindxClient,
+                            onNavigateBack = { currentTab = ManagerTab.TEST_WORKSPACE },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

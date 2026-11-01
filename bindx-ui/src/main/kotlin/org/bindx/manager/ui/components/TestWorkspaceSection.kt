@@ -612,9 +612,9 @@ internal fun playgroundMenuHeightPx(
     navBottomPx: Int,
 ): Int = (windowHeightPx - anchorBottomPx - navBottomPx).coerceAtLeast(0)
 
-private data class ModalityFace(val label: String, val color: Color, val iconRes: Int)
+internal data class ModalityFace(val label: String, val color: Color, val iconRes: Int)
 
-private fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.uppercase()) {
+internal fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.uppercase()) {
     "TEXT_LLM", "TEXT", "LLM", "TEXT_GENERATION" -> ModalityFace("Text Gen", Color(0xFFF59E0B), R.drawable.ic_task_text)
     "VISION" -> ModalityFace("Vision", Color(0xFF8B5CF6), R.drawable.ic_task_vision)
     "VIDEO" -> ModalityFace("Video", Color(0xFFF97316), R.drawable.ic_task_vision)
@@ -624,7 +624,7 @@ private fun modalityFace(tag: String?): ModalityFace = when (tag?.trim()?.upperc
     else -> ModalityFace("Model", Color(0xFF00E676), R.drawable.ic_task_text)
 }
 
-private fun playgroundDetail(model: PlaygroundModel): String = when {
+internal fun playgroundDetail(model: PlaygroundModel): String = when {
     model.sizeBytes > 0L -> "${model.sizeMb} MB"
     model.format == "PLATFORM" -> "System"
     else -> ""
@@ -632,7 +632,7 @@ private fun playgroundDetail(model: PlaygroundModel): String = when {
 
 /** The list badge: one white multimodal badge, or one chip when the model has a single modality. */
 @Composable
-private fun PlaygroundListBadge(model: PlaygroundModel) {
+internal fun PlaygroundListBadge(model: PlaygroundModel) {
     val tags = model.testModalities()
     if (tags.size > 1) {
         Surface(
@@ -673,7 +673,7 @@ private fun PlaygroundListBadge(model: PlaygroundModel) {
 
 /** One tappable modality. A null [onClick] draws the chip on a list row, where the card handles the tap. */
 @Composable
-private fun PlaygroundTestBadge(tag: String, selected: Boolean, onClick: (() -> Unit)?) {
+internal fun PlaygroundTestBadge(tag: String, selected: Boolean, onClick: (() -> Unit)?) {
     val face = modalityFace(tag)
     Surface(
         shape = RoundedCornerShape(6.dp),

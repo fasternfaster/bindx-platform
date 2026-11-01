@@ -158,10 +158,8 @@ class LlamaEngine(
             when (params.accelerationPreference) {
                 AccelerationPreference.PREFER_GPU -> true
                 AccelerationPreference.PREFER_NPU -> {
-                    lastLoadError = "NPU is not available for GGUF models. Choose Auto, GPU or CPU Only in Model Tuning."
-                    Log.e(TAG, "GPU_OFFLOAD $lastLoadError")
-                    closeFd(fd)
-                    return false
+                    Log.w(TAG, "GPU_OFFLOAD NPU requested for GGUF model; falling back to CPU.")
+                    false
                 }
                 // AUTO and CPU_ONLY run on the CPU. GPU is opt-in until it is benchmarked.
                 else -> false

@@ -69,6 +69,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
+    testImplementation(libs.org.json)
 }
 
 // Local sideload key, when present. Not a Play upload key. The keystore directory is not in git.

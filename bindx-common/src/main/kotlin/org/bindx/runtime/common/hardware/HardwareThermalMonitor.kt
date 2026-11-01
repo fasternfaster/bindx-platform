@@ -59,18 +59,24 @@ object HardwareThermalMonitor {
             }
         }
 
-        // Sysfs fallback (e.g. /sys/class/thermal/thermal_zone0/temp)
-        for (i in 0..5) {
-            try {
-                val file = File("/sys/class/thermal/thermal_zone$i/temp")
-                if (file.exists() && file.canRead()) {
-                    val raw = file.readText().trim().toFloatOrNull() ?: continue
-                    val deg = if (raw > 1000f) raw / 1000f else raw
-                    if (deg in 15.0f..115.0f) return deg
-                }
-            } catch (_: Throwable) {
-                // continue search
+        // Sysfs fallback: scan thermal zones looking for CPU/SoC zones or general readable zones
+        val thermalDir = File("/sys/class/thermal")
+        if (thermalDir.exists() && thermalDir.isDirectory) {
+            val zones = thermalDir.listFiles { f -> f.name.startsWith("thermal_zone") } ?: emptyArray()
+            var highestValidTemp = 0.0f
+            for (zone in zones) {
+                try {
+                    val tempFile = File(zone, "temp")
+                    if (tempFile.exists() && tempFile.canRead()) {
+                        val raw = tempFile.readText().trim().toFloatOrNull() ?: continue
+                        val deg = if (raw > 1000f) raw / 1000f else raw
+                        if (deg in 20.0f..115.0f && deg > highestValidTemp) {
+                            highestValidTemp = deg
+                        }
+                    }
+                } catch (_: Throwable) {}
             }
+            if (highestValidTemp > 0f) return highestValidTemp
         }
 
         // If no direct CPU sensor accessible, return battery temp as proxy

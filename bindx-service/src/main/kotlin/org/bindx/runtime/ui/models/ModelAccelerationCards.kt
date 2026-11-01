@@ -139,7 +139,8 @@ internal fun ModelAccelerationCards(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ACCEL_OPTIONS.forEach { option ->
+            val allowedPreferences = allowedAccelerationPreferences(modelFormat, ggufGpuAvailable)
+            ACCEL_OPTIONS.filter { it.preference in allowedPreferences }.forEach { option ->
                 val isSelected = selected == option.preference
                 val unavailableReason = unavailableAccelerationReason(option.preference, modelFormat, ggufGpuAvailable)
                 val enabled = unavailableReason == null

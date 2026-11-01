@@ -121,17 +121,25 @@ object ModelTuningPrefs {
     fun resolveAccelerationPreference(
         prefs: SharedPreferences,
         modelId: String?,
+        format: String? = null,
+        ggufGpuAvailable: Boolean = false,
     ): org.bindx.runtime.engine.AccelerationPreference {
-        if (modelId != null && prefs.contains(accelKey(modelId))) {
+        val pref = if (modelId != null && prefs.contains(accelKey(modelId))) {
             val name = prefs.getString(accelKey(modelId), org.bindx.runtime.engine.AccelerationPreference.AUTO.name)
-            return try {
+            try {
                 org.bindx.runtime.engine.AccelerationPreference
                     .valueOf(name ?: org.bindx.runtime.engine.AccelerationPreference.AUTO.name)
             } catch (_: IllegalArgumentException) {
                 org.bindx.runtime.engine.AccelerationPreference.AUTO
             }
+        } else {
+            org.bindx.runtime.engine.AccelerationPreference.AUTO
         }
-        return org.bindx.runtime.engine.AccelerationPreference.AUTO
+        return if (format != null) {
+            clampAccelerationForFormat(pref, format, ggufGpuAvailable)
+        } else {
+            pref
+        }
     }
 
     /**

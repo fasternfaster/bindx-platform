@@ -137,4 +137,22 @@ class FormatAccelerationOptionsTest {
             unavailableAccelerationReason(AccelerationPreference.PREFER_GPU, "GGUF", ggufGpuAvailable = false)!!
                 .contains("OpenCL"),
         )
+    }
+
+    @Test
+    fun `resolveAccelerationPreference clamps GGUF preference when format provided`() {
+        val prefs = io.mockk.mockk<android.content.SharedPreferences>(relaxed = true)
+        io.mockk.every { prefs.contains(ModelTuningPrefs.accelKey("bonsai")) } returns true
+        io.mockk.every {
+            prefs.getString(ModelTuningPrefs.accelKey("bonsai"), AccelerationPreference.AUTO.name)
+        } returns AccelerationPreference.PREFER_NPU.name
+
+        // Without format: returns raw stored PREFER_NPU
+        assertEquals(AccelerationPreference.PREFER_NPU, ModelTuningPrefs.resolveAccelerationPreference(prefs, "bonsai"))
+
+        // With format GGUF: clamped to AUTO
+        assertEquals(
+            AccelerationPreference.AUTO,
+            ModelTuningPrefs.resolveAccelerationPreference(prefs, "bonsai", format = "GGUF"),
+        )
     }}

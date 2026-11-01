@@ -39,15 +39,14 @@ fun BenchmarkSettingsFullScreen(
     var thoughtTier by remember(settings) { mutableStateOf(settings.thoughtTier) }
     var runMode by remember(settings) { mutableStateOf(settings.runMode) }
     var enableThermalCooldown by remember(settings) { mutableStateOf(settings.enableThermalCooldown) }
+    var enableAutomatedEval by remember(settings) { mutableStateOf(settings.enableAutomatedEval) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF141416))
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Top Bar with Back Button and Reset
         Row(
@@ -85,6 +84,7 @@ fun BenchmarkSettingsFullScreen(
                     thoughtTier = defaultSettings.thoughtTier
                     runMode = defaultSettings.runMode
                     enableThermalCooldown = defaultSettings.enableThermalCooldown
+                    enableAutomatedEval = defaultSettings.enableAutomatedEval
                 },
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) {
@@ -183,6 +183,24 @@ fun BenchmarkSettingsFullScreen(
                     step = 0,
                     onValueChange = { temperature = (it * 100).roundToInt() / 100f },
                 )
+
+                SettingSliderRow(
+                    label = "Top-P (Nucleus Sampling)",
+                    valueText = String.format("%.2f", topP),
+                    value = topP,
+                    valueRange = 0.0f..1.0f,
+                    step = 0,
+                    onValueChange = { topP = (it * 100).roundToInt() / 100f },
+                )
+
+                SettingSliderRow(
+                    label = "Top-K",
+                    valueText = "$topK",
+                    value = topK.toFloat(),
+                    valueRange = 1f..100f,
+                    step = 1,
+                    onValueChange = { topK = it.roundToInt() },
+                )
             }
 
             // Reasoning Thinking Tier
@@ -254,6 +272,38 @@ fun BenchmarkSettingsFullScreen(
                     ),
                 )
             }
+
+            // Automated Verification (Eval) Checkbox
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { enableAutomatedEval = !enableAutomatedEval }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Automated Answer Verification (Eval)",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Checks generated outputs against expected answers and includes Eval column in the matrix",
+                        color = Color.Gray,
+                        fontSize = 11.sp,
+                    )
+                }
+                Switch(
+                    checked = enableAutomatedEval,
+                    onCheckedChange = { enableAutomatedEval = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF00E676),
+                        checkedTrackColor = Color(0xFF1E3A2B),
+                    ),
+                )
+            }
         }
 
         // Apply and Save Button
@@ -269,6 +319,7 @@ fun BenchmarkSettingsFullScreen(
                         thoughtTier = thoughtTier,
                         runMode = runMode,
                         enableThermalCooldown = enableThermalCooldown,
+                        enableAutomatedEval = enableAutomatedEval,
                     ),
                 )
                 onBack()

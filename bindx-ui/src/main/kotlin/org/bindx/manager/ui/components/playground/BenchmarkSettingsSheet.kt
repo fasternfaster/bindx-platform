@@ -25,14 +25,15 @@ import kotlin.math.roundToInt
  */
 data class BenchmarkSettings(
     val contextWindow: Int = 2048,
-    val maxTokens: Int = 512,
-    val temperature: Float = 0.7f,
-    val topP: Float = 0.9f,
+    val maxTokens: Int = 2048,
+    val temperature: Float = 0.0f,
+    val topP: Float = 1.0f,
     val topK: Int = 40,
     val thoughtTier: String = "MEDIUM",
     val runMode: BenchmarkRunMode = BenchmarkRunMode.COLD_LOAD,
     val enableThermalCooldown: Boolean = true,
     val cooldownTargetCelsius: Float = 36.0f,
+    val enableAutomatedEval: Boolean = true,
 )
 
 enum class BenchmarkRunMode(val label: String, val description: String) {
@@ -60,6 +61,7 @@ fun BenchmarkSettingsSheet(
     var thoughtTier by remember(settings) { mutableStateOf(settings.thoughtTier) }
     var runMode by remember(settings) { mutableStateOf(settings.runMode) }
     var enableThermalCooldown by remember(settings) { mutableStateOf(settings.enableThermalCooldown) }
+    var enableAutomatedEval by remember(settings) { mutableStateOf(settings.enableAutomatedEval) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -274,6 +276,38 @@ fun BenchmarkSettingsSheet(
                 )
             }
 
+            // Automated Verification (Eval) Checkbox
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { enableAutomatedEval = !enableAutomatedEval }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Automated Answer Verification (Eval)",
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Checks generated outputs against expected answers and includes Eval column in the matrix",
+                        color = Color.Gray,
+                        fontSize = 11.sp,
+                    )
+                }
+                Switch(
+                    checked = enableAutomatedEval,
+                    onCheckedChange = { enableAutomatedEval = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color(0xFF00E676),
+                        checkedTrackColor = Color(0xFF1E3A2B),
+                    ),
+                )
+            }
+
             // Save and Apply Button
             Button(
                 onClick = {
@@ -287,6 +321,7 @@ fun BenchmarkSettingsSheet(
                             thoughtTier = thoughtTier,
                             runMode = runMode,
                             enableThermalCooldown = enableThermalCooldown,
+                            enableAutomatedEval = enableAutomatedEval,
                         ),
                     )
                     onDismiss()

@@ -132,7 +132,9 @@ internal class TextInferencePath(
                     "model=${selectedModel.modelId} retained=${speechInAudit?.audio != null}",
             )
         }
-        val accelPref = ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId)
+        val modelFormat = org.bindx.runtime.ui.models.detectModelFormat(selectedModel.fileUriString, selectedModel.modality)
+        val ggufGpu = modelFormat.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+        val accelPref = ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, modelFormat, ggufGpu)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
         val isModelCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&

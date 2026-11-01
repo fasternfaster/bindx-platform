@@ -4,9 +4,11 @@ import org.bindx.core.Modality
 import org.bindx.manager.ui.components.playground.BenchmarkCandidate
 import org.bindx.manager.ui.components.playground.BenchmarkRunMode
 import org.bindx.manager.ui.components.playground.BenchmarkSettings
+import org.bindx.manager.ui.components.playground.SavedBenchmarkConfig
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,9 +37,9 @@ class BenchmarkCandidateAndSettingsTest {
     fun testBenchmarkSettingsDefaults() {
         val settings = BenchmarkSettings()
         assertEquals(2048, settings.contextWindow)
-        assertEquals(512, settings.maxTokens)
-        assertEquals(0.7f, settings.temperature, 0.001f)
-        assertEquals(0.9f, settings.topP, 0.001f)
+        assertEquals(2048, settings.maxTokens)
+        assertEquals(0.0f, settings.temperature, 0.001f)
+        assertEquals(1.0f, settings.topP, 0.001f)
         assertEquals(40, settings.topK)
         assertEquals("MEDIUM", settings.thoughtTier)
         assertEquals(BenchmarkRunMode.COLD_LOAD, settings.runMode)
@@ -52,5 +54,35 @@ class BenchmarkCandidateAndSettingsTest {
         assertEquals("Cold Load Only", BenchmarkRunMode.COLD_LOAD.label)
         assertEquals("Warm Primed", BenchmarkRunMode.WARM_PRIMED.label)
         assertEquals("Multi-Turn Follow-up", BenchmarkRunMode.MULTI_TURN.label)
+    }
+
+    @Test
+    fun testSavedBenchmarkConfigSerialization() {
+        val original = SavedBenchmarkConfig(
+            name = "Test Reasoning Suite",
+            settings = BenchmarkSettings(
+                contextWindow = 4096,
+                maxTokens = 1024,
+                temperature = 0.5f,
+                thoughtTier = "HIGH",
+            ),
+            prompts = listOf("Explain quantum computing", "Summarize in 10 words"),
+            expectedAnswers = listOf("qubits", "ten words"),
+            candidateKeys = listOf("model-1", "model-2"),
+        )
+
+        val json = original.toJson()
+        assertNotNull(json)
+        assertEquals("Test Reasoning Suite", json.getString("name"))
+
+        val restored = SavedBenchmarkConfig.fromJson(json)
+        assertEquals(original.name, restored.name)
+        assertEquals(original.settings.contextWindow, restored.settings.contextWindow)
+        assertEquals(original.settings.maxTokens, restored.settings.maxTokens)
+        assertEquals(original.settings.temperature, restored.settings.temperature, 0.001f)
+        assertEquals(original.settings.thoughtTier, restored.settings.thoughtTier)
+        assertEquals(original.prompts, restored.prompts)
+        assertEquals(original.expectedAnswers, restored.expectedAnswers)
+        assertEquals(original.candidateKeys, restored.candidateKeys)
     }
 }

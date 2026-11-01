@@ -8,18 +8,45 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.bindx.core.Modality
+import org.bindx.manager.R
+import org.bindx.manager.ui.components.PlaygroundListBadge
+import org.bindx.manager.ui.components.getModalityColor
+import org.bindx.manager.ui.components.getModalityIcon
+import org.bindx.manager.ui.components.playgroundDetail
+import org.bindx.manager.ui.components.playgroundMenuHeightPx
 import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.runtime.common.ui.*
 
@@ -30,27 +57,46 @@ import org.bindx.runtime.common.ui.*
 data class BenchmarkCandidate(
     val model: PlaygroundModel,
     val voiceId: String? = null,
+    val isModelAvailable: Boolean = true,
 ) {
     val uniqueKey: String get() = if (voiceId != null) "${model.id}::$voiceId" else model.id
     val displayLabel: String get() = if (voiceId != null) "${model.displayName} ($voiceId)" else model.displayName
 }
 
 /**
- * Multi-model candidate selector sheet/dialog for the Comparative Benchmark workspace.
- * Filters models by active modality and allows selecting 2 or more models.
+ * Dropdown-based Candidate Selector for Benchmark Workspace.
+ * Uses the exact same dropdown popup and ModalityFilterBar as TestWorkspaceSection.
+ * When a model is selected, automatically filters candidate models to matching modalities.
  */
 @Composable
-fun BenchmarkCandidateSelector(
-    availableModels: List<PlaygroundModel>,
+fun BenchmarkCandidateDropdownSelector(
+    models: List<PlaygroundModel>,
     selectedCandidates: Set<BenchmarkCandidate>,
+    completedCandidateKeys: Set<String> = emptySet(),
     onToggleCandidate: (BenchmarkCandidate) -> Unit,
-    activeModality: String?,
+    onRemoveCandidate: (BenchmarkCandidate) -> Unit,
+    onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val filtered = remember(availableModels, activeModality) {
-        if (activeModality.isNullOrBlank()) availableModels
-        else availableModels.filter { model ->
-            ModalityTags.of(model.modality, model.modalitiesCsv).contains(activeModality)
+    var expandedDropdown by remember { mutableStateOf(false) }
+    var isSelectionCollapsed by remember { mutableStateOf(false) }
+    val pgFilterState = rememberModalityListState()
+
+    // Determine lock modality from the first selected candidate if present
+    val lockedModalityTags: List<String>? = remember(selectedCandidates) {
+        val first = selectedCandidates.firstOrNull()?.model
+        first?.let { ModalityTags.of(it.modality, it.modalitiesCsv) }
+    }
+
+    // Filter available models so that only models sharing modalities with the first selected candidate are eligible
+    val eligibleModels = remember(models, lockedModalityTags) {
+        if (lockedModalityTags == null || lockedModalityTags.isEmpty()) {
+            models
+        } else {
+            models.filter { m ->
+                val tags = ModalityTags.of(m.modality, m.modalitiesCsv)
+                tags.any { lockedModalityTags.contains(it) }
+            }
         }
     }
 
@@ -62,8 +108,9 @@ fun BenchmarkCandidateSelector(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -75,105 +122,285 @@ fun BenchmarkCandidateSelector(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                if (selectedCandidates.size < 2) {
-                    Text(
-                        text = "Pick ≥ 2 models",
-                        color = Color(0xFFE5A93C),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
             }
 
-            if (filtered.isEmpty()) {
-                Text(
-                    text = "No models installed for modality '$activeModality'.",
-                    color = Color.Gray,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(vertical = 12.dp),
-                )
-            } else {
-                Column(
+            // Dropdown Anchor Button (identical styled pill to TestWorkspaceSection)
+            val density = LocalDensity.current
+            val view = LocalView.current
+            val windowHeightPx = view.rootView.height
+            val windowWidthPx = view.rootView.width
+            val navBottomPx = ViewCompat.getRootWindowInsets(view)
+                ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+                ?.bottom
+                ?: 0
+            var anchorBottomPx by remember { mutableIntStateOf(0) }
+            val menuHeight = with(density) {
+                playgroundMenuHeightPx(windowHeightPx, anchorBottomPx, navBottomPx).toDp()
+            }
+            val menuWidth = with(density) { (windowWidthPx - 24.dp.roundToPx()).coerceAtLeast(0).toDp() }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { anchorBottomPx = it.boundsInWindow().bottom.toInt() },
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF222226),
+                    border = BorderStroke(1.dp, Color(0xFF383840)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .clickable { expandedDropdown = true },
                 ) {
-                    filtered.forEach { model ->
-                        // For TTS models with voices, allow picking specific voice embeddings
-                        if (activeModality == Modality.TTS && model.voices.isNotEmpty()) {
-                            model.voices.forEach { voice ->
-                                val candidate = BenchmarkCandidate(model, voice)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val firstCandidate = selectedCandidates.firstOrNull()
+                            if (firstCandidate != null) {
+                                Icon(
+                                    imageVector = getModalityIcon(firstCandidate.model.modality),
+                                    contentDescription = null,
+                                    tint = getModalityColor(firstCandidate.model.modality),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = if (selectedCandidates.isEmpty()) "Tap to select candidate models..."
+                                else "Add / Manage Models (${selectedCandidates.size} chosen)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selectedCandidates.isEmpty()) Color.Gray else Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = null,
+                            tint = Color.LightGray,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                // Popup Dropdown Menu matching single playground
+                if (expandedDropdown && anchorBottomPx > 0 && menuHeight > 0.dp) {
+                    Popup(
+                        popupPositionProvider = remember {
+                            object : PopupPositionProvider {
+                                override fun calculatePosition(
+                                    anchorBounds: IntRect,
+                                    windowSize: IntSize,
+                                    layoutDirection: LayoutDirection,
+                                    popupContentSize: IntSize,
+                                ): IntOffset {
+                                    val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(0)
+                                    return IntOffset(x, anchorBounds.bottom)
+                                }
+                            }
+                        },
+                        onDismissRequest = { expandedDropdown = false },
+                        properties = PopupProperties(focusable = true),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .width(menuWidth)
+                                .height(menuHeight)
+                                .background(Color(0xFF141414), RoundedCornerShape(12.dp))
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            val pgKeys = { m: PlaygroundModel -> ModelListKeys(ModalityTags.of(m.modality, m.modalitiesCsv), m.displayName, m.sizeBytes) }
+                            val pgFilters = availableModalityFilters(eligibleModels.map { pgKeys(it).tags })
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Select Candidate Models",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                TextButton(
+                                    onClick = { expandedDropdown = false },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text("Done", color = Color(0xFF00E676), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            ModalityFilterBar(
+                                sortFirst = true,
+                                state = pgFilterState,
+                                available = pgFilters,
+                                modelCount = eligibleModels.size,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+
+                            filterAndSortModels(eligibleModels, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
+                                val candidate = BenchmarkCandidate(model, null)
                                 val isSelected = selectedCandidates.any { it.uniqueKey == candidate.uniqueKey }
-                                CandidateRow(
-                                    label = candidate.displayLabel,
-                                    subLabel = "${model.format} · ${model.sizeMb} MB",
-                                    isSelected = isSelected,
-                                    onClick = { onToggleCandidate(candidate) },
+
+                                BindXModelCard(
+                                    name = model.displayName,
+                                    detail = playgroundDetail(model),
+                                    formatLabel = model.format,
+                                    formatIcon = null,
+                                    outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
+                                    onClick = {
+                                        onToggleCandidate(candidate)
+                                    },
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    selected = isSelected,
+                                    tier = model.tier,
+                                    modality = { PlaygroundListBadge(model) },
                                 )
                             }
-                        } else {
-                            val candidate = BenchmarkCandidate(model, null)
-                            val isSelected = selectedCandidates.any { it.uniqueKey == candidate.uniqueKey }
-                            CandidateRow(
-                                label = candidate.displayLabel,
-                                subLabel = "${model.format} · ${model.sizeMb} MB",
-                                isSelected = isSelected,
-                                onClick = { onToggleCandidate(candidate) },
-                            )
                         }
                     }
                 }
             }
-        }
-    }
-}
 
-@Composable
-private fun CandidateRow(
-    label: String,
-    subLabel: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) Color(0xFF1E3A2B) else Color(0xFF222222),
-        border = BorderStroke(1.dp, if (isSelected) Color(0xFF00E676) else Color(0xFF333333)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subLabel,
-                    fontSize = 10.5.sp,
-                    color = Color.Gray,
-                )
+            // Selected Models Chips / List (Collapsible)
+            if (selectedCandidates.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF1B1B20),
+                    border = BorderStroke(1.dp, Color(0xFF2E2E36)),
+                    modifier = Modifier.fillMaxWidth().clickable { isSelectionCollapsed = !isSelectionCollapsed },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${selectedCandidates.size} Models Chosen${if (isSelectionCollapsed) " (Tap to expand)" else ""}",
+                            color = Color(0xFF00E676),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Icon(
+                            imageVector = if (isSelectionCollapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                            contentDescription = if (isSelectionCollapsed) "Expand" else "Collapse",
+                            tint = Color.Gray,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+
+                if (!isSelectionCollapsed) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        selectedCandidates.forEach { cand ->
+                            val hasResults = completedCandidateKeys.contains(cand.uniqueKey)
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (hasResults) Color(0xFF16251B) else Color(0xFF1E2024),
+                                border = BorderStroke(1.dp, if (hasResults) Color(0xFF00E676).copy(alpha = 0.6f) else Color(0xFF383840)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (hasResults) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Has Results",
+                                                    tint = Color(0xFF00E676),
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                            }
+                                            Icon(
+                                                imageVector = getModalityIcon(cand.model.modality),
+                                                contentDescription = null,
+                                                tint = getModalityColor(cand.model.modality),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = cand.displayLabel,
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        // Second line: Format, status & availability notice
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.padding(top = 2.dp, start = if (hasResults) 19.dp else 20.dp),
+                                        ) {
+                                            Text(
+                                                text = cand.model.format,
+                                                color = Color(0xFF90CAF9),
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (hasResults) {
+                                                Text(
+                                                    text = "• Results Available",
+                                                    color = Color(0xFF00E676),
+                                                    fontSize = 10.sp,
+                                                )
+                                            }
+                                            if (!cand.isModelAvailable) {
+                                                Text(
+                                                    text = "• Model Deleted (Cannot re-run)",
+                                                    color = Color(0xFFFF5252),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (hasResults) {
+                                            IconButton(
+                                                onClick = { onViewCandidateResult(cand) },
+                                                modifier = Modifier.size(26.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Assessment,
+                                                    contentDescription = "View Model Results",
+                                                    tint = Color(0xFF00E676),
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { onRemoveCandidate(cand) },
+                                            modifier = Modifier.size(24.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove",
+                                                tint = Color.Gray,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = { onClick() },
-                colors = CheckboxDefaults.colors(
-                    checkedColor = Color(0xFF00E676),
-                    uncheckedColor = Color.Gray,
-                ),
-                modifier = Modifier.size(20.dp),
-            )
         }
     }
 }
