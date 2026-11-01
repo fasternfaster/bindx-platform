@@ -60,8 +60,34 @@ object BenchmarkCooldownPolicy {
         }
     }
 
-    fun statusText(reading: Reading, batteryResumeCelsius: Float, elapsedMs: Long): String =
-        "Cooling down: SoC %.1f\u00B0C \u2192 %.0f\u00B0C | Bat %.1f\u00B0C \u2192 %.1f\u00B0C (%ds)".format(
-            reading.socCelsius, SOC_RESUME_CELSIUS, reading.batteryCelsius, batteryResumeCelsius, elapsedMs / 1000,
-        )
+    enum class Sensor { SOC, BATTERY }
+
+    /** Sensors still above their resume threshold (empty = ready). SoC listed first. */
+    fun blockers(reading: Reading, batteryResumeCelsius: Float): List<Sensor> = buildList {
+        if (reading.socCelsius > SOC_RESUME_CELSIUS) add(Sensor.SOC)
+        if (reading.batteryCelsius > batteryResumeCelsius) add(Sensor.BATTERY)
+    }
+
+    /**
+     * Status line; the sensor(s) holding the run come first so the line still says
+     * what we are waiting on when it is ellipsized, e.g.
+     * "Cooling: waiting on Bat 37.3→36.0°C · SoC 48.2°C ✓ (95s)".
+     */
+    fun statusText(reading: Reading, batteryResumeCelsius: Float, elapsedMs: Long): String {
+        val waiting = blockers(reading, batteryResumeCelsius)
+        val soc = "SoC %.1f".format(reading.socCelsius)
+        val bat = "Bat %.1f".format(reading.batteryCelsius)
+        val holding = waiting.joinToString(" + ") {
+            when (it) {
+                Sensor.SOC -> "$soc\u2192%.0f\u00B0C".format(SOC_RESUME_CELSIUS)
+                Sensor.BATTERY -> "$bat\u2192%.1f\u00B0C".format(batteryResumeCelsius)
+            }
+        }
+        val okParts = buildList {
+            if (Sensor.SOC !in waiting) add("$soc\u00B0C \u2713")
+            if (Sensor.BATTERY !in waiting) add("$bat\u00B0C \u2713")
+        }
+        val ok = if (okParts.isEmpty()) "" else " \u00B7 " + okParts.joinToString(" \u00B7 ")
+        return "Cooling: waiting on $holding$ok (${elapsedMs / 1000}s)"
+    }
 }

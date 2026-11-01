@@ -81,6 +81,49 @@ class BenchmarkCooldownAndMatrixTest {
     }
 
     @Test
+    fun socBelowResumeButBatteryHotKeepsWaitingThenResumesOnItsOwn() = runBlocking {
+        // Nov 1 phone run: SoC fell under 50C but battery sat at 37-40C (logcat), so the gate held.
+        val readings = listOf(Reading(70f, 39f), Reading(48f, 37.3f), Reading(46f, 36.4f), Reading(45f, 36.0f))
+        val seen = mutableListOf<List<BenchmarkCooldownPolicy.Sensor>>()
+        val q = ArrayDeque(readings)
+        val outcome = BenchmarkCooldownPolicy.awaitResume(
+            batteryResumeCelsius = 36.0f,
+            read = { q.removeFirst() },
+            isCancelled = { false },
+            isSkipped = { false },
+            onWaiting = { r, _ -> seen += BenchmarkCooldownPolicy.blockers(r, 36.0f) },
+            sleep = {},
+        )
+        assertEquals(Outcome.COOLED, outcome)
+        assertEquals(
+            listOf(
+                listOf(BenchmarkCooldownPolicy.Sensor.SOC, BenchmarkCooldownPolicy.Sensor.BATTERY),
+                listOf(BenchmarkCooldownPolicy.Sensor.BATTERY),
+                listOf(BenchmarkCooldownPolicy.Sensor.BATTERY),
+            ),
+            seen,
+        )
+    }
+
+    @Test
+    fun socDropResumesNextPollWhenBatteryAlreadyCool() = runBlocking {
+        val h = Harness(listOf(Reading(55f, 33f), Reading(49.9f, 33f)))
+        assertEquals(Outcome.COOLED, h.run())
+        assertEquals(1, h.waits)
+    }
+
+    @Test
+    fun statusTextLeadsWithTheBlockingSensor() {
+        val text = BenchmarkCooldownPolicy.statusText(Reading(48.2f, 37.3f), 36.0f, 95_000L)
+        assertTrue(text, text.startsWith("Cooling: waiting on Bat 37.3"))
+        assertTrue(text, text.contains("SoC 48.2"))
+        assertTrue(text, text.endsWith("(95s)"))
+        val both = BenchmarkCooldownPolicy.statusText(Reading(60f, 37f), 36.0f, 0L)
+        assertTrue(both, both.startsWith("Cooling: waiting on SoC 60.0"))
+        assertTrue(both, both.contains("+ Bat 37.0"))
+    }
+
+    @Test
     fun naturalCompareIsNumericAware() {
         assertTrue(naturalCompare("Qwen3 1.7B", "Qwen3 14B") < 0)
         assertTrue(naturalCompare("model 9", "model 10") < 0)
