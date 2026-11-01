@@ -43,6 +43,7 @@ internal suspend fun runTtsBenchmarkTurn(
     var firstAudio = 0L
     val payload = StringBuilder()
     var streamError: String? = null
+    var peakRssKb = 0L
     client.streamEvents(ttsBenchmarkRequest(candidate, text))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
@@ -54,6 +55,7 @@ internal suspend fun runTtsBenchmarkTurn(
                     }
                     payload.append(event.text)
                 }
+                is InferenceEvent.Complete -> peakRssKb = event.stats?.peakRssKb ?: 0L
                 is InferenceEvent.Error -> streamError = event.message
                 else -> {}
             }
@@ -78,6 +80,7 @@ internal suspend fun runTtsBenchmarkTurn(
         audioDurationMs = audioMs,
         realTimeFactor = rtf,
         audioPath = file.absolutePath,
+        peakRssKb = peakRssKb,
     )
 }
 
@@ -117,6 +120,7 @@ internal suspend fun runSttBenchmarkTurn(
     var tokens = 0
     val transcript = StringBuilder()
     var streamError: String? = null
+    var peakRssKb = 0L
     client.streamEvents(sttBenchmarkRequest(candidate, wav))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
@@ -127,6 +131,7 @@ internal suspend fun runSttBenchmarkTurn(
                     transcript.append(event.text)
                     onToken(start, firstToken, tokens, transcript.toString())
                 }
+                is InferenceEvent.Complete -> peakRssKb = event.stats?.peakRssKb ?: 0L
                 is InferenceEvent.Error -> streamError = event.message
                 else -> {}
             }
@@ -146,5 +151,6 @@ internal suspend fun runSttBenchmarkTurn(
         audioDurationMs = clip.durationMs,
         realTimeFactor = BenchmarkSpeech.realTimeFactor(elapsedMs, clip.durationMs),
         wordErrorRate = BenchmarkSttInputs.wordErrorRate(clip.expectedTranscript, text),
+        peakRssKb = peakRssKb,
     )
 }

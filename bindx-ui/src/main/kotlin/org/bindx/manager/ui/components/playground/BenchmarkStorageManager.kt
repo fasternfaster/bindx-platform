@@ -141,6 +141,7 @@ data class SavedTurnResultData(
     val realTimeFactor: Double = 0.0,
     val audioPath: String? = null,
     val wordErrorRate: Double? = null,
+    val peakRssKb: Long = 0L,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -161,6 +162,7 @@ data class SavedTurnResultData(
         if (realTimeFactor > 0.0) o.put("realTimeFactor", realTimeFactor)
         audioPath?.let { o.put("audioPath", it) }
         wordErrorRate?.let { o.put("wordErrorRate", it) }
+        if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
         return o
     }
 
@@ -183,6 +185,7 @@ data class SavedTurnResultData(
             realTimeFactor = o.optDouble("realTimeFactor", 0.0),
             audioPath = if (o.has("audioPath")) o.optString("audioPath") else null,
             wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
+            peakRssKb = o.optLong("peakRssKb", 0L),
         )
     }
 }

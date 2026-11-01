@@ -96,6 +96,8 @@ data class TurnResult(
     val audioPath: String? = null,
     /** STT: word error rate vs. expected transcript (0.0 = exact). */
     val wordErrorRate: Double? = null,
+    /** Worker peak RSS for this turn (InferenceStats.peakRssKb, VmHWM reset at turn start); 0 = not measured. */
+    val peakRssKb: Long = 0L,
 )
 
 data class BenchmarkCandidateResult(
@@ -126,6 +128,9 @@ data class BenchmarkCandidateResult(
     val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
     val meanWordErrorRate: Double?
         get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
+    /** Highest per-turn worker peak RSS, or null when no turn was measured. */
+    val peakRssKb: Long?
+        get() = turns.maxOfOrNull { it.peakRssKb }?.takeIf { it > 0L }
 }
 
 /** Matrix layout for a mix of text / TTS / STT results. */
@@ -2005,6 +2010,7 @@ private suspend fun runSerialBenchmarkSuite(
                 var promptTokensCount = 0
                 var prefillDurationMs = 0L
                 var prefillTps = 0.0
+                var peakRssKb = 0L
 
                 val baseReq = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
@@ -2071,6 +2077,7 @@ private suspend fun runSerialBenchmarkSuite(
                             is InferenceEvent.Complete -> {
                                 val stats = event.stats
                                 if (stats != null) {
+                                    peakRssKb = stats.peakRssKb
                                     if (promptTokensCount == 0 && stats.promptTokens > 0) {
                                         promptTokensCount = stats.promptTokens
                                     }
@@ -2132,6 +2139,7 @@ private suspend fun runSerialBenchmarkSuite(
                         thoughtTokens = thoughtTokensCount,
                         durationMs = turnDuration,
                         evalPassed = evalPassed,
+                        peakRssKb = peakRssKb,
                     )
                 )
 
@@ -2308,6 +2316,7 @@ internal fun buildSummaryMatrixColumns(
         )
     }
     if (hasText) cols += textMatrixColumns(maxTurnCount, hasAnyReasoning)
+    cols += peakRamMatrixColumn()
     cols += SummaryMatrixColumn(
         id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
         text = { r -> String.format("%.2fs", r.totalDurationMs / 1000.0) },
@@ -2362,6 +2371,16 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
     }
     return cols
 }
+
+internal fun formatPeakRam(kb: Long): String = "${kb / 1024} MB"
+
+/** Worker peak RSS (max over turns). Lower is better; "---" when the runtime did not measure it. */
+private fun peakRamMatrixColumn(): SummaryMatrixColumn =
+    SummaryMatrixColumn(
+        id = "peakram", title = "Peak RAM", width = 76.dp, color = Color(0xFFFFAB40),
+        text = { r -> r.peakRssKb?.let(::formatPeakRam) ?: "---" },
+        sortValue = { r -> r.peakRssKb?.toDouble() },
+    )
 
 private fun evalMatrixColumn(): SummaryMatrixColumn =
         SummaryMatrixColumn(

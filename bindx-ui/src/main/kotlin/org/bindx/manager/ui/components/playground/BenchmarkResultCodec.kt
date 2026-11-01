@@ -50,6 +50,7 @@ object BenchmarkResultCodec {
         realTimeFactor = t.realTimeFactor,
         audioPath = t.audioPath,
         wordErrorRate = t.wordErrorRate,
+        peakRssKb = t.peakRssKb,
     )
 
     fun toTurn(t: SavedTurnResultData) = TurnResult(
@@ -70,6 +71,7 @@ object BenchmarkResultCodec {
         realTimeFactor = t.realTimeFactor,
         audioPath = t.audioPath,
         wordErrorRate = t.wordErrorRate,
+        peakRssKb = t.peakRssKb,
     )
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(

@@ -102,8 +102,28 @@ class BenchmarkSpeechTest {
     @Test
     fun matrixShowsSpeechColumnsInsteadOfTokenColumnsForSpeechOnlyRuns() {
         val ids = buildSummaryMatrixColumns(1, hasAnyReasoning = false, hasAnyEval = false, hasText = false, hasSpeech = true).map { it.id }
-        assertEquals(listOf("model", "format", "ttfa", "audio", "rtf", "total", "dtemp"), ids)
+        assertEquals(listOf("model", "format", "ttfa", "audio", "rtf", "peakram", "total", "dtemp"), ids)
         val textIds = buildSummaryMatrixColumns(1, false, false).map { it.id }
         assertTrue("gen0" in textIds && "rtf" !in textIds)
+    }
+
+    @Test
+    fun peakRamIsMaxOverTurnsAndBlankWhenUnmeasured() {
+        val m = BenchmarkCandidate(PlaygroundModel(id = "q", displayName = "Q", modality = Modality.TEXT_LLM))
+        val measured = BenchmarkCandidateResult(
+            candidate = m,
+            turns = listOf(
+                TurnResult(prompt = "a", response = "x", peakRssKb = 1_048_576L),
+                TurnResult(prompt = "b", response = "y", peakRssKb = 2_097_152L),
+            ),
+        )
+        val unmeasured = BenchmarkCandidateResult(candidate = m, turns = listOf(TurnResult(prompt = "a", response = "x")))
+        val col = buildSummaryMatrixColumns(1, false, false).first { it.id == "peakram" }
+        assertEquals("2048 MB", col.text(measured))
+        assertEquals(2_097_152.0, col.sortValue(measured))
+        assertEquals("---", col.text(unmeasured))
+        assertNull(col.sortValue(unmeasured))
+        val saved = BenchmarkResultCodec.toSaved(measured.turns[1])
+        assertEquals(2_097_152L, BenchmarkResultCodec.toTurn(saved).peakRssKb)
     }
 }
