@@ -73,21 +73,19 @@ object BenchmarkCooldownPolicy {
      * what we are waiting on when it is ellipsized, e.g.
      * "Cooling: waiting on Bat 37.3→36.0°C · SoC 48.2°C ✓ (95s)".
      */
-    fun statusText(reading: Reading, batteryResumeCelsius: Float, elapsedMs: Long): String {
+    /** One line per sensor: current->target, check when met. */
+    fun sensorLines(reading: Reading, batteryResumeCelsius: Float): Pair<String, String> {
         val waiting = blockers(reading, batteryResumeCelsius)
-        val soc = "SoC %.1f".format(reading.socCelsius)
-        val bat = "Bat %.1f".format(reading.batteryCelsius)
-        val holding = waiting.joinToString(" + ") {
-            when (it) {
-                Sensor.SOC -> "$soc\u2192%.0f\u00B0C".format(SOC_RESUME_CELSIUS)
-                Sensor.BATTERY -> "$bat\u2192%.1f\u00B0C".format(batteryResumeCelsius)
-            }
-        }
-        val okParts = buildList {
-            if (Sensor.SOC !in waiting) add("$soc\u00B0C \u2713")
-            if (Sensor.BATTERY !in waiting) add("$bat\u00B0C \u2713")
-        }
-        val ok = if (okParts.isEmpty()) "" else " \u00B7 " + okParts.joinToString(" \u00B7 ")
-        return "Cooling: waiting on $holding$ok (${elapsedMs / 1000}s)"
+        val socOk = if (Sensor.SOC in waiting) "" else " \u2713"
+        val batOk = if (Sensor.BATTERY in waiting) "" else " \u2713"
+        val soc = "SoC %.1f\u2192%.0f\u00B0C".format(reading.socCelsius, SOC_RESUME_CELSIUS) + socOk
+        val bat = "Bat %.1f\u2192%.1f\u00B0C".format(reading.batteryCelsius, batteryResumeCelsius) + batOk
+        return soc to bat
+    }
+
+    /** Two-line cooldown status: SoC (with elapsed) on line 1, battery on line 2. */
+    fun statusText(reading: Reading, batteryResumeCelsius: Float, elapsedMs: Long): String {
+        val (soc, bat) = sensorLines(reading, batteryResumeCelsius)
+        return "$soc \u00B7 cooling ${elapsedMs / 1000}s\n$bat"
     }
 }

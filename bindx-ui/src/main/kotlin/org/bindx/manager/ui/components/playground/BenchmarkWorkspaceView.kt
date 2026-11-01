@@ -829,7 +829,9 @@ fun BenchmarkWorkspaceView(
                         Text(
                             text = formatThermalChip(snapshot),
                             color = Color.LightGray,
-                            fontSize = 10.5.sp,
+                            fontSize = 10.sp,
+                            lineHeight = 11.sp,
+                            maxLines = 2,
                             fontWeight = FontWeight.Medium,
                         )
                     }
@@ -1324,7 +1326,7 @@ fun BenchmarkResultsFullScreen(
                     val snapshot = rememberLiveThermalSnapshot()
                     Row(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Default.Thermostat, contentDescription = null, tint = if (snapshot.peakTempCelsius >= 45f) Color(0xFFFF5252) else Color(0xFF00E676), modifier = Modifier.size(13.dp))
-                        Text(text = formatThermalChip(snapshot), color = Color.LightGray, fontSize = 10.5.sp)
+                        Text(text = formatThermalChip(snapshot), color = Color.LightGray, fontSize = 10.sp, lineHeight = 11.sp, maxLines = 2)
                     }
                 }
 
@@ -1369,7 +1371,8 @@ fun BenchmarkResultsFullScreen(
                 text = subStatusText,
                 color = if (isCoolingDown) Color(0xFF00B0FF) else if (isBenchmarkRunning) Color(0xFF00E676) else Color.Gray,
                 fontSize = 11.sp,
-                maxLines = 1,
+                lineHeight = 13.sp,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )

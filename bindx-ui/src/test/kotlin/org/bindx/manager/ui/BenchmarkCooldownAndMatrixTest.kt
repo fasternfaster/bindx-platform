@@ -8,6 +8,7 @@ import org.bindx.manager.ui.components.playground.naturalCompare
 import org.bindx.manager.ui.components.playground.sortMatrixRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.bindx.manager.ui.components.playground.formatThermalChip
 import org.junit.Test
 
 class BenchmarkCooldownAndMatrixTest {
@@ -113,14 +114,23 @@ class BenchmarkCooldownAndMatrixTest {
     }
 
     @Test
-    fun statusTextLeadsWithTheBlockingSensor() {
-        val text = BenchmarkCooldownPolicy.statusText(Reading(48.2f, 37.3f), 36.0f, 95_000L)
-        assertTrue(text, text.startsWith("Cooling: waiting on Bat 37.3"))
-        assertTrue(text, text.contains("SoC 48.2"))
-        assertTrue(text, text.endsWith("(95s)"))
-        val both = BenchmarkCooldownPolicy.statusText(Reading(60f, 37f), 36.0f, 0L)
-        assertTrue(both, both.startsWith("Cooling: waiting on SoC 60.0"))
-        assertTrue(both, both.contains("+ Bat 37.0"))
+    fun statusTextIsTwoLinesSocThenBatteryWithChecks() {
+        val lines = BenchmarkCooldownPolicy.statusText(Reading(48.2f, 37.3f), 36.0f, 95_000L).split("\n")
+        assertEquals(2, lines.size)
+        assertEquals("SoC 48.2\u219250\u00B0C \u2713 \u00B7 cooling 95s", lines[0])
+        assertEquals("Bat 37.3\u219236.0\u00B0C", lines[1])
+        val both = BenchmarkCooldownPolicy.statusText(Reading(60f, 35f), 36.0f, 0L).split("\n")
+        assertEquals("SoC 60.0\u219250\u00B0C \u00B7 cooling 0s", both[0])
+        assertEquals("Bat 35.0\u219236.0\u00B0C \u2713", both[1])
+    }
+
+    @Test
+    fun thermalChipIsTwoLines() {
+        val snap = org.bindx.runtime.common.hardware.HardwareThermalMonitor.ThermalSnapshot(
+            socTempCelsius = 48.2f,
+            batteryTempCelsius = 36.8f,
+        )
+        assertEquals("SoC 48.2\u00B0C\nBat 36.8\u00B0C", formatThermalChip(snap))
     }
 
     @Test
