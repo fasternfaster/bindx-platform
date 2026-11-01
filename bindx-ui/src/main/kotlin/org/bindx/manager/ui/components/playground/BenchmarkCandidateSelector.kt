@@ -58,9 +58,15 @@ data class BenchmarkCandidate(
     val model: PlaygroundModel,
     val voiceId: String? = null,
     val isModelAvailable: Boolean = true,
+    /** Task 10: requested acceleration profile (AUTO / GPU / NPU / CPU); null = the model's Hub setting. */
+    val acceleration: String? = null,
 ) {
-    val uniqueKey: String get() = if (voiceId != null) "${model.id}::$voiceId" else model.id
-    val displayLabel: String get() = if (voiceId != null) "${model.displayName} ($voiceId)" else model.displayName
+    private val baseKey: String get() = if (voiceId != null) "${model.id}::$voiceId" else model.id
+    val uniqueKey: String get() = if (acceleration != null) "$baseKey${BenchmarkAcceleration.KEY_SEP}$acceleration" else baseKey
+    val displayLabel: String get() {
+        val base = if (voiceId != null) "${model.displayName} ($voiceId)" else model.displayName
+        return if (acceleration != null) "$base \u00B7 $acceleration" else base
+    }
 }
 
 /**
@@ -81,6 +87,10 @@ fun BenchmarkCandidateDropdownSelector(
     voicesFor: (PlaygroundModel) -> List<String> = { emptyList() },
     onChangeVoice: (BenchmarkCandidate, String) -> Unit = { _, _ -> },
     onAddVoice: (BenchmarkCandidate) -> Unit = {},
+    /** Task 10: task the acceleration profiles are gated for. */
+    accelerationTask: BenchmarkTask = BenchmarkTask.TEXT,
+    onChangeAcceleration: (BenchmarkCandidate, String?) -> Unit = { _, _ -> },
+    onAddAcceleration: (BenchmarkCandidate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
@@ -403,6 +413,18 @@ fun BenchmarkCandidateDropdownSelector(
                                                 )
                                             }
                                         }
+                                        if (cand.isModelAvailable && BenchmarkAcceleration.hasProfiles(cand.model, accelerationTask)) {
+                                            BenchmarkAccelerationRow(
+                                                cand = cand,
+                                                task = accelerationTask,
+                                                used = selectedCandidates
+                                                    .filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }
+                                                    .map { it.acceleration },
+                                                onChange = onChangeAcceleration,
+                                                onAdd = onAddAcceleration,
+                                                modifier = Modifier.padding(top = 2.dp, start = if (hasResults) 19.dp else 20.dp),
+                                            )
+                                        }
                                     }
 
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -437,6 +459,61 @@ fun BenchmarkCandidateDropdownSelector(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Task 10: "Accel: GPU ▾" picker (unsupported profiles shown disabled with the reason) and "+ Accel". */
+@Composable
+private fun BenchmarkAccelerationRow(
+    cand: BenchmarkCandidate,
+    task: BenchmarkTask,
+    used: List<String?>,
+    onChange: (BenchmarkCandidate, String?) -> Unit,
+    onAdd: (BenchmarkCandidate) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+    ) {
+        Box {
+            Text(
+                text = "Accel: ${BenchmarkAcceleration.label(cand.acceleration)} \u25BE",
+                color = BenchmarkAcceleration.GPU_COLOR,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { menuOpen = true },
+            )
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                BenchmarkAcceleration.PROFILES.filter { it == cand.acceleration || it !in used }.forEach { p ->
+                    val reason = BenchmarkAcceleration.disabledReason(cand.model, task, p)
+                    DropdownMenuItem(
+                        enabled = reason == null,
+                        text = {
+                            Column {
+                                Text(BenchmarkAcceleration.label(p), fontSize = 12.sp)
+                                if (reason != null) Text(reason, fontSize = 10.sp, color = Color.Gray)
+                            }
+                        },
+                        onClick = {
+                            menuOpen = false
+                            if (p != cand.acceleration) onChange(cand, p)
+                        },
+                    )
+                }
+            }
+        }
+        if (BenchmarkAcceleration.nextUnused(cand.model, task, used) != null) {
+            Text(
+                text = "+ Accel",
+                color = Color(0xFF00B0FF),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { onAdd(cand) },
+            )
         }
     }
 }

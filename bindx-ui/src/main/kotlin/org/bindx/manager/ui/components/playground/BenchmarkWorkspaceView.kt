@@ -98,6 +98,8 @@ data class TurnResult(
     val wordErrorRate: Double? = null,
     /** Worker peak RSS for this turn (InferenceStats.peakRssKb, VmHWM reset at turn start); 0 = not measured. */
     val peakRssKb: Long = 0L,
+    /** Backend the daemon reports for this turn (InferenceStats.backend), e.g. "Qualcomm Adreno GPU"; "" = unknown. */
+    val backend: String = "",
 )
 
 data class BenchmarkCandidateResult(
@@ -270,7 +272,10 @@ fun BenchmarkWorkspaceView(
     val turnInputsReady = if (benchmarkTask == BenchmarkTask.STT) benchmarkClips.isNotEmpty() else prompts.all { it.isNotBlank() }
     val voicesOf = { c: BenchmarkCandidate -> BenchmarkSpeech.voiceOptions(c.model.id, c.model.voices) }
     LaunchedEffect(modalityRequirements) {
-        val normalized = BenchmarkSpeech.normalizeVoices(selectedCandidates.toList(), benchmarkTask, voicesOf).toSet()
+        val normalized = BenchmarkAcceleration.normalize(
+            BenchmarkSpeech.normalizeVoices(selectedCandidates.toList(), benchmarkTask, voicesOf),
+            benchmarkTask,
+        ).toSet()
         if (normalized != selectedCandidates) selectedCandidates = normalized
         val tagsOf = { c: BenchmarkCandidate -> ModalityTags.of(c.model.modality, c.model.modalitiesCsv) }
         // Deleted models keep their saved results; only gate models that can run.
@@ -841,6 +846,19 @@ fun BenchmarkWorkspaceView(
                 // Insert right after the last candidate of the same model so voices stay grouped.
                 val list = selectedCandidates.toMutableList()
                 list.add(list.indexOfLast { it.model.id == cand.model.id } + 1, cand.copy(voiceId = next))
+                selectedCandidates = list.toSet()
+            },
+            accelerationTask = benchmarkTask,
+            onChangeAcceleration = { cand, profile ->
+                selectedCandidates = selectedCandidates.map { if (it.uniqueKey == cand.uniqueKey) it.copy(acceleration = profile) else it }.toSet()
+            },
+            onAddAcceleration = { cand ->
+                val used = selectedCandidates.filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }.map { it.acceleration }
+                val next = BenchmarkAcceleration.nextUnused(cand.model, benchmarkTask, used)
+                    ?: error("No unused acceleration profile for ${cand.model.displayName}")
+                // Keep a model's profiles grouped, like voices.
+                val list = selectedCandidates.toMutableList()
+                list.add(list.indexOfLast { it.model.id == cand.model.id } + 1, cand.copy(acceleration = next))
                 selectedCandidates = list.toSet()
             },
         )
@@ -1928,6 +1946,7 @@ private suspend fun runSerialBenchmarkSuite(
                         preferredModelId = candidate.model.id,
                         executionMode = ExecutionMode.INTERACTIVE,
                         textParams = TextGenerationParams(temperature = 0.0f, maxTokens = 4),
+                        acceleration = candidate.acceleration,
                     )
                 }
                 try {
@@ -2011,6 +2030,7 @@ private suspend fun runSerialBenchmarkSuite(
                 var prefillDurationMs = 0L
                 var prefillTps = 0.0
                 var peakRssKb = 0L
+                var backend = ""
 
                 val baseReq = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
@@ -2024,6 +2044,7 @@ private suspend fun runSerialBenchmarkSuite(
                         applyChatTemplate = true,
                         thoughtTier = settings.thoughtTier,
                     ),
+                    acceleration = candidate.acceleration,
                 )
                 // Client closes these shared-memory regions after the send.
                 val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
@@ -2078,6 +2099,7 @@ private suspend fun runSerialBenchmarkSuite(
                                 val stats = event.stats
                                 if (stats != null) {
                                     peakRssKb = stats.peakRssKb
+                                    backend = stats.backend
                                     if (promptTokensCount == 0 && stats.promptTokens > 0) {
                                         promptTokensCount = stats.promptTokens
                                     }
@@ -2140,6 +2162,7 @@ private suspend fun runSerialBenchmarkSuite(
                         durationMs = turnDuration,
                         evalPassed = evalPassed,
                         peakRssKb = peakRssKb,
+                        backend = backend,
                     )
                 )
 
@@ -2289,6 +2312,7 @@ internal fun buildSummaryMatrixColumns(
         text = { it.candidate.model.format }, sortValue = { it.candidate.model.format.ifBlank { null } },
         numeric = false,
     )
+    if (hasText) cols += accelMatrixColumn()
     if (hasSpeech) {
         cols += SummaryMatrixColumn(
             id = "ttfa", title = firstOutTitle, width = 70.dp, color = Color(0xFF00B0FF),
@@ -2375,6 +2399,16 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
 internal fun formatPeakRam(kb: Long): String = "${kb / 1024} MB"
 
 /** Worker peak RSS (max over turns). Lower is better; "---" when the runtime did not measure it. */
+/** Task 10: requested profile -> backend the daemon reported; red when an explicit profile ran elsewhere. */
+private fun accelMatrixColumn(): SummaryMatrixColumn =
+    SummaryMatrixColumn(
+        id = "accel", title = "Accel", width = 84.dp, color = BenchmarkAcceleration.GPU_COLOR,
+        text = { r -> BenchmarkAcceleration.cellText(r) },
+        sortValue = { r -> BenchmarkAcceleration.cellText(r) },
+        cellColor = { r -> BenchmarkAcceleration.cellColor(r) },
+        numeric = false,
+    )
+
 private fun peakRamMatrixColumn(): SummaryMatrixColumn =
     SummaryMatrixColumn(
         id = "peakram", title = "Peak RAM", width = 76.dp, color = Color(0xFFFFAB40),

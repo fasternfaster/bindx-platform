@@ -2,7 +2,7 @@ package org.bindx.manager.ui.components.playground
 
 import org.bindx.manager.ui.model.PlaygroundModel
 
-/** Converts benchmark results to/from their saved form and resolves saved candidate keys ("model" or "model::voice"). */
+/** Converts benchmark results to/from their saved form and resolves saved candidate keys ("model", "model::voice", either + "|accel=GPU"). */
 object BenchmarkResultCodec {
     private const val VOICE_SEP = "::"
 
@@ -16,10 +16,13 @@ object BenchmarkResultCodec {
         availableModels: List<PlaygroundModel>,
         saved: SavedCandidateResultData?,
     ): BenchmarkCandidate {
-        val (modelId, voice) = parseKey(key)
+        val (baseKey, accel) = BenchmarkAcceleration.splitKey(key)
+        val (modelId, voice) = parseKey(baseKey)
         val available = availableModels.firstOrNull { it.id == modelId }
-        if (available != null) return BenchmarkCandidate(available, voice, isModelAvailable = true)
-        val label = saved?.displayLabel?.let { l -> if (voice != null) l.removeSuffix(" ($voice)") else l } ?: modelId
+        if (available != null) return BenchmarkCandidate(available, voice, isModelAvailable = true, acceleration = accel)
+        val label = saved?.displayLabel
+            ?.let { l -> if (accel != null) l.removeSuffix(" \u00B7 $accel") else l }
+            ?.let { l -> if (voice != null) l.removeSuffix(" ($voice)") else l } ?: modelId
         return BenchmarkCandidate(
             model = PlaygroundModel(
                 id = modelId,
@@ -29,6 +32,7 @@ object BenchmarkResultCodec {
             ),
             voiceId = voice,
             isModelAvailable = false,
+            acceleration = accel,
         )
     }
 
@@ -51,6 +55,7 @@ object BenchmarkResultCodec {
         audioPath = t.audioPath,
         wordErrorRate = t.wordErrorRate,
         peakRssKb = t.peakRssKb,
+        backend = t.backend,
     )
 
     fun toTurn(t: SavedTurnResultData) = TurnResult(
@@ -72,6 +77,7 @@ object BenchmarkResultCodec {
         audioPath = t.audioPath,
         wordErrorRate = t.wordErrorRate,
         peakRssKb = t.peakRssKb,
+        backend = t.backend,
     )
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(
