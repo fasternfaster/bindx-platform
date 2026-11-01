@@ -236,6 +236,19 @@ class InferencePipeline(
                     availableModels.firstOrNull()
                 }
 
+                // Acceleration profiles apply to text models only (LFM3 speech-out included): refuse, never ignore.
+                if (request.modality == Modality.TEXT_TO_IMAGE || request.modality == Modality.TTS || request.modality == Modality.STT) {
+                    val accelProblem = org.bindx.runtime.engine.AccelerationProfile.nonTextProblem(request.acceleration, request.modality)
+                    if (accelProblem != null) {
+                        android.util.Log.e(TAG, "ACCEL_PROFILE_REJECT requestId=${request.requestId} $accelProblem")
+                        org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                        org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                        piped.onError(BindXError.ERROR_BAD_REQUEST, accelProblem)
+                        completedNormally = true
+                        return@launch
+                    }
+                }
+
                 if (request.modality == Modality.TEXT_TO_IMAGE) {
                     imagePath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe, imageSelection?.error)
                     completedNormally = true

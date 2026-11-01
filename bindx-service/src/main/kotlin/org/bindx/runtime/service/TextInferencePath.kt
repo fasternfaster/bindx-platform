@@ -109,6 +109,24 @@ internal class TextInferencePath(
             org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
             return
         }
+        val modelFormat = org.bindx.runtime.ui.models.detectModelFormat(selectedModel.fileUriString, selectedModel.modality)
+        val ggufGpu = modelFormat.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+        val requestedAccel = request.acceleration
+        if (requestedAccel != null) {
+            org.bindx.runtime.engine.AccelerationProfile.problem(
+                profile = requestedAccel,
+                modelName = selectedModel.displayName,
+                format = modelFormat,
+                qnnBin = modelFormat(selectedModel.fileUriString) == ModelFormat.QNN_SERIALIZED_BIN,
+                ggufGpuAvailable = ggufGpu,
+            )?.let { problem ->
+                Log.w(tag, "ACCEL_PROFILE_REJECT requestId=${request.requestId} model=${selectedModel.modelId} $problem")
+                failBeforeHandoff(callback, tokenWriteEnd, BindXError.ERROR_BAD_REQUEST, problem)
+                org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                return
+            }
+        }
         val prefs = tuningPrefs?.invoke() ?: ModelTuningPrefs.prefs(context)
         val cachedAttachmentUris = org.bindx.runtime.privacy.AuditRetention.persistAttachedFrames(
             context,
@@ -132,9 +150,9 @@ internal class TextInferencePath(
                     "model=${selectedModel.modelId} retained=${speechInAudit?.audio != null}",
             )
         }
-        val modelFormat = org.bindx.runtime.ui.models.detectModelFormat(selectedModel.fileUriString, selectedModel.modality)
-        val ggufGpu = modelFormat.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
-        val accelPref = ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, modelFormat, ggufGpu)
+        // A request profile overrides the Hub setting for this turn only (checked above, never clamped).
+        val accelPref = requestedAccel?.let { org.bindx.runtime.engine.AccelerationProfile.preferenceOf(it) }
+            ?: ModelTuningPrefs.resolveAccelerationPreference(prefs, selectedModel.modelId, modelFormat, ggufGpu)
         val swapFromModality = app.lifecycleManager.loadedModelModality
         val swapFromModelId = app.lifecycleManager.loadedModelId
         val isModelCurrent = app.lifecycleManager.loadedModelId == selectedModel.modelId &&
@@ -364,6 +382,7 @@ internal class TextInferencePath(
             swapTo = swapTo,
             maxThoughtTokens = maxThoughtTokens,
             thoughtContextReserve = thoughtContextReserve,
+            requiredTier = org.bindx.runtime.engine.AccelerationProfile.requiredTier(requestedAccel),
         )
         // Room stores the client turn. The worker receives the replayed transcript.
         val workerPrompt = promptForWorker(request)
@@ -695,7 +714,8 @@ internal class TextInferencePath(
                         imageTokens = imageTokens,
                         imagePreprocessMs = imagePreprocessMs,
                         imageEncodeMs = imageEncodeMs,
-                        backend = backend,
+                        // Worker reports the engine's actual backend; the label above is the prediction.
+                        backend = audit?.optString("backend")?.takeIf { it.isNotBlank() } ?: backend,
                         audioCount = audioCount,
                         audioMs = audioMs,
                         audioTokens = audioTokens,

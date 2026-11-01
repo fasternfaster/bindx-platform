@@ -212,6 +212,26 @@ internal class WorkerTextTurn(
             val active = engine.activeEngine
             val activeLlama = active as? LlamaEngine
             val activeLiteRt = active as? LiteRtLlmEngine
+            // Actual backend: LiteRT reports the cascade tier it landed on; llama.cpp uses OpenCL only for PREFER_GPU.
+            val actualBackend = when {
+                activeLiteRt != null -> activeLiteRt.getActiveBackendName()
+                activeLlama != null -> if (spec.acceleration == AccelerationPreference.PREFER_GPU.name) "Qualcomm Adreno GPU (OpenCL)" else "CPU"
+                else -> ""
+            }
+            if (spec.requiredTier.isNotEmpty()) {
+                val actualTier = org.bindx.runtime.engine.AccelerationProfile.tierOf(actualBackend)
+                if (actualTier != spec.requiredTier) {
+                    val on = actualBackend.ifBlank { "an unknown backend" }
+                    Log.e(tag, "ACCEL_PROFILE_MISMATCH required=${spec.requiredTier} actual='$actualBackend' model=${spec.modelId}")
+                    fail(
+                        writer,
+                        events,
+                        BindXError.ERROR_BAD_REQUEST,
+                        "${spec.requiredTier} was requested but '${spec.displayName}' loaded on $on. No fallback for an explicit acceleration profile.",
+                    )
+                    return
+                }
+            }
             if (images.isNotEmpty()) {
                 val canSee = activeLiteRt != null || (activeLlama != null && activeLlama.hasVisionProjector())
                 if (!canSee) {
@@ -456,6 +476,7 @@ internal class WorkerTextTurn(
                 .put("ttftMs", ttftMs.coerceAtLeast(0L))
                 .put("coldLoad", cold)
                 .put("systemPrompt", system ?: "")
+                .put("backend", actualBackend)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: CancellationException) {

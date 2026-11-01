@@ -30,6 +30,8 @@ internal data class WorkerLoadSpec(
     val maxThoughtTokens: Int = -1,
     /** Answer reserve plus headroom. The llama loop subtracts this and the prompt from n_ctx. */
     val thoughtContextReserve: Int = 0,
+    /** GPU / NPU / CPU when the request named that profile: the worker refuses the turn on any other tier. "" = any. */
+    val requiredTier: String = "",
 ) {
     fun toJson(): String = JSONObject()
         .put("modelUri", modelUri)
@@ -57,6 +59,7 @@ internal data class WorkerLoadSpec(
         .put("inspectAllSteps", inspectAllSteps)
         .put("maxThoughtTokens", maxThoughtTokens)
         .put("thoughtContextReserve", thoughtContextReserve)
+        .put("requiredTier", requiredTier)
         .toString()
 
     companion object {
@@ -94,6 +97,7 @@ internal data class WorkerLoadSpec(
                 inspectAllSteps = o.optBoolean("inspectAllSteps", false),
                 maxThoughtTokens = o.optInt("maxThoughtTokens", -1),
                 thoughtContextReserve = o.optInt("thoughtContextReserve", 0),
+                requiredTier = o.optString("requiredTier", ""),
             )
         }
     }
