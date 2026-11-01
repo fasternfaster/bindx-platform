@@ -1100,6 +1100,78 @@ fun BenchmarkWorkspaceView(
                 val runnableCandidates = selectedCandidates.filter { it.isModelAvailable }.toList()
                 val targetCandidates = if (unexecutedCandidates.isEmpty()) runnableCandidates else unexecutedCandidates
 
+                val startRerun: (List<BenchmarkCandidate>) -> Unit = { runList ->
+                    // Keep old data: only candidates that actually run get their entry replaced.
+                    results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
+                    cancelRequested = false
+                    isBenchmarkRunning = true
+                    resultsInitialPageIndex = 0
+                    isResultsViewActive = true
+                    val snap = HardwareThermalMonitor.takeSnapshot(context)
+                    suiteStartingTemp = snap.socTempCelsius
+                    thermalPoints = listOf(
+                        BenchmarkThermalPoint(
+                            timestampMs = System.currentTimeMillis(),
+                            tempCelsius = snap.socTempCelsius,
+                            batteryTempCelsius = snap.batteryTempCelsius,
+                            eventLabel = "Suite Restarted",
+                        )
+                    )
+
+                    coroutineScope.launch {
+                        runSerialBenchmarkSuite(
+                            context = context,
+                            client = bindxClient,
+                            candidates = runList,
+                            prompts = turnLabels,
+                            expectedAnswers = expectedAnswers,
+                            images = benchmarkImages,
+                            clips = benchmarkClips,
+                            task = benchmarkTask,
+                            settings = benchmarkSettings,
+                            onUpdateResult = { res ->
+                                results = results + (res.candidate.uniqueKey to res)
+                            },
+                            previousResult = { c -> results[c.uniqueKey] },
+                            onRecordThermal = { pt ->
+                                thermalPoints = thermalPoints + pt
+                            },
+                            onStatusChange = { idx, status, chromeStatus, modality ->
+                                currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), runList, idx)
+                                cooldownStatusText = status
+                                currentExecutionStatus = chromeStatus
+                                currentActiveModality = modality
+                            },
+                            isCancelRequested = { cancelRequested },
+                            isSkipCooldownRequested = { skipCooldownRequested },
+                            onCooldownActive = { active ->
+                                skipCooldownRequested = false
+                                isCoolingDown = active
+                            },
+                        )
+                        isBenchmarkRunning = false
+                        currentRunningCandidateIndex = -1
+                        cooldownStatusText = null
+                        isCoolingDown = false
+                        currentExecutionStatus = ModelChromeStatus.IDLE
+                        currentActiveModality = null
+                        sendUnloadBroadcast(context)
+                        autoSaveResults(results)
+                    }
+                }
+                var showRerunSelectedDialog by remember { mutableStateOf(false) }
+                if (showRerunSelectedDialog) {
+                    BenchmarkRerunSelectedDialog(
+                        candidates = selectedCandidates.toList(),
+                        onDismiss = { showRerunSelectedDialog = false },
+                        onRun = { chosenKeys ->
+                            showRerunSelectedDialog = false
+                            val runList = BenchmarkRerunSelection.toRun(selectedCandidates.toList(), chosenKeys)
+                            if (runList.isNotEmpty()) startRerun(runList)
+                        },
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1144,65 +1216,7 @@ fun BenchmarkWorkspaceView(
 
                                 // Re-run All option (only re-runs available models)
                                 OutlinedButton(
-                                    onClick = {
-                                        // Keep old data: each candidate's entry is replaced only when it actually runs.
-                                        results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
-                                        cancelRequested = false
-                                        isBenchmarkRunning = true
-                                        resultsInitialPageIndex = 0
-                                        isResultsViewActive = true
-                                        val snap = HardwareThermalMonitor.takeSnapshot(context)
-                                        suiteStartingTemp = snap.socTempCelsius
-                                        thermalPoints = listOf(
-                                            BenchmarkThermalPoint(
-                                                timestampMs = System.currentTimeMillis(),
-                                                tempCelsius = snap.socTempCelsius,
-                                                batteryTempCelsius = snap.batteryTempCelsius,
-                                                eventLabel = "Suite Restarted",
-                                            )
-                                        )
-
-                                        coroutineScope.launch {
-                                            runSerialBenchmarkSuite(
-                                                context = context,
-                                                client = bindxClient,
-                                                candidates = runnableCandidates,
-                                                prompts = turnLabels,
-                                                expectedAnswers = expectedAnswers,
-                                                images = benchmarkImages,
-                                                clips = benchmarkClips,
-                                                task = benchmarkTask,
-                                                settings = benchmarkSettings,
-                                                onUpdateResult = { res ->
-                                                    results = results + (res.candidate.uniqueKey to res)
-                                                },
-                                                previousResult = { c -> results[c.uniqueKey] },
-                                                onRecordThermal = { pt ->
-                                                    thermalPoints = thermalPoints + pt
-                                                },
-                                                onStatusChange = { idx, status, chromeStatus, modality ->
-                                                    currentRunningCandidateIndex = idx
-                                                    cooldownStatusText = status
-                                                    currentExecutionStatus = chromeStatus
-                                                    currentActiveModality = modality
-                                                },
-                                                isCancelRequested = { cancelRequested },
-                                                isSkipCooldownRequested = { skipCooldownRequested },
-                                                onCooldownActive = { active ->
-                                                    skipCooldownRequested = false
-                                                    isCoolingDown = active
-                                                },
-                                            )
-                                            isBenchmarkRunning = false
-                                            currentRunningCandidateIndex = -1
-                                            cooldownStatusText = null
-                                            isCoolingDown = false
-                                            currentExecutionStatus = ModelChromeStatus.IDLE
-                                            currentActiveModality = null
-                                            sendUnloadBroadcast(context)
-                                            autoSaveResults(results)
-                                        }
-                                    },
+                                    onClick = { startRerun(runnableCandidates) },
                                     enabled = runnableCandidates.isNotEmpty(),
                                     border = BorderStroke(1.dp, Color(0xFFFFA726)),
                                     shape = RoundedCornerShape(8.dp),
@@ -1212,6 +1226,22 @@ fun BenchmarkWorkspaceView(
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text("Re-run All", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
+                            }
+                        }
+                    }
+
+                    if (results.isNotEmpty()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            OutlinedButton(
+                                onClick = { showRerunSelectedDialog = true },
+                                enabled = runnableCandidates.isNotEmpty() && !isBenchmarkRunning,
+                                border = BorderStroke(1.dp, Color(0xFFFFA726)),
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Re-run Selected", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -1256,7 +1286,7 @@ fun BenchmarkWorkspaceView(
                                             thermalPoints = thermalPoints + pt
                                         },
                                         onStatusChange = { idx, status, chromeStatus, modality ->
-                                            currentRunningCandidateIndex = idx
+                                            currentRunningCandidateIndex = BenchmarkRerunSelection.displayIndex(selectedCandidates.toList(), targetCandidates, idx)
                                             cooldownStatusText = status
                                             currentExecutionStatus = chromeStatus
                                             currentActiveModality = modality
