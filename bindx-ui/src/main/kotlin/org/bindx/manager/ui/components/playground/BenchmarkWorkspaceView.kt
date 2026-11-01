@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
 import org.bindx.client.InferenceEvent
 import org.bindx.core.ExecutionMode
+import org.bindx.core.FrameMemoryHelper
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
@@ -56,7 +57,16 @@ import org.bindx.manager.ui.components.ParkingModality
 import org.bindx.manager.ui.components.PlaygroundTestBadge
 import org.bindx.manager.ui.components.ResidentModalitySlot
 import org.bindx.manager.ui.model.PlaygroundModel
+import org.bindx.runtime.common.attachment.ImageAttachmentHelper
+import org.bindx.runtime.common.attachment.ImageAttachmentPicker
+import org.bindx.runtime.common.frame.ImageFrameLoader
 import org.bindx.runtime.common.hardware.HardwareThermalMonitor
+import org.bindx.runtime.common.ui.ModalityTags
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
@@ -170,6 +180,22 @@ fun BenchmarkWorkspaceView(
             if (cfg.expectedAnswers.isNotEmpty()) cfg.expectedAnswers else List(cfg.prompts.size) { "" }
         } ?: listOf("")
         mutableStateOf(initAnswers)
+    }
+    // Shared vision test images (Task 8): sent with every turn to every candidate.
+    var benchmarkImages by remember { mutableStateOf(initialConfig?.images ?: emptyList()) }
+    val benchmarkImagePicker = rememberLauncherForActivityResult(ImageAttachmentPicker.contract()) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val plan = ImageAttachmentPicker.plan(uris, benchmarkImages.size)
+        coroutineScope.launch {
+            val staged = withContext(Dispatchers.IO) {
+                plan.accepted.map { uri ->
+                    val meta = ImageAttachmentHelper.stagePickedImage(context, context.filesDir, uri)
+                    BenchmarkImage(meta.name, meta.uriString)
+                }
+            }
+            benchmarkImages = benchmarkImages + staged
+            plan.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+        }
     }
     var showExpectedAnswerInfoDialog by remember { mutableStateOf(false) }
     var expandedPromptIndex by remember { mutableStateOf<Int?>(null) }
@@ -305,6 +331,7 @@ fun BenchmarkWorkspaceView(
             expectedAnswers = expectedAnswers,
             candidateKeys = selectedCandidates.map { it.uniqueKey },
             savedResults = resultsList,
+            images = benchmarkImages,
         )
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
@@ -514,6 +541,7 @@ fun BenchmarkWorkspaceView(
                             expectedAnswers = expectedAnswers,
                             candidateKeys = selectedCandidates.map { it.uniqueKey },
                             savedResults = resultsList,
+                            images = benchmarkImages,
                         )
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
@@ -556,7 +584,7 @@ fun BenchmarkWorkspaceView(
             onBackToSetup = { isResultsViewActive = false },
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
-                val md = generateMarkdownSummary(results.values.toList(), prompts, benchmarkSettings.enableAutomatedEval)
+                val md = generateMarkdownSummary(results.values.toList(), prompts, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name })
                 clipboardManager.setText(AnnotatedString(md))
             },
             modifier = modifier,
@@ -667,6 +695,7 @@ fun BenchmarkWorkspaceView(
                                 BenchmarkStorageManager.setLastActiveBenchmarkName(context, config.name)
                                 benchmarkSettings = config.settings
                                 if (config.prompts.isNotEmpty()) prompts = config.prompts
+                                benchmarkImages = config.images
                                 expectedAnswers = if (config.expectedAnswers.isNotEmpty()) {
                                     config.expectedAnswers
                                 } else {
@@ -948,6 +977,63 @@ fun BenchmarkWorkspaceView(
                     }
                 }
 
+                // Vision test images (Task 8): shown when a selected model can see, or images are attached.
+                if (BenchmarkVisionInputs.showImagePicker(
+                        selectedCandidates.map { ModalityTags.of(it.model.modality, it.model.modalitiesCsv) },
+                        benchmarkImages.size,
+                    )
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Test Images (every turn): ${benchmarkImages.size}",
+                                color = Color(0xFFC4B5FD),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(
+                                onClick = { benchmarkImagePicker.launch(ImageAttachmentPicker.MIME) },
+                                enabled = !isBenchmarkRunning,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier.height(26.dp),
+                            ) {
+                                Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, tint = Color(0xFFC4B5FD), modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text("Add Image", color = Color(0xFFC4B5FD), fontSize = 11.sp)
+                            }
+                        }
+                        benchmarkImages.forEachIndexed { imgIdx, img ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = img.name,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = { benchmarkImages = benchmarkImages.filterIndexed { i, _ -> i != imgIdx } },
+                                    enabled = !isBenchmarkRunning,
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(24.dp),
+                                ) {
+                                    Text("Remove", color = Color(0xFFFF5252), fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
                 val unexecutedCandidates = selectedCandidates.filter { cand ->
                     cand.isModelAvailable && !results.containsKey(cand.uniqueKey)
@@ -1023,6 +1109,7 @@ fun BenchmarkWorkspaceView(
                                                 candidates = runnableCandidates,
                                                 prompts = prompts,
                                                 expectedAnswers = expectedAnswers,
+                                                images = benchmarkImages,
                                                 settings = benchmarkSettings,
                                                 onUpdateResult = { res ->
                                                     results = results + (res.candidate.uniqueKey to res)
@@ -1094,6 +1181,7 @@ fun BenchmarkWorkspaceView(
                                         candidates = targetCandidates,
                                         prompts = prompts,
                                         expectedAnswers = expectedAnswers,
+                                        images = benchmarkImages,
                                         settings = benchmarkSettings,
                                         onUpdateResult = { res ->
                                             results = results + (res.candidate.uniqueKey to res)
@@ -1651,6 +1739,7 @@ private suspend fun runSerialBenchmarkSuite(
     candidates: List<BenchmarkCandidate>,
     prompts: List<String>,
     expectedAnswers: List<String>,
+    images: List<BenchmarkImage> = emptyList(),
     settings: BenchmarkSettings,
     onUpdateResult: (BenchmarkCandidateResult) -> Unit,
     onRecordThermal: (BenchmarkThermalPoint) -> Unit,
@@ -1666,6 +1755,18 @@ private suspend fun runSerialBenchmarkSuite(
 
         val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
         val candidateNumber = index + 1
+
+        // Fail fast: test images attached but this model has no vision input.
+        val visionProblem = BenchmarkVisionInputs.incompatibility(
+            candidate.model.displayName,
+            candidate.model.modality,
+            candidate.model.modalitiesCsv,
+            images.size,
+        )
+        if (visionProblem != null) {
+            onUpdateResult(BenchmarkCandidateResult(candidate = candidate, isFinished = true, errorMessage = visionProblem))
+            continue
+        }
 
         // Thermal gate before EVERY run (first one included): hold until SoC/Bat are at or below resume.
         if (settings.enableThermalCooldown) {
@@ -1775,6 +1876,22 @@ private suspend fun runSerialBenchmarkSuite(
                 delay(150)
             }
 
+            // Decode shared test images once per candidate at this model's max edge.
+            val frames = if (images.isEmpty()) {
+                emptyList()
+            } else {
+                val maxEdge = candidate.model.maxImageEdge.takeIf { it > 0 } ?: ImageFrameLoader.MAX_PATCH_EDGE
+                withContext(Dispatchers.IO) {
+                    images.map { img ->
+                        try {
+                            ImageFrameLoader.load(context, Uri.parse(img.uri), maxEdge)
+                        } catch (e: IllegalArgumentException) {
+                            throw IllegalStateException("Could not decode test image ${img.name}: ${e.message}", e)
+                        }
+                    }
+                }
+            }
+
             // Execute each prompt in queue
             for ((turnIdx, promptText) in prompts.withIndex()) {
                 if (isCancelRequested()) break
@@ -1790,10 +1907,10 @@ private suspend fun runSerialBenchmarkSuite(
                 var prefillDurationMs = 0L
                 var prefillTps = 0.0
 
-                val req = InferenceRequest(
+                val baseReq = InferenceRequest(
                     requestId = UUID.randomUUID().toString(),
                     prompt = promptText,
-                    modality = candidate.model.modality.ifBlank { Modality.TEXT_LLM },
+                    modality = BenchmarkVisionInputs.requestModality(candidate.model.modality, frames.isNotEmpty()),
                     preferredModelId = candidate.model.id,
                     executionMode = ExecutionMode.INTERACTIVE,
                     textParams = TextGenerationParams(
@@ -1803,6 +1920,8 @@ private suspend fun runSerialBenchmarkSuite(
                         thoughtTier = settings.thoughtTier,
                     ),
                 )
+                // Client closes these shared-memory regions after the send.
+                val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
 
                 client.streamEvents(req)
                     .catch { e ->
@@ -2322,9 +2441,15 @@ fun BenchmarkSummaryMatrixView(
     }
 }
 
-private fun generateMarkdownSummary(results: List<BenchmarkCandidateResult>, prompts: List<String>, showEval: Boolean): String {
+private fun generateMarkdownSummary(
+    results: List<BenchmarkCandidateResult>,
+    prompts: List<String>,
+    showEval: Boolean,
+    imageNames: List<String> = emptyList(),
+): String {
     val sb = StringBuilder()
     sb.appendLine("### BindX Serial Multi-Model Benchmark Report")
+    if (imageNames.isNotEmpty()) sb.appendLine("**Test Images (every turn):** ${imageNames.joinToString(", ")}")
     prompts.forEachIndexed { idx, p ->
         sb.appendLine("**Turn ${idx + 1} Prompt:** \"$p\"")
     }

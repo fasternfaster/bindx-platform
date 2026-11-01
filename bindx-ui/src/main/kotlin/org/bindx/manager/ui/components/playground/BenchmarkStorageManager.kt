@@ -14,6 +14,7 @@ data class SavedBenchmarkConfig(
     val expectedAnswers: List<String> = emptyList(),
     val candidateKeys: List<String> = emptyList(),
     val savedResults: List<SavedCandidateResultData> = emptyList(),
+    val images: List<BenchmarkImage> = emptyList(),
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -44,6 +45,7 @@ data class SavedBenchmarkConfig(
         val resArr = JSONArray()
         savedResults.forEach { resArr.put(it.toJson()) }
         obj.put("savedResults", resArr)
+        obj.put("images", BenchmarkVisionInputs.toJson(images))
 
         return obj
     }
@@ -108,6 +110,7 @@ data class SavedBenchmarkConfig(
                 expectedAnswers = expectedAnswers,
                 candidateKeys = cands,
                 savedResults = savedResults,
+                images = BenchmarkVisionInputs.fromJson(obj.optJSONArray("images")),
             )
         }
     }
