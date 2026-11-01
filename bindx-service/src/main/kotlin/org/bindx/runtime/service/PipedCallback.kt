@@ -111,6 +111,7 @@ class PipedCallback(
         audioMs: Long = 0L,
         audioTokens: Int = 0,
         audioEncodeMs: Long = 0L,
+        peakRssKb: Long = 0L,
     ) {
         // Queue IDLE on Binder before the pipe closes.
         status?.onTerminal()
@@ -137,6 +138,7 @@ class PipedCallback(
             audioMs = audioMs,
             audioTokens = audioTokens,
             audioEncodeMs = audioEncodeMs,
+            peakRssKb = peakRssKb,
         )
         try {
             callback.onComplete(stats)

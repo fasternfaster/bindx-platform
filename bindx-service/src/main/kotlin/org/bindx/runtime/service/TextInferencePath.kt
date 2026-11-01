@@ -700,6 +700,7 @@ internal class TextInferencePath(
                         audioMs = audioMs,
                         audioTokens = audioTokens,
                         audioEncodeMs = audioEncodeMs,
+                        peakRssKb = audit?.optLong(org.bindx.runtime.engine.worker.WorkerPeakRss.AUDIT_KEY) ?: 0L,
                     )
                 }
 

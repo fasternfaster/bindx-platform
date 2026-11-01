@@ -257,6 +257,7 @@ internal class SttInferencePath(
                         loadMs = loadDurationMs,
                         ttftMs = ttftMs,
                         isColdLoad = coldLoad,
+                        peakRssKb = audit?.optLong(org.bindx.runtime.engine.worker.WorkerPeakRss.AUDIT_KEY) ?: 0L,
                     )
                 }
             }

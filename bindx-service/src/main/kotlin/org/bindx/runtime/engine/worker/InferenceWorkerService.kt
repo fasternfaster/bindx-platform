@@ -117,7 +117,7 @@ class InferenceWorkerService : Service() {
         sherpa = { sherpa() },
     ).also { diagnostics = it }
 
-    private fun eventsFor(callback: IInferenceWorkerCallback) = object : WorkerTurnEvents {
+    private fun eventsFor(callback: IInferenceWorkerCallback, peak: WorkerPeakRss? = null) = object : WorkerTurnEvents {
         override fun onStatus(code: Int, detail: String, elapsedMs: Long) {
             try {
                 callback.onStatusUpdate(code, detail, elapsedMs)
@@ -134,7 +134,7 @@ class InferenceWorkerService : Service() {
 
         override fun onFinished(chunksWritten: Int, promptTokens: Int, durationMs: Long, auditJson: String) {
             try {
-                callback.onExecutionFinished(chunksWritten, promptTokens, durationMs, auditJson)
+                callback.onExecutionFinished(chunksWritten, promptTokens, durationMs, peak?.stamp(auditJson) ?: auditJson)
             } catch (_: Exception) {
             }
         }
@@ -269,28 +269,37 @@ class InferenceWorkerService : Service() {
                 swapFrom = spec.swapFrom,
                 swapTo = spec.swapTo,
             )
-            val events = WorkerAliveGate(eventsFor(callback), detail, startedAt)
+            val peak = WorkerPeakRss()
+            val events = WorkerAliveGate(eventsFor(callback, peak), detail, startedAt)
             val modality = request.modality
             releaseGate.jobStarted()
             val job = scope.launch {
                 try {
                     when {
-                        modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) ->
+                        modality.equals(Modality.TEXT_TO_IMAGE, ignoreCase = true) -> {
+                            peak.begin()
                             image().run(request, outboundTokenPipe, spec, events)
+                        }
 
                         // LFM3 speech-out runs on the resident llama model (one load for text, STT and TTS).
                         modality.equals(Modality.TTS, ignoreCase = true) && spec.format.equals("GGUF", ignoreCase = true) ->
                             textTurnMutex.withLock {
+                                peak.begin()
                                 turn().run(request, outboundTokenPipe, largePromptPipe, spec, events, isCancelled = { !isActive })
                             }
 
-                        modality.equals(Modality.TTS, ignoreCase = true) ->
+                        modality.equals(Modality.TTS, ignoreCase = true) -> {
+                            peak.begin()
                             tts().run(request, outboundTokenPipe, spec, events, isCancelled = { !isActive })
+                        }
 
-                        modality.equals(Modality.STT, ignoreCase = true) ->
+                        modality.equals(Modality.STT, ignoreCase = true) -> {
+                            peak.begin()
                             batch().run(request, outboundTokenPipe, largePromptPipe, spec, events)
+                        }
 
                         else -> textTurnMutex.withLock {
+                            peak.begin()
                             turn().run(
                                 request,
                                 outboundTokenPipe,
