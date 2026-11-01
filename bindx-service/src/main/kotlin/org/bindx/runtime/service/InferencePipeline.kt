@@ -204,6 +204,11 @@ class InferencePipeline(
                 val request = effectiveRequest
                 app.lifecycleManager.onInferenceStarted()
 
+                val textSelection = if (request.modality != Modality.TEXT_TO_IMAGE && request.modality != Modality.TTS && request.modality != Modality.STT) {
+                    TextModelSelection.select(availableModels, request.preferredModelId)
+                } else {
+                    null
+                }
                 val imageSelection = if (request.modality == Modality.TEXT_TO_IMAGE) {
                     ImageModelSelection.select(availableModels, request.preferredModelId)
                 } else {
@@ -230,10 +235,8 @@ class InferencePipeline(
                     preferred
                         ?: availableModels.find { isPrimaryStt(it) && isWhisperLike(it) }
                         ?: availableModels.find { isPrimaryStt(it) }
-                } else if (!request.preferredModelId.isNullOrBlank()) {
-                    availableModels.find { it.modelId == request.preferredModelId } ?: availableModels.firstOrNull()
                 } else {
-                    availableModels.firstOrNull()
+                    textSelection?.model
                 }
 
                 // Acceleration profiles apply to text models only (LFM3 speech-out included): refuse, never ignore.
@@ -287,6 +290,15 @@ class InferencePipeline(
                     return@launch
                 }
 
+                // A named model that is not installed is refused, never swapped for another model.
+                textSelection?.error?.let { problem ->
+                    android.util.Log.e(TAG, "TEXT_MODEL_NOT_INSTALLED requestId=${request.requestId} $problem")
+                    org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                    org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                    piped.onError(BindXError.ERROR_NOT_FOUND, problem)
+                    completedNormally = true
+                    return@launch
+                }
                 textPath.execute(request, selectedModel, appInfo, piped, startTime, tokenPipe)
                 completedNormally = true
             } catch (e: CancellationException) {
