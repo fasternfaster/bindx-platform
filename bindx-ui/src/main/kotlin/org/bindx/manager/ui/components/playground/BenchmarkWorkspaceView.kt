@@ -120,6 +120,8 @@ data class BenchmarkCandidateResult(
     val isRunning: Boolean = false,
     val isFinished: Boolean = false,
     val errorMessage: String? = null,
+    /** Set when the run skipped this candidate (e.g. model not installed); turns are the previous run's, untouched. */
+    val skippedReason: String? = null,
 ) {
     val tempDeltaCelsius: Float get() = (endTempCelsius - startTempCelsius).coerceAtLeast(0.0f)
     val overallTokPerSec: Double
@@ -1143,7 +1145,8 @@ fun BenchmarkWorkspaceView(
                                 // Re-run All option (only re-runs available models)
                                 OutlinedButton(
                                     onClick = {
-                                        results = emptyMap()
+                                        // Keep old data: each candidate's entry is replaced only when it actually runs.
+                                        results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
                                         cancelRequested = false
                                         isBenchmarkRunning = true
                                         resultsInitialPageIndex = 0
@@ -1173,6 +1176,7 @@ fun BenchmarkWorkspaceView(
                                                 onUpdateResult = { res ->
                                                     results = results + (res.candidate.uniqueKey to res)
                                                 },
+                                                previousResult = { c -> results[c.uniqueKey] },
                                                 onRecordThermal = { pt ->
                                                     thermalPoints = thermalPoints + pt
                                                 },
@@ -1247,6 +1251,7 @@ fun BenchmarkWorkspaceView(
                                         onUpdateResult = { res ->
                                             results = results + (res.candidate.uniqueKey to res)
                                         },
+                                        previousResult = { c -> results[c.uniqueKey] },
                                         onRecordThermal = { pt ->
                                             thermalPoints = thermalPoints + pt
                                         },
@@ -1465,6 +1470,7 @@ fun BenchmarkResultsFullScreen(
                     val res = results[candidates[idx].uniqueKey]
                     when {
                         res?.isRunning == true -> Color(0xFF00E676)
+                        res?.skippedReason != null -> Color(0xFFFFA726)
                         res?.errorMessage != null -> Color(0xFFFF5252)
                         res?.isFinished == true -> Color(0xFF00B0FF)
                         else -> Color.Gray
@@ -1587,12 +1593,14 @@ fun CandidateModelExecutionCard(
 
                         val statusBadge = when {
                             result?.isRunning == true -> "Running..."
+                            result?.skippedReason != null -> result.skippedReason.orEmpty()
                             result?.errorMessage != null -> "Failed"
                             result?.isFinished == true -> "Finished"
                             else -> "Pending"
                         }
                         val statusColor = when {
                             result?.isRunning == true -> Color(0xFF00E676)
+                            result?.skippedReason != null -> Color(0xFFFFA726)
                             result?.errorMessage != null -> Color(0xFFFF5252)
                             result?.isFinished == true -> Color(0xFF00B0FF)
                             else -> Color.Gray
@@ -1685,6 +1693,21 @@ fun CandidateModelExecutionCard(
                         Text("Waiting in benchmark queue...", color = Color.Gray, fontSize = 13.sp)
                     }
                 } else {
+                    if (result.skippedReason != null) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF33281A),
+                            border = BorderStroke(1.dp, Color(0xFFFFA726)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = if (result.turns.isEmpty()) result.skippedReason.orEmpty() else "${result.skippedReason} \u2014 showing previous results",
+                                color = Color(0xFFFFA726),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(10.dp),
+                            )
+                        }
+                    }
                     if (result.errorMessage != null) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -1830,6 +1853,7 @@ private suspend fun runSerialBenchmarkSuite(
     isCancelRequested: () -> Boolean,
     isSkipCooldownRequested: () -> Boolean = { false },
     onCooldownActive: (Boolean) -> Unit = {},
+    previousResult: (BenchmarkCandidate) -> BenchmarkCandidateResult? = { null },
 ) {
     if (client == null) return
 
@@ -1838,6 +1862,18 @@ private suspend fun runSerialBenchmarkSuite(
 
         val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
         val candidateNumber = index + 1
+
+        // Installed check right before each candidate: a missing model is skipped and keeps its old results.
+        val installedIds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Modality.ALL.flatMap { client.getAvailableModels(it) }.map { it.id }.toSet()
+        }
+        val skipped = BenchmarkInstallCheck.skipResult(candidate, task, installedIds, previousResult(candidate))
+        if (skipped != null) {
+            android.util.Log.w("BenchmarkWorkspace", "BENCH_SKIP_NOT_INSTALLED model=${candidate.model.id} installed=${installedIds.size}")
+            onUpdateResult(skipped)
+            onStatusChange(index, BenchmarkInstallCheck.SKIPPED_NOT_INSTALLED, ModelChromeStatus.IDLE, candidateModality)
+            continue
+        }
 
         // Thermal gate before EVERY run (first one included): hold until SoC/Bat are at or below resume.
         if (settings.enableThermalCooldown) {
