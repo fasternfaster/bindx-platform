@@ -65,13 +65,14 @@ import org.bindx.runtime.common.ui.ModalityTags
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
 /** Tasks offered in the Benchmark chooser. */
-internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS)
+internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS, BenchmarkTask.STT)
 
 data class TurnResult(
     val prompt: String,
@@ -123,6 +124,29 @@ data class BenchmarkCandidateResult(
     val overallRealTimeFactor: Double
         get() = BenchmarkSpeech.realTimeFactor(turns.filter { it.audioDurationMs > 0 }.sumOf { it.durationMs }, totalAudioMs)
     val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
+    val meanWordErrorRate: Double?
+        get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
+}
+
+/** Matrix layout for a mix of text / TTS / STT results. */
+internal fun matrixColumnsFor(
+    results: List<BenchmarkCandidateResult>,
+    maxTurnCount: Int,
+    hasAnyReasoning: Boolean,
+    hasAnyEval: Boolean,
+): List<SummaryMatrixColumn> {
+    val speechTasks = results.filter { it.isSpeech }.map { it.task }.toSet()
+    return buildSummaryMatrixColumns(
+        maxTurnCount, hasAnyReasoning, hasAnyEval,
+        hasText = results.isEmpty() || results.any { !it.isSpeech },
+        hasSpeech = speechTasks.isNotEmpty(),
+        hasWer = results.any { r -> r.turns.any { it.wordErrorRate != null } },
+        firstOutTitle = when (speechTasks) {
+            setOf(BenchmarkTask.STT) -> "1st Token"
+            setOf(BenchmarkTask.TTS) -> "1st Audio"
+            else -> "1st Out"
+        },
+    )
 }
 
 /**
@@ -215,11 +239,30 @@ fun BenchmarkWorkspaceView(
             plan.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
+    // Shared STT test clips (Task 8): every clip is transcribed by every candidate, one clip per turn.
+    var benchmarkClips by remember { mutableStateOf(initialConfig?.clips ?: emptyList()) }
+    fun addClip(load: () -> BenchmarkClip) {
+        coroutineScope.launch {
+            try {
+                val clip = withContext(Dispatchers.IO) { load() }
+                benchmarkClips = benchmarkClips + clip
+            } catch (e: Exception) {
+                Toast.makeText(context, "Audio import failed: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val benchmarkClipPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) addClip { BenchmarkSttInputs.importClip(context, uri) }
+    }
+
     // Modality gating (Task 8): candidates must have every required modality; others are unselected.
     var benchmarkTask by remember { mutableStateOf(BenchmarkTask.fromName(initialConfig?.task)) }
     val modalityRequirements = remember(benchmarkTask, benchmarkImages.isNotEmpty()) {
         BenchmarkModalityGate.requirements(benchmarkTask, benchmarkImages.size)
     }
+    // STT turns are clips, not prompts.
+    val turnLabels = if (benchmarkTask == BenchmarkTask.STT) benchmarkClips.map { it.label } else prompts
+    val turnInputsReady = if (benchmarkTask == BenchmarkTask.STT) benchmarkClips.isNotEmpty() else prompts.all { it.isNotBlank() }
     val voicesOf = { c: BenchmarkCandidate -> BenchmarkSpeech.voiceOptions(c.model.id, c.model.voices) }
     LaunchedEffect(modalityRequirements) {
         val normalized = BenchmarkSpeech.normalizeVoices(selectedCandidates.toList(), benchmarkTask, voicesOf).toSet()
@@ -305,6 +348,7 @@ fun BenchmarkWorkspaceView(
             savedResults = resultsList,
             images = benchmarkImages,
             task = benchmarkTask.name,
+            clips = benchmarkClips,
         )
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
@@ -487,6 +531,7 @@ fun BenchmarkWorkspaceView(
                             savedResults = resultsList,
                             images = benchmarkImages,
                             task = benchmarkTask.name,
+                            clips = benchmarkClips,
                         )
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
@@ -511,7 +556,7 @@ fun BenchmarkWorkspaceView(
     if (isResultsViewActive) {
         BenchmarkResultsFullScreen(
             candidates = selectedCandidates.toList(),
-            prompts = prompts,
+            prompts = turnLabels,
             results = results,
             isBenchmarkRunning = isBenchmarkRunning,
             currentRunningCandidateIndex = currentRunningCandidateIndex,
@@ -529,7 +574,7 @@ fun BenchmarkWorkspaceView(
             onBackToSetup = { isResultsViewActive = false },
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
-                val md = generateMarkdownSummary(results.values.toList(), prompts, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name })
+                val md = generateMarkdownSummary(results.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name })
                 clipboardManager.setText(AnnotatedString(md))
             },
             modifier = modifier,
@@ -648,6 +693,7 @@ fun BenchmarkWorkspaceView(
                                 }
                                 val candidatesList = mutableListOf<BenchmarkCandidate>()
                                 benchmarkTask = BenchmarkTask.fromName(config.task)
+                                benchmarkClips = config.clips
                                 config.candidateKeys.forEach { key ->
                                     candidatesList.add(
                                         BenchmarkResultCodec.resolveCandidate(key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }),
@@ -794,8 +840,65 @@ fun BenchmarkWorkspaceView(
             },
         )
 
+        // STT test clips (Task 8) replace prompts for speech-to-text runs.
+        if (benchmarkTask == BenchmarkTask.STT) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF18181C)),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Test Audio Clips (one turn each, max 30s)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    if (benchmarkClips.isEmpty()) {
+                        Text("Add at least one clip to run an STT benchmark.", color = Color.Gray, fontSize = 11.sp)
+                    }
+                    benchmarkClips.forEachIndexed { idx, clip ->
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Clip ${idx + 1}: ${clip.label}",
+                                    color = Color(0xFF00E676),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { benchmarkClips = benchmarkClips.filterIndexed { i, _ -> i != idx } },
+                                    enabled = !isBenchmarkRunning,
+                                    modifier = Modifier.size(24.dp),
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remove clip", tint = Color.Gray, modifier = Modifier.size(14.dp))
+                                }
+                            }
+                            OutlinedTextField(
+                                value = clip.expectedTranscript,
+                                onValueChange = { v ->
+                                    benchmarkClips = benchmarkClips.mapIndexed { i, c -> if (i == idx) c.copy(expectedTranscript = v) else c }
+                                },
+                                enabled = !isBenchmarkRunning,
+                                placeholder = { Text("Expected transcript (optional, for WER)", fontSize = 11.sp) },
+                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = Color.White),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { benchmarkClipPicker.launch("audio/*") }, enabled = !isBenchmarkRunning) {
+                            Text("+ Audio File", fontSize = 12.sp)
+                        }
+                        OutlinedButton(onClick = { addClip { BenchmarkSttInputs.importSample(context) } }, enabled = !isBenchmarkRunning) {
+                            Text("+ Sample Speech", fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+        }
+
         // Prompt Queue Card (Prompt 1 + Follow-ups)
-        Card(
+        if (benchmarkTask != BenchmarkTask.STT) Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF18181C)),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
@@ -1038,9 +1141,10 @@ fun BenchmarkWorkspaceView(
                                                 context = context,
                                                 client = bindxClient,
                                                 candidates = runnableCandidates,
-                                                prompts = prompts,
+                                                prompts = turnLabels,
                                                 expectedAnswers = expectedAnswers,
                                                 images = benchmarkImages,
+                                                clips = benchmarkClips,
                                                 task = benchmarkTask,
                                                 settings = benchmarkSettings,
                                                 onUpdateResult = { res ->
@@ -1088,7 +1192,7 @@ fun BenchmarkWorkspaceView(
                     // Row 2: Run Benchmark button on its own line so it has full width and never wraps
                     Button(
                         onClick = {
-                            if (runnableCandidates.isNotEmpty() && prompts.all { it.isNotBlank() }) {
+                            if (runnableCandidates.isNotEmpty() && turnInputsReady) {
                                 cancelRequested = false
                                 isBenchmarkRunning = true
                                 resultsInitialPageIndex = 0
@@ -1111,9 +1215,10 @@ fun BenchmarkWorkspaceView(
                                         context = context,
                                         client = bindxClient,
                                         candidates = targetCandidates,
-                                        prompts = prompts,
+                                        prompts = turnLabels,
                                         expectedAnswers = expectedAnswers,
                                         images = benchmarkImages,
+                                        clips = benchmarkClips,
                                         task = benchmarkTask,
                                         settings = benchmarkSettings,
                                         onUpdateResult = { res ->
@@ -1146,7 +1251,7 @@ fun BenchmarkWorkspaceView(
                                 }
                             }
                         },
-                        enabled = runnableCandidates.isNotEmpty() && prompts.all { it.isNotBlank() },
+                        enabled = runnableCandidates.isNotEmpty() && turnInputsReady,
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
@@ -1514,7 +1619,7 @@ fun CandidateModelExecutionCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (result.isSpeech) {
-                                MetricPill(label = "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                                MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
                                 MetricPill(label = "RTF", value = result.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---", color = Color(0xFF00E676))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
@@ -1612,6 +1717,15 @@ fun CandidateModelExecutionCard(
                                 }
                             } else null,
                         )
+                        turn.wordErrorRate?.let { wer ->
+                            Text(
+                                text = String.format("WER %.1f%% (Expected: \"%s\")", wer * 100, turn.expectedAnswer),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (wer == 0.0) Color(0xFF00E676) else Color(0xFFFFD54F),
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                         turn.audioPath?.let { path ->
                             val wavFile = remember(path) { java.io.File(path) }
                             if (wavFile.exists()) PlaygroundAudioPlayerCard(audioFile = wavFile, decodedWav = null)
@@ -1685,6 +1799,7 @@ private suspend fun runSerialBenchmarkSuite(
     expectedAnswers: List<String>,
     images: List<BenchmarkImage> = emptyList(),
     task: BenchmarkTask = BenchmarkTask.TEXT,
+    clips: List<BenchmarkClip> = emptyList(),
     settings: BenchmarkSettings,
     onUpdateResult: (BenchmarkCandidateResult) -> Unit,
     onRecordThermal: (BenchmarkThermalPoint) -> Unit,
@@ -1798,6 +1913,8 @@ private suspend fun runSerialBenchmarkSuite(
                 onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
                 val primeReq = if (task == BenchmarkTask.TTS) {
                     ttsBenchmarkRequest(candidate, "Hi.")
+                } else if (task == BenchmarkTask.STT) {
+                    sttBenchmarkRequest(candidate, readClipWav(clips.first()))
                 } else {
                     InferenceRequest(
                         requestId = UUID.randomUUID().toString(),
@@ -1815,7 +1932,7 @@ private suspend fun runSerialBenchmarkSuite(
             }
 
             // Decode shared test images once per candidate at this model's max edge.
-            val frames = if (images.isEmpty()) {
+            val frames = if (images.isEmpty() || task != BenchmarkTask.TEXT) {
                 emptyList()
             } else {
                 val maxEdge = candidate.model.maxImageEdge.takeIf { it > 0 } ?: ImageFrameLoader.MAX_PATCH_EDGE
@@ -1836,12 +1953,24 @@ private suspend fun runSerialBenchmarkSuite(
                 val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
                 onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...", ModelChromeStatus.GENERATING, candidateModality)
 
-                if (task == BenchmarkTask.TTS) {
+                if (task != BenchmarkTask.TEXT) {
                     result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
                     onUpdateResult(result)
-                    val turn = runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
-                        result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
-                        onUpdateResult(result)
+                    val turn = if (task == BenchmarkTask.TTS) {
+                        runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
+                            result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
+                            onUpdateResult(result)
+                        }
+                    } else {
+                        runSttBenchmarkTurn(client, candidate, clips[turnIdx]) { startMs, firstMs, count, text ->
+                            result = result.copy(
+                                activeTurnStartTime = startMs,
+                                activeTurnFirstTokenTime = firstMs,
+                                activeTurnTokenCount = count,
+                                currentStreamingResponse = text,
+                            )
+                            onUpdateResult(result)
+                        }
                     }
                     completedTurns.add(turn)
                     totalDuration += turn.durationMs
@@ -1854,10 +1983,14 @@ private suspend fun runSerialBenchmarkSuite(
                             eventLabel = null,
                         )
                     )
+                    suiteTokens += turn.tokens
                     result = result.copy(
                         turns = completedTurns.toList(),
+                        currentStreamingResponse = "",
                         activeTurnStartTime = 0L,
                         activeTurnFirstTokenTime = 0L,
+                        activeTurnTokenCount = 0,
+                        totalTokens = suiteTokens,
                         totalDurationMs = totalDuration,
                     )
                     onUpdateResult(result)
@@ -2134,6 +2267,8 @@ internal fun buildSummaryMatrixColumns(
     hasAnyEval: Boolean,
     hasText: Boolean = true,
     hasSpeech: Boolean = false,
+    hasWer: Boolean = false,
+    firstOutTitle: String = "1st Audio",
 ): List<SummaryMatrixColumn> {
     val cols = mutableListOf<SummaryMatrixColumn>()
     cols += SummaryMatrixColumn(
@@ -2148,7 +2283,7 @@ internal fun buildSummaryMatrixColumns(
     )
     if (hasSpeech) {
         cols += SummaryMatrixColumn(
-            id = "ttfa", title = "1st Audio", width = 70.dp, color = Color(0xFF00B0FF),
+            id = "ttfa", title = firstOutTitle, width = 70.dp, color = Color(0xFF00B0FF),
             text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { "${it.ttftMs}ms" } ?: "---" },
             sortValue = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.ttftMs?.toDouble() },
         )
@@ -2161,6 +2296,14 @@ internal fun buildSummaryMatrixColumns(
             id = "rtf", title = "RTF", width = 56.dp, color = Color(0xFF00E676),
             text = { r -> r.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---" },
             sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
+            bold = { true },
+        )
+    }
+    if (hasWer) {
+        cols += SummaryMatrixColumn(
+            id = "wer", title = "WER", width = 58.dp, color = Color(0xFFFFD54F),
+            text = { r -> r.meanWordErrorRate?.let { String.format("%.1f%%", it * 100) } ?: "---" },
+            sortValue = { r -> r.meanWordErrorRate },
             bold = { true },
         )
     }
@@ -2351,10 +2494,8 @@ fun BenchmarkSummaryMatrixView(
             val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
             val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
             val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
-            val hasText = results.isEmpty() || results.any { !it.isSpeech }
-            val hasSpeech = results.any { it.isSpeech }
-            val columns = remember(maxTurnCount, hasAnyReasoning, hasAnyEval, hasText, hasSpeech) {
-                buildSummaryMatrixColumns(maxTurnCount, hasAnyReasoning, hasAnyEval, hasText, hasSpeech)
+            val columns = remember(results, maxTurnCount, hasAnyReasoning, hasAnyEval) {
+                matrixColumnsFor(results, maxTurnCount, hasAnyReasoning, hasAnyEval)
             }
 
             var sortColumnId by remember { mutableStateOf<String?>(null) }
@@ -2453,11 +2594,7 @@ private fun generateMarkdownSummary(
     val hasEval = showEval && results.any { r -> r.turns.any { it.evalPassed != null } }
     val hasReasoning = results.any { it.totalThoughtTokens > 0 }
     // Same columns as the on-screen matrix, so Copy MD always matches what is shown.
-    val columns = buildSummaryMatrixColumns(
-        maxTurnCount, hasReasoning, hasEval,
-        hasText = results.isEmpty() || results.any { !it.isSpeech },
-        hasSpeech = results.any { it.isSpeech },
-    )
+    val columns = matrixColumnsFor(results, maxTurnCount, hasReasoning, hasEval)
     sb.appendLine("| " + columns.joinToString(" | ") { it.title } + " |")
     sb.appendLine("| " + columns.joinToString(" | ") { ":---:" } + " |")
     results.forEach { r ->

@@ -13,6 +13,8 @@ import org.bindx.core.ExecutionMode
 import org.bindx.core.InferenceRequest
 import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
+import org.bindx.core.TextPipeHelper
+import org.bindx.runtime.common.audio.AudioDecoder
 
 /** TTS request exactly as the TTS Playground sends it (voice rides in systemPrompt). */
 internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String) = InferenceRequest(
@@ -76,5 +78,73 @@ internal suspend fun runTtsBenchmarkTurn(
         audioDurationMs = audioMs,
         realTimeFactor = rtf,
         audioPath = file.absolutePath,
+    )
+}
+
+/** STT request exactly as the STT Playground sends it (large clips go over a pipe). */
+internal fun sttBenchmarkRequest(candidate: BenchmarkCandidate, wav: ByteArray): InferenceRequest {
+    val dataUri = AudioDecoder.encodeWavToDataUri(wav)
+    val request = InferenceRequest(
+        requestId = UUID.randomUUID().toString(),
+        prompt = dataUri,
+        modality = Modality.STT,
+        preferredModelId = candidate.model.id,
+        executionMode = ExecutionMode.INTERACTIVE,
+        textParams = TextGenerationParams(maxTokens = 1024),
+    )
+    return if (dataUri.length > 64 * 1024) TextPipeHelper.createPipedRequest(request) else request
+}
+
+internal suspend fun readClipWav(clip: BenchmarkClip): ByteArray = withContext(Dispatchers.IO) {
+    val f = File(clip.path)
+    check(f.exists()) { "Test clip ${clip.name} is missing; remove it and add it again" }
+    f.readBytes()
+}
+
+/**
+ * One STT benchmark turn: transcribe [clip] and measure time to first token, total time,
+ * real-time factor and (when an expected transcript is set) word error rate. Throws on an empty transcript.
+ */
+internal suspend fun runSttBenchmarkTurn(
+    client: BindXClient,
+    candidate: BenchmarkCandidate,
+    clip: BenchmarkClip,
+    onToken: (startMs: Long, firstTokenMs: Long, tokenCount: Int, transcript: String) -> Unit,
+): TurnResult {
+    val wav = readClipWav(clip)
+    val start = System.currentTimeMillis()
+    var firstToken = 0L
+    var tokens = 0
+    val transcript = StringBuilder()
+    var streamError: String? = null
+    client.streamEvents(sttBenchmarkRequest(candidate, wav))
+        .catch { e -> streamError = e.message ?: "Stream error" }
+        .collect { event ->
+            when (event) {
+                is InferenceEvent.Token -> {
+                    if (firstToken == 0L) firstToken = System.currentTimeMillis()
+                    tokens++
+                    transcript.append(event.text)
+                    onToken(start, firstToken, tokens, transcript.toString())
+                }
+                is InferenceEvent.Error -> streamError = event.message
+                else -> {}
+            }
+        }
+    val elapsedMs = System.currentTimeMillis() - start
+    streamError?.let { throw IllegalStateException(it) }
+    val text = transcript.toString().trim()
+    check(text.isNotEmpty()) { "No transcript returned by ${candidate.displayLabel} for ${clip.name}" }
+    return TurnResult(
+        prompt = clip.label,
+        expectedAnswer = clip.expectedTranscript,
+        response = text,
+        ttftMs = if (firstToken > 0L) firstToken - start else 0L,
+        tokPerSec = if (elapsedMs > 0 && tokens > 0) tokens * 1000.0 / elapsedMs else 0.0,
+        tokens = tokens,
+        durationMs = elapsedMs,
+        audioDurationMs = clip.durationMs,
+        realTimeFactor = BenchmarkSpeech.realTimeFactor(elapsedMs, clip.durationMs),
+        wordErrorRate = BenchmarkSttInputs.wordErrorRate(clip.expectedTranscript, text),
     )
 }
