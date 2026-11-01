@@ -1191,8 +1191,10 @@ fun BenchmarkResultsFullScreen(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        // Summary Matrix page has its own header (Copy MD + Back); the top bar only stays there while a run is live (Stop / cooldown).
+        val showTopBar = isBenchmarkRunning || pagerState.currentPage < candidates.size
         // Top Bar: Back, Model index Title, Prev/Next & Stop / Thermal buttons
-        Row(
+        if (showTopBar) Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -1270,7 +1272,7 @@ fun BenchmarkResultsFullScreen(
 
         // Subtitle Status Text on its own dedicated full-width line so it never pushes or wraps top-bar elements
         val subStatusText = if (isBenchmarkRunning) (cooldownStatusText ?: "Running benchmark suite...") else "Benchmark Completed"
-        Row(
+        if (showTopBar) Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1354,6 +1356,7 @@ fun BenchmarkResultsFullScreen(
                     benchmarkName = benchmarkName,
                     benchmarkSettings = benchmarkSettings,
                     onCopyMarkdown = onCopyMarkdown,
+                    onBack = onBackToSetup,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1978,7 +1981,160 @@ private fun MetricPill(label: String, value: String, color: Color) {
 }
 
 /**
+ * One sortable column of the Summary Performance Matrix.
+ * Header text uses [color], the same color as the cell text (per-cell overrides via [cellColor]).
+ */
+internal data class SummaryMatrixColumn(
+    val id: String,
+    val title: String,
+    val width: androidx.compose.ui.unit.Dp,
+    val color: Color,
+    val text: (BenchmarkCandidateResult) -> String,
+    /** Double for numeric columns, String for text columns, null when the cell is empty ("---"). */
+    val sortValue: (BenchmarkCandidateResult) -> Any?,
+    val cellColor: (BenchmarkCandidateResult) -> Color = { color },
+    val bold: (BenchmarkCandidateResult) -> Boolean = { false },
+    val monospace: Boolean = true,
+    /** Numeric columns sort high-to-low on first tap, text columns A-Z. */
+    val numeric: Boolean = true,
+)
+
+/** Natural ("numeric-aware") string compare: "Qwen 1.7B" < "Qwen 14B", case-insensitive. */
+internal fun naturalCompare(a: String, b: String): Int {
+    var i = 0
+    var j = 0
+    while (i < a.length && j < b.length) {
+        val ca = a[i]
+        val cb = b[j]
+        if (ca.isDigit() && cb.isDigit()) {
+            val si = i
+            val sj = j
+            while (i < a.length && a[i].isDigit()) i++
+            while (j < b.length && b[j].isDigit()) j++
+            val na = a.substring(si, i).trimStart('0')
+            val nb = b.substring(sj, j).trimStart('0')
+            if (na.length != nb.length) return na.length - nb.length
+            val c = na.compareTo(nb)
+            if (c != 0) return c
+        } else {
+            val c = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+            if (c != 0) return c
+            i++
+            j++
+        }
+    }
+    return (a.length - i) - (b.length - j)
+}
+
+/** Numbers compare numerically, everything else naturally. */
+internal fun compareMatrixValues(a: Any, b: Any): Int =
+    if (a is Number && b is Number) a.toDouble().compareTo(b.toDouble())
+    else naturalCompare(a.toString(), b.toString())
+
+/** Stable sort; rows with no value ("---") always go last regardless of direction. */
+internal fun <T> sortMatrixRows(rows: List<T>, ascending: Boolean, key: (T) -> Any?): List<T> {
+    val (present, missing) = rows.partition { key(it) != null }
+    val sorted = present.sortedWith { x, y ->
+        val c = compareMatrixValues(key(x)!!, key(y)!!)
+        if (ascending) c else -c
+    }
+    return sorted + missing
+}
+
+private fun fmt1(v: Double): String = String.format("%.1f", v)
+
+internal fun buildSummaryMatrixColumns(
+    maxTurnCount: Int,
+    hasAnyReasoning: Boolean,
+    hasAnyEval: Boolean,
+): List<SummaryMatrixColumn> {
+    val cols = mutableListOf<SummaryMatrixColumn>()
+    cols += SummaryMatrixColumn(
+        id = "model", title = "Model", width = 130.dp, color = Color.White,
+        text = { it.candidate.displayLabel }, sortValue = { it.candidate.displayLabel },
+        monospace = false, numeric = false,
+    )
+    cols += SummaryMatrixColumn(
+        id = "format", title = "Format", width = 62.dp, color = Color(0xFF90CAF9),
+        text = { it.candidate.model.format }, sortValue = { it.candidate.model.format.ifBlank { null } },
+        numeric = false,
+    )
+    val turnIndices = if (maxTurnCount > 1) (0 until maxTurnCount).toList() else listOf(0)
+    for (i in turnIndices) {
+        val prefix = if (maxTurnCount > 1) "P${i + 1} " else ""
+        cols += SummaryMatrixColumn(
+            id = "prefill$i", title = if (maxTurnCount > 1) "${prefix}Prefill" else "Prefill t/s",
+            width = 80.dp, color = Color(0xFF81D4FA),
+            text = { r -> r.turns.getOrNull(i)?.prefillTokPerSec?.takeIf { it > 0 }?.let { fmt1(it) } ?: "---" },
+            sortValue = { r -> r.turns.getOrNull(i)?.prefillTokPerSec?.takeIf { it > 0 } },
+        )
+        cols += SummaryMatrixColumn(
+            id = "gen$i", title = "${prefix}Gen t/s",
+            width = 78.dp, color = Color(0xFF80CBC4),
+            text = { r -> r.turns.getOrNull(i)?.tokPerSec?.takeIf { it > 0 }?.let { fmt1(it) } ?: "---" },
+            sortValue = { r -> r.turns.getOrNull(i)?.tokPerSec?.takeIf { it > 0 } },
+        )
+    }
+    cols += SummaryMatrixColumn(
+        id = "avg", title = "Avg t/s", width = 66.dp, color = Color(0xFF00E676),
+        text = { r -> if (r.overallTokPerSec > 0) fmt1(r.overallTokPerSec) else "---" },
+        sortValue = { r -> r.overallTokPerSec.takeIf { it > 0 } },
+        bold = { true },
+    )
+    cols += SummaryMatrixColumn(
+        id = "tokens", title = "Tokens", width = 62.dp, color = Color(0xFFFFD54F),
+        text = { r -> "${r.totalTokens}" }, sortValue = { r -> r.totalTokens.toDouble() },
+        bold = { true },
+    )
+    if (hasAnyReasoning) {
+        cols += SummaryMatrixColumn(
+            id = "reasoning", title = "Reasoning", width = 76.dp, color = Color(0xFFCE93D8),
+            text = { r -> if (r.totalThoughtTokens > 0) "${r.totalThoughtTokens}" else "---" },
+            sortValue = { r -> r.totalThoughtTokens.takeIf { it > 0 }?.toDouble() },
+            cellColor = { r -> if (r.totalThoughtTokens > 0) Color(0xFFCE93D8) else Color.DarkGray },
+            bold = { r -> r.totalThoughtTokens > 0 },
+        )
+    }
+    cols += SummaryMatrixColumn(
+        id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
+        text = { r -> String.format("%.2fs", r.totalDurationMs / 1000.0) },
+        sortValue = { r -> r.totalDurationMs.toDouble() },
+    )
+    cols += SummaryMatrixColumn(
+        id = "dtemp", title = "\u0394Temp", width = 60.dp, color = Color(0xFFFF5252),
+        text = { r -> "+${fmt1(r.tempDeltaCelsius.toDouble())}\u00B0C" },
+        sortValue = { r -> r.tempDeltaCelsius.toDouble() },
+    )
+    if (hasAnyEval) {
+        cols += SummaryMatrixColumn(
+            id = "eval", title = "Eval", width = 56.dp, color = Color(0xFF00E676),
+            text = { r -> evalLabel(r) },
+            sortValue = { r -> when (evalLabel(r)) { "PASS" -> 1.0; "FAIL" -> 0.0; else -> null } },
+            cellColor = { r ->
+                when (evalLabel(r)) {
+                    "PASS" -> Color(0xFF00E676)
+                    "FAIL" -> Color(0xFFFF5252)
+                    else -> Color.Gray
+                }
+            },
+            bold = { true },
+        )
+    }
+    return cols
+}
+
+private fun evalLabel(r: BenchmarkCandidateResult): String {
+    val evalTurns = r.turns.mapNotNull { it.evalPassed }
+    return when {
+        evalTurns.isEmpty() -> "--"
+        evalTurns.all { it } -> "PASS"
+        else -> "FAIL"
+    }
+}
+
+/**
  * Summary Performance Matrix View comparing all tested candidates.
+ * Tap a column heading to sort (tap again to flip direction).
  */
 @Composable
 fun BenchmarkSummaryMatrixView(
@@ -1988,6 +2144,7 @@ fun BenchmarkSummaryMatrixView(
     benchmarkName: String? = null,
     benchmarkSettings: BenchmarkSettings? = null,
     onCopyMarkdown: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -2004,15 +2161,17 @@ fun BenchmarkSummaryMatrixView(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Summary Performance Matrix",
                         color = Color.White,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (!benchmarkName.isNullOrBlank()) {
                         Text(
@@ -2020,6 +2179,8 @@ fun BenchmarkSummaryMatrixView(
                             color = Color(0xFF00E676),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -2032,7 +2193,20 @@ fun BenchmarkSummaryMatrixView(
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(13.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Copy Markdown", color = Color(0xFF00E676), fontSize = 11.sp)
+                    Text("Copy MD", color = Color(0xFF00E676), fontSize = 11.sp)
+                }
+                if (onBack != null) {
+                    Button(
+                        onClick = onBack,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
+                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Back", color = Color.White, fontSize = 11.sp)
+                    }
                 }
             }
 
@@ -2052,50 +2226,27 @@ fun BenchmarkSummaryMatrixView(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "CTX: ${benchmarkSettings.contextWindow}",
-                            color = Color(0xFF81D4FA),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "MAX: ${benchmarkSettings.maxTokens}",
-                            color = Color(0xFF80CBC4),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "TEMP: ${benchmarkSettings.temperature}",
-                            color = Color(0xFFFFD54F),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "TOP-P: ${benchmarkSettings.topP}",
-                            color = Color(0xFFCE93D8),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "TOP-K: ${benchmarkSettings.topK}",
-                            color = Color(0xFFFFAB91),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Text(
-                            text = "THOUGHT: ${benchmarkSettings.thoughtTier}",
-                            color = Color(0xFFB0BEC5),
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
+                        Text("CTX: ${benchmarkSettings.contextWindow}", color = Color(0xFF81D4FA), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text("MAX: ${benchmarkSettings.maxTokens}", color = Color(0xFF80CBC4), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text("TEMP: ${benchmarkSettings.temperature}", color = Color(0xFFFFD54F), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text("TOP-P: ${benchmarkSettings.topP}", color = Color(0xFFCE93D8), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text("TOP-K: ${benchmarkSettings.topK}", color = Color(0xFFFFAB91), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                        Text("THOUGHT: ${benchmarkSettings.thoughtTier}", color = Color(0xFFB0BEC5), fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
 
             val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
-            val isMultiPrompt = maxTurnCount > 1
             val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
             val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
+            val columns = remember(maxTurnCount, hasAnyReasoning, hasAnyEval) {
+                buildSummaryMatrixColumns(maxTurnCount, hasAnyReasoning, hasAnyEval)
+            }
+
+            var sortColumnId by remember { mutableStateOf<String?>(null) }
+            var sortAscending by remember { mutableStateOf(true) }
+            val sortColumn = columns.firstOrNull { it.id == sortColumnId }
+            val rows = if (sortColumn == null) results else sortMatrixRows(results, sortAscending, sortColumn.sortValue)
 
             val horizontalScrollState = androidx.compose.foundation.rememberScrollState()
             val verticalScrollState = androidx.compose.foundation.rememberScrollState()
@@ -2106,13 +2257,12 @@ fun BenchmarkSummaryMatrixView(
                     .verticalScroll(verticalScrollState),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                // Horizontal scrolling container with standard scrollbar support
                 Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {
                     Column(
                         modifier = Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        // Table Header
+                        // Table Header (tap to sort)
                         Row(
                             modifier = Modifier
                                 .background(Color(0xFF222226), RoundedCornerShape(4.dp))
@@ -2120,150 +2270,47 @@ fun BenchmarkSummaryMatrixView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("Model", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(130.dp), fontWeight = FontWeight.Bold)
-                            Text("Format", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(55.dp), fontWeight = FontWeight.Bold)
-
-                            if (isMultiPrompt) {
-                                for (i in 1..maxTurnCount) {
-                                    Text("P$i Prefill", color = Color(0xFF81D4FA), fontSize = 10.5.sp, modifier = Modifier.width(72.dp), fontWeight = FontWeight.Bold)
-                                    Text("P$i Gen t/s", color = Color(0xFF80CBC4), fontSize = 10.5.sp, modifier = Modifier.width(68.dp), fontWeight = FontWeight.Bold)
-                                }
-                            } else {
-                                Text("Prefill t/s", color = Color(0xFF81D4FA), fontSize = 10.5.sp, modifier = Modifier.width(72.dp), fontWeight = FontWeight.Bold)
-                                Text("Gen t/s", color = Color(0xFF80CBC4), fontSize = 10.5.sp, modifier = Modifier.width(65.dp), fontWeight = FontWeight.Bold)
-                            }
-
-                            Text("Avg t/s", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(60.dp), fontWeight = FontWeight.Bold)
-                            Text("Tokens", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(55.dp), fontWeight = FontWeight.Bold)
-                            if (hasAnyReasoning) {
-                                Text("Reasoning", color = Color(0xFFCE93D8), fontSize = 10.5.sp, modifier = Modifier.width(68.dp), fontWeight = FontWeight.Bold)
-                            }
-                            Text("Total Time", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(65.dp), fontWeight = FontWeight.Bold)
-                            Text("ΔTemp", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(50.dp), fontWeight = FontWeight.Bold)
-                            if (hasAnyEval) {
-                                Text("Eval", color = Color.Gray, fontSize = 10.5.sp, modifier = Modifier.width(50.dp), fontWeight = FontWeight.Bold)
+                            columns.forEach { col ->
+                                val isSorted = col.id == sortColumnId
+                                val arrow = if (!isSorted) "" else if (sortAscending) " \u25B2" else " \u25BC"
+                                Text(
+                                    text = col.title + arrow,
+                                    color = col.color,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Clip,
+                                    modifier = Modifier
+                                        .width(col.width)
+                                        .clickable {
+                                            if (isSorted) {
+                                                sortAscending = !sortAscending
+                                            } else {
+                                                sortColumnId = col.id
+                                                sortAscending = !col.numeric
+                                            }
+                                        },
+                                )
                             }
                         }
 
-                        results.forEach { res ->
+                        rows.forEach { res ->
                             Row(
-                                modifier = Modifier
-                                    .padding(vertical = 6.dp, horizontal = 8.dp),
+                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = res.candidate.displayLabel,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.width(130.dp),
-                                )
-                                Text(
-                                    text = res.candidate.model.format,
-                                    color = Color(0xFF90CAF9),
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(55.dp),
-                                )
-
-                                if (isMultiPrompt) {
-                                    for (i in 0 until maxTurnCount) {
-                                        val turn = res.turns.getOrNull(i)
-                                        val pTps = if (turn != null && turn.prefillTokPerSec > 0) String.format("%.1f", turn.prefillTokPerSec) else "---"
-                                        val gTps = if (turn != null && turn.tokPerSec > 0) String.format("%.1f", turn.tokPerSec) else "---"
-                                        Text(
-                                            text = pTps,
-                                            color = Color(0xFF81D4FA),
-                                            fontSize = 10.5.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            modifier = Modifier.width(72.dp),
-                                        )
-                                        Text(
-                                            text = gTps,
-                                            color = Color(0xFF80CBC4),
-                                            fontSize = 10.5.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            modifier = Modifier.width(68.dp),
-                                        )
-                                    }
-                                } else {
-                                    val firstTurn = res.turns.firstOrNull()
-                                    val prefillStr = if (firstTurn != null && firstTurn.prefillTokPerSec > 0) String.format("%.1f", firstTurn.prefillTokPerSec) else "---"
-                                    val genStr = if (firstTurn != null && firstTurn.tokPerSec > 0) String.format("%.1f", firstTurn.tokPerSec) else "---"
+                                columns.forEach { col ->
                                     Text(
-                                        text = prefillStr,
-                                        color = Color(0xFF81D4FA),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(72.dp),
-                                    )
-                                    Text(
-                                        text = genStr,
-                                        color = Color(0xFF80CBC4),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(65.dp),
-                                    )
-                                }
-
-                                Text(
-                                    text = if (res.overallTokPerSec > 0) String.format("%.1f", res.overallTokPerSec) else "---",
-                                    color = Color(0xFF00E676),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(60.dp),
-                                )
-                                Text(
-                                    text = "${res.totalTokens}",
-                                    color = Color(0xFFFFD54F),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(55.dp),
-                                )
-                                if (hasAnyReasoning) {
-                                    val thoughtStr = if (res.totalThoughtTokens > 0) "${res.totalThoughtTokens}" else "---"
-                                    Text(
-                                        text = thoughtStr,
-                                        color = if (res.totalThoughtTokens > 0) Color(0xFFCE93D8) else Color.DarkGray,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (res.totalThoughtTokens > 0) FontWeight.Bold else FontWeight.Normal,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(68.dp),
-                                    )
-                                }
-                                Text(
-                                    text = String.format("%.2fs", res.totalDurationMs / 1000.0),
-                                    color = Color(0xFFEC4899),
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(65.dp),
-                                )
-                                Text(
-                                    text = "+${String.format("%.1f", res.tempDeltaCelsius)}°C",
-                                    color = Color(0xFFFF5252),
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    modifier = Modifier.width(50.dp),
-                                )
-                                if (hasAnyEval) {
-                                    val evalTurns = res.turns.mapNotNull { it.evalPassed }
-                                    val allPassed = evalTurns.isNotEmpty() && evalTurns.all { it }
-                                    val (evalText, evalColor) = when {
-                                        evalTurns.isEmpty() -> "--" to Color.Gray
-                                        allPassed -> "PASS" to Color(0xFF00E676)
-                                        else -> "FAIL" to Color(0xFFFF5252)
-                                    }
-                                    Text(
-                                        text = evalText,
-                                        color = evalColor,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(50.dp),
+                                        text = col.text(res),
+                                        color = col.cellColor(res),
+                                        fontSize = if (col.id == "format") 10.sp else 11.sp,
+                                        fontWeight = if (col.bold(res)) FontWeight.Bold else FontWeight.Normal,
+                                        fontFamily = if (col.monospace) FontFamily.Monospace else FontFamily.Default,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.width(col.width),
                                     )
                                 }
                             }
