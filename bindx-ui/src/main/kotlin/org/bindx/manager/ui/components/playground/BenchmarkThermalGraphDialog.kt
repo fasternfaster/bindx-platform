@@ -115,7 +115,8 @@ fun BenchmarkThermalGraphDialog(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                // SoC and Battery on separate lines
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "SoC: ${String.format("%.1f", curSocTemp)}°C (Peak ${String.format("%.1f", peakSocTemp)}°C)",
                         color = Color(0xFFFF5252),
