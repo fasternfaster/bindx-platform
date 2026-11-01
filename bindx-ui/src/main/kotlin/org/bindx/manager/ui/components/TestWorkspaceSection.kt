@@ -80,11 +80,6 @@ data class PlaygroundTelemetry(
     val sessionTurns: List<TurnMetrics>? = null,
 )
 
-enum class TestWorkspaceMode(val label: String) {
-    SINGLE("Single Model"),
-    BENCHMARK("Benchmark (Compare)"),
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TestWorkspaceSection(
@@ -94,7 +89,6 @@ fun TestWorkspaceSection(
     telemetry: PlaygroundTelemetry,
     onNavigateToCatalog: () -> Unit,
     modifier: Modifier = Modifier,
-    bindxClient: org.bindx.client.BindXClient? = null,
     onClearContext: (() -> Unit)? = null,
     textPlaygroundContent: (@Composable () -> Unit)? = null,
     ttsPlaygroundContent: (@Composable () -> Unit)? = null,
@@ -102,7 +96,6 @@ fun TestWorkspaceSection(
     imagePlaygroundContent: (@Composable () -> Unit)? = null,
     visionPlaygroundContent: (@Composable () -> Unit)? = null,
 ) {
-    var workspaceMode by remember { mutableStateOf(TestWorkspaceMode.SINGLE) }
     var expandedDropdown by remember { mutableStateOf(false) }
     val pgFilterState = rememberModalityListState()
     var isTelemetryExpanded by remember { mutableStateOf(false) }
@@ -157,50 +150,6 @@ fun TestWorkspaceSection(
                     }
                 }
             }
-            return
-        }
-
-        // Mode Segmented Control: [Single Model] vs [Benchmark (Compare)]
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 2.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF1B1B1E),
-                border = BorderStroke(1.dp, Color(0xFF2C2C2C)),
-            ) {
-                Row(modifier = Modifier.padding(3.dp)) {
-                    TestWorkspaceMode.values().forEach { mode ->
-                        val isSelected = workspaceMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = if (isSelected) Color(0xFF284835) else Color.Transparent,
-                            border = if (isSelected) BorderStroke(1.dp, Color(0xFF00E676)) else null,
-                            modifier = Modifier
-                                .clickable { workspaceMode = mode }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = mode.label,
-                                color = if (isSelected) Color(0xFF00E676) else Color.Gray,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        if (workspaceMode == TestWorkspaceMode.BENCHMARK) {
-            org.bindx.manager.ui.components.playground.BenchmarkWorkspaceView(
-                availableModels = models,
-                bindxClient = bindxClient,
-                modifier = Modifier.weight(1f),
-            )
             return
         }
 

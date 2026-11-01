@@ -14,18 +14,21 @@ class TestWorkspaceNavigationTest {
     @Test
     fun testManagerTabNavigationEnum() {
         val tabs = ManagerTab.entries
-        assertEquals(3, tabs.size)
+        assertEquals(4, tabs.size)
         assertEquals("Catalog", tabs[0].title)
         assertEquals("Playground", tabs[1].title)
-        assertEquals("Settings", tabs[2].title)
+        assertEquals("Benchmark", tabs[2].title)
+        assertEquals("Settings", tabs[3].title)
 
         assertNotNull(tabs[0].icon)
         assertNotNull(tabs[1].icon)
         assertNotNull(tabs[2].icon)
+        assertNotNull(tabs[3].icon)
 
         assertTrue(tabs[0].subtitle.isNotEmpty())
         assertTrue(tabs[1].subtitle.isNotEmpty())
         assertTrue(tabs[2].subtitle.isNotEmpty())
+        assertTrue(tabs[3].subtitle.isNotEmpty())
     }
 
     @Test

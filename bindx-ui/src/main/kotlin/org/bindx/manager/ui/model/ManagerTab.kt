@@ -1,6 +1,7 @@
 package org.bindx.manager.ui.model
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
@@ -12,6 +13,8 @@ enum class ManagerTab(
     val icon: ImageVector,
 ) {
     CATALOG("Catalog", "Discover & Download Models for BindX", Icons.Default.Inventory2),
-    TEST_WORKSPACE("Playground", "Interactive Test & Benchmark Workspace", Icons.Default.PlayArrow),
+    TEST_WORKSPACE("Playground", "Interactive Single-Model Testing", Icons.Default.PlayArrow),
+    BENCHMARK("Benchmark", "Serial Multi-Model Comparative Suite", Icons.Default.Compare),
     SETTINGS("Settings", "Storage, Cloud Gateways & Environment", Icons.Default.Tune),
 }
+

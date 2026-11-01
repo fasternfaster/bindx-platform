@@ -388,7 +388,6 @@ fun ManagerDashboard(
                             onSelectModel = { selectedPlaygroundModel = it },
                             telemetry = playgroundTelemetry,
                             onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
-                            bindxClient = bindxClient,
                             onClearContext = {
                                 when (playgroundSurface(selectedPlaygroundModel?.modality)) {
                                     "vision" -> app.playgroundVisionMessages.clear()
@@ -443,6 +442,21 @@ fun ManagerDashboard(
                                     )
                                 }
                             },
+                        )
+                    }
+                }
+
+                ManagerTab.BENCHMARK -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)),
+                    ) {
+                        org.bindx.manager.ui.components.playground.BenchmarkWorkspaceView(
+                            availableModels = playgroundModels,
+                            bindxClient = bindxClient,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
