@@ -70,6 +70,9 @@ import kotlinx.coroutines.withContext
 import org.bindx.runtime.common.ui.chat.AssistantMessageBubble
 import org.bindx.runtime.common.ui.chat.UserMessageBubble
 
+/** Tasks offered in the Benchmark chooser. */
+internal val BENCHMARK_TASKS_OFFERED = listOf(BenchmarkTask.TEXT, BenchmarkTask.TTS)
+
 data class TurnResult(
     val prompt: String,
     val expectedAnswer: String = "",
@@ -84,10 +87,19 @@ data class TurnResult(
     val thoughtTokens: Int = 0,
     val durationMs: Long = 0L,
     val evalPassed: Boolean? = null,
+    /** TTS: synthesized audio length. STT: input clip length. */
+    val audioDurationMs: Long = 0L,
+    /** Processing time / audio time (below 1.0 = faster than real time). */
+    val realTimeFactor: Double = 0.0,
+    /** TTS: saved WAV for playback. */
+    val audioPath: String? = null,
+    /** STT: word error rate vs. expected transcript (0.0 = exact). */
+    val wordErrorRate: Double? = null,
 )
 
 data class BenchmarkCandidateResult(
     val candidate: BenchmarkCandidate,
+    val task: BenchmarkTask = BenchmarkTask.TEXT,
     val turns: List<TurnResult> = emptyList(),
     val currentStreamingResponse: String = "",
     val currentStreamingThinking: String? = null,
@@ -107,6 +119,10 @@ data class BenchmarkCandidateResult(
     val tempDeltaCelsius: Float get() = (endTempCelsius - startTempCelsius).coerceAtLeast(0.0f)
     val overallTokPerSec: Double
         get() = if (totalDurationMs > 0 && totalTokens > 0) (totalTokens * 1000.0) / totalDurationMs else 0.0
+    val totalAudioMs: Long get() = turns.sumOf { it.audioDurationMs }
+    val overallRealTimeFactor: Double
+        get() = BenchmarkSpeech.realTimeFactor(turns.filter { it.audioDurationMs > 0 }.sumOf { it.durationMs }, totalAudioMs)
+    val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
 }
 
 /**
@@ -155,7 +171,9 @@ fun BenchmarkWorkspaceView(
 
     var selectedCandidates by remember {
         val candidatesFromConfig = initialConfig?.let { cfg ->
-            val matching = availableModels.filter { cfg.candidateKeys.contains(it.id) }.map { BenchmarkCandidate(it) }
+            val matching = cfg.candidateKeys
+                .map { key -> BenchmarkResultCodec.resolveCandidate(key, availableModels, null) }
+                .filter { it.isModelAvailable }
             if (matching.isNotEmpty()) matching.toSet() else null
         }
         val initial = candidatesFromConfig ?: availableModels.take(1).map { BenchmarkCandidate(it) }.toSet()
@@ -198,11 +216,14 @@ fun BenchmarkWorkspaceView(
         }
     }
     // Modality gating (Task 8): candidates must have every required modality; others are unselected.
-    var benchmarkTask by remember { mutableStateOf(BenchmarkTask.TEXT) }
+    var benchmarkTask by remember { mutableStateOf(BenchmarkTask.fromName(initialConfig?.task)) }
     val modalityRequirements = remember(benchmarkTask, benchmarkImages.isNotEmpty()) {
         BenchmarkModalityGate.requirements(benchmarkTask, benchmarkImages.size)
     }
+    val voicesOf = { c: BenchmarkCandidate -> BenchmarkSpeech.voiceOptions(c.model.id, c.model.voices) }
     LaunchedEffect(modalityRequirements) {
+        val normalized = BenchmarkSpeech.normalizeVoices(selectedCandidates.toList(), benchmarkTask, voicesOf).toSet()
+        if (normalized != selectedCandidates) selectedCandidates = normalized
         val tagsOf = { c: BenchmarkCandidate -> ModalityTags.of(c.model.modality, c.model.modalitiesCsv) }
         // Deleted models keep their saved results; only gate models that can run.
         val (kept, removed) = BenchmarkModalityGate.prune(selectedCandidates.filter { it.isModelAvailable }, tagsOf, modalityRequirements)
@@ -239,43 +260,8 @@ fun BenchmarkWorkspaceView(
     var results by remember {
         val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
         initialConfig?.savedResults?.forEach { s ->
-            val cand = availableModels.firstOrNull { it.id == s.candidateKey }?.let { BenchmarkCandidate(it, isModelAvailable = true) }
-                ?: BenchmarkCandidate(
-                    model = PlaygroundModel(
-                        id = s.candidateKey,
-                        displayName = s.displayLabel,
-                        format = s.modelFormat,
-                        modality = s.modality,
-                    ),
-                    isModelAvailable = false,
-                )
-            initialResultsMap[s.candidateKey] = BenchmarkCandidateResult(
-                candidate = cand,
-                turns = s.turns.map { t ->
-                    TurnResult(
-                        prompt = t.prompt,
-                        expectedAnswer = t.expectedAnswer,
-                        response = t.response,
-                        thinkingText = t.thinkingText,
-                        ttftMs = t.ttftMs,
-                        tokPerSec = t.tokPerSec,
-                        promptTokens = t.promptTokens,
-                        prefillMs = t.prefillMs,
-                        prefillTokPerSec = t.prefillTokPerSec,
-                        tokens = t.tokens,
-                        thoughtTokens = t.thoughtTokens,
-                        durationMs = t.durationMs,
-                        evalPassed = t.evalPassed,
-                    )
-                },
-                totalTokens = s.totalTokens,
-                totalThoughtTokens = s.turns.sumOf { it.thoughtTokens },
-                totalDurationMs = s.totalDurationMs,
-                startTempCelsius = s.startTempCelsius,
-                endTempCelsius = s.endTempCelsius,
-                isFinished = s.isFinished,
-                errorMessage = s.errorMessage,
-            )
+            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s)
+            initialResultsMap[s.candidateKey] = BenchmarkResultCodec.toResult(cand, s)
         }
         mutableStateOf<Map<String, BenchmarkCandidateResult>>(initialResultsMap)
     }
@@ -308,36 +294,7 @@ fun BenchmarkWorkspaceView(
     fun autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>) {
         if (currentResults.isEmpty()) return
         val resultsList = selectedCandidates.map { candidate ->
-            val candidateResult = currentResults[candidate.uniqueKey]
-            SavedCandidateResultData(
-                candidateKey = candidate.uniqueKey,
-                displayLabel = candidate.displayLabel,
-                modelFormat = candidate.model.format,
-                modality = candidate.model.modality,
-                turns = candidateResult?.turns?.map { t ->
-                    SavedTurnResultData(
-                        prompt = t.prompt,
-                        expectedAnswer = t.expectedAnswer,
-                        response = t.response,
-                        thinkingText = t.thinkingText,
-                        ttftMs = t.ttftMs,
-                        tokPerSec = t.tokPerSec,
-                        promptTokens = t.promptTokens,
-                        prefillMs = t.prefillMs,
-                        prefillTokPerSec = t.prefillTokPerSec,
-                        tokens = t.tokens,
-                        thoughtTokens = t.thoughtTokens,
-                        durationMs = t.durationMs,
-                        evalPassed = t.evalPassed,
-                    )
-                } ?: emptyList(),
-                totalTokens = candidateResult?.totalTokens ?: 0,
-                totalDurationMs = candidateResult?.totalDurationMs ?: 0L,
-                startTempCelsius = candidateResult?.startTempCelsius ?: 0.0f,
-                endTempCelsius = candidateResult?.endTempCelsius ?: 0.0f,
-                isFinished = candidateResult?.isFinished ?: false,
-                errorMessage = candidateResult?.errorMessage,
-            )
+            BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey])
         }
         val config = SavedBenchmarkConfig(
             name = currentBenchmarkName,
@@ -347,6 +304,7 @@ fun BenchmarkWorkspaceView(
             candidateKeys = selectedCandidates.map { it.uniqueKey },
             savedResults = resultsList,
             images = benchmarkImages,
+            task = benchmarkTask.name,
         )
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
@@ -517,36 +475,7 @@ fun BenchmarkWorkspaceView(
                     onClick = {
                         val name = newBenchmarkNameInput.trim().ifBlank { "Benchmark ${savedBenchmarks.size + 1}" }
                         val resultsList = selectedCandidates.map { candidate ->
-                            val candidateResult = results[candidate.uniqueKey]
-                            SavedCandidateResultData(
-                                candidateKey = candidate.uniqueKey,
-                                displayLabel = candidate.displayLabel,
-                                modelFormat = candidate.model.format,
-                                modality = candidate.model.modality,
-                                turns = candidateResult?.turns?.map { t ->
-                                    SavedTurnResultData(
-                                        prompt = t.prompt,
-                                        expectedAnswer = t.expectedAnswer,
-                                        response = t.response,
-                                        thinkingText = t.thinkingText,
-                                        ttftMs = t.ttftMs,
-                                        tokPerSec = t.tokPerSec,
-                                        promptTokens = t.promptTokens,
-                                        prefillMs = t.prefillMs,
-                                        prefillTokPerSec = t.prefillTokPerSec,
-                                        tokens = t.tokens,
-                                        thoughtTokens = t.thoughtTokens,
-                                        durationMs = t.durationMs,
-                                        evalPassed = t.evalPassed,
-                                    )
-                                } ?: emptyList(),
-                                totalTokens = candidateResult?.totalTokens ?: 0,
-                                totalDurationMs = candidateResult?.totalDurationMs ?: 0L,
-                                startTempCelsius = candidateResult?.startTempCelsius ?: 0.0f,
-                                endTempCelsius = candidateResult?.endTempCelsius ?: 0.0f,
-                                isFinished = candidateResult?.isFinished ?: false,
-                                errorMessage = candidateResult?.errorMessage,
-                            )
+                            BenchmarkResultCodec.toSaved(candidate, results[candidate.uniqueKey])
                         }
 
                         val config = SavedBenchmarkConfig(
@@ -557,6 +486,7 @@ fun BenchmarkWorkspaceView(
                             candidateKeys = selectedCandidates.map { it.uniqueKey },
                             savedResults = resultsList,
                             images = benchmarkImages,
+                            task = benchmarkTask.name,
                         )
                         BenchmarkStorageManager.saveBenchmark(context, config)
                         val userSaved = BenchmarkStorageManager.loadAllBenchmarks(context)
@@ -717,24 +647,11 @@ fun BenchmarkWorkspaceView(
                                     List(config.prompts.size) { "" }
                                 }
                                 val candidatesList = mutableListOf<BenchmarkCandidate>()
+                                benchmarkTask = BenchmarkTask.fromName(config.task)
                                 config.candidateKeys.forEach { key ->
-                                    val available = availableModels.firstOrNull { it.id == key }
-                                    if (available != null) {
-                                        candidatesList.add(BenchmarkCandidate(available, isModelAvailable = true))
-                                    } else {
-                                        val savedMatch = config.savedResults.firstOrNull { it.candidateKey == key }
-                                        candidatesList.add(
-                                            BenchmarkCandidate(
-                                                model = PlaygroundModel(
-                                                    id = key,
-                                                    displayName = savedMatch?.displayLabel ?: key,
-                                                    format = savedMatch?.modelFormat ?: "",
-                                                    modality = savedMatch?.modality ?: "",
-                                                ),
-                                                isModelAvailable = false,
-                                            )
-                                        )
-                                    }
+                                    candidatesList.add(
+                                        BenchmarkResultCodec.resolveCandidate(key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }),
+                                    )
                                 }
                                 if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
 
@@ -743,43 +660,8 @@ fun BenchmarkWorkspaceView(
                                     val restored = mutableMapOf<String, BenchmarkCandidateResult>()
                                     config.savedResults.forEach { s ->
                                         val cand = selectedCandidates.firstOrNull { it.uniqueKey == s.candidateKey }
-                                            ?: availableModels.firstOrNull { it.id == s.candidateKey }?.let { BenchmarkCandidate(it, isModelAvailable = true) }
-                                            ?: BenchmarkCandidate(
-                                                model = PlaygroundModel(
-                                                    id = s.candidateKey,
-                                                    displayName = s.displayLabel,
-                                                    format = s.modelFormat,
-                                                    modality = s.modality,
-                                                ),
-                                                isModelAvailable = false,
-                                            )
-                                        restored[s.candidateKey] = BenchmarkCandidateResult(
-                                            candidate = cand,
-                                            turns = s.turns.map { t ->
-                                                TurnResult(
-                                                    prompt = t.prompt,
-                                                    expectedAnswer = t.expectedAnswer,
-                                                    response = t.response,
-                                                    thinkingText = t.thinkingText,
-                                                    ttftMs = t.ttftMs,
-                                                    tokPerSec = t.tokPerSec,
-                                                    promptTokens = t.promptTokens,
-                                                    prefillMs = t.prefillMs,
-                                                    prefillTokPerSec = t.prefillTokPerSec,
-                                                    tokens = t.tokens,
-                                                    thoughtTokens = t.thoughtTokens,
-                                                    durationMs = t.durationMs,
-                                                    evalPassed = t.evalPassed,
-                                                )
-                                            },
-                                            totalTokens = s.totalTokens,
-                                            totalThoughtTokens = s.turns.sumOf { it.thoughtTokens },
-                                            totalDurationMs = s.totalDurationMs,
-                                            startTempCelsius = s.startTempCelsius,
-                                            endTempCelsius = s.endTempCelsius,
-                                            isFinished = s.isFinished,
-                                            errorMessage = s.errorMessage,
-                                        )
+                                            ?: BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s)
+                                        restored[s.candidateKey] = BenchmarkResultCodec.toResult(cand, s)
                                     }
                                     results = restored
                                 } else {
@@ -854,14 +736,36 @@ fun BenchmarkWorkspaceView(
             }
         }
 
+        // Benchmark task (Task 8): sets which models can be picked and which metrics are measured.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Benchmark:", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            BENCHMARK_TASKS_OFFERED.forEach { task ->
+                FilterChip(
+                    selected = benchmarkTask == task,
+                    onClick = { benchmarkTask = task },
+                    enabled = !isBenchmarkRunning,
+                    label = { Text(task.label, fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Color(0xFF00E676).copy(alpha = 0.2f),
+                        selectedLabelColor = Color(0xFF00E676),
+                        labelColor = Color.LightGray,
+                    ),
+                )
+            }
+        }
+
         // Candidate Selector Dropdown (Replaces static card, uses single-model dropdown design)
         BenchmarkCandidateDropdownSelector(
             models = availableModels,
             selectedCandidates = selectedCandidates,
             completedCandidateKeys = results.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys,
             onToggleCandidate = { cand ->
-                selectedCandidates = if (selectedCandidates.any { it.uniqueKey == cand.uniqueKey }) {
-                    selectedCandidates.filterNot { it.uniqueKey == cand.uniqueKey }.toSet()
+                selectedCandidates = if (selectedCandidates.any { it.model.id == cand.model.id }) {
+                    selectedCandidates.filterNot { it.model.id == cand.model.id }.toSet()
                 } else {
                     selectedCandidates + cand
                 }
@@ -875,6 +779,19 @@ fun BenchmarkWorkspaceView(
                 isResultsViewActive = true
             },
             requirements = modalityRequirements,
+            voicesFor = { m -> if (benchmarkTask == BenchmarkTask.TTS) BenchmarkSpeech.voiceOptions(m.id, m.voices) else emptyList() },
+            onChangeVoice = { cand, voice ->
+                selectedCandidates = selectedCandidates.map { if (it.uniqueKey == cand.uniqueKey) it.copy(voiceId = voice) else it }.toSet()
+            },
+            onAddVoice = { cand ->
+                val used = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
+                val next = BenchmarkSpeech.nextUnusedVoice(BenchmarkSpeech.voiceOptions(cand.model.id, cand.model.voices), used)
+                    ?: error("No unused voice for ${cand.model.displayName}")
+                // Insert right after the last candidate of the same model so voices stay grouped.
+                val list = selectedCandidates.toMutableList()
+                list.add(list.indexOfLast { it.model.id == cand.model.id } + 1, cand.copy(voiceId = next))
+                selectedCandidates = list.toSet()
+            },
         )
 
         // Prompt Queue Card (Prompt 1 + Follow-ups)
@@ -1124,6 +1041,7 @@ fun BenchmarkWorkspaceView(
                                                 prompts = prompts,
                                                 expectedAnswers = expectedAnswers,
                                                 images = benchmarkImages,
+                                                task = benchmarkTask,
                                                 settings = benchmarkSettings,
                                                 onUpdateResult = { res ->
                                                     results = results + (res.candidate.uniqueKey to res)
@@ -1196,6 +1114,7 @@ fun BenchmarkWorkspaceView(
                                         prompts = prompts,
                                         expectedAnswers = expectedAnswers,
                                         images = benchmarkImages,
+                                        task = benchmarkTask,
                                         settings = benchmarkSettings,
                                         onUpdateResult = { res ->
                                             results = results + (res.candidate.uniqueKey to res)
@@ -1594,9 +1513,15 @@ fun CandidateModelExecutionCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
-                            MetricPill(label = "Throughput", value = if (displayTps > 0) String.format("%.1f t/s", displayTps) else "---", color = Color(0xFF00E676))
-                            MetricPill(label = "Tokens", value = "$currentTotalTokens", color = Color(0xFFF59E0B))
+                            if (result.isSpeech) {
+                                MetricPill(label = "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                                MetricPill(label = "RTF", value = result.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---", color = Color(0xFF00E676))
+                                MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
+                            } else {
+                                MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
+                                MetricPill(label = "Throughput", value = if (displayTps > 0) String.format("%.1f t/s", displayTps) else "---", color = Color(0xFF00E676))
+                                MetricPill(label = "Tokens", value = "$currentTotalTokens", color = Color(0xFFF59E0B))
+                            }
                             MetricPill(label = "Total Duration", value = String.format("%.2fs", currentTotalDurationMs / 1000.0), color = Color(0xFFEC4899))
                             MetricPill(label = "ΔTemp", value = "+${String.format("%.1f", result.tempDeltaCelsius)}°C", color = Color(0xFFFF5252))
                         }
@@ -1687,6 +1612,10 @@ fun CandidateModelExecutionCard(
                                 }
                             } else null,
                         )
+                        turn.audioPath?.let { path ->
+                            val wavFile = remember(path) { java.io.File(path) }
+                            if (wavFile.exists()) PlaygroundAudioPlayerCard(audioFile = wavFile, decodedWav = null)
+                        }
                     }
 
                     // Render active in-flight turn
@@ -1755,6 +1684,7 @@ private suspend fun runSerialBenchmarkSuite(
     prompts: List<String>,
     expectedAnswers: List<String>,
     images: List<BenchmarkImage> = emptyList(),
+    task: BenchmarkTask = BenchmarkTask.TEXT,
     settings: BenchmarkSettings,
     onUpdateResult: (BenchmarkCandidateResult) -> Unit,
     onRecordThermal: (BenchmarkThermalPoint) -> Unit,
@@ -1847,6 +1777,7 @@ private suspend fun runSerialBenchmarkSuite(
 
         var result = BenchmarkCandidateResult(
             candidate = candidate,
+            task = task,
             isRunning = true,
             startTempCelsius = startTemp,
         )
@@ -1865,14 +1796,18 @@ private suspend fun runSerialBenchmarkSuite(
             // Warm Priming if enabled
             if (settings.runMode == BenchmarkRunMode.WARM_PRIMED) {
                 onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
-                val primeReq = InferenceRequest(
-                    requestId = UUID.randomUUID().toString(),
-                    prompt = "Hi",
-                    modality = Modality.TEXT_LLM,
-                    preferredModelId = candidate.model.id,
-                    executionMode = ExecutionMode.INTERACTIVE,
-                    textParams = TextGenerationParams(temperature = 0.0f, maxTokens = 4),
-                )
+                val primeReq = if (task == BenchmarkTask.TTS) {
+                    ttsBenchmarkRequest(candidate, "Hi.")
+                } else {
+                    InferenceRequest(
+                        requestId = UUID.randomUUID().toString(),
+                        prompt = "Hi",
+                        modality = Modality.TEXT_LLM,
+                        preferredModelId = candidate.model.id,
+                        executionMode = ExecutionMode.INTERACTIVE,
+                        textParams = TextGenerationParams(temperature = 0.0f, maxTokens = 4),
+                    )
+                }
                 try {
                     client.streamEvents(primeReq).collect {}
                 } catch (_: Throwable) {}
@@ -1900,6 +1835,34 @@ private suspend fun runSerialBenchmarkSuite(
                 if (isCancelRequested()) break
                 val turnExpected = expectedAnswers.getOrNull(turnIdx) ?: ""
                 onStatusChange(index, "Generating Turn ${turnIdx + 1} with ${candidate.model.displayName}...", ModelChromeStatus.GENERATING, candidateModality)
+
+                if (task == BenchmarkTask.TTS) {
+                    result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
+                    onUpdateResult(result)
+                    val turn = runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
+                        result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
+                        onUpdateResult(result)
+                    }
+                    completedTurns.add(turn)
+                    totalDuration += turn.durationMs
+                    val snap = HardwareThermalMonitor.takeSnapshot(context)
+                    onRecordThermal(
+                        BenchmarkThermalPoint(
+                            timestampMs = System.currentTimeMillis(),
+                            tempCelsius = snap.socTempCelsius,
+                            batteryTempCelsius = snap.batteryTempCelsius,
+                            eventLabel = null,
+                        )
+                    )
+                    result = result.copy(
+                        turns = completedTurns.toList(),
+                        activeTurnStartTime = 0L,
+                        activeTurnFirstTokenTime = 0L,
+                        totalDurationMs = totalDuration,
+                    )
+                    onUpdateResult(result)
+                    continue
+                }
 
                 val turnStartTime = System.currentTimeMillis()
                 var firstTokenTime = 0L
@@ -2169,6 +2132,8 @@ internal fun buildSummaryMatrixColumns(
     maxTurnCount: Int,
     hasAnyReasoning: Boolean,
     hasAnyEval: Boolean,
+    hasText: Boolean = true,
+    hasSpeech: Boolean = false,
 ): List<SummaryMatrixColumn> {
     val cols = mutableListOf<SummaryMatrixColumn>()
     cols += SummaryMatrixColumn(
@@ -2181,6 +2146,41 @@ internal fun buildSummaryMatrixColumns(
         text = { it.candidate.model.format }, sortValue = { it.candidate.model.format.ifBlank { null } },
         numeric = false,
     )
+    if (hasSpeech) {
+        cols += SummaryMatrixColumn(
+            id = "ttfa", title = "1st Audio", width = 70.dp, color = Color(0xFF00B0FF),
+            text = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.let { "${it.ttftMs}ms" } ?: "---" },
+            sortValue = { r -> r.turns.firstOrNull()?.takeIf { r.isSpeech && it.ttftMs > 0 }?.ttftMs?.toDouble() },
+        )
+        cols += SummaryMatrixColumn(
+            id = "audio", title = "Audio", width = 62.dp, color = Color(0xFFCE93D8),
+            text = { r -> if (r.totalAudioMs > 0) String.format("%.1fs", r.totalAudioMs / 1000.0) else "---" },
+            sortValue = { r -> r.totalAudioMs.takeIf { it > 0 }?.toDouble() },
+        )
+        cols += SummaryMatrixColumn(
+            id = "rtf", title = "RTF", width = 56.dp, color = Color(0xFF00E676),
+            text = { r -> r.overallRealTimeFactor.takeIf { it > 0 }?.let { String.format("%.2f", it) } ?: "---" },
+            sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
+            bold = { true },
+        )
+    }
+    if (hasText) cols += textMatrixColumns(maxTurnCount, hasAnyReasoning)
+    cols += SummaryMatrixColumn(
+        id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
+        text = { r -> String.format("%.2fs", r.totalDurationMs / 1000.0) },
+        sortValue = { r -> r.totalDurationMs.toDouble() },
+    )
+    cols += SummaryMatrixColumn(
+        id = "dtemp", title = "\u0394Temp", width = 60.dp, color = Color(0xFFFF5252),
+        text = { r -> "+${fmt1(r.tempDeltaCelsius.toDouble())}\u00B0C" },
+        sortValue = { r -> r.tempDeltaCelsius.toDouble() },
+    )
+    if (hasAnyEval) cols += evalMatrixColumn()
+    return cols
+}
+
+private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List<SummaryMatrixColumn> {
+    val cols = mutableListOf<SummaryMatrixColumn>()
     val turnIndices = if (maxTurnCount > 1) (0 until maxTurnCount).toList() else listOf(0)
     for (i in turnIndices) {
         val prefix = if (maxTurnCount > 1) "P${i + 1} " else ""
@@ -2217,18 +2217,11 @@ internal fun buildSummaryMatrixColumns(
             bold = { r -> r.totalThoughtTokens > 0 },
         )
     }
-    cols += SummaryMatrixColumn(
-        id = "total", title = "Total Time", width = 74.dp, color = Color(0xFFEC4899),
-        text = { r -> String.format("%.2fs", r.totalDurationMs / 1000.0) },
-        sortValue = { r -> r.totalDurationMs.toDouble() },
-    )
-    cols += SummaryMatrixColumn(
-        id = "dtemp", title = "\u0394Temp", width = 60.dp, color = Color(0xFFFF5252),
-        text = { r -> "+${fmt1(r.tempDeltaCelsius.toDouble())}\u00B0C" },
-        sortValue = { r -> r.tempDeltaCelsius.toDouble() },
-    )
-    if (hasAnyEval) {
-        cols += SummaryMatrixColumn(
+    return cols
+}
+
+private fun evalMatrixColumn(): SummaryMatrixColumn =
+        SummaryMatrixColumn(
             id = "eval", title = "Eval", width = 56.dp, color = Color(0xFF00E676),
             text = { r -> evalLabel(r) },
             sortValue = { r -> when (evalLabel(r)) { "PASS" -> 1.0; "FAIL" -> 0.0; else -> null } },
@@ -2241,9 +2234,6 @@ internal fun buildSummaryMatrixColumns(
             },
             bold = { true },
         )
-    }
-    return cols
-}
 
 private fun evalLabel(r: BenchmarkCandidateResult): String {
     val evalTurns = r.turns.mapNotNull { it.evalPassed }
@@ -2361,8 +2351,10 @@ fun BenchmarkSummaryMatrixView(
             val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
             val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
             val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
-            val columns = remember(maxTurnCount, hasAnyReasoning, hasAnyEval) {
-                buildSummaryMatrixColumns(maxTurnCount, hasAnyReasoning, hasAnyEval)
+            val hasText = results.isEmpty() || results.any { !it.isSpeech }
+            val hasSpeech = results.any { it.isSpeech }
+            val columns = remember(maxTurnCount, hasAnyReasoning, hasAnyEval, hasText, hasSpeech) {
+                buildSummaryMatrixColumns(maxTurnCount, hasAnyReasoning, hasAnyEval, hasText, hasSpeech)
             }
 
             var sortColumnId by remember { mutableStateOf<String?>(null) }
@@ -2458,58 +2450,18 @@ private fun generateMarkdownSummary(
     }
     sb.appendLine()
     val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
-    val isMultiPrompt = maxTurnCount > 1
     val hasEval = showEval && results.any { r -> r.turns.any { it.evalPassed != null } }
     val hasReasoning = results.any { it.totalThoughtTokens > 0 }
-
-    val headers = mutableListOf("Model", "Format")
-    if (isMultiPrompt) {
-        for (i in 1..maxTurnCount) {
-            headers.add("P$i Prefill (t/s)")
-            headers.add("P$i Gen (t/s)")
-        }
-    } else {
-        headers.add("Prefill (t/s)")
-        headers.add("Gen (t/s)")
-    }
-    headers.add("Avg t/s")
-    headers.add("Output Tokens")
-    if (hasReasoning) {
-        headers.add("Reasoning Tokens")
-    }
-    headers.add("Total Time")
-    headers.add("ΔTemp (°C)")
-    if (hasEval) headers.add("Eval")
-
-    sb.appendLine("| " + headers.joinToString(" | ") + " |")
-    sb.appendLine("| " + headers.map { ":---:" }.joinToString(" | ") + " |")
-
+    // Same columns as the on-screen matrix, so Copy MD always matches what is shown.
+    val columns = buildSummaryMatrixColumns(
+        maxTurnCount, hasReasoning, hasEval,
+        hasText = results.isEmpty() || results.any { !it.isSpeech },
+        hasSpeech = results.any { it.isSpeech },
+    )
+    sb.appendLine("| " + columns.joinToString(" | ") { it.title } + " |")
+    sb.appendLine("| " + columns.joinToString(" | ") { ":---:" } + " |")
     results.forEach { r ->
-        val row = mutableListOf(r.candidate.displayLabel, r.candidate.model.format)
-        if (isMultiPrompt) {
-            for (i in 0 until maxTurnCount) {
-                val turn = r.turns.getOrNull(i)
-                row.add(if (turn != null && turn.prefillTokPerSec > 0) String.format("%.1f", turn.prefillTokPerSec) else "---")
-                row.add(if (turn != null && turn.tokPerSec > 0) String.format("%.1f", turn.tokPerSec) else "---")
-            }
-        } else {
-            val first = r.turns.firstOrNull()
-            row.add(if (first != null && first.prefillTokPerSec > 0) String.format("%.1f", first.prefillTokPerSec) else "---")
-            row.add(if (first != null && first.tokPerSec > 0) String.format("%.1f", first.tokPerSec) else "---")
-        }
-        row.add(if (r.overallTokPerSec > 0) String.format("%.1f", r.overallTokPerSec) else "---")
-        row.add("${r.totalTokens}")
-        if (hasReasoning) {
-            row.add(if (r.totalThoughtTokens > 0) "${r.totalThoughtTokens}" else "---")
-        }
-        row.add(String.format("%.2fs", r.totalDurationMs / 1000.0))
-        row.add("+${String.format("%.1f", r.tempDeltaCelsius)}")
-        if (hasEval) {
-            val evalTurns = r.turns.mapNotNull { it.evalPassed }
-            val evalLabel = if (evalTurns.isEmpty()) "--" else if (evalTurns.all { it }) "PASS" else "FAIL"
-            row.add(evalLabel)
-        }
-        sb.appendLine("| " + row.joinToString(" | ") + " |")
+        sb.appendLine("| " + columns.joinToString(" | ") { it.text(r) } + " |")
     }
     return sb.toString()
 }

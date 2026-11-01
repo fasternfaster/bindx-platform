@@ -77,6 +77,10 @@ fun BenchmarkCandidateDropdownSelector(
     onRemoveCandidate: (BenchmarkCandidate) -> Unit,
     onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
     requirements: List<ModalityRequirement> = emptyList(),
+    /** TTS task: voices a model can speak with; empty = candidates carry no voice. */
+    voicesFor: (PlaygroundModel) -> List<String> = { emptyList() },
+    onChangeVoice: (BenchmarkCandidate, String) -> Unit = { _, _ -> },
+    onAddVoice: (BenchmarkCandidate) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
@@ -237,8 +241,9 @@ fun BenchmarkCandidateDropdownSelector(
                             filterAndSortModels(eligibleModels, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys)
                                 .sortedBy { disabledReasons[it.id] != null }
                                 .forEach { model ->
-                                val candidate = BenchmarkCandidate(model, null)
-                                val isSelected = selectedCandidates.any { it.uniqueKey == candidate.uniqueKey }
+                                // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
+                                val isSelected = selectedCandidates.any { it.model.id == model.id }
+                                val candidate = BenchmarkCandidate(model, if (isSelected) null else voicesFor(model).firstOrNull())
                                 val disabledReason = disabledReasons[model.id]
 
                                 BindXModelCard(
@@ -354,6 +359,40 @@ fun BenchmarkCandidateDropdownSelector(
                                                     color = Color(0xFF00E676),
                                                     fontSize = 10.sp,
                                                 )
+                                            }
+                                            val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
+                                            if (voiceOptions.isNotEmpty()) {
+                                                val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
+                                                var voiceMenuOpen by remember { mutableStateOf(false) }
+                                                Box {
+                                                    Text(
+                                                        text = "Voice: ${cand.voiceId} ▾",
+                                                        color = Color(0xFFCE93D8),
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.clickable { voiceMenuOpen = true },
+                                                    )
+                                                    DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
+                                                        voiceOptions.filter { it == cand.voiceId || it !in usedVoices }.forEach { v ->
+                                                            DropdownMenuItem(
+                                                                text = { Text(v, fontSize = 12.sp) },
+                                                                onClick = {
+                                                                    voiceMenuOpen = false
+                                                                    if (v != cand.voiceId) onChangeVoice(cand, v)
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                if (BenchmarkSpeech.nextUnusedVoice(voiceOptions, usedVoices) != null) {
+                                                    Text(
+                                                        text = "+ Voice",
+                                                        color = Color(0xFF00B0FF),
+                                                        fontSize = 10.5.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        modifier = Modifier.clickable { onAddVoice(cand) },
+                                                    )
+                                                }
                                             }
                                             if (!cand.isModelAvailable) {
                                                 Text(

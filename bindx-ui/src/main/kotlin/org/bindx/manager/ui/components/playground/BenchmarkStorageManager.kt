@@ -15,6 +15,7 @@ data class SavedBenchmarkConfig(
     val candidateKeys: List<String> = emptyList(),
     val savedResults: List<SavedCandidateResultData> = emptyList(),
     val images: List<BenchmarkImage> = emptyList(),
+    val task: String = BenchmarkTask.TEXT.name,
 ) {
     fun toJson(): JSONObject {
         val obj = JSONObject()
@@ -46,6 +47,7 @@ data class SavedBenchmarkConfig(
         savedResults.forEach { resArr.put(it.toJson()) }
         obj.put("savedResults", resArr)
         obj.put("images", BenchmarkVisionInputs.toJson(images))
+        obj.put("task", task)
 
         return obj
     }
@@ -111,6 +113,7 @@ data class SavedBenchmarkConfig(
                 candidateKeys = cands,
                 savedResults = savedResults,
                 images = BenchmarkVisionInputs.fromJson(obj.optJSONArray("images")),
+                task = BenchmarkTask.fromName(obj.optString("task", BenchmarkTask.TEXT.name)).name,
             )
         }
     }
@@ -131,6 +134,10 @@ data class SavedTurnResultData(
     val thoughtTokens: Int = 0,
     val durationMs: Long = 0L,
     val evalPassed: Boolean? = null,
+    val audioDurationMs: Long = 0L,
+    val realTimeFactor: Double = 0.0,
+    val audioPath: String? = null,
+    val wordErrorRate: Double? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -147,6 +154,10 @@ data class SavedTurnResultData(
         o.put("thoughtTokens", thoughtTokens)
         o.put("durationMs", durationMs)
         evalPassed?.let { o.put("evalPassed", it) }
+        if (audioDurationMs > 0L) o.put("audioDurationMs", audioDurationMs)
+        if (realTimeFactor > 0.0) o.put("realTimeFactor", realTimeFactor)
+        audioPath?.let { o.put("audioPath", it) }
+        wordErrorRate?.let { o.put("wordErrorRate", it) }
         return o
     }
 
@@ -165,6 +176,10 @@ data class SavedTurnResultData(
             thoughtTokens = o.optInt("thoughtTokens", 0),
             durationMs = o.optLong("durationMs", 0L),
             evalPassed = if (o.has("evalPassed")) o.optBoolean("evalPassed") else null,
+            audioDurationMs = o.optLong("audioDurationMs", 0L),
+            realTimeFactor = o.optDouble("realTimeFactor", 0.0),
+            audioPath = if (o.has("audioPath")) o.optString("audioPath") else null,
+            wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
         )
     }
 }
@@ -175,6 +190,7 @@ data class SavedCandidateResultData(
     val displayLabel: String,
     val modelFormat: String = "",
     val modality: String = "",
+    val task: String = BenchmarkTask.TEXT.name,
     val turns: List<SavedTurnResultData> = emptyList(),
     val totalTokens: Int = 0,
     val totalDurationMs: Long = 0L,
@@ -189,6 +205,7 @@ data class SavedCandidateResultData(
         o.put("displayLabel", displayLabel)
         o.put("modelFormat", modelFormat)
         o.put("modality", modality)
+        o.put("task", task)
         val arr = JSONArray()
         turns.forEach { arr.put(it.toJson()) }
         o.put("turns", arr)
@@ -216,6 +233,7 @@ data class SavedCandidateResultData(
                 displayLabel = o.optString("displayLabel", ""),
                 modelFormat = o.optString("modelFormat", ""),
                 modality = o.optString("modality", ""),
+                task = BenchmarkTask.fromName(o.optString("task", BenchmarkTask.TEXT.name)).name,
                 turns = turns,
                 totalTokens = o.optInt("totalTokens", 0),
                 totalDurationMs = o.optLong("totalDurationMs", 0L),
