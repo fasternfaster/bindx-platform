@@ -388,6 +388,7 @@ fun ManagerDashboard(
                             onSelectModel = { selectedPlaygroundModel = it },
                             telemetry = playgroundTelemetry,
                             onNavigateToCatalog = { currentTab = ManagerTab.CATALOG },
+                            bindxClient = bindxClient,
                             onClearContext = {
                                 when (playgroundSurface(selectedPlaygroundModel?.modality)) {
                                     "vision" -> app.playgroundVisionMessages.clear()
