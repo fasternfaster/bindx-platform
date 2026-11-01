@@ -1,0 +1,47 @@
+package org.bindx.manager.ui.components.playground
+
+/** What a benchmark run asks of every candidate model. */
+enum class BenchmarkTask(val label: String) {
+    TEXT("Text"),
+    TTS("TTS"),
+    STT("STT"),
+    ;
+
+    companion object {
+        fun fromName(name: String?): BenchmarkTask = entries.firstOrNull { it.name == name } ?: TEXT
+    }
+}
+
+/** One modality a candidate must have: satisfied by any tag in [anyOf]. */
+data class ModalityRequirement(val label: String, val anyOf: Set<String>)
+
+/**
+ * Sprint 25 Task 8: models that lack a required modality cannot be selected (disabled with a reason),
+ * and already-selected ones are unselected when the requirements change. Nothing fails at run time.
+ */
+object BenchmarkModalityGate {
+    val TEXT_GENERATION = ModalityRequirement("text generation", setOf("TEXT_LLM", "VISION", "VIDEO"))
+    val VISION_INPUT = ModalityRequirement("vision input", setOf("VISION"))
+    val SPEECH_OUTPUT = ModalityRequirement("speech output (TTS)", setOf("TTS"))
+    val SPEECH_INPUT = ModalityRequirement("speech input (STT)", setOf("STT"))
+
+    fun requirements(task: BenchmarkTask, imageCount: Int): List<ModalityRequirement> = when (task) {
+        BenchmarkTask.TEXT -> if (imageCount > 0) listOf(TEXT_GENERATION, VISION_INPUT) else listOf(TEXT_GENERATION)
+        BenchmarkTask.TTS -> listOf(SPEECH_OUTPUT)
+        BenchmarkTask.STT -> listOf(SPEECH_INPUT)
+    }
+
+    fun missing(tags: List<String>, required: List<ModalityRequirement>): List<ModalityRequirement> =
+        required.filter { req -> tags.none { it in req.anyOf } }
+
+    /** Short picker reason ("No vision input"), or null when the model qualifies. */
+    fun disabledReason(tags: List<String>, required: List<ModalityRequirement>): String? =
+        missing(tags, required).takeIf { it.isNotEmpty() }?.let { m -> "No " + m.joinToString(" / ") { it.label } }
+
+    /** Splits [selected] into (kept, removed) against [required]. */
+    fun <T> prune(selected: Collection<T>, tagsOf: (T) -> List<String>, required: List<ModalityRequirement>): Pair<List<T>, List<T>> =
+        selected.partition { missing(tagsOf(it), required).isEmpty() }
+
+    fun pruneNotice(removedNames: List<String>, missingLabels: List<String>): String =
+        "Unselected ${removedNames.size} model(s) without ${missingLabels.distinct().joinToString(" / ")}: ${removedNames.joinToString(", ")}"
+}

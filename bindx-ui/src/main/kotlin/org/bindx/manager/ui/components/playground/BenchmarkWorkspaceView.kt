@@ -197,6 +197,21 @@ fun BenchmarkWorkspaceView(
             plan.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
+    // Modality gating (Task 8): candidates must have every required modality; others are unselected.
+    var benchmarkTask by remember { mutableStateOf(BenchmarkTask.TEXT) }
+    val modalityRequirements = remember(benchmarkTask, benchmarkImages.isNotEmpty()) {
+        BenchmarkModalityGate.requirements(benchmarkTask, benchmarkImages.size)
+    }
+    LaunchedEffect(modalityRequirements) {
+        val tagsOf = { c: BenchmarkCandidate -> ModalityTags.of(c.model.modality, c.model.modalitiesCsv) }
+        // Deleted models keep their saved results; only gate models that can run.
+        val (kept, removed) = BenchmarkModalityGate.prune(selectedCandidates.filter { it.isModelAvailable }, tagsOf, modalityRequirements)
+        if (removed.isNotEmpty()) {
+            selectedCandidates = (selectedCandidates.filterNot { it.isModelAvailable } + kept).toSet()
+            val labels = removed.flatMap { c -> BenchmarkModalityGate.missing(tagsOf(c), modalityRequirements).map { it.label } }
+            Toast.makeText(context, BenchmarkModalityGate.pruneNotice(removed.map { it.displayLabel }, labels), Toast.LENGTH_LONG).show()
+        }
+    }
     var showExpectedAnswerInfoDialog by remember { mutableStateOf(false) }
     var expandedPromptIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -859,6 +874,7 @@ fun BenchmarkWorkspaceView(
                 resultsInitialPageIndex = if (candIndex >= 0) candIndex else 0
                 isResultsViewActive = true
             },
+            requirements = modalityRequirements,
         )
 
         // Prompt Queue Card (Prompt 1 + Follow-ups)
@@ -979,12 +995,8 @@ fun BenchmarkWorkspaceView(
                     }
                 }
 
-                // Vision test images (Task 8): shown when a selected model can see, or images are attached.
-                if (BenchmarkVisionInputs.showImagePicker(
-                        selectedCandidates.map { ModalityTags.of(it.model.modality, it.model.modalitiesCsv) },
-                        benchmarkImages.size,
-                    )
-                ) {
+                // Vision test images (Task 8): adding one unselects models without vision input.
+                if (benchmarkTask == BenchmarkTask.TEXT) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1758,18 +1770,6 @@ private suspend fun runSerialBenchmarkSuite(
 
         val candidateModality = ParkingModality.fromHubCode(candidate.model.modality) ?: ParkingModality.TEXT
         val candidateNumber = index + 1
-
-        // Fail fast: test images attached but this model has no vision input.
-        val visionProblem = BenchmarkVisionInputs.incompatibility(
-            candidate.model.displayName,
-            candidate.model.modality,
-            candidate.model.modalitiesCsv,
-            images.size,
-        )
-        if (visionProblem != null) {
-            onUpdateResult(BenchmarkCandidateResult(candidate = candidate, isFinished = true, errorMessage = visionProblem))
-            continue
-        }
 
         // Thermal gate before EVERY run (first one included): hold until SoC/Bat are at or below resume.
         if (settings.enableThermalCooldown) {

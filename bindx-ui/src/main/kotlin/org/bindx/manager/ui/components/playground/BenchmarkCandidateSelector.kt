@@ -76,28 +76,17 @@ fun BenchmarkCandidateDropdownSelector(
     onToggleCandidate: (BenchmarkCandidate) -> Unit,
     onRemoveCandidate: (BenchmarkCandidate) -> Unit,
     onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
+    requirements: List<ModalityRequirement> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     var expandedDropdown by remember { mutableStateOf(false) }
     var isSelectionCollapsed by remember { mutableStateOf(false) }
     val pgFilterState = rememberModalityListState()
 
-    // Determine lock modality from the first selected candidate if present
-    val lockedModalityTags: List<String>? = remember(selectedCandidates) {
-        val first = selectedCandidates.firstOrNull()?.model
-        first?.let { ModalityTags.of(it.modality, it.modalitiesCsv) }
-    }
-
-    // Filter available models so that only models sharing modalities with the first selected candidate are eligible
-    val eligibleModels = remember(models, lockedModalityTags) {
-        if (lockedModalityTags == null || lockedModalityTags.isEmpty()) {
-            models
-        } else {
-            models.filter { m ->
-                val tags = ModalityTags.of(m.modality, m.modalitiesCsv)
-                tags.any { lockedModalityTags.contains(it) }
-            }
-        }
+    // Every model is listed; ones missing a required modality are disabled with a reason (Task 8 gating).
+    val eligibleModels = models
+    val disabledReasons = remember(models, requirements) {
+        models.associate { m -> m.id to BenchmarkModalityGate.disabledReason(ModalityTags.of(m.modality, m.modalitiesCsv), requirements) }
     }
 
     Card(
@@ -245,9 +234,12 @@ fun BenchmarkCandidateDropdownSelector(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
 
-                            filterAndSortModels(eligibleModels, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys).forEach { model ->
+                            filterAndSortModels(eligibleModels, pgFilterState.filterIn(pgFilters), pgFilterState.sort, pgKeys)
+                                .sortedBy { disabledReasons[it.id] != null }
+                                .forEach { model ->
                                 val candidate = BenchmarkCandidate(model, null)
                                 val isSelected = selectedCandidates.any { it.uniqueKey == candidate.uniqueKey }
+                                val disabledReason = disabledReasons[model.id]
 
                                 BindXModelCard(
                                     name = model.displayName,
@@ -256,12 +248,17 @@ fun BenchmarkCandidateDropdownSelector(
                                     formatIcon = null,
                                     outlineColor = modalityOutlineColor(model.modality, model.modalitiesCsv),
                                     onClick = {
-                                        onToggleCandidate(candidate)
+                                        if (disabledReason == null) onToggleCandidate(candidate)
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     selected = isSelected,
+                                    nameColor = if (disabledReason == null) Color.White else Color.Gray,
+                                    detailColor = if (disabledReason == null) Color(0xFFAAAAAA) else Color(0xFF666666),
                                     tier = model.tier,
                                     modality = { PlaygroundListBadge(model) },
+                                    line2Note = disabledReason?.let { reason ->
+                                        { Text(text = reason, color = Color(0xFFFFA726), fontSize = 10.sp, maxLines = 1) }
+                                    },
                                 )
                             }
                         }
