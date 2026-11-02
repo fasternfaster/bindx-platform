@@ -56,6 +56,7 @@ object BenchmarkResultCodec {
         wordErrorRate = t.wordErrorRate,
         peakRssKb = t.peakRssKb,
         backend = t.backend,
+        error = t.error,
     )
 
     fun toTurn(t: SavedTurnResultData) = TurnResult(
@@ -78,6 +79,7 @@ object BenchmarkResultCodec {
         wordErrorRate = t.wordErrorRate,
         peakRssKb = t.peakRssKb,
         backend = t.backend,
+        error = t.error,
     )
 
     fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(

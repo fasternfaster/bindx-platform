@@ -143,6 +143,7 @@ data class SavedTurnResultData(
     val wordErrorRate: Double? = null,
     val peakRssKb: Long = 0L,
     val backend: String = "",
+    val error: String? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -165,6 +166,7 @@ data class SavedTurnResultData(
         wordErrorRate?.let { o.put("wordErrorRate", it) }
         if (peakRssKb > 0L) o.put("peakRssKb", peakRssKb)
         if (backend.isNotEmpty()) o.put("backend", backend)
+        error?.let { o.put("error", it) }
         return o
     }
 
@@ -189,6 +191,7 @@ data class SavedTurnResultData(
             wordErrorRate = if (o.has("wordErrorRate")) o.optDouble("wordErrorRate") else null,
             peakRssKb = o.optLong("peakRssKb", 0L),
             backend = o.optString("backend", ""),
+            error = if (o.has("error")) o.optString("error") else null,
         )
     }
 }

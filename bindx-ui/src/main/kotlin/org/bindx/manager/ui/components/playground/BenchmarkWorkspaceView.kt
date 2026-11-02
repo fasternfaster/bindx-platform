@@ -100,6 +100,8 @@ data class TurnResult(
     val peakRssKb: Long = 0L,
     /** Backend the daemon reports for this turn (InferenceStats.backend), e.g. "Qualcomm Adreno GPU"; "" = unknown. */
     val backend: String = "",
+    /** This turn failed (daemon error event or stream failure); the run stops after it. */
+    val error: String? = null,
 )
 
 data class BenchmarkCandidateResult(
@@ -150,6 +152,7 @@ internal fun matrixColumnsFor(
         hasText = results.isEmpty() || results.any { !it.isSpeech },
         hasSpeech = speechTasks.isNotEmpty(),
         hasWer = results.any { r -> r.turns.any { it.wordErrorRate != null } },
+        hasIssues = BenchmarkErrors.anyIssue(results),
         firstOutTitle = when (speechTasks) {
             setOf(BenchmarkTask.STT) -> "1st Token"
             setOf(BenchmarkTask.TTS) -> "1st Audio"
@@ -1738,7 +1741,8 @@ fun CandidateModelExecutionCard(
                             )
                         }
                     }
-                    if (result.errorMessage != null) {
+                    val runError = BenchmarkErrors.message(result)
+                    if (runError != null) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = Color(0xFF381818),
@@ -1746,7 +1750,7 @@ fun CandidateModelExecutionCard(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Engine Error: ${result.errorMessage}",
+                                text = "Error: $runError",
                                 color = Color(0xFFFF5252),
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(10.dp),
@@ -1793,6 +1797,15 @@ fun CandidateModelExecutionCard(
                                 }
                             } else null,
                         )
+                        turn.error?.let { err ->
+                            Text(
+                                text = "Turn ${turnIdx + 1} failed: $err",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BenchmarkErrors.ERROR_COLOR,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                         turn.wordErrorRate?.let { wer ->
                             Text(
                                 text = String.format("WER %.1f%% (Expected: \"%s\")", wer * 100, turn.expectedAnswer),
@@ -2046,7 +2059,7 @@ private suspend fun runSerialBenchmarkSuite(
                 if (task != BenchmarkTask.TEXT) {
                     result = result.copy(activeTurnStartTime = System.currentTimeMillis(), activeTurnFirstTokenTime = 0L)
                     onUpdateResult(result)
-                    val turn = if (task == BenchmarkTask.TTS) {
+                    val turn = try { if (task == BenchmarkTask.TTS) {
                         runTtsBenchmarkTurn(context, client, candidate, promptText) { startMs, firstMs ->
                             result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
                             onUpdateResult(result)
@@ -2061,6 +2074,22 @@ private suspend fun runSerialBenchmarkSuite(
                             )
                             onUpdateResult(result)
                         }
+                    } } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Record the failed turn so its error shows on the results page and in the matrix.
+                        val msg = e.message ?: "Execution failed"
+                        completedTurns.add(TurnResult(prompt = promptText, expectedAnswer = turnExpected, response = "", error = msg))
+                        result = result.copy(
+                            turns = completedTurns.toList(),
+                            currentStreamingResponse = "",
+                            activeTurnStartTime = 0L,
+                            activeTurnFirstTokenTime = 0L,
+                            activeTurnTokenCount = 0,
+                            errorMessage = result.errorMessage ?: msg,
+                        )
+                        onUpdateResult(result)
+                        break
                     }
                     completedTurns.add(turn)
                     totalDuration += turn.durationMs
@@ -2115,9 +2144,11 @@ private suspend fun runSerialBenchmarkSuite(
                 // Client closes these shared-memory regions after the send.
                 val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
 
+                var turnError: String? = null
                 client.streamEvents(req)
                     .catch { e ->
-                        result = result.copy(errorMessage = e.message ?: "Stream error")
+                        turnError = e.message ?: "Stream error"
+                        result = result.copy(errorMessage = result.errorMessage ?: turnError)
                     }
                     .collect { event ->
                         when (event) {
@@ -2178,7 +2209,8 @@ private suspend fun runSerialBenchmarkSuite(
                                 }
                             }
                             is InferenceEvent.Error -> {
-                                result = result.copy(errorMessage = event.message)
+                                turnError = event.message.ifBlank { "Inference failed" }
+                                result = result.copy(errorMessage = result.errorMessage ?: turnError)
                             }
                             else -> {}
                         }
@@ -2202,7 +2234,7 @@ private suspend fun runSerialBenchmarkSuite(
 
                 val finalParsed = parseThoughtTags(rawAccumulated.toString(), isStreaming = false)
                 val isEvalTurn = settings.enableAutomatedEval && turnExpected.isNotBlank()
-                val evalPassed = if (isEvalTurn) {
+                val evalPassed = if (isEvalTurn && turnError == null) {
                     finalParsed.answer.contains(turnExpected.trim(), ignoreCase = true)
                 } else {
                     null
@@ -2229,6 +2261,7 @@ private suspend fun runSerialBenchmarkSuite(
                         evalPassed = evalPassed,
                         peakRssKb = peakRssKb,
                         backend = backend,
+                        error = turnError,
                     )
                 )
 
@@ -2248,6 +2281,8 @@ private suspend fun runSerialBenchmarkSuite(
                     totalDurationMs = totalDuration,
                 )
                 onUpdateResult(result)
+                // Fail fast: later turns build on this one, so the candidate stops at its first error.
+                if (turnError != null) break
             }
         } catch (e: Exception) {
             result = result.copy(errorMessage = e.message ?: "Execution failed")
@@ -2366,13 +2401,31 @@ internal fun buildSummaryMatrixColumns(
     hasSpeech: Boolean = false,
     hasWer: Boolean = false,
     firstOutTitle: String = "1st Audio",
+    hasIssues: Boolean = false,
 ): List<SummaryMatrixColumn> {
     val cols = mutableListOf<SummaryMatrixColumn>()
     cols += SummaryMatrixColumn(
         id = "model", title = "Model", width = 130.dp, color = Color.White,
         text = { it.candidate.displayLabel }, sortValue = { it.candidate.displayLabel },
+        cellColor = { r -> if (BenchmarkErrors.hasError(r)) BenchmarkErrors.ERROR_COLOR else Color.White },
         monospace = false, numeric = false,
     )
+    if (hasIssues) {
+        // Error state per row: red "Error: <message>", amber "Skipped", else "OK". Sorts A-Z like other text columns.
+        cols += SummaryMatrixColumn(
+            id = "status", title = "Status", width = 180.dp, color = Color(0xFFB0BEC5),
+            text = { r -> BenchmarkErrors.statusText(r) }, sortValue = { r -> BenchmarkErrors.statusText(r) },
+            cellColor = { r ->
+                when {
+                    BenchmarkErrors.hasError(r) -> BenchmarkErrors.ERROR_COLOR
+                    r.skippedReason != null -> Color(0xFFFFA726)
+                    else -> Color(0xFF00E676)
+                }
+            },
+            bold = { r -> BenchmarkErrors.hasError(r) },
+            monospace = false, numeric = false,
+        )
+    }
     cols += SummaryMatrixColumn(
         id = "format", title = "Format", width = 62.dp, color = Color(0xFF90CAF9),
         text = { it.candidate.model.format }, sortValue = { it.candidate.model.format.ifBlank { null } },
