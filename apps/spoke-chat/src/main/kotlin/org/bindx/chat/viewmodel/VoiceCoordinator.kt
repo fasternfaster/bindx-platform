@@ -56,6 +56,8 @@ class VoiceCoordinator(private val context: Context) {
 
     /** A BindX read-aloud failed; the screen says why (no platform voice instead). */
     var onReadAloudFailed: ((message: String) -> Unit)? = null
+    /** Speech-in failed while the live voice overlay is up (silence excluded). */
+    var onVoiceSpeechInFailed: ((message: String) -> Unit)? = null
 
     /** Live partial while dictating (composer preview). */
     var onDictationPartial: ((text: String) -> Unit)? = null
@@ -142,6 +144,7 @@ class VoiceCoordinator(private val context: Context) {
                     onDictationFailed?.invoke(message)
                 }
                 if (showVoiceOverlay) {
+                    if (org.bindx.chat.audio.SpeechInFailure.shouldShowInVoiceLoop(message)) onVoiceSpeechInFailed?.invoke(message)
                     voiceState = LiveVoiceState.LISTENING
                 }
             },

@@ -658,6 +658,11 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
                 applyDictationPartial(partial)
             }
         }
+        voiceCoordinator.onVoiceSpeechInFailed = { message ->
+            // Fail fast: say why speech-in failed (e.g. model not installed) instead of switching models.
+            Log.w("SpokeChat", "TEST_VOICE_STT_FAILED $message")
+            Toast.makeText(getApplication(), "Speech-in: $message", Toast.LENGTH_LONG).show()
+        }
         voiceCoordinator.onReadAloudFailed = { message ->
             // Fail fast: the read-aloud stopped; say why instead of speaking with Android's voice.
             Log.w("SpokeChat", "TEST_READ_ALOUD_FAILED $message")

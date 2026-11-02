@@ -214,29 +214,29 @@ class InferencePipeline(
                 } else {
                     null
                 }
-                val selectedModel = if (request.modality == Modality.TTS) {
-                    // Prefer exact preferredModelId; never silently bind another voice's ONNX+map.
-                    val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
-                        ?.let { id -> availableModels.find { it.modelId == id } }
-                    preferred
-                        ?: availableModels.find { it.modelId.contains("ryan", ignoreCase = true) }
-                        ?: availableModels.find { it.modelId.contains("amy", ignoreCase = true) }
-                        ?: availableModels.find { it.modelId.contains("medium", ignoreCase = true) && SpeechOutGate.isVoiceEngine(it) }
-                        ?: SpeechOutGate.autoPick(availableModels)
+                // Speech-out / speech-in: a named voice or model that is not installed is refused, never swapped.
+                val speechSelection = when (request.modality) {
+                    Modality.TTS -> SpeechModelSelection.tts(availableModels, request.preferredModelId)
+                    Modality.STT -> SpeechModelSelection.stt(availableModels, request.preferredModelId) { m ->
+                        SttEngineResolver.resolve(m, context) == SttEngineType.WHISPER
+                    }
+                    else -> null
+                }
+                val selectedModel = if (speechSelection != null) {
+                    speechSelection.model
                 } else if (imageSelection != null) {
                     imageSelection.model
-                } else if (request.modality == Modality.STT) {
-                    // Batch Whisper must never load a multimodal TEXT_LLM (e.g. Gemma) that only
-                    // advertises STT via modalitiesCsv — that yields "Failed to load Whisper model gemma…".
-                    fun isWhisperLike(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean = SttEngineResolver.resolve(m, context) == SttEngineType.WHISPER
-                    fun isPrimaryStt(m: org.bindx.runtime.data.db.LocalModelEntity): Boolean = m.modality.equals(Modality.STT, ignoreCase = true)
-                    val preferred = request.preferredModelId?.takeIf { it.isNotBlank() }
-                        ?.let { id -> availableModels.find { it.modelId == id && isPrimaryStt(it) } }
-                    preferred
-                        ?: availableModels.find { isPrimaryStt(it) && isWhisperLike(it) }
-                        ?: availableModels.find { isPrimaryStt(it) }
                 } else {
                     textSelection?.model
+                }
+
+                speechSelection?.error?.let { problem ->
+                    android.util.Log.e(TAG, "SPEECH_MODEL_NOT_INSTALLED requestId=${request.requestId} modality=${request.modality} $problem")
+                    org.bindx.core.FrameMemoryHelper.closeAll(request.frameMemories)
+                    org.bindx.core.AudioMemoryHelper.closeAll(request.audioMemories)
+                    piped.onError(BindXError.ERROR_NOT_FOUND, problem)
+                    completedNormally = true
+                    return@launch
                 }
 
                 // Acceleration profiles apply to text models only (LFM3 speech-out included): refuse, never ignore.
