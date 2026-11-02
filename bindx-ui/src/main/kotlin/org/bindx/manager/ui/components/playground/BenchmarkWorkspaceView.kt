@@ -208,11 +208,16 @@ fun BenchmarkWorkspaceView(
     var selectedCandidates by remember {
         val candidatesFromConfig = initialConfig?.let { cfg ->
             val matching = cfg.candidateKeys
-                .map { key -> BenchmarkResultCodec.resolveCandidate(key, availableModels, null) }
+                .map { key ->
+                    BenchmarkResultCodec.resolveCandidate(
+                        key, availableModels, cfg.savedResults.firstOrNull { it.candidateKey == key }, BenchmarkTask.fromName(cfg.task),
+                    )
+                }
                 .filter { it.isModelAvailable }
             if (matching.isNotEmpty()) matching.toSet() else null
         }
-        val initial = candidatesFromConfig ?: availableModels.take(1).map { BenchmarkCandidate(it) }.toSet()
+        val initial = candidatesFromConfig
+            ?: availableModels.take(1).map { BenchmarkAcceleration.newCandidate(it, BenchmarkTask.fromName(initialConfig?.task)) }.toSet()
         mutableStateOf(initial)
     }
 
@@ -318,8 +323,8 @@ fun BenchmarkWorkspaceView(
     var results by remember {
         val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
         initialConfig?.savedResults?.forEach { s ->
-            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s)
-            initialResultsMap[s.candidateKey] = BenchmarkResultCodec.toResult(cand, s)
+            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task))
+            initialResultsMap[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
         }
         mutableStateOf<Map<String, BenchmarkCandidateResult>>(initialResultsMap)
     }
@@ -711,7 +716,9 @@ fun BenchmarkWorkspaceView(
                                 benchmarkClips = config.clips
                                 config.candidateKeys.forEach { key ->
                                     candidatesList.add(
-                                        BenchmarkResultCodec.resolveCandidate(key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }),
+                                        BenchmarkResultCodec.resolveCandidate(
+                                            key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }, benchmarkTask,
+                                        ),
                                     )
                                 }
                                 if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
@@ -720,9 +727,9 @@ fun BenchmarkWorkspaceView(
                                 if (config.savedResults.isNotEmpty()) {
                                     val restored = mutableMapOf<String, BenchmarkCandidateResult>()
                                     config.savedResults.forEach { s ->
-                                        val cand = selectedCandidates.firstOrNull { it.uniqueKey == s.candidateKey }
-                                            ?: BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s)
-                                        restored[s.candidateKey] = BenchmarkResultCodec.toResult(cand, s)
+                                        val resolved = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, benchmarkTask)
+                                        val cand = selectedCandidates.firstOrNull { it.uniqueKey == resolved.uniqueKey } ?: resolved
+                                        restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
                                     }
                                     results = restored
                                 } else {
@@ -1606,6 +1613,15 @@ fun CandidateModelExecutionCard(
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
+                                // Task 10: backend used (or the requested profile before a turn reports one); red on mismatch.
+                                if (result != null && (candidate.acceleration != null || BenchmarkAcceleration.actualTier(result).isNotEmpty())) {
+                                    Text(
+                                        text = BenchmarkAcceleration.cellText(result),
+                                        color = BenchmarkAcceleration.cellColor(result),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
                                     )
                                 }
                                 if (candidate.model.sizeBytes > 0L) {
@@ -2518,7 +2534,7 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
 internal fun formatPeakRam(kb: Long): String = "${kb / 1024} MB"
 
 /** Worker peak RSS (max over turns). Lower is better; "---" when the runtime did not measure it. */
-/** Task 10: requested profile -> backend the daemon reported; red when an explicit profile ran elsewhere. */
+/** Task 10: backend the turns ran on ("GPU"); "requested → actual" in red only when an explicit profile ran elsewhere. */
 private fun accelMatrixColumn(): SummaryMatrixColumn =
     SummaryMatrixColumn(
         id = "accel", title = "Accel", width = 84.dp, color = BenchmarkAcceleration.GPU_COLOR,

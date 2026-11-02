@@ -14,6 +14,9 @@ class AccelerationProfileTest {
         assertEquals(AccelerationPreference.PREFER_NPU, AccelerationProfile.preferenceOf("NPU"))
         assertEquals(AccelerationPreference.CPU_ONLY, AccelerationProfile.preferenceOf("CPU"))
         assertNull(AccelerationProfile.preferenceOf("gpu"))
+        for (p in listOf("AUTO", "GPU", "NPU", "CPU")) {
+            assertEquals(p, AccelerationProfile.profileOf(AccelerationProfile.preferenceOf(p)!!))
+        }
     }
 
     @Test

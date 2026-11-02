@@ -19,6 +19,14 @@ internal object AccelerationProfile {
         else -> null
     }
 
+    /** Request profile for a Hub preference: the model's saved setting as AUTO / GPU / NPU / CPU. */
+    fun profileOf(pref: AccelerationPreference): String = when (pref) {
+        AccelerationPreference.AUTO -> Acceleration.AUTO
+        AccelerationPreference.PREFER_GPU -> Acceleration.GPU
+        AccelerationPreference.PREFER_NPU -> Acceleration.NPU
+        AccelerationPreference.CPU_ONLY -> Acceleration.CPU
+    }
+
     /** Why [profile] cannot run [modelName], or null when it can. */
     fun problem(
         profile: String,

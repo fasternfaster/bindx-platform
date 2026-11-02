@@ -58,7 +58,7 @@ data class BenchmarkCandidate(
     val model: PlaygroundModel,
     val voiceId: String? = null,
     val isModelAvailable: Boolean = true,
-    /** Task 10: requested acceleration profile (AUTO / GPU / NPU / CPU); null = the model's Hub setting. */
+    /** Task 10: requested acceleration profile (AUTO / GPU / NPU / CPU); null = none (speech, or the model's setting is unknown). */
     val acceleration: String? = null,
 ) {
     private val baseKey: String get() = if (voiceId != null) "${model.id}::$voiceId" else model.id
@@ -253,7 +253,7 @@ fun BenchmarkCandidateDropdownSelector(
                                 .forEach { model ->
                                 // Tapping toggles the model (all its voices); a new TTS pick starts on the first voice.
                                 val isSelected = selectedCandidates.any { it.model.id == model.id }
-                                val candidate = BenchmarkCandidate(model, if (isSelected) null else voicesFor(model).firstOrNull())
+                                val candidate = BenchmarkAcceleration.newCandidate(model, accelerationTask, if (isSelected) null else voicesFor(model).firstOrNull())
                                 val disabledReason = disabledReasons[model.id]
 
                                 BindXModelCard(

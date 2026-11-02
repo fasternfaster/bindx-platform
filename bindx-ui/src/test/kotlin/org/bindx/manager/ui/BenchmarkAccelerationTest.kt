@@ -7,6 +7,7 @@ import org.bindx.manager.ui.components.playground.BenchmarkCandidateResult
 import org.bindx.manager.ui.components.playground.BenchmarkResultCodec
 import org.bindx.manager.ui.components.playground.BenchmarkTask
 import org.bindx.manager.ui.components.playground.SavedCandidateResultData
+import org.bindx.manager.ui.components.playground.SavedTurnResultData
 import org.bindx.manager.ui.components.playground.TurnResult
 import org.bindx.manager.ui.components.playground.buildSummaryMatrixColumns
 import org.bindx.manager.ui.model.PlaygroundModel
@@ -21,12 +22,14 @@ class BenchmarkAccelerationTest {
     private val gguf = PlaygroundModel(id = "qwen", displayName = "Qwen", modality = Modality.TEXT_LLM, format = "GGUF")
     private val litert = PlaygroundModel(id = "gemma", displayName = "Gemma", modality = Modality.TEXT_LLM, format = "LiteRT")
     private val onnx = PlaygroundModel(id = "kokoro", displayName = "Kokoro", modality = Modality.TTS, format = "ONNX")
+    private val litertGpu = litert.copy(acceleration = "GPU")
+    private val ggufNpuSaved = gguf.copy(acceleration = "NPU")
 
     @Test
     fun sameModelWithDifferentProfilesHasDistinctKeysAndRoundTrips() {
-        val hub = BenchmarkCandidate(litert)
+        val none = BenchmarkCandidate(litert)
         val gpu = BenchmarkCandidate(litert, acceleration = "GPU")
-        assertEquals("gemma", hub.uniqueKey)
+        assertEquals("gemma", none.uniqueKey)
         assertEquals("gemma|accel=GPU", gpu.uniqueKey)
         assertEquals("Gemma \u00B7 GPU", gpu.displayLabel)
         assertEquals(gpu, BenchmarkResultCodec.resolveCandidate(gpu.uniqueKey, listOf(litert), null))
@@ -42,32 +45,59 @@ class BenchmarkAccelerationTest {
 
     @Test
     fun unsupportedProfilesAreUnselectableUpFront() {
+        assertEquals(listOf("AUTO", "GPU", "NPU", "CPU"), BenchmarkAcceleration.PROFILES)
         assertNotNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, "NPU"))
-        for (p in listOf(null, "AUTO", "GPU", "CPU")) assertNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, p))
+        for (p in listOf("AUTO", "GPU", "CPU")) assertNull(BenchmarkAcceleration.disabledReason(gguf, BenchmarkTask.TEXT, p))
         for (p in BenchmarkAcceleration.PROFILES) assertNull(BenchmarkAcceleration.disabledReason(litert, BenchmarkTask.TEXT, p))
         assertFalse(BenchmarkAcceleration.hasProfiles(onnx, BenchmarkTask.TTS))
         assertFalse(BenchmarkAcceleration.hasProfiles(litert, BenchmarkTask.STT))
-        assertNull(BenchmarkAcceleration.disabledReason(onnx, BenchmarkTask.TTS, null))
-        assertEquals("AUTO", BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf(null)))
-        assertNull(BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf(null, "AUTO", "GPU", "CPU")))
+        assertEquals("GPU", BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf("AUTO")))
+        assertNull(BenchmarkAcceleration.nextUnused(gguf, BenchmarkTask.TEXT, listOf("AUTO", "GPU", "CPU")))
     }
 
     @Test
-    fun leavingTextTaskCollapsesProfilesToHub() {
-        val sel = listOf(BenchmarkCandidate(litert), BenchmarkCandidate(litert, acceleration = "NPU"), BenchmarkCandidate(gguf, acceleration = "CPU"))
-        assertEquals(sel, BenchmarkAcceleration.normalize(sel, BenchmarkTask.TEXT))
+    fun newEntriesStartOnTheSavedSettingAndSpeechHasNoProfile() {
+        assertEquals("gemma|accel=GPU", BenchmarkAcceleration.newCandidate(litertGpu, BenchmarkTask.TEXT).uniqueKey)
+        assertEquals("AUTO", BenchmarkAcceleration.defaultFor(litert.copy(acceleration = "auto"), BenchmarkTask.TEXT))
+        assertNull(BenchmarkAcceleration.newCandidate(litertGpu, BenchmarkTask.STT).acceleration)
+        assertNull(BenchmarkAcceleration.newCandidate(onnx.copy(acceleration = "CPU"), BenchmarkTask.TTS, "B").acceleration)
+        // Unknown or unselectable saved setting: no profile, shown as a dash, never "Hub".
+        assertNull(BenchmarkAcceleration.defaultFor(litert, BenchmarkTask.TEXT))
+        assertNull(BenchmarkAcceleration.defaultFor(ggufNpuSaved, BenchmarkTask.TEXT))
+        assertEquals(BenchmarkAcceleration.UNKNOWN_LABEL, BenchmarkAcceleration.label(null))
+    }
+
+    @Test
+    fun normalizeGivesTextEntriesAProfileAndDropsItOffText() {
+        val sel = listOf(BenchmarkCandidate(litertGpu), BenchmarkCandidate(litertGpu, acceleration = "NPU"), BenchmarkCandidate(gguf, acceleration = "CPU"))
+        assertEquals(listOf("gemma|accel=GPU", "gemma|accel=NPU", "qwen|accel=CPU"), BenchmarkAcceleration.normalize(sel, BenchmarkTask.TEXT).map { it.uniqueKey })
         assertEquals(listOf("gemma", "qwen"), BenchmarkAcceleration.normalize(sel, BenchmarkTask.STT).map { it.uniqueKey })
     }
 
     @Test
-    fun accelColumnShowsRequestedAndActualAndFlagsMismatch() {
+    fun savedHubEntriesMigrateToTheBackendTheyRanOn() {
+        val ran = SavedCandidateResultData(
+            candidateKey = "gemma", displayLabel = "Gemma", modality = Modality.TEXT_LLM,
+            turns = listOf(SavedTurnResultData(prompt = "a", response = "x", backend = "Qualcomm Adreno GPU (OpenCL)")),
+        )
+        assertEquals("gemma|accel=GPU", BenchmarkResultCodec.resolveCandidate("gemma", listOf(litert), ran).uniqueKey)
+        // Never ran: the model's saved setting.
+        val idle = ran.copy(turns = emptyList())
+        assertEquals("gemma|accel=CPU", BenchmarkResultCodec.resolveCandidate("gemma", listOf(litert.copy(acceleration = "CPU")), idle).uniqueKey)
+        // Speech results keep no profile.
+        val tts = SavedCandidateResultData(candidateKey = "kokoro::B", displayLabel = "Kokoro (B)", task = BenchmarkTask.TTS.name)
+        assertNull(BenchmarkResultCodec.resolveCandidate("kokoro::B", listOf(onnx), tts).acceleration)
+    }
+
+    @Test
+    fun accelColumnShowsBackendUsedAndRequestOnlyOnMismatch() {
         val col = buildSummaryMatrixColumns(1, false, false).first { it.id == "accel" }
         val ok = BenchmarkCandidateResult(
             candidate = BenchmarkCandidate(litert, acceleration = "GPU"),
             turns = listOf(TurnResult(prompt = "a", response = "x", backend = "Qualcomm Adreno GPU")),
         )
-        val hub = BenchmarkCandidateResult(
-            candidate = BenchmarkCandidate(gguf),
+        val auto = BenchmarkCandidateResult(
+            candidate = BenchmarkCandidate(gguf, acceleration = "AUTO"),
             turns = listOf(TurnResult(prompt = "a", response = "x", backend = "CPU")),
         )
         val wrong = BenchmarkCandidateResult(
@@ -75,14 +105,17 @@ class BenchmarkAccelerationTest {
             turns = listOf(TurnResult(prompt = "a", response = "x", backend = "CPU")),
         )
         val pending = BenchmarkCandidateResult(candidate = BenchmarkCandidate(litert, acceleration = "CPU"))
-        assertEquals("GPU \u2192 GPU", col.text(ok))
-        assertEquals("Hub \u2192 CPU", col.text(hub))
+        assertEquals("GPU", col.text(ok))
+        assertEquals("CPU", col.text(auto))
+        assertEquals("NPU \u2192 CPU", col.text(wrong))
         assertEquals("CPU", col.text(pending))
         assertEquals(BenchmarkAcceleration.GPU_COLOR, col.cellColor(ok))
-        assertEquals(BenchmarkAcceleration.CPU_COLOR, col.cellColor(hub))
+        assertEquals(BenchmarkAcceleration.CPU_COLOR, col.cellColor(auto))
         assertTrue(BenchmarkAcceleration.isMismatch(wrong))
+        assertFalse(BenchmarkAcceleration.isMismatch(auto))
         assertEquals(BenchmarkAcceleration.MISMATCH_COLOR, col.cellColor(wrong))
         assertEquals(col.color, BenchmarkAcceleration.GPU_COLOR)
+        assertFalse(listOf(ok, auto, wrong, pending).any { col.text(it).contains("Hub") })
         val ids = buildSummaryMatrixColumns(1, false, false).map { it.id }
         assertEquals(ids.indexOf("format") + 1, ids.indexOf("accel"))
         assertFalse("accel" in buildSummaryMatrixColumns(1, false, false, hasText = false, hasSpeech = true).map { it.id })

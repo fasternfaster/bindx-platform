@@ -192,7 +192,16 @@ class BindXService : Service() {
                         }
                         put("contextWindow", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveNCtx(tuningPrefs, m.modelId, catalogCtx))
                         put("maxImageEdge", org.bindx.runtime.ui.models.ModelTuningPrefs.resolveVisionMaxEdge(tuningPrefs, m.modelId))
-                        put("format", org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality))
+                        val format = org.bindx.runtime.ui.models.detectModelFormat(m.fileUriString, m.modality)
+                        put("format", format)
+                        // Saved acceleration setting as the profile a request would run on (clamped like a turn).
+                        val ggufGpu = format.equals("GGUF", ignoreCase = true) && org.bindx.runtime.engine.LlamaGpuSupport.isAvailable()
+                        put(
+                            "acceleration",
+                            org.bindx.runtime.engine.AccelerationProfile.profileOf(
+                                org.bindx.runtime.ui.models.ModelTuningPrefs.resolveAccelerationPreference(tuningPrefs, m.modelId, format, ggufGpu),
+                            ),
+                        )
                         put("modalitiesCsv", m.modalitiesCsv)
                         put("ttsRules", org.bindx.runtime.storage.Lfm3DepthManifest.ttsRules(m.fileUriString))
                         put("pairedProjectorUriString", m.pairedProjectorUriString.orEmpty())

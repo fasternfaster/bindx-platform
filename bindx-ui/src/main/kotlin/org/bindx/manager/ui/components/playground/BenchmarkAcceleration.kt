@@ -6,17 +6,39 @@ import org.bindx.manager.ui.model.PlaygroundModel
 
 /**
  * Sprint 25 Task 10: one benchmark entry per (model, acceleration profile).
- * null = the model's Hub setting (no override); AUTO / GPU / NPU / CPU go to the daemon as
- * InferenceRequest.acceleration, which refuses an unsupported profile instead of falling back.
+ * A text entry starts on the model's saved setting resolved to a concrete profile (PlaygroundModel.acceleration);
+ * AUTO / GPU / NPU / CPU go to the daemon as InferenceRequest.acceleration, which refuses an unsupported
+ * profile instead of falling back. Speech entries carry no profile (null).
  */
 object BenchmarkAcceleration {
     const val KEY_SEP = "|accel="
-    const val HUB_LABEL = "Hub"
 
-    /** Picker order; null = Hub setting. */
-    val PROFILES: List<String?> = listOf(null) + Acceleration.ALL
+    /** Shown when an entry has no profile and has not run yet (speech, or a model whose setting is unknown). */
+    const val UNKNOWN_LABEL = "\u2014"
 
-    fun label(profile: String?): String = profile ?: HUB_LABEL
+    /** Picker order. */
+    val PROFILES: List<String> = Acceleration.ALL
+
+    fun label(profile: String?): String = profile ?: UNKNOWN_LABEL
+
+    /** Profile a new [model] entry starts on for [task]: its saved setting when that is selectable, else null. */
+    fun defaultFor(model: PlaygroundModel, task: BenchmarkTask): String? =
+        model.acceleration.trim().uppercase()
+            .takeIf { task == BenchmarkTask.TEXT && it in Acceleration.ALL && disabledReason(model, task, it) == null }
+
+    /** New entry for [model] on [task], starting on [defaultFor]. */
+    fun newCandidate(model: PlaygroundModel, task: BenchmarkTask, voiceId: String? = null): BenchmarkCandidate =
+        BenchmarkCandidate(model, voiceId, acceleration = defaultFor(model, task))
+
+    /**
+     * Saved text entries without a profile (the old "Hub" entry) become the backend they ran on when it was one
+     * tier, else the model's saved setting. Other tasks and entries with a profile are unchanged.
+     */
+    fun migrate(c: BenchmarkCandidate, task: BenchmarkTask, savedBackends: List<String> = emptyList()): BenchmarkCandidate {
+        if (task != BenchmarkTask.TEXT || c.acceleration != null) return c
+        val ran = savedBackends.map(::tierOf).filter { it.isNotEmpty() }.distinct().singleOrNull()
+        return c.copy(acceleration = ran ?: defaultFor(c.model, task))
+    }
 
     /**
      * Why [profile] cannot be picked for [model] on [task], or null when it can.
@@ -32,18 +54,26 @@ object BenchmarkAcceleration {
         }
     }
 
-    /** True when [model] has more than the Hub entry to offer on [task]. */
+    /** True when [model] has a selectable profile on [task] (text models only). */
     fun hasProfiles(model: PlaygroundModel, task: BenchmarkTask): Boolean =
-        PROFILES.any { it != null && disabledReason(model, task, it) == null }
+        PROFILES.any { disabledReason(model, task, it) == null }
 
     /** Next selectable profile not yet used by [model], or null. */
     fun nextUnused(model: PlaygroundModel, task: BenchmarkTask, used: Collection<String?>): String? =
         PROFILES.firstOrNull { it !in used && disabledReason(model, task, it) == null }
 
-    /** Unsupported profiles revert to Hub; duplicate entries of a model then collapse. Deleted models keep theirs. */
+    /**
+     * Unsupported profiles (and every profile off the text task) revert to [defaultFor]; text entries without one get
+     * it; duplicate entries of a model then collapse. Deleted models keep theirs.
+     */
     fun normalize(selected: List<BenchmarkCandidate>, task: BenchmarkTask): List<BenchmarkCandidate> =
         selected.map { c ->
-            if (c.isModelAvailable && disabledReason(c.model, task, c.acceleration) != null) c.copy(acceleration = null) else c
+            when {
+                !c.isModelAvailable -> c
+                c.acceleration == null || disabledReason(c.model, task, c.acceleration) != null ->
+                    c.copy(acceleration = defaultFor(c.model, task))
+                else -> c
+            }
         }.distinctBy { it.uniqueKey }
 
     /** "model::voice|accel=GPU" -> ("model::voice", "GPU"). */
@@ -63,10 +93,17 @@ object BenchmarkAcceleration {
         }
     }
 
-    /** Matrix cell: "GPU → GPU" (requested → actual), or just the request before any turn reports a backend. */
+    /**
+     * Matrix cell / results page: the backend the turns ran on ("GPU"), "requested → actual" only on a mismatch,
+     * or the requested profile before any turn reports a backend.
+     */
     fun cellText(r: BenchmarkCandidateResult): String {
         val actual = actualTier(r)
-        return if (actual.isEmpty()) label(r.candidate.acceleration) else "${label(r.candidate.acceleration)} \u2192 $actual"
+        return when {
+            actual.isEmpty() -> label(r.candidate.acceleration)
+            isMismatch(r) -> "${r.candidate.acceleration} \u2192 $actual"
+            else -> actual
+        }
     }
 
     fun actualTier(r: BenchmarkCandidateResult): String =

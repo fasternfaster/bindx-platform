@@ -15,6 +15,17 @@ object BenchmarkResultCodec {
         key: String,
         availableModels: List<PlaygroundModel>,
         saved: SavedCandidateResultData?,
+        task: BenchmarkTask? = null,
+    ): BenchmarkCandidate {
+        val c = resolveRaw(key, availableModels, saved)
+        val t = task ?: saved?.task?.let(BenchmarkTask::fromName) ?: return c
+        return BenchmarkAcceleration.migrate(c, t, saved?.turns?.map { it.backend }.orEmpty())
+    }
+
+    private fun resolveRaw(
+        key: String,
+        availableModels: List<PlaygroundModel>,
+        saved: SavedCandidateResultData?,
     ): BenchmarkCandidate {
         val (baseKey, accel) = BenchmarkAcceleration.splitKey(key)
         val (modelId, voice) = parseKey(baseKey)
