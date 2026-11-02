@@ -9,15 +9,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.bindx.manager.ui.model.CatalogModel
+
+/** A recipe names one catalog model; anything else fails clearly (never a different model). */
+object RecipeSetup {
+    fun match(catalog: List<CatalogModel>, suggestedModelId: String): CatalogModel? =
+        catalog.firstOrNull { it.id == suggestedModelId }
+
+    fun missingText(suggestedModelId: String): String =
+        if (suggestedModelId.isBlank()) "No model was suggested." else "'$suggestedModelId' is not in the model catalog."
+}
 
 @Composable
 fun RecipeSetupDialog(
     callingApp: String,
     purpose: String,
     suggestedModelId: String,
+    model: CatalogModel?,
     hasFolder: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (CatalogModel) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -26,18 +37,9 @@ fun RecipeSetupDialog(
         },
         text = {
             Column {
-                Text(
-                    "\"$callingApp\" needs an on-device language model for:",
-                    fontSize = 13.sp,
-                    color = Color(0xFFDDDDDD),
-                )
+                Text("\"$callingApp\" needs a model for:", fontSize = 13.sp, color = Color(0xFFDDDDDD))
                 Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "• $purpose",
-                    fontSize = 12.sp,
-                    color = Color(0xFF00E676),
-                    fontWeight = FontWeight.Medium,
-                )
+                Text(purpose, fontSize = 12.sp, color = Color(0xFF00E676), fontWeight = FontWeight.Medium)
                 Spacer(modifier = Modifier.height(12.dp))
                 Surface(
                     color = Color(0xFF1E1E1E),
@@ -45,25 +47,30 @@ fun RecipeSetupDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Recommended Model:", fontSize = 11.sp, color = Color(0xFFAAAAAA))
-                        Text("📦 $suggestedModelId", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
-                        Text("⚡ Optimized for on-device offline processing", fontSize = 11.sp, color = Color(0xFF00B0FF))
+                        if (model == null) {
+                            Text(RecipeSetup.missingText(suggestedModelId), fontSize = 12.sp, color = Color(0xFFFF5252))
+                        } else {
+                            Text(model.name, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 13.sp)
+                            Text(model.sizeText, fontSize = 11.sp, color = Color(0xFFAAAAAA))
+                        }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(
-                onClick = onConfirm,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
-            ) {
-                Text(if (hasFolder) "Download & Continue" else "Select Folder First")
+            if (model == null) {
+                TextButton(onClick = onDismiss) { Text("Close", color = Color.White) }
+            } else {
+                Button(
+                    onClick = { onConfirm(model) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C4DFF)),
+                ) {
+                    Text(if (hasFolder) "Download & Continue" else "Select Folder First")
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = Color.White)
-            }
+            if (model != null) TextButton(onClick = onDismiss) { Text("Cancel", color = Color.White) }
         },
     )
 }

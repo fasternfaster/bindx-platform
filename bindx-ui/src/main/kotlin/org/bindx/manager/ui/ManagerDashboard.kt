@@ -233,10 +233,10 @@ fun ManagerDashboard(
             callingApp = recipeCallingApp,
             purpose = recipePurpose,
             suggestedModelId = recipeSuggestedModel,
+            model = RecipeSetup.match(catalog, recipeSuggestedModel),
             hasFolder = selectedTreeUri != null,
             onDismiss = onFulfillComplete,
-            onConfirm = {
-                val matched = catalog.find { it.id == recipeSuggestedModel } ?: catalog.first()
+            onConfirm = { matched ->
                 requireFolderAndDownload { uri ->
                     onDownload(matched, uri)
                     onFulfillComplete()
