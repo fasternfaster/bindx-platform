@@ -604,7 +604,10 @@ fun BenchmarkWorkspaceView(
             onBackToSetup = { isResultsViewActive = false },
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
-                val md = generateMarkdownSummary(results.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name })
+                val md = generateMarkdownSummary(
+                    results.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name },
+                    hiddenColumns = BenchmarkMatrixColumns.loadHidden(context),
+                )
                 clipboardManager.setText(AnnotatedString(md))
             },
             modifier = modifier,
@@ -2596,6 +2599,12 @@ private fun textMatrixColumns(maxTurnCount: Int, hasAnyReasoning: Boolean): List
         sortValue = { r -> r.overallTokPerSec.takeIf { it > 0 } },
         bold = { true },
     )
+    // Fastest 16-token decode slice over the run's turns (client-side arrival times).
+    cols += SummaryMatrixColumn(
+        id = "peaktps", title = "Peak t/s", width = 68.dp, color = Color(0xFF69F0AE),
+        text = { r -> BenchmarkThrottle.peakTps(r)?.let { fmt1(it) } ?: "---" },
+        sortValue = { r -> BenchmarkThrottle.peakTps(r) },
+    )
     // Secondary throttle hint, separate from Thermal: worst last/first 16-token slice ratio; amber below 0.75.
     cols += SummaryMatrixColumn(
         id = "tpsdrop", title = "TPS drop", width = 70.dp, color = Color(0xFFFFA726),
@@ -2679,6 +2688,17 @@ fun BenchmarkSummaryMatrixView(
     onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val matrixContext = LocalContext.current
+    var hiddenColumns by remember { mutableStateOf(BenchmarkMatrixColumns.loadHidden(matrixContext)) }
+    var showColumnsMenu by remember { mutableStateOf(false) }
+    val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
+    val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
+    val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
+    val allColumns = remember(results, maxTurnCount, hasAnyReasoning, hasAnyEval) {
+        matrixColumnsFor(results, maxTurnCount, hasAnyReasoning, hasAnyEval)
+    }
+    val columns = BenchmarkMatrixColumns.visible(allColumns, hiddenColumns)
+    val menuColumns = allColumns
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF16161A)),
         shape = RoundedCornerShape(12.dp),
@@ -2714,6 +2734,29 @@ fun BenchmarkSummaryMatrixView(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+                Box {
+                    Button(
+                        onClick = { showColumnsMenu = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222228)),
+                        border = BorderStroke(1.dp, Color(0xFF333333)),
+                        shape = RoundedCornerShape(6.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text("Columns", color = Color.White, fontSize = 11.sp)
+                    }
+                    DropdownMenu(expanded = showColumnsMenu, onDismissRequest = { showColumnsMenu = false }) {
+                        BenchmarkMatrixColumns.groups(menuColumns).forEach { (group, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label, fontSize = 12.sp) },
+                                leadingIcon = { Checkbox(checked = group !in hiddenColumns, onCheckedChange = null) },
+                                onClick = {
+                                    hiddenColumns = BenchmarkMatrixColumns.toggle(hiddenColumns, group)
+                                    BenchmarkMatrixColumns.saveHidden(matrixContext, hiddenColumns)
+                                },
+                            )
+                        }
                     }
                 }
                 Button(
@@ -2768,12 +2811,6 @@ fun BenchmarkSummaryMatrixView(
                 }
             }
 
-            val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
-            val hasAnyEval = showEvalColumn && results.any { r -> r.turns.any { it.evalPassed != null } }
-            val hasAnyReasoning = results.any { it.totalThoughtTokens > 0 }
-            val columns = remember(results, maxTurnCount, hasAnyReasoning, hasAnyEval) {
-                matrixColumnsFor(results, maxTurnCount, hasAnyReasoning, hasAnyEval)
-            }
 
             var sortColumnId by remember { mutableStateOf<String?>(null) }
             var sortAscending by remember { mutableStateOf(true) }
@@ -2854,11 +2891,12 @@ fun BenchmarkSummaryMatrixView(
     }
 }
 
-private fun generateMarkdownSummary(
+internal fun generateMarkdownSummary(
     results: List<BenchmarkCandidateResult>,
     prompts: List<String>,
     showEval: Boolean,
     imageNames: List<String> = emptyList(),
+    hiddenColumns: Set<String> = emptySet(),
 ): String {
     val sb = StringBuilder()
     sb.appendLine("### BindX Serial Multi-Model Benchmark Report")
@@ -2870,8 +2908,8 @@ private fun generateMarkdownSummary(
     val maxTurnCount = prompts.size.coerceAtLeast(results.maxOfOrNull { it.turns.size } ?: 1)
     val hasEval = showEval && results.any { r -> r.turns.any { it.evalPassed != null } }
     val hasReasoning = results.any { it.totalThoughtTokens > 0 }
-    // Same columns as the on-screen matrix, so Copy MD always matches what is shown.
-    val columns = matrixColumnsFor(results, maxTurnCount, hasReasoning, hasEval)
+    // Same visible columns as the on-screen matrix, so Copy MD always matches what is shown.
+    val columns = BenchmarkMatrixColumns.visible(matrixColumnsFor(results, maxTurnCount, hasReasoning, hasEval), hiddenColumns)
     sb.appendLine("| " + columns.joinToString(" | ") { it.title } + " |")
     sb.appendLine("| " + columns.joinToString(" | ") { ":---:" } + " |")
     results.forEach { r ->
