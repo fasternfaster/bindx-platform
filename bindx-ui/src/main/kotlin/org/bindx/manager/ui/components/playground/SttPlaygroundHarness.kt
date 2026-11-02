@@ -314,6 +314,7 @@ fun SttPlaygroundHarness(
                                             durationMs = elapsedMs,
                                             peakRssMb = sessionPeakRss,
                                             isRunning = false,
+                                            speech = SpeechRtf.runtime(event.stats, audioMs = (audioDurationSec * 1000.0).toLong(), totalMs = elapsedMs),
                                         ),
                                     )
                                     statusHint = "Complete"
@@ -366,6 +367,7 @@ fun SttPlaygroundHarness(
         transcriptionJob = coroutineScope.launch(Dispatchers.IO) {
             val totalStart = System.currentTimeMillis()
             var totalTokensAccum = 0
+            val chunkRtfs = mutableListOf<SpeechRtf>()
             val aggregated = StringBuilder()
 
             for (chunkIdx in 0 until meta.chunkCount) {
@@ -402,6 +404,7 @@ fun SttPlaygroundHarness(
                 }
 
                 val chunkText = StringBuilder()
+                val chunkStart = System.currentTimeMillis()
 
                 try {
                     bindxClient.streamEvents(request)
@@ -418,6 +421,12 @@ fun SttPlaygroundHarness(
                                         partialToken = event.text
                                     }
                                 }
+
+                                is InferenceEvent.Complete -> chunkRtfs += SpeechRtf.runtime(
+                                    event.stats,
+                                    audioMs = endMs - startMs,
+                                    totalMs = System.currentTimeMillis() - chunkStart,
+                                )
 
                                 is InferenceEvent.Error -> {
                                     withContext(Dispatchers.Main) {
@@ -455,6 +464,7 @@ fun SttPlaygroundHarness(
                             tokPerSec = (totalTokensAccum.toDouble() * 1000.0) / currentElapsed,
                             peakRssMb = sessionPeakRss,
                             isRunning = chunkIdx < meta.chunkCount - 1,
+                            speech = SpeechRtf.sum(chunkRtfs).copy(totalMs = currentElapsed),
                         ),
                     )
                 }

@@ -1,5 +1,6 @@
 package org.bindx.manager.ui
 
+import org.bindx.manager.ui.components.playground.SpeechRtf
 import org.bindx.manager.ui.components.playground.VoiceSample
 import org.bindx.manager.ui.components.playground.VoiceSamplerLogic
 import org.bindx.manager.ui.components.playground.cancelUnfinished
@@ -35,10 +36,10 @@ class TtsVoiceSamplerTest {
     @Test
     fun failedVoiceKeepsBatchAndCancelKeepsFinishedCards() {
         var rows: List<VoiceSample> = voices.take(3).map { VoiceSample.Pending(it) }
-        rows = rows.replace("Female (EN)", VoiceSample.Done("Female (EN)", "/c/a.wav", audioMs = 2000, processingMs = 1000, firstAudioMs = 300))
+        rows = rows.replace("Female (EN)", VoiceSample.Done("Female (EN)", "/c/a.wav", firstAudioMs = 300, speech = SpeechRtf(generationMs = 1000, audioMs = 2000, totalMs = 4000, wallClock = false)))
         rows = rows.replace("Male (EN)", VoiceSample.Failed("Male (EN)", "boom"))
         rows = rows.replace("Female (DE)", VoiceSample.Running("Female (DE)")).cancelUnfinished()
-        assertEquals(0.5, (rows[0] as VoiceSample.Done).rtf, 1e-9)
+        assertEquals(0.5, (rows[0] as VoiceSample.Done).rtf!!, 1e-9)
         assertTrue(rows[1] is VoiceSample.Failed)
         assertTrue(rows[2] is VoiceSample.Cancelled)
         assertEquals("IllegalStateException", VoiceSamplerLogic.failureMessage(IllegalStateException()))

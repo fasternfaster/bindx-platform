@@ -221,6 +221,8 @@ fun TtsPlaygroundHarness(
                                     tokPerSec = tokPerSec,
                                     peakRssMb = sessionPeakRss,
                                     isRunning = false,
+                                    // speak() plays as it synthesizes: no file, no audio length, so RTF is n/a here.
+                                    speech = SpeechRtf.wallClock(totalMs = totalMs, audioMs = 0L),
                                 ),
                             )
                         }
@@ -370,8 +372,8 @@ fun TtsPlaygroundHarness(
                                         errorMessage = "Failed to cache synthesized audio: ${e.message}"
                                     }
 
-                                    val audioDurationSec = decoded?.durationSeconds ?: 1.0
-                                    val rtf = if (audioDurationSec > 0) (elapsedMs / 1000.0) / audioDurationSec else 0.0
+                                    // RTF = runtime generation time / audio length; Total stays elapsedMs.
+                                    val speech = SpeechRtf.runtime(event.stats, audioMs = decoded?.durationMs ?: 0L, totalMs = elapsedMs)
 
                                     val currentRss = getProcessRssMb(context)
                                     if (currentRss > sessionPeakRss) {
@@ -380,11 +382,11 @@ fun TtsPlaygroundHarness(
                                     onTelemetryUpdate(
                                         PlaygroundTelemetry(
                                             ttftMs = ttft,
-                                            tokPerSec = if (rtf > 0.0) 1.0 / rtf else 0.0,
                                             totalTokens = (finalWavBytes.size / 1024).coerceAtLeast(1),
                                             durationMs = elapsedMs,
                                             peakRssMb = sessionPeakRss,
                                             isRunning = false,
+                                            speech = speech,
                                         ),
                                     )
                                 } else {

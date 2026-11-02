@@ -86,7 +86,12 @@ fun TtsVoiceSampler(
                             val client = bindxClient ?: throw IllegalStateException("BindX service is not connected")
                             runTtsBenchmarkTurn(context, client, BenchmarkCandidate(model, voiceId = voice), spoken, audioDir) { _, _ -> }
                         }
-                        VoiceSample.Done(voice, turn.audioPath ?: error("No audio file"), turn.audioDurationMs, turn.durationMs, turn.ttftMs)
+                        val speech = if (isPlatform) {
+                            SpeechRtf.wallClock(turn.durationMs, turn.audioDurationMs)
+                        } else {
+                            SpeechRtf(turn.generationMs, turn.audioDurationMs, turn.durationMs, wallClock = false)
+                        }
+                        VoiceSample.Done(voice, turn.audioPath ?: error("No audio file"), turn.ttftMs, speech)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -203,7 +208,7 @@ private fun VoiceSampleCard(s: VoiceSample) {
                 when (s) {
                     is VoiceSample.Pending -> Text("Queued", color = Color.Gray, fontSize = 11.sp)
                     is VoiceSample.Running -> CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Color(0xFF10B981))
-                    is VoiceSample.Done -> Text(String.format(Locale.US, "%.1fs", s.audioMs / 1000.0), color = Color.LightGray, fontSize = 11.sp)
+                    is VoiceSample.Done -> Text(String.format(Locale.US, "%.1fs", s.speech.audioMs / 1000.0), color = Color.LightGray, fontSize = 11.sp)
                     is VoiceSample.Failed -> Text("Failed", color = Color(0xFFEF4444), fontSize = 11.sp)
                     is VoiceSample.Cancelled -> Text("Cancelled", color = Color.Gray, fontSize = 11.sp)
                 }
@@ -211,9 +216,12 @@ private fun VoiceSampleCard(s: VoiceSample) {
             when (s) {
                 is VoiceSample.Done -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("RTF ${BenchmarkSpeech.rtfText(s.rtf)}", color = BenchmarkSpeech.rtfColor(s.rtf), fontSize = 10.5.sp)
+                        Text("${s.speech.label} ${s.speech.rtfText}", color = BenchmarkSpeech.rtfColor(s.rtf), fontSize = 10.5.sp)
                         Text("1st audio ${if (s.firstAudioMs > 0) "${s.firstAudioMs} ms" else "---"}", color = Color.Gray, fontSize = 10.5.sp)
-                        Text("${s.processingMs} ms total", color = Color.Gray, fontSize = 10.5.sp)
+                        if (!s.speech.wallClock) {
+                            Text("gen ${if (s.speech.generationMs > 0) "${s.speech.generationMs} ms" else "n/a"}", color = Color.Gray, fontSize = 10.5.sp)
+                        }
+                        Text("${s.speech.totalMs} ms total", color = Color.Gray, fontSize = 10.5.sp)
                     }
                     PlaygroundAudioPlayerCard(audioFile = File(s.audioPath), decodedWav = null)
                 }

@@ -112,6 +112,8 @@ data class TurnResult(
     val tpsDropRatio: Double? = null,
     /** Fastest 16-token decode slice (tok/s); null = fewer than 17 tokens or not text. */
     val peakTokPerSec: Double? = null,
+    /** Speech: runtime generation time (InferenceStats.generationMs, no load or prompt read); 0 = not reported. Playground RTF only; the benchmark RTF uses [durationMs]. */
+    val generationMs: Long = 0L,
 )
 
 data class BenchmarkCandidateResult(

@@ -29,8 +29,9 @@ internal sealed class VoiceSample {
     abstract val voice: String
     data class Pending(override val voice: String) : VoiceSample()
     data class Running(override val voice: String) : VoiceSample()
-    data class Done(override val voice: String, val audioPath: String, val audioMs: Long, val processingMs: Long, val firstAudioMs: Long) : VoiceSample() {
-        val rtf: Double get() = BenchmarkSpeech.realTimeFactor(processingMs, audioMs)
+    /** [speech] carries the generation-time RTF and the total time (wall clock for Platform TTS). */
+    data class Done(override val voice: String, val audioPath: String, val firstAudioMs: Long, val speech: SpeechRtf) : VoiceSample() {
+        val rtf: Double? get() = speech.rtf
     }
     data class Failed(override val voice: String, val message: String) : VoiceSample()
     data class Cancelled(override val voice: String) : VoiceSample()

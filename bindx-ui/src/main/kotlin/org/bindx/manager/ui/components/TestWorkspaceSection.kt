@@ -52,6 +52,7 @@ import org.bindx.manager.ui.model.PlaygroundModel
 import org.bindx.manager.ui.model.playgroundSurface
 import org.bindx.manager.ui.components.playground.PlaygroundMetricsPanel
 import org.bindx.runtime.common.stats.TurnMetrics
+import org.bindx.manager.ui.components.playground.SpeechRtf
 import org.bindx.runtime.common.stats.TurnPhase
 import org.bindx.runtime.common.ui.chat.ContextSpeedometerGauge
 import org.bindx.runtime.common.ui.BindXModelCard
@@ -78,6 +79,8 @@ data class PlaygroundTelemetry(
     val phase: TurnPhase? = null,
     /** Metrics of every finished turn in the session, for the panel's averages. Null leaves the last list showing. */
     val sessionTurns: List<TurnMetrics>? = null,
+    /** TTS / STT: RTF from generation time, with the total time beside it. Null for other modalities. */
+    val speech: SpeechRtf? = null,
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -385,8 +388,43 @@ fun TestWorkspaceSection(
                 border = BorderStroke(1.dp, Color(0xFF2A2A2A)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val speech = telemetry.speech
                 if (showContext) {
                     PlaygroundMetricsPanel(telemetry = telemetry)
+                } else if (speech != null) Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceAround,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TelemetryMetricItem(
+                        label = "TTFT",
+                        value = if (telemetry.ttftMs > 0) String.format(java.util.Locale.US, "%.2fs", telemetry.ttftMs / 1000.0) else "---",
+                        highlightColor = Color(0xFF00B0FF),
+                    )
+                    TelemetryMetricItem(
+                        label = speech.label,
+                        value = speech.rtfText,
+                        highlightColor = Color(0xFF00E676),
+                    )
+                    if (!speech.wallClock) {
+                        TelemetryMetricItem(
+                            label = "Gen",
+                            value = if (speech.generationMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.generationMs / 1000.0) else "n/a",
+                            highlightColor = Color(0xFFF59E0B),
+                        )
+                    }
+                    TelemetryMetricItem(
+                        label = "Total",
+                        value = if (speech.totalMs > 0) String.format(java.util.Locale.US, "%.2fs", speech.totalMs / 1000.0) else "---",
+                        highlightColor = Color(0xFFEC4899),
+                    )
+                    TelemetryMetricItem(
+                        label = "Peak RSS",
+                        value = if (telemetry.peakRssMb > 0) "${telemetry.peakRssMb} MB" else "---",
+                        highlightColor = Color(0xFF8B5CF6),
+                    )
                 } else Row(
                     modifier = Modifier
                         .fillMaxWidth()

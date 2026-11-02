@@ -45,6 +45,7 @@ internal suspend fun runTtsBenchmarkTurn(
     val payload = StringBuilder()
     var streamError: String? = null
     var peakRssKb = 0L
+    var generationMs = 0L
     client.streamEvents(ttsBenchmarkRequest(candidate, text))
         .catch { e -> streamError = e.message ?: "Stream error" }
         .collect { event ->
@@ -56,7 +57,10 @@ internal suspend fun runTtsBenchmarkTurn(
                     }
                     payload.append(event.text)
                 }
-                is InferenceEvent.Complete -> peakRssKb = event.stats?.peakRssKb ?: 0L
+                is InferenceEvent.Complete -> {
+                    peakRssKb = event.stats?.peakRssKb ?: 0L
+                    generationMs = event.stats?.generationMs ?: 0L
+                }
                 is InferenceEvent.Error -> streamError = event.message
                 else -> {}
             }
@@ -82,6 +86,7 @@ internal suspend fun runTtsBenchmarkTurn(
         realTimeFactor = rtf,
         audioPath = file.absolutePath,
         peakRssKb = peakRssKb,
+        generationMs = generationMs,
     )
 }
 
