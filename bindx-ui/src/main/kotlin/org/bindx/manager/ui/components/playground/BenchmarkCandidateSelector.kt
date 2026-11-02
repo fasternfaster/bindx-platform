@@ -311,7 +311,7 @@ fun BenchmarkCandidateDropdownSelector(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${selectedCandidates.size} Models Chosen${if (isSelectionCollapsed) " (Tap to expand)" else ""}",
+                            text = "${selectedCandidates.size} ${if (selectedCandidates.size == 1) "Model" else "Models"} Chosen${if (isSelectionCollapsed) " (Tap to expand)" else ""}",
                             color = Color(0xFF00E676),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
