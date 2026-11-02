@@ -29,9 +29,9 @@ object BenchmarkErrors {
         }
     }
 
-    fun shorten(msg: String): String {
+    fun shorten(msg: String, max: Int = MATRIX_MAX_CHARS): String {
         val oneLine = msg.replace(Regex("\\s+"), " ").replace("|", "/").trim()
-        return if (oneLine.length <= MATRIX_MAX_CHARS) oneLine else oneLine.take(MATRIX_MAX_CHARS - 1).trimEnd() + "\u2026"
+        return if (oneLine.length <= max) oneLine else oneLine.take(max - 1).trimEnd() + "\u2026"
     }
 
     /** The Status column is shown only when some row failed or was skipped. */

@@ -87,6 +87,8 @@ fun BenchmarkCandidateDropdownSelector(
     /** Run Selected: entries not ticked to run. */
     untickedKeys: Set<String> = emptySet(),
     onToggleTick: (BenchmarkCandidate) -> Unit = {},
+    /** Third row: the entry's states (no metrics). */
+    entryStates: (BenchmarkCandidate) -> List<EntryStateChip> = { emptyList() },
     onViewCandidateResult: (BenchmarkCandidate) -> Unit = {},
     requirements: List<ModalityRequirement> = emptyList(),
     /** Benchmark modality chips, locked on in the filter bar (no "All"). */
@@ -439,14 +441,28 @@ fun BenchmarkCandidateDropdownSelector(
                                                 onAdd = onAddAcceleration,
                                             )
                                         }
-                                        if (!cand.isModelAvailable) {
-                                            Text(
-                                                text = "\u2022 Model Deleted (Cannot re-run)",
-                                                color = Color(0xFFFF5252),
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.align(Alignment.CenterVertically),
-                                            )
+                                    }
+                                    // Row 3: states only (not installed is one of them).
+                                    val states = entryStates(cand)
+                                    if (states.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
+                                        ) {
+                                            states.forEach { s ->
+                                                if (s.state == EntryState.FAILED) {
+                                                    // The one tappable state: opens the entry's results with the full error.
+                                                    BenchmarkActionChip(
+                                                        text = s.text,
+                                                        color = entryStateColor(s.state),
+                                                        onClick = { onViewCandidateResult(cand) },
+                                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                                    )
+                                                } else {
+                                                    BenchmarkStateLabel(s, Modifier.align(Alignment.CenterVertically))
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -457,6 +473,33 @@ fun BenchmarkCandidateDropdownSelector(
             }
         }
     }
+}
+
+/** Display-only state: filled pill, no border or ripple, so it never looks tappable. */
+@Composable
+private fun BenchmarkStateLabel(s: EntryStateChip, modifier: Modifier = Modifier) {
+    val c = entryStateColor(s.state)
+    Surface(shape = RoundedCornerShape(10.dp), color = c.copy(alpha = 0.16f), modifier = modifier) {
+        Text(
+            text = s.text,
+            color = c,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+    }
+}
+
+private fun entryStateColor(s: EntryState): Color = when (s) {
+    EntryState.NOT_RUN -> Color(0xFF9E9E9E)
+    EntryState.QUEUED -> Color(0xFFB0BEC5)
+    EntryState.COOLING -> Color(0xFF00B0FF)
+    EntryState.LOADING, EntryState.GENERATING, EntryState.RUNNING -> Color(0xFF00E5FF)
+    EntryState.OK -> Color(0xFF00E676)
+    EntryState.PARTIAL, EntryState.SKIPPED, EntryState.SPEED_DROP -> Color(0xFFFFA726)
+    EntryState.FAILED, EntryState.NOT_INSTALLED, EntryState.THROTTLED -> BenchmarkErrors.ERROR_COLOR
+    EntryState.ACCEL_MISMATCH -> BenchmarkAcceleration.MISMATCH_COLOR
 }
 
 /** Task 10: "Accel: GPU" picker (unsupported profiles shown disabled with the reason) and "+ Accel", as action chips. */

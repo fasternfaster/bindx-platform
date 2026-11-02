@@ -357,6 +357,8 @@ fun BenchmarkWorkspaceView(
     var resultsInitialPageIndex by remember { mutableIntStateOf(0) }
     var isBenchmarkRunning by remember { mutableStateOf(false) }
     var currentRunningCandidateIndex by remember { mutableIntStateOf(-1) }
+    // Entry keys of the active run, in run order (per-entry Queued state); empty when idle.
+    var runQueueKeys by remember { mutableStateOf<List<String>>(emptyList()) }
     var currentExecutionStatus by remember { mutableStateOf<ModelChromeStatus?>(null) }
     var currentActiveModality by remember { mutableStateOf<ParkingModality?>(null) }
     var cooldownStatusText by remember { mutableStateOf<String?>(null) }
@@ -949,6 +951,17 @@ fun BenchmarkWorkspaceView(
             onRemoveCandidate = { cand -> requestRemoval(listOf(cand)) },
             untickedKeys = untickedKeys,
             // Untick never confirms: it only skips the entry on the next Run Selected.
+            entryStates = { cand ->
+                val run = if (isBenchmarkRunning) {
+                    BenchmarkRunProgress(
+                        queue = runQueueKeys,
+                        currentKey = selectedCandidates.toList().getOrNull(currentRunningCandidateIndex)?.uniqueKey,
+                        coolingDown = isCoolingDown,
+                        status = currentExecutionStatus,
+                    )
+                } else null
+                BenchmarkEntryState.chips(cand, taskResults[cand.uniqueKey], run)
+            },
             onToggleTick = { cand ->
                 untickedKeys = BenchmarkRunSelection.toggle(untickedKeys, cand)
                 autoSaveResults(results, evenWithoutResults = true)
@@ -1287,6 +1300,7 @@ fun BenchmarkWorkspaceView(
             results = BenchmarkInstallCheck.resultsForRerun(results, selectedCandidates.map { it.uniqueKey }.toSet())
             cancelRequested = false
             isBenchmarkRunning = true
+            runQueueKeys = runList.map { it.uniqueKey }
             resultsInitialPageIndex = 0
             isResultsViewActive = true
             val snap = HardwareThermalMonitor.takeSnapshot(context)
@@ -1332,6 +1346,7 @@ fun BenchmarkWorkspaceView(
                     },
                 )
                 isBenchmarkRunning = false
+                runQueueKeys = emptyList()
                 currentRunningCandidateIndex = -1
                 cooldownStatusText = null
                 isCoolingDown = false
