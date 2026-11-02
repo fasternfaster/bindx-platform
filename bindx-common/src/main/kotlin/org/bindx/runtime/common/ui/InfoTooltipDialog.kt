@@ -65,6 +65,21 @@ fun InfoIconButton(
     }
 }
 
+/** The same (i) icon, with the caller handling the tap (e.g. reopening a tutorial). */
+@Composable
+fun InfoIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconTint: Color = Color(0xFF94A3B8),
+    iconSize: Dp = 16.dp,
+    touchTargetSize: Dp = 28.dp,
+) {
+    IconButton(onClick = onClick, modifier = modifier.size(touchTargetSize)) {
+        Icon(imageVector = Icons.Default.Info, contentDescription = contentDescription, tint = iconTint, modifier = Modifier.size(iconSize))
+    }
+}
+
 /**
  * Small "(i) label" text link that opens an [InfoTooltipDialog]: for an explanation at the end of a section
  * (e.g. "About results" under a table) instead of inline text.
