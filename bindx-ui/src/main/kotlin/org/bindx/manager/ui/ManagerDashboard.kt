@@ -37,6 +37,7 @@ import org.bindx.manager.ui.components.playground.SttPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TextPlaygroundHarness
 import org.bindx.manager.ui.components.playground.TtsPlaygroundHarness
 import org.bindx.manager.ui.components.playground.VisionPlaygroundHarness
+import org.bindx.manager.ui.data.CatalogConfig
 import org.bindx.manager.ui.model.CatalogModel
 import org.bindx.manager.ui.model.InstalledFileInfo
 import org.bindx.manager.ui.model.ManagerTab
@@ -56,6 +57,8 @@ import org.bindx.runtime.common.ui.sizeTextToBytes
 fun ManagerDashboard(
     app: ModelManagerApp,
     catalog: List<CatalogModel>,
+    catalogConfig: CatalogConfig?,
+    catalogError: String?,
     isRecipeMode: Boolean,
     recipeCallingApp: String,
     recipePurpose: String,
@@ -300,21 +303,34 @@ fun ManagerDashboard(
 
                         item { ActiveDownloadsCard(activeDownloads = activeDownloads) }
 
-                        item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
-
-                        item {
-                            QuickStarterCard(
-                                onDownloadStarter = {
-                                    val starter = catalog.find { it.id.contains("smollm2") } ?: catalog.first()
-                                    requireFolderAndDownload { uri -> onDownload(starter, uri) }
-                                },
-                            )
+                        if (catalogError != null) {
+                            item {
+                                Text(
+                                    "Catalog config error: $catalogError",
+                                    color = Color(0xFFFF5252),
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                )
+                            }
                         }
 
-                        item {
-                            SuiteCard(catalog = catalog, onDownload = { model ->
-                                requireFolderAndDownload { uri -> onDownload(model, uri) }
-                            })
+                        item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
+
+                        catalogConfig?.quickStarter?.let { starter ->
+                            item {
+                                QuickStarterCard(
+                                    starter = starter,
+                                    onDownloadStarter = { requireFolderAndDownload { uri -> onDownload(starter.model, uri) } },
+                                )
+                            }
+                        }
+
+                        catalogConfig?.suite?.let { suite ->
+                            item {
+                                SuiteCard(suite = suite, onDownload = { model ->
+                                    requireFolderAndDownload { uri -> onDownload(model, uri) }
+                                })
+                            }
                         }
 
                         item {

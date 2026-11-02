@@ -22,9 +22,9 @@ import org.bindx.manager.downloader.ModelDownloadWorker
 import org.bindx.manager.ui.data.ModelCatalog
 import org.bindx.manager.ui.model.CatalogModel
 import org.json.JSONObject
+import android.util.Log
 
 class MainActivity : ComponentActivity() {
-    private val catalog = ModelCatalog.default
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -33,11 +33,20 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         val app = application as ModelManagerApp
+        // Curated catalog config (assets JSON). A malformed file is shown as an error on the Catalog tab, not hidden.
+        var catalogError: String? = null
+        val catalogConfig = try {
+            ModelCatalog.load(this)
+        } catch (e: Exception) {
+            Log.e("ModelCatalog", "Catalog config failed to load", e)
+            catalogError = e.message ?: e.javaClass.simpleName
+            null
+        }
 
         val isRecipeMode = intent?.action == "org.bindx.manager.action.FULFILL_RECIPE"
         val recipeCallingApp = intent?.getStringExtra("EXTRA_CALLING_APP_NAME") ?: "Spoke App"
         val recipePurpose = intent?.getStringExtra("EXTRA_PURPOSE") ?: "On-device neural inference"
-        val recipeSuggestedModel = intent?.getStringExtra("EXTRA_SUGGESTED_MODEL") ?: "qwen2.5-0.5b-instruct-q4_k_m"
+        val recipeSuggestedModel = intent?.getStringExtra("EXTRA_SUGGESTED_MODEL") ?: catalogConfig?.recipeDefaultModelId.orEmpty()
         val recipeModality = intent?.getStringExtra("EXTRA_RECIPE_MODALITY") ?: "TEXT_LLM"
 
         setContent {
@@ -48,7 +57,9 @@ class MainActivity : ComponentActivity() {
                 ) {
                     ManagerDashboard(
                         app = app,
-                        catalog = catalog,
+                        catalog = catalogConfig?.models.orEmpty(),
+                        catalogConfig = catalogConfig,
+                        catalogError = catalogError,
                         isRecipeMode = isRecipeMode,
                         recipeCallingApp = recipeCallingApp,
                         recipePurpose = recipePurpose,

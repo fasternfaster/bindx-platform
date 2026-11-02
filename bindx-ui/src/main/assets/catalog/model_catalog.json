@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "about": "Static stand-in for the online catalog config service. Model names and URLs live here, not in code. The Catalog tab shows these plus live search results.",
+  "recipe_default_model_id": "qwen2.5-0.5b-instruct-q4_k_m",
+  "quick_starter": {
+    "badge": "⚡ QUICK STARTER",
+    "model_id": "smollm2-360m-instruct",
+    "highlights": [
+      "Quantization: Q4_K_M GGUF format",
+      "RAM Footprint: < 400 MB (Runs on any phone)",
+      "Latency: Instant responses with minimal battery drain"
+    ]
+  },
+  "suite": {
+    "badge": "🔥 GO FOR BROKE SUITE",
+    "title": "Complete 4-Model On-Device AI Suite",
+    "model_ids": [
+      "smollm2-360m-instruct",
+      "llama-3.2-1b-instruct",
+      "qwen2.5-1.5b-instruct",
+      "whisper-small-stt"
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen2.5-0.5b-instruct-q4_k_m",
+      "name": "Qwen 2.5 0.5B Instruct",
+      "task_tag": "Text Generation",
+      "task_color": "#F59E0B",
+      "modality": "TEXT_LLM",
+      "tier": "NANO",
+      "size_text": "398 MB",
+      "compatibility_badge": "Runs smoothly on any phone",
+      "featured": true,
+      "description": "Alibaba's ultra-efficient 0.5B assistant. Exceptional multilingual ability, coding, reasoning, and low memory consumption.",
+      "download_url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+    },
+    {
+      "id": "bk-sdm-tiny-lcm",
+      "name": "BK-SDM-Tiny LCM (Image Gen)",
+      "task_tag": "Text-to-Image Generation",
+      "task_color": "#EC4899",
+      "modality": "TEXT_TO_IMAGE",
+      "tier": "SMALL",
+      "size_text": "320 MB",
+      "compatibility_badge": "Fast 2-4 step mobile diffusion",
+      "featured": true,
+      "description": "Pruned 323M parameter Stable Diffusion with LCM distillation. Generates 512x512 images directly on-device in 2-4 steps.",
+      "download_url": "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"
+    },
+    {
+      "id": "ggml-tiny.en",
+      "name": "Whisper Tiny STT",
+      "task_tag": "Automatic Speech Recognition",
+      "task_color": "#3B82F6",
+      "modality": "STT",
+      "tier": "NANO",
+      "size_text": "75 MB",
+      "compatibility_badge": "Instant on-device transcription",
+      "featured": true,
+      "description": "Ultra-fast, private speech-to-text with zero cloud access. Transcribes voice notes near real-time.",
+      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"
+    },
+    {
+      "id": "piper-en-us-lessac",
+      "name": "Piper Voice en_US (TTS)",
+      "task_tag": "Text-to-Speech",
+      "task_color": "#10B981",
+      "modality": "TTS",
+      "tier": "NANO",
+      "size_text": "35 MB",
+      "compatibility_badge": "Ultra-fast neural speech synthesis",
+      "featured": true,
+      "description": "Natural sounding on-device neural voice. Reads responses out loud with zero internet connection.",
+      "download_url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
+    },
+    {
+      "id": "smollm2-360m-instruct",
+      "name": "SmolLM2 360M",
+      "task_tag": "Text Generation",
+      "task_color": "#F59E0B",
+      "modality": "TEXT_LLM",
+      "tier": "NANO",
+      "size_text": "258 MB",
+      "compatibility_badge": "Runs smoothly on any phone",
+      "featured": false,
+      "description": "Ultra-compact language model. Instant response, extremely low battery usage. Best for quick grammar fixes and short notes.",
+      "download_url": "https://huggingface.co/matheusUema/SmolLM2-360M-Instruct-Q4_K_M-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf"
+    },
+    {
+      "id": "llama-3.2-1b-instruct",
+      "name": "Llama 3.2 1B",
+      "task_tag": "Text Generation",
+      "task_color": "#F59E0B",
+      "modality": "TEXT_LLM",
+      "tier": "SMALL",
+      "size_text": "770 MB",
+      "compatibility_badge": "Recommended for everyday phones",
+      "featured": false,
+      "description": "Meta's lightweight on-device assistant. Great for natural conversations and task planning.",
+      "download_url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf"
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct",
+      "name": "Qwen2.5 1.5B",
+      "task_tag": "Text Generation",
+      "task_color": "#F59E0B",
+      "modality": "TEXT_LLM",
+      "tier": "SMALL",
+      "size_text": "1.04 GB",
+      "compatibility_badge": "Recommended for everyday phones",
+      "featured": false,
+      "description": "Balanced intelligent model with excellent reasoning, coding, and summarization abilities.",
+      "download_url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+    },
+    {
+      "id": "whisper-small-stt",
+      "name": "Whisper Small STT",
+      "task_tag": "Automatic Speech Recognition",
+      "task_color": "#3B82F6",
+      "modality": "STT",
+      "tier": "SMALL",
+      "size_text": "465 MB",
+      "compatibility_badge": "Fast transcription on modern chips",
+      "featured": false,
+      "description": "Transcribes meetings and voice notes into written text with zero internet access.",
+      "download_url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+    }
+  ]
+}
