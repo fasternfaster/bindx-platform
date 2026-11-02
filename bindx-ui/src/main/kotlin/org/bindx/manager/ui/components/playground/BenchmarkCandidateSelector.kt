@@ -378,6 +378,15 @@ fun BenchmarkCandidateDropdownSelector(
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.align(Alignment.CenterVertically),
                                         )
+                                        // STT: streaming or batch, display only.
+                                        if (accelerationTask == BenchmarkTask.STT && cand.model.sttMode.isNotBlank()) {
+                                            Text(
+                                                text = cand.model.sttMode,
+                                                color = Color(0xFFAAAAAA),
+                                                fontSize = 10.5.sp,
+                                                modifier = Modifier.align(Alignment.CenterVertically),
+                                            )
+                                        }
                                         val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
                                         if (voiceOptions.isNotEmpty()) {
                                             val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }

@@ -19,6 +19,8 @@ data class PlaygroundModel(
     val ttsRules: String = "",
     /** Saved acceleration setting as the concrete backend GPU / NPU / CPU (daemon-resolved); empty when unknown. */
     val acceleration: String = "",
+    /** STT only: "streaming" or "batch" from the daemon (A15); empty when not reported. */
+    val sttMode: String = "",
 ) {
     val sizeMb: Long get() = sizeBytes / (1024 * 1024)
 
@@ -74,6 +76,7 @@ object PlaygroundCatalog {
                     maxImageEdge = dm.maxImageEdge.takeIf { it > 0 } ?: 1024,
                     ttsRules = dm.ttsRules,
                     acceleration = dm.acceleration,
+                    sttMode = dm.sttMode,
                 ),
             )
         }
