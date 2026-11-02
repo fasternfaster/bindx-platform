@@ -45,6 +45,25 @@ class PlatformTtsTest {
     }
 
     @Test
+    fun defaultLabelsUseTheEngineDefaultWithoutANameLookup() {
+        // Samsung engine voice names; none is called "Default (US)" or "System default".
+        val samsung = listOf("en-US-SMTl01", "en-GB-SMTf00", "ko-KR-SMTl01")
+        listOf(null, "", "  ", PlatformTts.DEFAULT_VOICE, "Default (US)", "default (us)", "default", "default-voice").forEach {
+            assertEquals("'$it'", PlatformTts.VoiceChoice.EngineDefault, PlatformTts.resolveVoice(it, samsung))
+        }
+        assertEquals(PlatformTts.VoiceChoice.EngineDefault, PlatformTts.resolveVoice("Default (US)", emptyList()))
+    }
+
+    @Test
+    fun chosenVoiceIsMatchedByEngineVoiceNameAndFailsClearlyWhenMissing() {
+        val engine = listOf("en-us-x-tpf-local", "en-gb-x-gba-local")
+        assertEquals(PlatformTts.VoiceChoice.Named("en-gb-x-gba-local"), PlatformTts.resolveVoice("en-gb-x-gba-local", engine))
+        val e = runCatching { PlatformTts.resolveVoice("en-US-SMTl01", engine) }.exceptionOrNull()
+        assertTrue(e is IllegalStateException)
+        assertTrue(e!!.message!!.contains("'en-US-SMTl01' is not installed"))
+    }
+
+    @Test
     fun firstAudioPrefersAudioChunkThenBeginSynthesisThenStart() {
         assertEquals(120L to "onAudioAvailable", PlatformTts.firstAudio(1000, 1120, 1050, 1010))
         assertEquals(50L to "onBeginSynthesis", PlatformTts.firstAudio(1000, 0, 1050, 1010))

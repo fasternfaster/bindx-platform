@@ -24,6 +24,7 @@ import org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer
 /**
  * Debug-only probe: runs the same platform TTS / STT benchmark turns the Benchmark tab runs and logs the numbers.
  * adb shell am broadcast -a org.bindx.manager.DEBUG_SPEECH_PROBE -p org.bindx.manager --es op tts --es text "Hello there."
+ *   optional --es voice "<label or engine voice name>" (e.g. "Default (US)" as older saved benchmarks stored it)
  * adb shell am broadcast -a org.bindx.manager.DEBUG_SPEECH_PROBE -p org.bindx.manager --es op stt --es feed FAST --ei repeat 1
  * Logs under tag SpeechProbe.
  */
@@ -34,7 +35,7 @@ class SpeechProbeReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 when (intent.getStringExtra("op")) {
-                    "tts" -> tts(app, intent.getStringExtra("text") ?: "The quick brown fox jumps over the lazy dog.")
+                    "tts" -> tts(app, intent.getStringExtra("text") ?: "The quick brown fox jumps over the lazy dog.", intent.getStringExtra("voice"))
                     "stt" -> stt(
                         app,
                         PlatformFileSpeechRecognizer.Feed.valueOf(intent.getStringExtra("feed") ?: "FAST"),
@@ -50,18 +51,18 @@ class SpeechProbeReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun tts(context: Context, text: String) {
+    private suspend fun tts(context: Context, text: String, voice: String?) {
         val model = PlaygroundModel(id = PlatformTts.MODEL_ID, displayName = "Android Platform TextToSpeech", modality = Modality.TTS, format = "PLATFORM")
         val engine = PlatformTts.open(context)
         try {
-            val t = runPlatformTtsBenchmarkTurn(context, engine, BenchmarkCandidate(model), text)
+            val t = runPlatformTtsBenchmarkTurn(context, engine, BenchmarkCandidate(model, voiceId = voice), text)
             val bytes = File(t.audioPath!!).length()
             Log.i(
                 TAG,
                 String.format(
                     Locale.US,
-                    "PROBE_TTS chars=%d genMs=%d firstAudioMs=%d audioMs=%d rtf=%.3f fileBytes=%d engine=%s",
-                    text.length, t.generationMs, t.ttftMs, t.audioDurationMs, t.realTimeFactor, bytes, engine.defaultEngine,
+                    "PROBE_TTS voice=%s chars=%d genMs=%d firstAudioMs=%d audioMs=%d rtf=%.3f fileBytes=%d engine=%s",
+                    voice, text.length, t.generationMs, t.ttftMs, t.audioDurationMs, t.realTimeFactor, bytes, engine.defaultEngine,
                 ),
             )
         } finally {

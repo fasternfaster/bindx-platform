@@ -28,6 +28,32 @@ object PlatformTts {
 
     fun isPlatform(modelId: String?): Boolean = modelId == MODEL_ID
 
+    /**
+     * Labels that mean "the engine's own default voice". "Default (US)" is the runtime-voice default that older
+     * saved benchmarks stored for this model; it is not an Android voice name (Samsung and Google engines name
+     * voices like "en-us-x-tpf-local"), so looking it up in the engine's list failed on real phones.
+     */
+    private val DEFAULT_LABELS = setOf(DEFAULT_VOICE, "Default (US)", "default", "default-voice")
+
+    /** What [synthesize] does with a requested voice: keep the engine default, or select one engine voice by name. */
+    sealed interface VoiceChoice {
+        data object EngineDefault : VoiceChoice
+        data class Named(val name: String) : VoiceChoice
+    }
+
+    /**
+     * Default labels (and blank) keep the engine's default voice. Any other label must be an exact Voice.name
+     * from the engine's actual list ([engineVoiceNames]); otherwise this fails, naming the voice.
+     */
+    fun resolveVoice(requested: String?, engineVoiceNames: Collection<String>): VoiceChoice {
+        val r = requested?.trim().orEmpty()
+        if (r.isEmpty() || DEFAULT_LABELS.any { it.equals(r, ignoreCase = true) }) return VoiceChoice.EngineDefault
+        check(r in engineVoiceNames) {
+            "Platform voice '$r' is not installed in the Android TTS engine (${engineVoiceNames.size} voices listed)"
+        }
+        return VoiceChoice.Named(r)
+    }
+
     /** Engine voices offered for selection: system default first, then local (installed, offline) voices A-Z. */
     data class VoiceInfo(val name: String, val networkRequired: Boolean, val notInstalled: Boolean)
 
@@ -88,12 +114,15 @@ object PlatformTts {
         val max = TextToSpeech.getMaxSpeechInputLength()
         check(text.length <= max) { "Text is ${text.length} characters; the Android TTS engine accepts at most $max" }
         withContext(Dispatchers.Main) {
-            if (voice.isNullOrBlank() || voice == DEFAULT_VOICE) {
-                tts.defaultVoice?.let { tts.voice = it }
-            } else {
-                val v = tts.voices.orEmpty().find { it.name == voice }
-                    ?: throw IllegalStateException("Platform voice '$voice' is not available in the Android TTS engine")
-                check(tts.setVoice(v) == TextToSpeech.SUCCESS) { "Android TTS engine refused voice '$voice'" }
+            val engineVoices = tts.voices.orEmpty()
+            when (val choice = resolveVoice(voice, engineVoices.map { it.name })) {
+                // Engine default: only re-select it when the engine reports one (an earlier sample may have picked
+                // another voice on this instance). No name lookup, so it works whatever the engine calls it.
+                VoiceChoice.EngineDefault -> tts.defaultVoice?.let { d -> if (tts.voice?.name != d.name) tts.voice = d }
+                is VoiceChoice.Named -> {
+                    val v = engineVoices.first { it.name == choice.name }
+                    check(tts.setVoice(v) == TextToSpeech.SUCCESS) { "Android TTS engine refused voice '${choice.name}'" }
+                }
             }
         }
         val id = UUID.randomUUID().toString()
