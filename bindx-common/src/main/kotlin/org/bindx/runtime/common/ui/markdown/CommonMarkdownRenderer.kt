@@ -11,9 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.DisableSelection
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -81,73 +78,21 @@ fun CommonMarkdownRenderer(
                 }
 
                 is MarkdownBlock.CodeBlock -> {
-                    val langLabel = if (block.language.isNotBlank()) block.language.uppercase() else "CODE"
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF141414),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, Color(0xFF2C2C2C), RoundedCornerShape(10.dp)),
-                    ) {
-                        Column {
-                            DisableSelection {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(Color(0xFF1F1F1F))
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = langLabel,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF9E9E9E),
-                                        fontFamily = FontFamily.Monospace,
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
-                                            clipboard?.setPrimaryClip(clip)
-                                            Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                        modifier = Modifier.height(28.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = "Copy",
-                                            tint = Color(0xFF80D8FF),
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Copy", fontSize = 11.sp, color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
-                                    }
-                                }
-                            }
-
-                            val formattedCode = remember(block.code, block.language) {
-                                highlightCode?.invoke(block.code, block.language)
-                                    ?: SyntaxHighlighter.highlight(block.code, block.language)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp)
-                                    .horizontalScroll(rememberScrollState()),
-                            ) {
-                                Text(
-                                    text = tag(formattedCode),
-                                    fontFamily = FontFamily.Monospace,
-                                    fontSize = 12.5.sp,
-                                    color = Color(0xFFECEFF1),
-                                    lineHeight = 18.sp,
-                                )
-                            }
-                        }
+                    val formattedCode = remember(block.code, block.language) {
+                        highlightCode?.invoke(block.code, block.language)
+                            ?: SyntaxHighlighter.highlight(block.code, block.language)
                     }
+                    MarkdownCodeBlockCard(
+                        language = block.language,
+                        code = tag(formattedCode),
+                        onCopy = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = ClipData.newPlainText(block.language.ifBlank { "Code" }, block.code)
+                            clipboard?.setPrimaryClip(clip)
+                            Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
+                        },
+                        codeColor = Color(0xFFECEFF1),
+                    )
                 }
 
                 is MarkdownBlock.BulletItem -> {

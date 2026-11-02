@@ -1,5 +1,6 @@
 package org.bindx.chat.ui.components
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -9,9 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,10 +37,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bindx.runtime.common.ui.MathSymbolFormatter
 import org.bindx.runtime.common.ui.markdown.CommonMarkdownRenderer
+import org.bindx.runtime.common.ui.markdown.MarkdownCodeBlockCard
 import org.bindx.runtime.common.ui.markdown.MarkdownParser
 import org.bindx.runtime.common.ui.selection.ConversationalClipboardManager
 import org.bindx.runtime.common.ui.syntax.SyntaxHighlighter
-import android.content.ClipData
 
 typealias MarkdownBlock = org.bindx.runtime.common.ui.markdown.MarkdownBlock
 
@@ -102,76 +100,17 @@ fun CodeBlockCard(
     bubbleId: String? = null,
     speakerLabel: String? = null,
 ) {
-    val langLabel = if (language.isNotBlank()) language.uppercase() else "CODE"
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF141414),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, Color(0xFF2C2C2C), RoundedCornerShape(10.dp)),
-    ) {
-        Column {
-            // Header Bar with Language and Copy button
-            DisableSelection {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF1F1F1F))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = langLabel,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF9E9E9E),
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    TextButton(
-                        onClick = onCopy,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.height(28.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy",
-                            tint = Color(0xFF80D8FF),
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Copy", fontSize = 11.sp, color = Color(0xFF80D8FF), fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
-            // Code Content with syntax highlighting and horizontal scroll
-            val highlightedCode = remember(code, language) {
-                SyntaxHighlighter.highlight(code, language)
-            }
-            val finalCode = remember(highlightedCode, bubbleId, speakerLabel) {
-                if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
-                    ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = highlightedCode)
-                } else {
-                    highlightedCode
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-                    .horizontalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    text = finalCode,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                )
-            }
+    val highlightedCode = remember(code, language) {
+        SyntaxHighlighter.highlight(code, language)
+    }
+    val finalCode = remember(highlightedCode, bubbleId, speakerLabel) {
+        if (!bubbleId.isNullOrBlank() && !speakerLabel.isNullOrBlank()) {
+            ConversationalClipboardManager.tagBubbleText(bubbleId, speakerLabel, text = highlightedCode)
+        } else {
+            highlightedCode
         }
     }
+    MarkdownCodeBlockCard(language = language, code = finalCode, onCopy = onCopy)
 }
 
 @Composable
