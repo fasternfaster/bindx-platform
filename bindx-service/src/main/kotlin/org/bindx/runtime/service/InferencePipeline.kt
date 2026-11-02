@@ -217,7 +217,8 @@ class InferencePipeline(
                 // Speech-out / speech-in: a named voice or model that is not installed is refused, never swapped.
                 val speechSelection = when (request.modality) {
                     Modality.TTS -> SpeechModelSelection.tts(availableModels, request.preferredModelId)
-                    Modality.STT -> SpeechModelSelection.stt(availableModels, request.preferredModelId) { m ->
+                    // All indexed models: a named text model that cannot hear gets 'not a speech-in model', not 'not installed'.
+                    Modality.STT -> SpeechModelSelection.stt(allIndexed, request.preferredModelId) { m ->
                         SttEngineResolver.resolve(m, context) == SttEngineType.WHISPER
                     }
                     else -> null
