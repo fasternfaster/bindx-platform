@@ -23,11 +23,8 @@ data class SavedBenchmarkConfig(
     fun toJson(): JSONObject {
         val obj = JSONObject()
         obj.put("name", name)
-        obj.put("contextWindow", settings.contextWindow)
         obj.put("maxTokens", settings.maxTokens)
         obj.put("temperature", settings.temperature.toDouble())
-        obj.put("topP", settings.topP.toDouble())
-        obj.put("topK", settings.topK)
         obj.put("thoughtTier", settings.thoughtTier)
         obj.put("runMode", settings.runMode.name)
         obj.put("enableThermalCooldown", settings.enableThermalCooldown)
@@ -61,11 +58,8 @@ data class SavedBenchmarkConfig(
         fun fromJson(obj: JSONObject): SavedBenchmarkConfig {
             val name = obj.optString("name", "Default Benchmark")
             val settings = BenchmarkSettings(
-                contextWindow = obj.optInt("contextWindow", 2048),
                 maxTokens = obj.optInt("maxTokens", 2048),
                 temperature = obj.optDouble("temperature", 0.0).toFloat(),
-                topP = obj.optDouble("topP", 1.0).toFloat(),
-                topK = obj.optInt("topK", 40),
                 thoughtTier = obj.optString("thoughtTier", "MEDIUM"),
                 runMode = try {
                     BenchmarkRunMode.valueOf(obj.optString("runMode", BenchmarkRunMode.COLD_LOAD.name))

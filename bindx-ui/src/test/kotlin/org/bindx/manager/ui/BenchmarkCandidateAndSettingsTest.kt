@@ -36,11 +36,8 @@ class BenchmarkCandidateAndSettingsTest {
     @Test
     fun testBenchmarkSettingsDefaults() {
         val settings = BenchmarkSettings()
-        assertEquals(2048, settings.contextWindow)
         assertEquals(2048, settings.maxTokens)
         assertEquals(0.0f, settings.temperature, 0.001f)
-        assertEquals(1.0f, settings.topP, 0.001f)
-        assertEquals(40, settings.topK)
         assertEquals("MEDIUM", settings.thoughtTier)
         assertEquals(BenchmarkRunMode.COLD_LOAD, settings.runMode)
         assertTrue(settings.enableThermalCooldown)
@@ -61,7 +58,6 @@ class BenchmarkCandidateAndSettingsTest {
         val original = SavedBenchmarkConfig(
             name = "Test Reasoning Suite",
             settings = BenchmarkSettings(
-                contextWindow = 4096,
                 maxTokens = 1024,
                 temperature = 0.5f,
                 thoughtTier = "HIGH",
@@ -77,7 +73,6 @@ class BenchmarkCandidateAndSettingsTest {
 
         val restored = SavedBenchmarkConfig.fromJson(json)
         assertEquals(original.name, restored.name)
-        assertEquals(original.settings.contextWindow, restored.settings.contextWindow)
         assertEquals(original.settings.maxTokens, restored.settings.maxTokens)
         assertEquals(original.settings.temperature, restored.settings.temperature, 0.001f)
         assertEquals(original.settings.thoughtTier, restored.settings.thoughtTier)

@@ -27,15 +27,13 @@ import kotlin.math.roundToInt
 @Composable
 fun BenchmarkSettingsFullScreen(
     settings: BenchmarkSettings,
+    task: BenchmarkTask,
     onSettingsChange: (BenchmarkSettings) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var contextWindow by remember(settings) { mutableIntStateOf(settings.contextWindow) }
     var maxTokens by remember(settings) { mutableIntStateOf(settings.maxTokens) }
     var temperature by remember(settings) { mutableFloatStateOf(settings.temperature) }
-    var topP by remember(settings) { mutableFloatStateOf(settings.topP) }
-    var topK by remember(settings) { mutableIntStateOf(settings.topK) }
     var thoughtTier by remember(settings) { mutableStateOf(settings.thoughtTier) }
     var runMode by remember(settings) { mutableStateOf(settings.runMode) }
     var enableThermalCooldown by remember(settings) { mutableStateOf(settings.enableThermalCooldown) }
@@ -76,11 +74,8 @@ fun BenchmarkSettingsFullScreen(
             TextButton(
                 onClick = {
                     val defaultSettings = BenchmarkSettings()
-                    contextWindow = defaultSettings.contextWindow
                     maxTokens = defaultSettings.maxTokens
                     temperature = defaultSettings.temperature
-                    topP = defaultSettings.topP
-                    topK = defaultSettings.topK
                     thoughtTier = defaultSettings.thoughtTier
                     runMode = defaultSettings.runMode
                     enableThermalCooldown = defaultSettings.enableThermalCooldown
@@ -155,17 +150,9 @@ fun BenchmarkSettingsFullScreen(
                 }
             }
 
-            // Sliders: Context Window & Max Tokens
+            // Text only: speech runs take no generation settings.
+            if (task == BenchmarkTask.TEXT) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingSliderRow(
-                    label = "Context Window (n_ctx)",
-                    valueText = "$contextWindow tokens",
-                    value = contextWindow.toFloat(),
-                    valueRange = 512f..8192f,
-                    step = 512,
-                    onValueChange = { contextWindow = it.roundToInt() },
-                )
-
                 SettingSliderRow(
                     label = "Max Tokens (n_predict)",
                     valueText = "$maxTokens tokens",
@@ -184,23 +171,6 @@ fun BenchmarkSettingsFullScreen(
                     onValueChange = { temperature = (it * 100).roundToInt() / 100f },
                 )
 
-                SettingSliderRow(
-                    label = "Top-P (Nucleus Sampling)",
-                    valueText = String.format("%.2f", topP),
-                    value = topP,
-                    valueRange = 0.0f..1.0f,
-                    step = 0,
-                    onValueChange = { topP = (it * 100).roundToInt() / 100f },
-                )
-
-                SettingSliderRow(
-                    label = "Top-K",
-                    valueText = "$topK",
-                    value = topK.toFloat(),
-                    valueRange = 1f..100f,
-                    step = 1,
-                    onValueChange = { topK = it.roundToInt() },
-                )
             }
 
             // Reasoning Thinking Tier
@@ -215,7 +185,7 @@ fun BenchmarkSettingsFullScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf("NONE", "LOW", "MEDIUM", "HIGH").forEach { tier ->
+                    BenchmarkThought.TIERS.forEach { tier ->
                         val isSelected = thoughtTier == tier
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -239,6 +209,7 @@ fun BenchmarkSettingsFullScreen(
                         }
                     }
                 }
+            }
             }
 
             // Thermal Protection Checkbox
@@ -273,8 +244,8 @@ fun BenchmarkSettingsFullScreen(
                 )
             }
 
-            // Automated Verification (Eval) Checkbox
-            Row(
+            // Automated Verification (Eval): Text only (expected answers).
+            if (task == BenchmarkTask.TEXT) Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { enableAutomatedEval = !enableAutomatedEval }
@@ -310,12 +281,9 @@ fun BenchmarkSettingsFullScreen(
         Button(
             onClick = {
                 onSettingsChange(
-                    BenchmarkSettings(
-                        contextWindow = contextWindow,
+                    settings.copy(
                         maxTokens = maxTokens,
                         temperature = temperature,
-                        topP = topP,
-                        topK = topK,
                         thoughtTier = thoughtTier,
                         runMode = runMode,
                         enableThermalCooldown = enableThermalCooldown,

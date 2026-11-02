@@ -541,6 +541,7 @@ fun BenchmarkWorkspaceView(
     if (isSettingsFullScreen) {
         BenchmarkSettingsFullScreen(
             settings = benchmarkSettings,
+            task = benchmarkTask,
             onSettingsChange = { newSettings ->
                 if (newSettings != benchmarkSettings) guardedEdit { benchmarkSettings = newSettings }
             },
@@ -2320,7 +2321,7 @@ private suspend fun runSerialBenchmarkSuite(
                             temperature = settings.temperature,
                             maxTokens = settings.maxTokens,
                             applyChatTemplate = true,
-                            thoughtTier = settings.thoughtTier,
+                            thoughtTier = BenchmarkThought.wire(settings.thoughtTier),
                         ),
                         acceleration = candidate.acceleration,
                     )
