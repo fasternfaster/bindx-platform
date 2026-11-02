@@ -1659,13 +1659,14 @@ fun CandidateModelExecutionCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        // Name takes the room left of the status chip and wraps to 2 lines; the chip stays pinned right.
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = candidate.displayLabel,
                                 color = Color.White,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Row(
@@ -1693,6 +1694,8 @@ fun CandidateModelExecutionCard(
                                         color = BenchmarkAcceleration.cellColor(result),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                                 if (candidate.model.sizeBytes > 0L) {
@@ -1700,6 +1703,8 @@ fun CandidateModelExecutionCard(
                                         text = "${candidate.model.sizeMb} MB",
                                         color = Color.Gray,
                                         fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                                 // Modality Badge
@@ -1729,12 +1734,15 @@ fun CandidateModelExecutionCard(
                             shape = RoundedCornerShape(12.dp),
                             color = statusColor.copy(alpha = 0.15f),
                             border = BorderStroke(1.dp, statusColor.copy(alpha = 0.6f)),
+                            modifier = Modifier.padding(start = 8.dp).widthIn(max = 150.dp),
                         ) {
                             Text(
                                 text = statusBadge,
                                 color = statusColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -1919,13 +1927,7 @@ fun CandidateModelExecutionCard(
                             )
                         }
                         turn.wordErrorRate?.let { wer ->
-                            Text(
-                                text = String.format("WER %.1f%% (Expected: \"%s\")", wer * 100, turn.expectedAnswer),
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (wer == 0.0) Color(0xFF00E676) else Color(0xFFFFD54F),
-                                fontFamily = FontFamily.Monospace,
-                            )
+                            BenchmarkWerLine(wer, turn.expectedAnswer, turn.response)
                         }
                         turn.audioPath?.let { path ->
                             val wavFile = remember(path) { java.io.File(path) }

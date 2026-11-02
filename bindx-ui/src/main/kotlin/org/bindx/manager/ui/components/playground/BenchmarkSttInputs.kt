@@ -106,17 +106,49 @@ object BenchmarkSttInputs {
     fun wordErrorRate(expected: String, actual: String): Double? {
         val ref = normalizeWords(expected)
         if (ref.isEmpty()) return null
+        return alignWords(expected, actual).count { it.op != WordOp.MATCH }.toDouble() / ref.size
+    }
+
+    /**
+     * Word-level alignment behind [wordErrorRate] (same normalisation, same edit-distance DP, traced back),
+     * so the diff view shows exactly the errors the WER counts.
+     */
+    fun alignWords(expected: String, actual: String): List<WordEdit> {
+        val ref = normalizeWords(expected)
         val hyp = normalizeWords(actual)
-        var prev = IntArray(hyp.size + 1) { it }
+        val d = Array(ref.size + 1) { i -> IntArray(hyp.size + 1) { j -> if (i == 0) j else if (j == 0) i else 0 } }
         for (i in 1..ref.size) {
-            val cur = IntArray(hyp.size + 1)
-            cur[0] = i
             for (j in 1..hyp.size) {
                 val cost = if (ref[i - 1] == hyp[j - 1]) 0 else 1
-                cur[j] = minOf(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+                d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
             }
-            prev = cur
         }
-        return prev[hyp.size].toDouble() / ref.size
+        val out = ArrayList<WordEdit>(maxOf(ref.size, hyp.size))
+        var i = ref.size
+        var j = hyp.size
+        // Among equally short paths prefer match, then missing/extra, then wrong word ("over over the dog" reads
+        // as +over / -lazy, not two substitutions); the error count is the same either way.
+        while (i > 0 || j > 0) {
+            if (i > 0 && j > 0 && ref[i - 1] == hyp[j - 1] && d[i][j] == d[i - 1][j - 1]) {
+                out += WordEdit(WordOp.MATCH, ref[i - 1], hyp[j - 1])
+                i--; j--
+            } else if (i > 0 && d[i][j] == d[i - 1][j] + 1) {
+                out += WordEdit(WordOp.DELETION, ref[i - 1], null)
+                i--
+            } else if (j > 0 && d[i][j] == d[i][j - 1] + 1) {
+                out += WordEdit(WordOp.INSERTION, null, hyp[j - 1])
+                j--
+            } else {
+                out += WordEdit(WordOp.SUBSTITUTION, ref[i - 1], hyp[j - 1])
+                i--; j--
+            }
+        }
+        return out.asReversed()
     }
 }
+
+/** MATCH; SUBSTITUTION = wrong word; DELETION = expected word missing; INSERTION = extra word. */
+enum class WordOp { MATCH, SUBSTITUTION, DELETION, INSERTION }
+
+/** One aligned position: [expected] is null for an insertion, [actual] null for a deletion. */
+data class WordEdit(val op: WordOp, val expected: String?, val actual: String?)
