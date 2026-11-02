@@ -10,7 +10,6 @@ import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.sqrt
 
 data class AudioMetadata(
     val durationMs: Long,
@@ -449,26 +448,7 @@ object AudioDecoder {
         pcm: ByteArray,
         fromRate: Int,
         toRate: Int = TARGET_SAMPLE_RATE,
-    ): ByteArray {
-        if (fromRate == toRate || pcm.isEmpty() || fromRate <= 0 || toRate <= 0) return pcm
-        val inSamples = pcm.size / 2
-        val outSamples = (inSamples.toLong() * toRate / fromRate).toInt().coerceAtLeast(1)
-        val out = ByteArray(outSamples * 2)
-        for (i in 0 until outSamples) {
-            val src = i.toDouble() * fromRate / toRate
-            val i0 = src.toInt().coerceIn(0, inSamples - 1)
-            val i1 = (i0 + 1).coerceAtMost(inSamples - 1)
-            val frac = src - i0
-            val s0 = (pcm[i0 * 2].toInt() and 0xff) or (pcm[i0 * 2 + 1].toInt() shl 8)
-            val s1 = (pcm[i1 * 2].toInt() and 0xff) or (pcm[i1 * 2 + 1].toInt() shl 8)
-            val s0s = s0.toShort().toInt()
-            val s1s = s1.toShort().toInt()
-            val mixed = (s0s + ((s1s - s0s) * frac)).toInt().coerceIn(-32768, 32767)
-            out[i * 2] = (mixed and 0xff).toByte()
-            out[i * 2 + 1] = ((mixed shr 8) and 0xff).toByte()
-        }
-        return out
-    }
+    ): ByteArray = WavCodec.resamplePcm16Mono(pcm, fromRate, toRate)
 
     fun wrapPcm16MonoWav(pcm: ByteArray, sampleRate: Int = TARGET_SAMPLE_RATE): ByteArray {
         val header = createWavHeader(pcm.size, sampleRate, TARGET_CHANNELS, TARGET_BITS_PER_SAMPLE)
@@ -478,91 +458,14 @@ object AudioDecoder {
         return out
     }
 
-    fun createWavHeader(pcmSize: Int, sampleRate: Int = 16000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray {
-        val header = ByteArray(44)
-        val totalDataLen = pcmSize + 36
-        val byteRate = sampleRate * channels * (bitsPerSample / 8)
+    fun createWavHeader(pcmSize: Int, sampleRate: Int = 16000, channels: Int = 1, bitsPerSample: Int = 16): ByteArray =
+        WavCodec.createWavHeader(pcmSize, sampleRate, channels, bitsPerSample)
 
-        header[0] = 'R'.code.toByte()
-        header[1] = 'I'.code.toByte()
-        header[2] = 'F'.code.toByte()
-        header[3] = 'F'.code.toByte()
-        header[4] = (totalDataLen and 0xFF).toByte()
-        header[5] = ((totalDataLen shr 8) and 0xFF).toByte()
-        header[6] = ((totalDataLen shr 16) and 0xFF).toByte()
-        header[7] = ((totalDataLen shr 24) and 0xFF).toByte()
-        header[8] = 'W'.code.toByte()
-        header[9] = 'A'.code.toByte()
-        header[10] = 'V'.code.toByte()
-        header[11] = 'E'.code.toByte()
+    fun pcmRms(buf: ShortArray, n: Int = buf.size): Double = WavCodec.pcmRms(buf, n)
 
-        header[12] = 'f'.code.toByte()
-        header[13] = 'm'.code.toByte()
-        header[14] = 't'.code.toByte()
-        header[15] = ' '.code.toByte()
-        header[16] = 16
-        header[17] = 0
-        header[18] = 0
-        header[19] = 0
-        header[20] = 1 // AudioFormat: 1 = PCM
-        header[21] = 0
-        header[22] = channels.toByte()
-        header[23] = 0
-        header[24] = (sampleRate and 0xFF).toByte()
-        header[25] = ((sampleRate shr 8) and 0xFF).toByte()
-        header[26] = ((sampleRate shr 16) and 0xFF).toByte()
-        header[27] = ((sampleRate shr 24) and 0xFF).toByte()
-        header[28] = (byteRate and 0xFF).toByte()
-        header[29] = ((byteRate shr 8) and 0xFF).toByte()
-        header[30] = ((byteRate shr 16) and 0xFF).toByte()
-        header[31] = ((byteRate shr 24) and 0xFF).toByte()
-        header[32] = (channels * (bitsPerSample / 8)).toByte()
-        header[33] = 0
-        header[34] = bitsPerSample.toByte()
-        header[35] = 0
+    fun shortsToLeBytes(src: ShortArray): ByteArray = WavCodec.shortsToLeBytes(src)
 
-        header[36] = 'd'.code.toByte()
-        header[37] = 'a'.code.toByte()
-        header[38] = 't'.code.toByte()
-        header[39] = 'a'.code.toByte()
-        header[40] = (pcmSize and 0xFF).toByte()
-        header[41] = ((pcmSize shr 8) and 0xFF).toByte()
-        header[42] = ((pcmSize shr 16) and 0xFF).toByte()
-        header[43] = ((pcmSize shr 24) and 0xFF).toByte()
-
-        return header
-    }
-
-    fun pcmRms(buf: ShortArray, n: Int = buf.size): Double {
-        var sum = 0.0
-        val count = minOf(n, buf.size)
-        for (i in 0 until count) {
-            val v = buf[i].toDouble()
-            sum += v * v
-        }
-        return sqrt(sum / count.coerceAtLeast(1))
-    }
-
-    fun shortsToLeBytes(src: ShortArray): ByteArray {
-        val out = ByteArray(src.size * 2)
-        var j = 0
-        for (s in src) {
-            val v = s.toInt()
-            out[j++] = (v and 0xff).toByte()
-            out[j++] = ((v shr 8) and 0xff).toByte()
-        }
-        return out
-    }
-
-    fun leBytesToShorts(src: ByteArray): ShortArray {
-        val out = ShortArray(src.size / 2)
-        for (i in out.indices) {
-            val low = src[i * 2].toInt() and 0xff
-            val high = src[i * 2 + 1].toInt()
-            out[i] = ((high shl 8) or low).toShort()
-        }
-        return out
-    }
+    fun leBytesToShorts(src: ByteArray): ShortArray = WavCodec.leBytesToShorts(src)
 
     fun encodeWavToDataUri(wavBytes: ByteArray): String {
         val b64 = try {

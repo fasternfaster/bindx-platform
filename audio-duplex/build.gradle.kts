@@ -28,6 +28,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":bindx-common"))
     implementation(libs.bindx.spec)
     implementation(libs.bindx.client)
 
