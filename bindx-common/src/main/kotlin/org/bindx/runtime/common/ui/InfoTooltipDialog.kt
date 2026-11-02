@@ -1,6 +1,13 @@
 package org.bindx.runtime.common.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
@@ -59,6 +66,35 @@ fun InfoIconButton(
 }
 
 /**
+ * Small "(i) label" text link that opens an [InfoTooltipDialog]: for an explanation at the end of a section
+ * (e.g. "About results" under a table) instead of inline text.
+ */
+@Composable
+fun InfoTextLink(
+    label: String,
+    title: String,
+    infoText: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFF94A3B8),
+    confirmText: String = "Got it",
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier
+            .clickable { showDialog = true }
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Text(text = label, color = color, fontSize = 11.sp, maxLines = 1)
+    }
+    if (showDialog) {
+        InfoTooltipDialog(title = title, infoText = infoText, onDismiss = { showDialog = false }, confirmText = confirmText)
+    }
+}
+
+/**
  * Common, reusable explanation dialog for tooltips and contextual feature info.
  */
 @Composable
@@ -87,11 +123,13 @@ fun InfoTooltipDialog(
             )
         },
         text = {
+            // Scrolls when the explanation is longer than the dialog.
             Text(
                 text = infoText,
                 fontSize = 13.sp,
                 color = Color(0xFFCBD5E1),
                 lineHeight = 18.sp,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
             )
         },
         confirmButton = {
