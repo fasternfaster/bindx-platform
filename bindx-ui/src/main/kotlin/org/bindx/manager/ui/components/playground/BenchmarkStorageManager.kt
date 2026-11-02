@@ -225,6 +225,8 @@ data class SavedCandidateResultData(
     val endTempCelsius: Float = 0.0f,
     val isFinished: Boolean = true,
     val errorMessage: String? = null,
+    /** Why the last run skipped this entry (e.g. not installed); null when it ran. */
+    val skippedReason: String? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -242,6 +244,7 @@ data class SavedCandidateResultData(
         o.put("endTempCelsius", endTempCelsius.toDouble())
         o.put("isFinished", isFinished)
         errorMessage?.let { o.put("errorMessage", it) }
+        skippedReason?.let { o.put("skippedReason", it) }
         return o
     }
 
@@ -268,6 +271,7 @@ data class SavedCandidateResultData(
                 endTempCelsius = o.optDouble("endTempCelsius", 0.0).toFloat(),
                 isFinished = o.optBoolean("isFinished", true),
                 errorMessage = if (o.has("errorMessage")) o.optString("errorMessage") else null,
+                skippedReason = if (o.has("skippedReason")) o.optString("skippedReason") else null,
             )
         }
     }
