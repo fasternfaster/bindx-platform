@@ -293,6 +293,7 @@ fun ManagerDashboard(
             when (currentTab) {
                 ManagerTab.CATALOG -> {
                     val catalogFilterState = rememberModalityListState()
+                    val catalogTutorial = org.bindx.manager.ui.components.rememberTutorialState(org.bindx.manager.ui.components.FeatureTutorials.CATALOG)
                     LazyColumn(
                         modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -314,7 +315,16 @@ fun ManagerDashboard(
                             }
                         }
 
-                        item { Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp) }
+                        if (catalogTutorial.visible) {
+                            item { org.bindx.manager.ui.components.FeatureTutorialCard(catalogTutorial) }
+                        }
+
+                        item {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Get Started in BindX", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 16.sp)
+                                org.bindx.manager.ui.components.TutorialInfoButton(catalogTutorial)
+                            }
+                        }
 
                         catalogConfig?.quickStarter?.let { starter ->
                             item {

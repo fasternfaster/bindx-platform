@@ -249,7 +249,7 @@ fun BenchmarkWorkspaceView(
         mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
     }
     var isSettingsFullScreen by remember { mutableStateOf(false) }
-    var showGuidanceCard by remember { mutableStateOf(!BenchmarkGuidance.isHidden(context)) }
+    val tutorial = org.bindx.manager.ui.components.rememberTutorialState(org.bindx.manager.ui.components.FeatureTutorials.BENCHMARK)
     var showThermalDialog by remember { mutableStateOf(false) }
 
     // Dynamic prompt list: Initial prompt + optional follow-ups
@@ -689,16 +689,8 @@ fun BenchmarkWorkspaceView(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Guidance card
-        if (showGuidanceCard) {
-            BenchmarkPreRunGuidanceCard(
-                visible = showGuidanceCard,
-                onDismiss = { dontShowAgain ->
-                    if (dontShowAgain) BenchmarkGuidance.setHidden(context, true)
-                    showGuidanceCard = false
-                },
-            )
-        }
+        // Tutorial (What / Why / How + thermal notes); "(i) Notice" on the Benchmark row reopens it.
+        org.bindx.manager.ui.components.FeatureTutorialCard(tutorial)
 
         // Top Toolbar: Named Benchmark Selector & Live Thermal Clickable Gauge
         Row(
@@ -799,20 +791,8 @@ fun BenchmarkWorkspaceView(
                 }
             }
 
-            // Right side: (i) Notice, Settings Button & Thermal Clickable Badge with Modality Parking Strip
+            // Right side: Settings Button & Thermal Clickable Badge with Modality Parking Strip
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Reopens the guidance notice, even after "Don't show again".
-                Row(
-                    modifier = Modifier
-                        .clickable { showGuidanceCard = true }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFE5A93C), modifier = Modifier.size(13.dp))
-                    Text("Notice", color = Color(0xFFE5A93C), fontSize = 11.sp, maxLines = 1, softWrap = false)
-                }
-
                 // Modality status parking strip: only visible when a model is active/transitioning, or executing
                 if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
                     val parkingModality = currentActiveModality ?: ParkingModality.TEXT
@@ -880,19 +860,37 @@ fun BenchmarkWorkspaceView(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text("Benchmark:", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            BENCHMARK_TASKS_OFFERED.forEach { task ->
-                FilterChip(
-                    selected = benchmarkTask == task,
-                    onClick = { switchTask(task) },
-                    enabled = !isBenchmarkRunning,
-                    label = { Text(task.label, fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF00E676).copy(alpha = 0.2f),
-                        selectedLabelColor = Color(0xFF00E676),
-                        labelColor = Color.LightGray,
-                    ),
-                )
+            Text("Benchmark:", color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            // Task chips scroll sideways as modalities are added; Notice stays pinned at the end.
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BENCHMARK_TASKS_OFFERED.forEach { task ->
+                    FilterChip(
+                        selected = benchmarkTask == task,
+                        onClick = { switchTask(task) },
+                        enabled = !isBenchmarkRunning,
+                        label = { Text(task.label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color(0xFF00E676).copy(alpha = 0.2f),
+                            selectedLabelColor = Color(0xFF00E676),
+                            labelColor = Color.LightGray,
+                        ),
+                    )
+                }
+            }
+            // Reopens the tutorial, even after "Don't show again".
+            Row(
+                modifier = Modifier
+                    .clickable { tutorial.open() }
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFE5A93C), modifier = Modifier.size(13.dp))
+                Text("Notice", color = Color(0xFFE5A93C), fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
         }
 

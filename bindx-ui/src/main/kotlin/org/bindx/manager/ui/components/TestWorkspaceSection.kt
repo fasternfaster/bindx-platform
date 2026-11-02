@@ -107,6 +107,7 @@ fun TestWorkspaceSection(
     var chooserOpen by remember(selectedModel?.id) { mutableStateOf(multimodal) }
     val surface = playgroundSurface(selectedModel?.modality)
     val showContext = surface == "text" || surface == "vision"
+    val tutorial = rememberTutorialState(FeatureTutorials.PLAYGROUND)
 
     Column(
         modifier = modifier
@@ -114,6 +115,8 @@ fun TestWorkspaceSection(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        FeatureTutorialCard(tutorial)
+
         if (models.isEmpty()) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
@@ -176,6 +179,8 @@ fun TestWorkspaceSection(
                     playgroundMenuHeightPx(windowHeightPx, anchorBottomPx, navBottomPx).toDp()
                 }
                 val menuWidth = with(density) { (windowWidthPx - 16.dp.roundToPx()).coerceAtLeast(0).toDp() }
+                // Model dropdown with the tutorial (i) right after it.
+                Row(modifier = Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -276,6 +281,8 @@ fun TestWorkspaceSection(
                             }
                         }
                     }
+                }
+                TutorialInfoButton(tutorial)
                 }
 
                 Row(

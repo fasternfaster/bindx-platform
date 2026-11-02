@@ -2,7 +2,7 @@ package org.bindx.manager.ui
 
 import org.bindx.manager.ui.components.fitFontSizeSp
 import org.bindx.manager.ui.components.playground.BenchmarkAboutResults
-import org.bindx.manager.ui.components.playground.BenchmarkGuidance
+import org.bindx.manager.ui.components.FeatureTutorials
 import org.bindx.manager.ui.components.playground.BenchmarkSttInputs
 import org.bindx.manager.ui.components.playground.BenchmarkTask
 import org.junit.Assert.assertEquals
@@ -37,13 +37,13 @@ class BenchmarkBatch3UiTextTest {
         val all = listOf(
             BenchmarkAboutResults.text(setOf("rtf", "ttfa", "wer", "gen0", "tpsdrop", "accel", "peakram", "dtemp", "thermal", "eval"), BenchmarkTask.values().toSet()),
             BenchmarkSttInputs.CLIPS_INFO,
-        ) + BenchmarkGuidance.BULLETS
+        ) + FeatureTutorials.ALL.flatMap { listOf(it.what, it.why) + it.how + it.notes }
         all.forEach { assertFalse(it, modelNames.containsMatchIn(it)) }
     }
 
     @Test
     fun guidanceCoversThermalCooldownSetupAndIncrementalRuns() {
-        val g = BenchmarkGuidance.BULLETS.joinToString(" ")
+        val g = FeatureTutorials.BENCHMARK.notes.joinToString(" ")
         listOf("100 \u00B0C", "Throttled", "cooldown", "case", "not charging", "out of the sun", "add models to a saved benchmark", "Re-run Selected", "Close other apps", "screen on", "Battery")
             .forEach { assertTrue(it, g.contains(it)) }
     }
