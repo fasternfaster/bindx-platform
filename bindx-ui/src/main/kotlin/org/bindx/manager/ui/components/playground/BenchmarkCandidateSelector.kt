@@ -513,7 +513,6 @@ private fun entryStateColor(s: EntryState): Color = when (s) {
     EntryState.QUEUED -> Color(0xFFB0BEC5)
     EntryState.COOLING -> Color(0xFF00B0FF)
     EntryState.LOADING, EntryState.GENERATING, EntryState.RUNNING -> Color(0xFF00E5FF)
-    EntryState.OK -> Color(0xFF00E676)
     EntryState.PARTIAL, EntryState.SKIPPED, EntryState.SPEED_DROP -> Color(0xFFFFA726)
     EntryState.FAILED, EntryState.NOT_INSTALLED, EntryState.THROTTLED -> BenchmarkErrors.ERROR_COLOR
     EntryState.ACCEL_MISMATCH -> BenchmarkAcceleration.MISMATCH_COLOR

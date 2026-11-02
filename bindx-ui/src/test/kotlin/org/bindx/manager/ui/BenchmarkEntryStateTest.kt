@@ -31,13 +31,13 @@ class BenchmarkEntryStateTest {
         assertEquals(listOf(EntryState.QUEUED), states(a, null, run.copy(currentKey = null)))
         // Done in this run: back to its result.
         val ok = BenchmarkCandidateResult(candidate = a, isFinished = true)
-        assertEquals(listOf(EntryState.OK), states(a, ok, run.copy(currentKey = "c")))
+        assertEquals(emptyList<EntryState>(), states(a, ok, run.copy(currentKey = "c")))
     }
 
     @Test
     fun outcomesShowOnlyWhatApplies() {
         val turn = TurnResult(prompt = "p", expectedAnswer = "", response = "r")
-        assertEquals(listOf(EntryState.OK), states(a, BenchmarkCandidateResult(candidate = a, turns = listOf(turn), isFinished = true)))
+        assertEquals(emptyList<EntryState>(), states(a, BenchmarkCandidateResult(candidate = a, turns = listOf(turn), isFinished = true)))
         assertEquals(listOf(EntryState.PARTIAL), states(a, BenchmarkCandidateResult(candidate = a, turns = listOf(turn))))
         val failed = BenchmarkEntryState.chips(a, BenchmarkCandidateResult(candidate = a, isFinished = true, errorMessage = "BindX error [404]: model file missing on device"), null)
         assertEquals(listOf(EntryState.FAILED), failed.map { it.state })
@@ -47,7 +47,7 @@ class BenchmarkEntryStateTest {
         val skipped = BenchmarkCandidateResult(candidate = gone, turns = listOf(turn), isFinished = true, skippedReason = BenchmarkInstallCheck.SKIPPED_NOT_INSTALLED)
         assertEquals(listOf(EntryState.SKIPPED, EntryState.NOT_INSTALLED), states(gone, skipped))
         // Not installed with results (C11).
-        assertEquals(listOf(EntryState.OK, EntryState.NOT_INSTALLED), states(gone, BenchmarkCandidateResult(candidate = gone, turns = listOf(turn), isFinished = true)))
+        assertEquals(listOf(EntryState.NOT_INSTALLED), states(gone, BenchmarkCandidateResult(candidate = gone, turns = listOf(turn), isFinished = true)))
     }
 
     @Test
@@ -55,9 +55,9 @@ class BenchmarkEntryStateTest {
         val gpu = cand("x", accel = "GPU")
         val turn = TurnResult(prompt = "p", expectedAnswer = "", response = "r", backend = "CPU", maxThermalStatus = 3, tpsDropRatio = 0.5)
         val chips = BenchmarkEntryState.chips(gpu, BenchmarkCandidateResult(candidate = gpu, turns = listOf(turn), isFinished = true), null)
-        assertEquals(listOf(EntryState.OK, EntryState.ACCEL_MISMATCH, EntryState.THROTTLED, EntryState.SPEED_DROP), chips.map { it.state })
-        assertEquals("GPU \u2192 CPU", chips[1].text)
+        assertEquals(listOf(EntryState.ACCEL_MISMATCH, EntryState.THROTTLED, EntryState.SPEED_DROP), chips.map { it.state })
+        assertEquals("GPU \u2192 CPU", chips[0].text)
         val calm = turn.copy(backend = "GPU", maxThermalStatus = 1, tpsDropRatio = 0.9)
-        assertEquals(listOf(EntryState.OK), states(gpu, BenchmarkCandidateResult(candidate = gpu, turns = listOf(calm), isFinished = true)))
+        assertEquals(emptyList<EntryState>(), states(gpu, BenchmarkCandidateResult(candidate = gpu, turns = listOf(calm), isFinished = true)))
     }
 }
