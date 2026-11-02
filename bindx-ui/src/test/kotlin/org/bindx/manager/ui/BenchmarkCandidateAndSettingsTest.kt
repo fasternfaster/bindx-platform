@@ -47,10 +47,19 @@ class BenchmarkCandidateAndSettingsTest {
     @Test
     fun testBenchmarkRunModeDescriptions() {
         val modes = BenchmarkRunMode.values()
-        assertEquals(3, modes.size)
+        assertEquals(2, modes.size)
         assertEquals("Cold Load Only", BenchmarkRunMode.COLD_LOAD.label)
         assertEquals("Warm Primed", BenchmarkRunMode.WARM_PRIMED.label)
-        assertEquals("Multi-Turn Follow-up", BenchmarkRunMode.MULTI_TURN.label)
+    }
+
+    @Test
+    fun unknownRunModeFailsTheLoadAndIsKept() {
+        val good = SavedBenchmarkConfig(name = "Good", settings = BenchmarkSettings(), prompts = listOf("p"), expectedAnswers = listOf(""), candidateKeys = emptyList()).toJson()
+        val bad = org.json.JSONObject(good.toString()).put("name", "Old").put("runMode", "MULTI_TURN")
+        val stored = org.bindx.manager.ui.components.playground.BenchmarkStorageManager.parse(org.json.JSONArray().put(good).put(bad).toString())
+        assertEquals(listOf("Good"), stored.configs.map { it.name }.distinct())
+        assertEquals(listOf("'Old': unknown run mode 'MULTI_TURN'"), stored.errors)
+        assertEquals("Old", stored.unreadable.single().getString("name"))
     }
 
     @Test

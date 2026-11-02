@@ -217,6 +217,8 @@ fun BenchmarkWorkspaceView(
         BenchmarkStorageManager.loadAllMergedBenchmarks(context)
     }
     var savedBenchmarks by remember { mutableStateOf(initialSavedBenchmarks) }
+    // Saved benchmarks that failed to load (e.g. an unknown run mode); shown once, never silently replaced.
+    var loadErrors by remember { mutableStateOf(BenchmarkStorageManager.loadErrors(context)) }
 
     // App start reopens the last-used (name, task) slot; see BenchmarkTaskScope.initial.
     val lastActiveTask = remember { BenchmarkStorageManager.getLastActiveTask(context) }
@@ -505,6 +507,16 @@ fun BenchmarkWorkspaceView(
             untickedKeys = emptySet()
             BenchmarkStorageManager.setLastActive(context, name, task)
         }
+    }
+
+    if (loadErrors.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { loadErrors = emptyList() },
+            title = { Text("Saved benchmarks not loaded", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = { Text(loadErrors.joinToString("\n"), color = Color(0xFFDDDDDD), fontSize = 12.5.sp) },
+            confirmButton = { TextButton(onClick = { loadErrors = emptyList() }) { Text("OK", color = Color(0xFF00E676)) } },
+            containerColor = Color(0xFF1E1E24),
+        )
     }
 
     // Results invalidation (C18): settings, prompt, image or clip edits on a benchmark with results.

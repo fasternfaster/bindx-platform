@@ -61,10 +61,9 @@ data class SavedBenchmarkConfig(
                 maxTokens = obj.optInt("maxTokens", 2048),
                 temperature = obj.optDouble("temperature", 0.0).toFloat(),
                 thoughtTier = obj.optString("thoughtTier", "MEDIUM"),
-                runMode = try {
-                    BenchmarkRunMode.valueOf(obj.optString("runMode", BenchmarkRunMode.COLD_LOAD.name))
-                } catch (_: Throwable) {
-                    BenchmarkRunMode.COLD_LOAD
+                runMode = obj.optString("runMode", BenchmarkRunMode.COLD_LOAD.name).let { mode ->
+                    BenchmarkRunMode.entries.firstOrNull { it.name == mode }
+                        ?: throw IllegalArgumentException("'$name': unknown run mode '$mode'")
                 },
                 enableThermalCooldown = obj.optBoolean("enableThermalCooldown", true),
                 cooldownTargetCelsius = obj.optDouble("cooldownTargetCelsius", 36.0).toFloat(),
@@ -315,6 +314,7 @@ object BenchmarkStorageManager {
     private const val KEY_SAVED_LIST = "saved_benchmark_configs"
     private const val KEY_LAST_ACTIVE_NAME = "last_active_benchmark_name"
     private const val KEY_LAST_ACTIVE_TASK = "last_active_benchmark_task"
+    private const val KEY_UNREADABLE_BACKUP = "saved_benchmark_configs_unreadable"
 
     fun getLastActiveBenchmarkName(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -341,38 +341,69 @@ object BenchmarkStorageManager {
         return BenchmarkTaskScope.withPresets(userSaved, SAMPLE_BENCHMARKS)
     }
 
-    fun loadAllBenchmarks(context: Context): List<SavedBenchmarkConfig> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_SAVED_LIST, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            val list = mutableListOf<SavedBenchmarkConfig>()
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                // One slot per (name, task); a mixed older save is split by task.
-                list.addAll(BenchmarkTaskScope.split(SavedBenchmarkConfig.fromJson(item)))
-            }
-            list
-        } catch (_: Throwable) {
-            emptyList()
+    /**
+     * The stored list split into readable configs and the entries that failed to load.
+     * A failed entry is reported in [errors] and kept as-is in [unreadable] so a later save never drops it.
+     */
+    class Stored(
+        val configs: List<SavedBenchmarkConfig>,
+        val unreadable: List<JSONObject>,
+        val errors: List<String>,
+        val corrupt: Boolean = false,
+    )
+
+    internal fun parse(raw: String?): Stored {
+        if (raw == null) return Stored(emptyList(), emptyList(), emptyList())
+        val arr = try {
+            JSONArray(raw)
+        } catch (e: org.json.JSONException) {
+            return Stored(emptyList(), emptyList(), listOf("Saved list unreadable (kept as a backup): ${e.message}"), corrupt = true)
         }
+        val configs = mutableListOf<SavedBenchmarkConfig>()
+        val unreadable = mutableListOf<JSONObject>()
+        val errors = mutableListOf<String>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            try {
+                // One slot per (name, task); a mixed older save is split by task.
+                configs.addAll(BenchmarkTaskScope.split(SavedBenchmarkConfig.fromJson(item)))
+            } catch (e: Exception) {
+                unreadable.add(item)
+                errors.add(e.message ?: e.javaClass.simpleName)
+            }
+        }
+        return Stored(configs, unreadable, errors)
     }
+
+    private fun stored(context: Context): Stored {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_SAVED_LIST, null)
+        val s = parse(raw)
+        // A corrupt list is copied aside before the next save replaces it.
+        if (s.corrupt && !prefs.contains(KEY_UNREADABLE_BACKUP)) prefs.edit().putString(KEY_UNREADABLE_BACKUP, raw).apply()
+        return s
+    }
+
+    fun loadAllBenchmarks(context: Context): List<SavedBenchmarkConfig> = stored(context).configs
+
+    /** Why saved benchmarks failed to load; empty when all loaded. */
+    fun loadErrors(context: Context): List<String> = stored(context).errors
 
     /** Saves [config] into its own (name, task) slot; the same name's other tasks are kept. */
     fun saveBenchmark(context: Context, config: SavedBenchmarkConfig) {
-        val existing = BenchmarkTaskScope.upsert(loadAllBenchmarks(context), config)
-        val arr = JSONArray()
-        existing.forEach { arr.put(it.toJson()) }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_SAVED_LIST, arr.toString())
-            .apply()
+        val s = stored(context)
+        write(context, BenchmarkTaskScope.upsert(s.configs, config), s.unreadable)
     }
 
     fun deleteBenchmark(context: Context, name: String, task: BenchmarkTask) {
-        val existing = BenchmarkTaskScope.remove(loadAllBenchmarks(context), name, task)
+        val s = stored(context)
+        write(context, BenchmarkTaskScope.remove(s.configs, name, task), s.unreadable)
+    }
+
+    private fun write(context: Context, configs: List<SavedBenchmarkConfig>, unreadable: List<JSONObject>) {
         val arr = JSONArray()
-        existing.forEach { arr.put(it.toJson()) }
+        configs.forEach { arr.put(it.toJson()) }
+        unreadable.forEach { arr.put(it) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SAVED_LIST, arr.toString())

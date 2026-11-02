@@ -18,7 +18,6 @@ data class BenchmarkSettings(
 enum class BenchmarkRunMode(val label: String, val description: String) {
     COLD_LOAD("Cold Load Only", "Fresh process/load with cold cache, measuring load time and first turn"),
     WARM_PRIMED("Warm Primed", "Quick handshake prompt primes weights/kernels before timed run"),
-    MULTI_TURN("Multi-Turn Follow-up", "Runs Prompt 1 then Prompt 2 into warm context to evaluate follow-up degradation"),
 }
 
 /** The benchmark's thinking tiers and the values the daemon accepts for them. */
