@@ -40,6 +40,8 @@ object PlatformFileSpeechRecognizer {
 
     /** Requested on every recognition: hypotheses arrive while the audio is still being fed. */
     const val PARTIAL_RESULTS = true
+    /** How long a closed audio pipe waits for the recognizer's onError reason. */
+    const val PIPE_ERROR_WAIT_MS = 3_000L
 
     /** STT mode shown for the platform recognizer, from [PARTIAL_RESULTS] (same values as the daemon's sttMode). */
     val STT_MODE: String get() = if (PARTIAL_RESULTS) "streaming" else "batch"
@@ -147,8 +149,9 @@ object PlatformFileSpeechRecognizer {
             val segments = mutableListOf<String>()
             val done = CompletableDeferred<String>()
             var firstResultAt = 0L
+            val pipeClosedRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
             val listener = object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onReadyForSpeech(params: Bundle?) { runCatching { readFd.close() } }
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -170,8 +173,9 @@ object PlatformFileSpeechRecognizer {
                     done.complete(joinSegments(segments))
                 }
                 override fun onError(error: Int) {
+                    val pipe = pipeClosedRef.get()?.let { " ($it)" }.orEmpty()
                     done.completeExceptionally(
-                        IllegalStateException("Android on-device SpeechRecognizer failed: ${errorName(error)} ($error)"),
+                        IllegalStateException("Android on-device SpeechRecognizer failed: ${errorName(error)} ($error)$pipe"),
                     )
                 }
             }
@@ -182,8 +186,9 @@ object PlatformFileSpeechRecognizer {
                     recognizer.setRecognitionListener(listener)
                     recognizer.startListening(intent)
                 }
-                // The service holds its own dup of the read end.
-                readFd.close()
+                // startListening only posts to the main looper; the intent (and this fd) is parceled later.
+                // Closing the read end here made that parcel fail with "Bad file descriptor" (ERROR_CLIENT).
+                // It is closed once the service is ready (it then holds its own dup) or in finally.
                 val writer = launch(Dispatchers.IO) {
                     FileOutputStream(writeFd.fileDescriptor).use { out ->
                         val chunk = (bytesPerSec / 50).toInt() // 20 ms
@@ -195,7 +200,12 @@ object PlatformFileSpeechRecognizer {
                                 out.write(pcm, off, n)
                             } catch (e: IOException) {
                                 if (done.isCompleted) break
-                                done.completeExceptionally(IllegalStateException("Recognizer closed the audio pipe after ${off * 1000L / bytesPerSec} ms: ${e.message}"))
+                                // The recognizer closes the pipe when it rejects the session; its onError carries the reason.
+                                val closed = "Recognizer closed the audio pipe after ${off * 1000L / bytesPerSec} ms: ${e.message}"
+                                pipeClosedRef.set(closed)
+                                if (withTimeoutOrNull(PIPE_ERROR_WAIT_MS) { runCatching { done.await() } } == null) {
+                                    done.completeExceptionally(IllegalStateException("$closed; no recognizer error within $PIPE_ERROR_WAIT_MS ms"))
+                                }
                                 break
                             }
                             off += n
