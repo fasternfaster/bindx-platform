@@ -42,6 +42,14 @@ class OnnxEngine(
 
     private val activeSessions = ConcurrentHashMap<String, OrtSession>()
 
+    private val loadNanos = java.util.concurrent.atomic.AtomicLong()
+
+    /**
+     * Wall time this engine has spent creating sessions and reading model bytes, in ns. A turn reads it
+     * before and after its work: the difference is the load inside that work.
+     */
+    fun loadNanosTotal(): Long = loadNanos.get()
+
     fun getEnvironment(): OrtEnvironment = env
 
     /**
@@ -70,7 +78,9 @@ class OnnxEngine(
     ): OrtSession? = try {
         activeSessions[modelId]?.close()
         val options = createDefaultSessionOptions()
+        val t0 = System.nanoTime()
         val session = env.createSession(path, options)
+        loadNanos.addAndGet(System.nanoTime() - t0)
         activeSessions[modelId] = session
         Log.i(TAG, "Successfully loaded ONNX session '$modelId' from path: $path")
         session
@@ -89,7 +99,9 @@ class OnnxEngine(
     ): OrtSession? = try {
         activeSessions[modelId]?.close()
         val options = createDefaultSessionOptions()
+        val t0 = System.nanoTime()
         val session = env.createSession(bytes, options)
+        loadNanos.addAndGet(System.nanoTime() - t0)
         activeSessions[modelId] = session
         Log.i(TAG, "Successfully loaded ONNX session '$modelId' (${bytes.size} bytes)")
         session
@@ -113,7 +125,9 @@ class OnnxEngine(
                 }
             }
             // Stream via ContentResolver for SAF URIs
+            val t0 = System.nanoTime()
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            loadNanos.addAndGet(System.nanoTime() - t0)
             if (bytes != null) {
                 loadSessionFromBytes(modelId, bytes)
             } else {

@@ -782,6 +782,10 @@ static bool ensure_media_locked(bool need_audio) {
 // speech-out turn on a model with no media context yet builds one without the audio encoder when it can.
 // Caller holds g_active_mutex. [skip_depth] leaves the depthformer blocks in the file.
 static std::string g_speech_out_error;
+// The last successful speech-out's phases in ms: the text prompt read, and the frame loop with the audio
+// decoder (flush included). Setup (mmproj, NPU graph, context) is in neither. Read right after the call.
+static double g_speech_out_prompt_ms = 0;
+static double g_speech_out_gen_ms = 0;
 
 static bool ensure_speech_out_locked(bool skip_depth) {
     bool keep_audio = false;
@@ -1235,6 +1239,8 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
         }
     } speech_pending_off;
     g_speech_out_error.clear();
+    g_speech_out_prompt_ms = 0;
+    g_speech_out_gen_ms = 0;
     const std::string text = jstr(env, jtext), lang = jstr(env, jlang), voice = jstr(env, jvoice);
     if (g_active.model == nullptr || g_active.ctx == nullptr) { g_speech_out_error = "no model is resident"; return nullptr; }
     if (text.empty()) { g_speech_out_error = "nothing to speak"; return nullptr; }
@@ -1538,6 +1544,17 @@ Java_org_bindx_runtime_engine_LlamaEngine_speechOutNative(
     jbyteArray out = env->NewByteArray(static_cast<jsize>(finished.size()));
     if (out == nullptr) return nullptr;
     env->SetByteArrayRegion(out, 0, static_cast<jsize>(finished.size()), reinterpret_cast<const jbyte*>(finished.data()));
+    g_speech_out_prompt_ms = prompt_ms;
+    g_speech_out_gen_ms = gen_ms;
+    return out;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_speechOutTimingsNative(JNIEnv* env, jobject) {
+    jlongArray out = env->NewLongArray(2);
+    if (out == nullptr) return nullptr;
+    const jlong v[2] = { (jlong) std::llround(g_speech_out_prompt_ms), (jlong) std::llround(g_speech_out_gen_ms) };
+    env->SetLongArrayRegion(out, 0, 2, v);
     return out;
 }
 

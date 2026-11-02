@@ -110,6 +110,9 @@ internal class WorkerTtsTurn(
             val audioFile = File(audioDir, "tts_$stem.wav")
             val lane = Lane2WavStream(writer)
             var sampleRate = if (isPhonon) PhononTtsEngine.DEFAULT_SAMPLE_RATE else PiperTtsEngine.DEFAULT_SAMPLE_RATE
+            // The synthesis call, less the ONNX session load inside it, is the generation time.
+            val loadBefore = onnx().loadNanosTotal()
+            var synthNanos = 0L
             try {
                 FileOutputStream(pcmFile).use { pcmOut ->
                     val onPcm: (ByteArray) -> Unit = { pcm ->
@@ -127,6 +130,7 @@ internal class WorkerTtsTurn(
                             ?: TtsOptionsPrefs.load(phonon().context, modelId).voicePrompt
                         val manifest = phonon().getOrLoadManifest(modelUri, modelId)
                         sampleRate = manifest.sampleRate
+                        val synthStart = System.nanoTime()
                         phonon().synthesizePcm(
                             text = request.prompt,
                             config = manifest,
@@ -134,6 +138,7 @@ internal class WorkerTtsTurn(
                             isCancelled = isCancelled,
                             onPcmChunk = onPcm,
                         )
+                        synthNanos = System.nanoTime() - synthStart
                     } else {
                         val speakable = PiperTtsEngine.sanitizeForSpeech(request.prompt)
                         if (speakable.isBlank()) {
@@ -143,6 +148,7 @@ internal class WorkerTtsTurn(
                         }
                         val config = piper().getOrLoadConfig(modelUri, modelId)
                         sampleRate = config.sampleRate
+                        val synthStart = System.nanoTime()
                         piper().synthesizePcm(
                             text = speakable,
                             modelUri = modelUri,
@@ -150,6 +156,7 @@ internal class WorkerTtsTurn(
                             config = config,
                             onPcmChunk = onPcm,
                         )
+                        synthNanos = System.nanoTime() - synthStart
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -178,6 +185,8 @@ internal class WorkerTtsTurn(
                 return
             }
             lane.finish()
+            val loadMs = (onnx().loadNanosTotal() - loadBefore) / 1_000_000L
+            val generationMs = ((synthNanos / 1_000_000L) - loadMs).coerceAtLeast(1L)
             warmModelId = modelId
             writeConcreteWav(pcmFile, audioFile, sampleRate)
             pcmFile.delete()
@@ -199,6 +208,9 @@ internal class WorkerTtsTurn(
                 .put("completionTokens", completionTokens)
                 .put("modelId", modelId)
                 .put("route", spec.displayName)
+                .put("loadDurationMs", loadMs)
+                .put("coldLoad", coldVoice)
+                .put("generationMs", generationMs)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: kotlinx.coroutines.CancellationException) {

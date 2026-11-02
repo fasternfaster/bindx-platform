@@ -82,6 +82,8 @@ internal class WorkerBatchSttTurn(
             val transcript: String
             val cold: Boolean
             var loadDurationMs = 0L
+            // The transcribe call (encoder and decoder) after the model is resident.
+            var generationMs = 0L
 
             if (isSherpa) {
                 val dir = resolveSherpaDir(spec)
@@ -106,9 +108,11 @@ internal class WorkerBatchSttTurn(
                 }
                 sherpa().reset()
                 emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+                val genStart = System.nanoTime()
                 sherpa().feedPcm(pcm.samples)
                 sherpa().inputFinished()
                 val result = sherpa().getPartial().trim()
+                generationMs = ((System.nanoTime() - genStart) / 1_000_000L).coerceAtLeast(1L)
                 sherpa().reset()
                 if (result.isBlank()) {
                     fail(writer, events, BindXError.ERROR_INTERNAL, "Sherpa-ONNX produced an empty transcript.")
@@ -149,7 +153,9 @@ internal class WorkerBatchSttTurn(
                     emit(events, InferenceStatus.WARMING_UP, spec, "", "", started)
                 }
                 emit(events, InferenceStatus.GENERATING, spec, "", "", started)
+                val genStart = System.nanoTime()
                 val result = whisper().transcribe(pcm.samples, spec.nThreads)
+                generationMs = ((System.nanoTime() - genStart) / 1_000_000L).coerceAtLeast(1L)
                 if (result.isNullOrBlank()) {
                     fail(writer, events, BindXError.ERROR_INTERNAL, "Whisper produced an empty transcript.")
                     writer = null
@@ -177,6 +183,7 @@ internal class WorkerBatchSttTurn(
                 .put("route", spec.displayName)
                 .put("coldLoad", cold)
                 .put("loadDurationMs", loadDurationMs)
+                .put("generationMs", generationMs)
                 .toString()
             events.onFinished(chunksWritten, promptTokens, durationMs, audit)
         } catch (e: Lane2WriteTimeoutException) {

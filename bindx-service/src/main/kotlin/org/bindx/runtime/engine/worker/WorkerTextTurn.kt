@@ -474,6 +474,15 @@ internal class WorkerTextTurn(
                 .put("audioEncodeMs", counts?.media?.audioEncodeMs ?: 0L)
                 .put("loadDurationMs", loadDurationMs)
                 .put("ttftMs", ttftMs.coerceAtLeast(0L))
+                // LFM3 ASR: the transcript decode after the audio and prompt read.
+                .put(
+                    "generationMs",
+                    if (SpeechInTurn.isTranscription(request.silent, audio.size) && ttftMs >= 0L) {
+                        (durationMs - ttftMs).coerceAtLeast(1L)
+                    } else {
+                        0L
+                    },
+                )
                 .put("coldLoad", cold)
                 .put("systemPrompt", system ?: "")
                 .put("backend", actualBackend)
@@ -616,12 +625,13 @@ internal class WorkerTextTurn(
             pipe.writeLane2(android.util.Base64.encodeToString(staged, android.util.Base64.NO_WRAP))
             chunks++
         }
+        val phases = llama.speechOutTimings()
         val file = java.io.File(context.cacheDir, "lfm3_tts_${request.requestId.take(40).replace(Regex("[^A-Za-z0-9_-]"), "_")}.wav")
         file.writeBytes(wav)
         val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
         val ttftMs = if (firstAudioAt > 0L) (firstAudioAt - genStarted).coerceAtLeast(1L) else durationMs
         val audioMs = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 24000L
-        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs ttftMs=$ttftMs file=${file.absolutePath}")
+        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs ttftMs=$ttftMs promptMs=${phases.promptMs} framesMs=${phases.generationMs} file=${file.absolutePath}")
         emit(events, InferenceStatus.IDLE, spec, "", "", started)
         pipe.close()
         val promptTokens = llama.countTokens(text).coerceAtLeast(1)
@@ -633,6 +643,8 @@ internal class WorkerTextTurn(
             .put("finishReason", "STOP")
             .put("loadDurationMs", loadDurationMs)
             .put("ttftMs", ttftMs)
+            .put("prefillMs", phases.promptMs)
+            .put("generationMs", phases.generationMs.coerceAtLeast(1L))
             .put("coldLoad", cold)
             .put("voice", voice.id)
             .toString()

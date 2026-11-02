@@ -548,6 +548,21 @@ class LlamaEngine(
 
     private external fun speechOutErrorNative(): String?
 
+    /**
+     * The last successful [speechOut]'s phases in ms: the text prompt read, then the frame loop with the
+     * audio decoder. Setup (mmproj, NPU graph, speech context) is in neither. Call right after [speechOut]
+     * on the same thread.
+     */
+    fun speechOutTimings(): SpeechOutTimings {
+        val v = speechOutTimingsNative()
+        check(v != null && v.size == 2) { "LFM3 speech-out timings unavailable" }
+        return SpeechOutTimings(promptMs = v[0], generationMs = v[1])
+    }
+
+    data class SpeechOutTimings(val promptMs: Long, val generationMs: Long)
+
+    private external fun speechOutTimingsNative(): LongArray?
+
     private external fun registerMmprojNative(
         path: String?,
         fileDescriptor: Int,
