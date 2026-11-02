@@ -353,7 +353,8 @@ fun BenchmarkWorkspaceView(
             val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task))
             initialResultsMap[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
         }
-        mutableStateOf<Map<String, BenchmarkCandidateResult>>(initialResultsMap)
+        // Only the opened task's results: Text, TTS and STT never share a matrix.
+        mutableStateOf(BenchmarkTaskScope.resultsFor(initialResultsMap, BenchmarkTask.fromName(initialConfig?.task)))
     }
 
     // Thermal history points
@@ -384,7 +385,7 @@ fun BenchmarkWorkspaceView(
     fun autoSaveResults(currentResults: Map<String, BenchmarkCandidateResult>) {
         if (currentResults.isEmpty()) return
         val resultsList = selectedCandidates.map { candidate ->
-            BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey])
+            BenchmarkResultCodec.toSaved(candidate, currentResults[candidate.uniqueKey], benchmarkTask)
         }
         val config = SavedBenchmarkConfig(
             name = currentBenchmarkName,
@@ -400,6 +401,53 @@ fun BenchmarkWorkspaceView(
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
         savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+    }
+
+    /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
+    fun applyConfig(config: SavedBenchmarkConfig) {
+        currentBenchmarkName = config.name
+        BenchmarkStorageManager.setLastActiveBenchmarkName(context, config.name)
+        benchmarkSettings = config.settings
+        if (config.prompts.isNotEmpty()) prompts = config.prompts
+        benchmarkImages = config.images
+        expectedAnswers = if (config.expectedAnswers.isNotEmpty()) {
+            config.expectedAnswers
+        } else {
+            List(config.prompts.size) { "" }
+        }
+        val candidatesList = mutableListOf<BenchmarkCandidate>()
+        benchmarkTask = BenchmarkTask.fromName(config.task)
+        benchmarkClips = config.clips
+        config.candidateKeys.forEach { key ->
+            candidatesList.add(
+                BenchmarkResultCodec.resolveCandidate(
+                    key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }, benchmarkTask,
+                ),
+            )
+        }
+        if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
+
+        // Restore previous runs and results matrix from saved config
+        val restored = mutableMapOf<String, BenchmarkCandidateResult>()
+        config.savedResults.forEach { s ->
+            val resolved = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, benchmarkTask)
+            val cand = selectedCandidates.firstOrNull { it.uniqueKey == resolved.uniqueKey } ?: resolved
+            restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
+        }
+        results = BenchmarkTaskScope.resultsFor(restored, benchmarkTask)
+    }
+
+    /** Task chip: saves this task's slot, then opens [task]'s own slot under the same name (empty when never run). */
+    fun switchTask(task: BenchmarkTask) {
+        if (task == benchmarkTask) return
+        autoSaveResults(results)
+        val slot = BenchmarkTaskScope.find(BenchmarkStorageManager.loadAllMergedBenchmarks(context), currentBenchmarkName, task)
+        if (slot != null) {
+            applyConfig(slot)
+        } else {
+            benchmarkTask = task
+            results = emptyMap()
+        }
     }
 
     // Full-screen Settings sub-view
@@ -566,7 +614,7 @@ fun BenchmarkWorkspaceView(
                     onClick = {
                         val name = newBenchmarkNameInput.trim().ifBlank { "Benchmark ${savedBenchmarks.size + 1}" }
                         val resultsList = selectedCandidates.map { candidate ->
-                            BenchmarkResultCodec.toSaved(candidate, results[candidate.uniqueKey])
+                            BenchmarkResultCodec.toSaved(candidate, results[candidate.uniqueKey], benchmarkTask)
                         }
 
                         val config = SavedBenchmarkConfig(
@@ -599,12 +647,15 @@ fun BenchmarkWorkspaceView(
         )
     }
 
+    // Matrix, results pages, Copy MD and run controls only ever see the selected task's results.
+    val taskResults = BenchmarkTaskScope.resultsFor(results, benchmarkTask)
+
     // If Results View is active, load dedicated execution/results full-screen
     if (isResultsViewActive) {
         BenchmarkResultsFullScreen(
             candidates = selectedCandidates.toList(),
             prompts = turnLabels,
-            results = results,
+            results = taskResults,
             isBenchmarkRunning = isBenchmarkRunning,
             currentRunningCandidateIndex = currentRunningCandidateIndex,
             cooldownStatusText = cooldownStatusText,
@@ -622,7 +673,7 @@ fun BenchmarkWorkspaceView(
             onOpenThermalGraph = { showThermalDialog = true },
             onCopyMarkdown = {
                 val md = generateMarkdownSummary(
-                    results.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name },
+                    taskResults.values.toList(), turnLabels, benchmarkSettings.enableAutomatedEval, benchmarkImages.map { it.name },
                     hiddenColumns = BenchmarkMatrixColumns.loadHidden(context),
                 )
                 clipboardManager.setText(AnnotatedString(md))
@@ -690,6 +741,7 @@ fun BenchmarkWorkspaceView(
                     HorizontalDivider(color = Color(0xFF333333))
                     savedBenchmarks.forEach { config ->
                         val isPreset = SAMPLE_BENCHMARKS.any { it.name.equals(config.name, ignoreCase = true) }
+                        val isCurrent = BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)
                         DropdownMenuItem(
                             text = {
                                 Row(
@@ -699,10 +751,11 @@ fun BenchmarkWorkspaceView(
                                 ) {
                                     Column(modifier = Modifier.weight(1f, fill = false)) {
                                         Text(
-                                            text = config.name,
-                                            color = if (config.name == currentBenchmarkName) Color(0xFF00E676) else Color.White,
+                                            // Each task is its own slot under a name.
+                                            text = "${config.name} \u00B7 ${BenchmarkTaskScope.task(config).label}",
+                                            color = if (isCurrent) Color(0xFF00E676) else Color.White,
                                             fontSize = 12.sp,
-                                            fontWeight = if (config.name == currentBenchmarkName) FontWeight.Bold else FontWeight.Normal,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                                         )
                                         if (isPreset) {
                                             Text("Built-in Preset", color = Color(0xFF00B0FF), fontSize = 10.sp)
@@ -711,9 +764,9 @@ fun BenchmarkWorkspaceView(
                                     if (!isPreset) {
                                         IconButton(
                                             onClick = {
-                                                BenchmarkStorageManager.deleteBenchmark(context, config.name)
+                                                BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
                                                 savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
-                                                if (currentBenchmarkName == config.name) {
+                                                if (isCurrent) {
                                                     currentBenchmarkName = "Quick Benchmark"
                                                 }
                                             },
@@ -731,40 +784,7 @@ fun BenchmarkWorkspaceView(
                             },
                             onClick = {
                                 showBenchmarkListMenu = false
-                                currentBenchmarkName = config.name
-                                BenchmarkStorageManager.setLastActiveBenchmarkName(context, config.name)
-                                benchmarkSettings = config.settings
-                                if (config.prompts.isNotEmpty()) prompts = config.prompts
-                                benchmarkImages = config.images
-                                expectedAnswers = if (config.expectedAnswers.isNotEmpty()) {
-                                    config.expectedAnswers
-                                } else {
-                                    List(config.prompts.size) { "" }
-                                }
-                                val candidatesList = mutableListOf<BenchmarkCandidate>()
-                                benchmarkTask = BenchmarkTask.fromName(config.task)
-                                benchmarkClips = config.clips
-                                config.candidateKeys.forEach { key ->
-                                    candidatesList.add(
-                                        BenchmarkResultCodec.resolveCandidate(
-                                            key, availableModels, config.savedResults.firstOrNull { it.candidateKey == key }, benchmarkTask,
-                                        ),
-                                    )
-                                }
-                                if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
-
-                                // Restore previous runs and results matrix from saved config
-                                if (config.savedResults.isNotEmpty()) {
-                                    val restored = mutableMapOf<String, BenchmarkCandidateResult>()
-                                    config.savedResults.forEach { s ->
-                                        val resolved = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, benchmarkTask)
-                                        val cand = selectedCandidates.firstOrNull { it.uniqueKey == resolved.uniqueKey } ?: resolved
-                                        restored[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
-                                    }
-                                    results = restored
-                                } else {
-                                    results = emptyMap()
-                                }
+                                applyConfig(config)
                             },
                         )
                     }
@@ -844,7 +864,7 @@ fun BenchmarkWorkspaceView(
             BENCHMARK_TASKS_OFFERED.forEach { task ->
                 FilterChip(
                     selected = benchmarkTask == task,
-                    onClick = { benchmarkTask = task },
+                    onClick = { switchTask(task) },
                     enabled = !isBenchmarkRunning,
                     label = { Text(task.label, fontSize = 12.sp) },
                     colors = FilterChipDefaults.filterChipColors(
@@ -860,7 +880,7 @@ fun BenchmarkWorkspaceView(
         BenchmarkCandidateDropdownSelector(
             models = availableModels,
             selectedCandidates = selectedCandidates,
-            completedCandidateKeys = results.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys,
+            completedCandidateKeys = taskResults.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys,
             onToggleCandidate = { cand ->
                 selectedCandidates = if (selectedCandidates.any { it.model.id == cand.model.id }) {
                     selectedCandidates.filterNot { it.model.id == cand.model.id }.toSet()
@@ -1165,7 +1185,7 @@ fun BenchmarkWorkspaceView(
         // Run controls: shared by Text, TTS and STT (outside the prompt card, which STT replaces with clips).
         // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
         // Same controls for Text, TTS and STT (BenchmarkRunControls); only the turn inputs differ.
-        val runControls = BenchmarkRunControls.state(selectedCandidates, results.keys, turnInputsReady, isBenchmarkRunning)
+        val runControls = BenchmarkRunControls.state(selectedCandidates, taskResults.keys, turnInputsReady, isBenchmarkRunning)
         val runnableCandidates = runControls.runnable
         val targetCandidates = runControls.target
 

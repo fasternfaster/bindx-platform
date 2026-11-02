@@ -104,12 +104,12 @@ object BenchmarkResultCodec {
         generationMs = t.generationMs,
     )
 
-    fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?) = SavedCandidateResultData(
+    fun toSaved(candidate: BenchmarkCandidate, r: BenchmarkCandidateResult?, task: BenchmarkTask = r?.task ?: BenchmarkTask.TEXT) = SavedCandidateResultData(
         candidateKey = candidate.uniqueKey,
         displayLabel = candidate.displayLabel,
         modelFormat = candidate.model.format,
         modality = candidate.model.modality,
-        task = (r?.task ?: BenchmarkTask.TEXT).name,
+        task = (r?.task ?: task).name,
         turns = r?.turns?.map(::toSaved) ?: emptyList(),
         totalTokens = r?.totalTokens ?: 0,
         totalDurationMs = r?.totalDurationMs ?: 0L,

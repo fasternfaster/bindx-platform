@@ -340,7 +340,8 @@ object BenchmarkStorageManager {
             val list = mutableListOf<SavedBenchmarkConfig>()
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
-                list.add(SavedBenchmarkConfig.fromJson(item))
+                // One slot per (name, task); a mixed older save is split by task.
+                list.addAll(BenchmarkTaskScope.split(SavedBenchmarkConfig.fromJson(item)))
             }
             list
         } catch (_: Throwable) {
@@ -348,14 +349,9 @@ object BenchmarkStorageManager {
         }
     }
 
+    /** Saves [config] into its own (name, task) slot; the same name's other tasks are kept. */
     fun saveBenchmark(context: Context, config: SavedBenchmarkConfig) {
-        val existing = loadAllBenchmarks(context).toMutableList()
-        val existingIdx = existing.indexOfFirst { it.name.equals(config.name, ignoreCase = true) }
-        if (existingIdx >= 0) {
-            existing[existingIdx] = config
-        } else {
-            existing.add(config)
-        }
+        val existing = BenchmarkTaskScope.upsert(loadAllBenchmarks(context), config)
         val arr = JSONArray()
         existing.forEach { arr.put(it.toJson()) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -364,8 +360,8 @@ object BenchmarkStorageManager {
             .apply()
     }
 
-    fun deleteBenchmark(context: Context, name: String) {
-        val existing = loadAllBenchmarks(context).filterNot { it.name.equals(name, ignoreCase = true) }
+    fun deleteBenchmark(context: Context, name: String, task: BenchmarkTask) {
+        val existing = BenchmarkTaskScope.remove(loadAllBenchmarks(context), name, task)
         val arr = JSONArray()
         existing.forEach { arr.put(it.toJson()) }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
