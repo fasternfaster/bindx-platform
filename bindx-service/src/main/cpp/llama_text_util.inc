@@ -1,0 +1,510 @@
+// jstring / UTF-8 helpers, turn callbacks, token counting, chat templates, warm turns and ThoughtStandardizer.
+// Part of llama_engine.cpp: #included there, in this order, so the whole engine stays one
+// translation unit and its file-static state stays private. Not compiled on its own.
+
+// Safely converts arbitrary UTF-8 / byte data into a valid Java UTF-16 jstring, replacing
+// invalid/stray bytes with U+FFFD to avoid Android CheckJNI Modified-UTF8 aborts.
+static jstring create_safe_jstring(JNIEnv* env, const std::string& utf8) {
+    std::vector<jchar> u16;
+    u16.reserve(utf8.size());
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(utf8.data());
+    const uint8_t* end = p + utf8.size();
+
+    while (p < end) {
+        uint8_t c = *p;
+        if (c < 0x80) {
+            u16.push_back(static_cast<jchar>(c));
+            p += 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            if (p + 1 < end && (p[1] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x1F) << 6) | (p[1] & 0x3F);
+                if (cp >= 0x80) {
+                    u16.push_back(static_cast<jchar>(cp));
+                    p += 2;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else if ((c & 0xF0) == 0xE0) {
+            if (p + 2 < end && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+                if (cp >= 0x800 && (cp < 0xD800 || cp > 0xDFFF)) {
+                    u16.push_back(static_cast<jchar>(cp));
+                    p += 3;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else if ((c & 0xF8) == 0xF0) {
+            if (p + 3 < end && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80 && (p[3] & 0xC0) == 0x80) {
+                uint32_t cp = ((c & 0x07) << 18) | ((p[1] & 0x3F) << 12) | ((p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+                if (cp >= 0x10000 && cp <= 0x10FFFF) {
+                    cp -= 0x10000;
+                    u16.push_back(static_cast<jchar>(0xD800 + (cp >> 10)));
+                    u16.push_back(static_cast<jchar>(0xDC00 + (cp & 0x3FF)));
+                    p += 4;
+                    continue;
+                }
+            }
+            u16.push_back(0xFFFD);
+            p += 1;
+        } else {
+            u16.push_back(0xFFFD);
+            p += 1;
+        }
+    }
+    return env->NewString(u16.data(), static_cast<jsize>(u16.size()));
+}
+
+// Determines the number of trailing bytes at the end of `s` that form an incomplete multi-byte UTF-8 sequence.
+// Returns 0 if `s` ends on a complete UTF-8 boundary (or contains trailing bytes that cannot form a valid sequence).
+static size_t get_trailing_incomplete_utf8_bytes(const std::string& s) {
+    if (s.empty()) return 0;
+
+    size_t len = s.size();
+    for (size_t i = 1; i <= 4 && i <= len; ++i) {
+        unsigned char c = static_cast<unsigned char>(s[len - i]);
+        if ((c & 0xC0) != 0x80) {
+            // Found the lead byte of the trailing sequence
+            size_t expected = 1;
+            if ((c & 0x80) == 0x00) {
+                expected = 1;
+            } else if ((c & 0xE0) == 0xC0) {
+                expected = 2;
+            } else if ((c & 0xF0) == 0xE0) {
+                expected = 3;
+            } else if ((c & 0xF8) == 0xF0) {
+                expected = 4;
+            } else {
+                return 0; // Invalid lead byte (>= 0xF8)
+            }
+
+            if (i < expected) {
+                return i; // `i` bytes accumulated so far, `expected` needed
+            } else {
+                return 0; // Complete sequence
+            }
+        }
+    }
+    return 0;
+}
+
+static jmethodID turn_method(JNIEnv* env, jclass clazz, const char* name, const char* sig) {
+    jmethodID method = env->GetMethodID(clazz, name, sig);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return nullptr;
+    }
+    return method;
+}
+
+static void call_turn_beat(JNIEnv* env, jobject engine, jmethodID method, jint context_tokens) {
+    if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
+    env->CallVoidMethod(engine, method, context_tokens);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+static void call_turn_prefill(JNIEnv* env, jobject engine, jmethodID method, jint prompt_tokens, jlong prefill_ms) {
+    if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
+    env->CallVoidMethod(engine, method, prompt_tokens, prefill_ms);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+static void call_turn_counts(
+    JNIEnv* env,
+    jobject engine,
+    jmethodID method,
+    jint prompt_tokens,
+    jint completion_tokens,
+    jint context_tokens,
+    jlong prefill_ms,
+    jint finish_code,
+    const MediaEvalStats& media
+) {
+    if (engine == nullptr || method == nullptr || env->ExceptionCheck()) return;
+    env->CallVoidMethod(engine, method, prompt_tokens, completion_tokens, context_tokens, prefill_ms, finish_code,
+                        static_cast<jint>(media.image_count), static_cast<jint>(media.image_tokens),
+                        static_cast<jlong>(std::llround(media.preprocess_ms)), static_cast<jlong>(std::llround(media.encode_ms)),
+                        static_cast<jint>(media.audio_tokens), static_cast<jlong>(std::llround(media.audio_encode_ms)));
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
+// True when the formatted prompt already starts with the BOS piece.
+// llama_tokenize(add_special=true) would add a second one.
+static bool starts_with_bos_piece(const std::string& text) {
+    if (!g_active.vocab || text.empty()) return false;
+    const llama_token bos = llama_vocab_bos(g_active.vocab);
+    if (bos == LLAMA_TOKEN_NULL) return false;
+    const std::string piece = common_token_to_piece(g_active.vocab, bos, true);
+    return !piece.empty() && text.size() >= piece.size() && text.compare(0, piece.size(), piece) == 0;
+}
+
+static int tokenize_count(const std::string& formatted) {
+    if (!g_active.vocab) return -1;
+    const bool add_special = !starts_with_bos_piece(formatted);
+    std::vector<llama_token> tokens(formatted.size() + 64);
+    int n_tokens = llama_tokenize(
+        g_active.vocab,
+        formatted.c_str(),
+        (int32_t)formatted.length(),
+        tokens.data(),
+        (int32_t)tokens.size(),
+        add_special,
+        true);
+    if (n_tokens < 0) {
+        tokens.resize((size_t)(-n_tokens));
+        n_tokens = llama_tokenize(
+            g_active.vocab,
+            formatted.c_str(),
+            (int32_t)formatted.length(),
+            tokens.data(),
+            (int32_t)tokens.size(),
+            add_special,
+            true);
+    }
+    return n_tokens;
+}
+
+static void fill_chat_messages(const std::string& source, std::vector<common_chat_msg>& msgs) {
+    if (source.rfind("System: ", 0) == 0) {
+        size_t sep = source.find("\n\n");
+        if (sep != std::string::npos) {
+            common_chat_msg sys;
+            sys.role = "system";
+            sys.content = source.substr(8, sep - 8);
+            common_chat_msg user;
+            user.role = "user";
+            user.content = source.substr(sep + 2);
+            msgs.push_back(std::move(sys));
+            msgs.push_back(std::move(user));
+            return;
+        }
+    }
+    common_chat_msg user;
+    user.role = "user";
+    user.content = source;
+    msgs.push_back(std::move(user));
+}
+
+static bool legacy_apply_template(const std::string& source, std::string& out) {
+    const char* chat_tmpl = resolve_chat_template(g_active.model, g_active.vocab);
+    if (chat_tmpl == nullptr) return false;
+    std::vector<llama_chat_message> msgs;
+    std::string sys_content;
+    std::string user_content;
+    if (source.rfind("System: ", 0) == 0) {
+        size_t sep = source.find("\n\n");
+        if (sep != std::string::npos) {
+            sys_content = source.substr(8, sep - 8);
+            user_content = source.substr(sep + 2);
+            msgs.push_back({"system", sys_content.c_str()});
+            msgs.push_back({"user", user_content.c_str()});
+        } else {
+            msgs.push_back({"user", source.c_str()});
+        }
+    } else {
+        msgs.push_back({"user", source.c_str()});
+    }
+    std::vector<char> tmpl_buf(source.length() * 4 + 256);
+    int32_t applied = llama_chat_apply_template(
+        chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+    if (applied > (int32_t)tmpl_buf.size()) {
+        tmpl_buf.resize((size_t)applied);
+        applied = llama_chat_apply_template(
+            chat_tmpl, msgs.data(), msgs.size(), true, tmpl_buf.data(), (int32_t)tmpl_buf.size());
+    }
+    if (applied <= 0 || applied > (int32_t)tmpl_buf.size()) return false;
+    out.assign(tmpl_buf.data(), (size_t)applied);
+    return true;
+}
+
+struct FormattedPrompt {
+    std::string text;
+    std::unique_ptr<common_chat_session> session;
+    // The model's template already closed thinking, so the caller must not append <think></think>.
+    bool template_closed_thinking = false;
+};
+
+// Runs the GGUF's embedded template. enable_thinking follows the thought budget.
+// The session parses model output into reasoning vs answer. Spoke only sees <think>.
+static FormattedPrompt format_with_template(const std::string& source, int max_thought_tokens) {
+    FormattedPrompt out;
+    if (g_active.templates) {
+        try {
+            common_chat_templates_inputs inputs;
+            fill_chat_messages(source, inputs.messages);
+            inputs.use_jinja = true;
+            inputs.add_generation_prompt = true;
+            inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+            inputs.enable_thinking = max_thought_tokens != 0;
+            out.session = std::make_unique<common_chat_session>(
+                g_active.templates.get(), g_active.vocab, inputs);
+            // Upstream now returns prompt parts (template vs input); the engine tokenizes the joined text as before.
+            out.text = out.session->prompt().str();
+            if (max_thought_tokens == 0) {
+                for (const auto& end : out.session->thinking_end_tags()) {
+                    if (!end.empty() && out.text.find(end) != std::string::npos) {
+                        out.template_closed_thinking = true;
+                        break;
+                    }
+                }
+            }
+            const char* end = out.session->thinking_end_tags().empty()
+                ? ""
+                : out.session->thinking_end_tags().front().c_str();
+            __android_log_print(
+                ANDROID_LOG_INFO,
+                TAG,
+                "Jinja chat template enable_thinking=%d start='%s' end='%s'",
+                inputs.enable_thinking ? 1 : 0,
+                out.session->thinking_start_tag().c_str(),
+                end);
+            return out;
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "Jinja chat template failed: %s", e.what());
+            out.session.reset();
+            out.text.clear();
+        }
+    }
+    if (!legacy_apply_template(source, out.text)) {
+        out.text.clear();
+    }
+    return out;
+}
+
+// The empty thought block that skips reasoning when the thought budget is 0, written in the template's
+// own markers (Gemma 4: <|channel>thought ... <channel|>; Qwen/DeepSeek: <think> ... </think>). A template
+// without thought markers gets nothing: a foreign <think></think> is plain text to such a model, and the
+// model echoed its tail ("</think>") into the reply (Sprint 22 Task 15, phone 2026-10-27 19:25).
+// Null session = the legacy llama_chat_apply_template path, which only knows <think>.
+// Returns "" when the prompt already closed (or never needs) the thought.
+static std::string thought_skip_suffix(const common_chat_session* session, const std::string& prompt) {
+    std::string start = "<think>";
+    std::string end = "</think>";
+    if (session != nullptr) {
+        if (session->thinking_start_tag().empty() || session->thinking_end_tags().empty() ||
+            session->thinking_end_tags().front().empty()) {
+            return "";
+        }
+        start = session->thinking_start_tag();
+        end = session->thinking_end_tags().front();
+    }
+    if (prompt.find(end) != std::string::npos) return "";
+    // <think> templates put a newline after the close; Gemma 4 runs the answer on after <channel|>.
+    const std::string tail = end == "</think>" ? "\n" : "";
+    size_t last = prompt.find_last_not_of(" \n\r\t");
+    std::string trimmed = last == std::string::npos ? "" : prompt.substr(0, last + 1);
+    if (trimmed.size() >= start.size() &&
+        trimmed.compare(trimmed.size() - start.size(), start.size(), start) == 0) {
+        // The template opened the thought itself; only close it.
+        return "\n" + end + tail;
+    }
+    return start + "\n" + end + tail;
+}
+
+// Wraps a follow-up user turn for a warm context: the template's end of the previous reply,
+// the new user turn and the generation prompt. False when the template cannot frame it.
+static bool build_warm_turn(const std::string& user_text, int max_thought_tokens, std::string& out) {
+    if (!g_active.templates) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame needs a Jinja chat template");
+        return false;
+    }
+    try {
+        common_chat_templates_inputs inputs;
+        const struct { const char* role; const char* content; } probe[] = {
+            {"user", bindx::kWarmProbeUser1},
+            {"assistant", bindx::kWarmProbeAssistant},
+            {"user", bindx::kWarmProbeUser2},
+        };
+        for (const auto& p : probe) {
+            common_chat_msg msg;
+            msg.role = p.role;
+            msg.content = p.content;
+            inputs.messages.push_back(std::move(msg));
+        }
+        inputs.use_jinja = true;
+        inputs.add_generation_prompt = true;
+        inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
+        inputs.enable_thinking = max_thought_tokens != 0;
+        common_chat_session session(g_active.templates.get(), g_active.vocab, inputs);
+        bindx::WarmFrame frame;
+        if (!bindx::split_warm_frame(session.prompt().str(), frame)) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame not found in template render");
+            return false;
+        }
+        out = frame.before + user_text + frame.after;
+        if (max_thought_tokens == 0) {
+            bool closed = false;
+            for (const auto& end : session.thinking_end_tags()) {
+                if (!end.empty() && frame.after.find(end) != std::string::npos) {
+                    closed = true;
+                    break;
+                }
+            }
+            if (!closed) out.append(thought_skip_suffix(&session, out));
+        }
+        __android_log_print(ANDROID_LOG_INFO, TAG, "TEST_RT_04_6_FRAME before=%zu after=%zu", frame.before.size(), frame.after.size());
+        return true;
+    } catch (const std::exception& e) {
+        __android_log_print(ANDROID_LOG_WARN, TAG, "TEST_RT_04_6_MISS warm frame failed: %s", e.what());
+        return false;
+    }
+}
+
+// Drops a standard think tag the parser already left in a reasoning delta.
+static std::string without_standard_think_tags(std::string text) {
+    const char* opens[] = {"<think>\n", "<think>", "<thinking>\n", "<thinking>", "<think\n"};
+    for (const char* open : opens) {
+        size_t n = std::strlen(open);
+        if (text.size() >= n && text.compare(0, n, open) == 0) {
+            text.erase(0, n);
+            break;
+        }
+    }
+    const char* closes[] = {"\n</think>", "</think>", "\n</thinking>", "</thinking>"};
+    for (const char* close : closes) {
+        size_t n = std::strlen(close);
+        if (text.size() >= n && text.compare(text.size() - n, n, close) == 0) {
+            text.erase(text.size() - n);
+            break;
+        }
+    }
+    return text;
+}
+
+// Turns the template's reasoning/answer split into the one <think> stream Spoke reads.
+class ThoughtStandardizer {
+public:
+    explicit ThoughtStandardizer(common_chat_session* session) : session(session) {}
+
+    bool active() const { return session != nullptr && alive; }
+    bool thinking() const { return open; }
+    bool opened() const { return ever_opened; }
+
+    std::string push(const std::string& raw) {
+        if (raw.empty()) return "";
+        if (!session || !alive) {
+            if (open) {
+                open = false;
+                return "\n</think>\n" + raw;
+            }
+            return raw;
+        }
+        try {
+            common_chat_msg prev = session->msg();
+            session->feed(common_chat_input(raw));
+            return render(common_chat_msg_diff::compute_diffs(prev, session->msg()));
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "Thought parse failed, forwarding raw: %s", e.what());
+            alive = false;
+            std::string out = raw;
+            if (open) {
+                open = false;
+                out = "\n</think>\n" + raw;
+            }
+            return out;
+        }
+    }
+
+    std::string finish() {
+        if (!session || !alive) {
+            if (!open) return "";
+            open = false;
+            return "\n</think>\n";
+        }
+        try {
+            common_chat_msg prev = session->msg();
+            session->finish();
+            std::string out = render(common_chat_msg_diff::compute_diffs(prev, session->msg()));
+            if (open) {
+                open = false;
+                out += "\n</think>\n";
+            }
+            return out;
+        } catch (const std::exception& e) {
+            __android_log_print(ANDROID_LOG_WARN, TAG, "Thought finish failed: %s", e.what());
+            alive = false;
+            if (!open) return "";
+            open = false;
+            return "\n</think>\n";
+        }
+    }
+
+    // Client close for a budget force-stop. The model's own end tag is kv_end_tag().
+    std::string force_close() {
+        if (session && alive) {
+            try {
+                session->feed(common_chat_input(kv_end_tag()));
+            } catch (const std::exception& e) {
+                __android_log_print(ANDROID_LOG_WARN, TAG, "Thought force-close parse failed: %s", e.what());
+                alive = false;
+            }
+        }
+        if (!open) return "";
+        open = false;
+        return "\n</think>\n";
+    }
+
+    std::string kv_end_tag() const {
+        if (session) {
+            const auto& ends = session->thinking_end_tags();
+            if (!ends.empty() && !ends.front().empty()) return ends.front();
+        }
+        return "</think>\n";
+    }
+
+private:
+    std::string render(const std::vector<common_chat_msg_diff>& diffs) {
+        std::string out;
+        for (const auto& diff : diffs) {
+            if (!diff.reasoning_content_delta.empty()) {
+                if (!open) {
+                    out += "<think>\n";
+                    open = true;
+                    ever_opened = true;
+                }
+                out += without_standard_think_tags(diff.reasoning_content_delta);
+            }
+            if (!diff.content_delta.empty()) {
+                if (open) {
+                    out += "\n</think>\n";
+                    open = false;
+                }
+                out += diff.content_delta;
+            }
+        }
+        return out;
+    }
+
+    common_chat_session* session = nullptr;
+    bool open = false;
+    bool ever_opened = false;
+    bool alive = true;
+};
+
+// Same chat-template split as a cold prefill, then llama_tokenize. Does not touch KV.
+static int count_prefill_tokens(const std::string& source) {
+    if (!g_active.model || !g_active.vocab) return -1;
+    if (source.empty()) return 0;
+    FormattedPrompt formatted = format_with_template(source, -1);
+    if (formatted.text.empty()) return -1;
+    return tokenize_count(formatted.text);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_bindx_runtime_engine_LlamaEngine_nativeCountTokens(
+    JNIEnv* env,
+    jobject /* thiz */,
+    jstring jtext
+) {
+    std::unique_lock<std::mutex> lock(g_active_mutex, std::try_to_lock);
+    if (!lock.owns_lock()) return -1;
+    if (jtext == nullptr) return -1;
+    const char* chars = env->GetStringUTFChars(jtext, nullptr);
+    if (chars == nullptr) return -1;
+    std::string source(chars);
+    env->ReleaseStringUTFChars(jtext, chars);
+    return count_prefill_tokens(source);
+}
