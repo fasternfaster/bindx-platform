@@ -217,19 +217,12 @@ fun BenchmarkWorkspaceView(
     }
     var savedBenchmarks by remember { mutableStateOf(initialSavedBenchmarks) }
 
-    // Resolve initial benchmark configuration:
-    // 1. Check last active benchmark name
-    // 2. Or pick the first benchmark that has saved results
-    // 3. Fallback to first available benchmark or default
+    // App start reopens the last-used (name, task) slot; see BenchmarkTaskScope.initial.
+    val lastActiveTask = remember { BenchmarkStorageManager.getLastActiveTask(context) }
     val initialConfig = remember(availableModels) {
-        val lastActiveName = BenchmarkStorageManager.getLastActiveBenchmarkName(context)
-        val matchedByName = if (lastActiveName != null) {
-            initialSavedBenchmarks.firstOrNull { it.name.equals(lastActiveName, ignoreCase = true) }
-        } else null
-
-        val withResults = initialSavedBenchmarks.firstOrNull { it.savedResults.isNotEmpty() }
-        matchedByName ?: withResults ?: initialSavedBenchmarks.firstOrNull()
+        BenchmarkTaskScope.initial(initialSavedBenchmarks, BenchmarkStorageManager.getLastActiveBenchmarkName(context), lastActiveTask)
     }
+    val initialTask = initialConfig?.let(BenchmarkTaskScope::task) ?: lastActiveTask ?: BenchmarkTask.TEXT
 
     var selectedCandidates by remember {
         val candidatesFromConfig = initialConfig?.let { cfg ->
@@ -244,7 +237,11 @@ fun BenchmarkWorkspaceView(
             if (matching.isNotEmpty()) matching.toSet() else null
         }
         val initial = candidatesFromConfig
-            ?: availableModels.take(1).map { BenchmarkAcceleration.newCandidate(it, BenchmarkTask.fromName(initialConfig?.task)) }.toSet()
+            ?: if (initialTask == BenchmarkTask.TEXT) {
+                availableModels.take(1).map { BenchmarkAcceleration.newCandidate(it, initialTask) }.toSet()
+            } else {
+                emptySet()
+            }
         mutableStateOf(initial)
     }
     // Run Selected: entries the user unticked (new entries start ticked). Saved with the benchmark.
@@ -260,12 +257,12 @@ fun BenchmarkWorkspaceView(
     // Dynamic prompt list: Initial prompt + optional follow-ups
     var prompts by remember {
         val initPrompts = initialConfig?.prompts?.takeIf { it.isNotEmpty() }
-            ?: listOf(DEFAULT_PROMPT)
+            ?: BenchmarkTaskScope.freshPrompts(initialTask)
         mutableStateOf(initPrompts)
     }
     var expectedAnswers by remember {
         val initAnswers = initialConfig?.let { cfg ->
-            if (cfg.expectedAnswers.isNotEmpty()) cfg.expectedAnswers else List(cfg.prompts.size) { "" }
+            if (cfg.expectedAnswers.isNotEmpty()) cfg.expectedAnswers else List(cfg.prompts.size.coerceAtLeast(1)) { "" }
         } ?: listOf("")
         mutableStateOf(initAnswers)
     }
@@ -321,7 +318,7 @@ fun BenchmarkWorkspaceView(
     }
 
     // Modality gating (Task 8): candidates must have every required modality; others are unselected.
-    var benchmarkTask by remember { mutableStateOf(BenchmarkTask.fromName(initialConfig?.task)) }
+    var benchmarkTask by remember { mutableStateOf(initialTask) }
     val modalityRequirements = remember(benchmarkTask, benchmarkImages.isNotEmpty()) {
         BenchmarkModalityGate.requirements(benchmarkTask, benchmarkImages.size)
     }
@@ -410,7 +407,7 @@ fun BenchmarkWorkspaceView(
             untickedKeys = BenchmarkRunSelection.saved(untickedKeys, selectedCandidates),
         )
         BenchmarkStorageManager.saveBenchmark(context, config)
-        BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
+        BenchmarkStorageManager.setLastActive(context, currentBenchmarkName, benchmarkTask)
         savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
     }
 
@@ -439,14 +436,14 @@ fun BenchmarkWorkspaceView(
     /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
     fun applyConfig(config: SavedBenchmarkConfig) {
         currentBenchmarkName = config.name
-        BenchmarkStorageManager.setLastActiveBenchmarkName(context, config.name)
+        BenchmarkStorageManager.setLastActive(context, config.name, BenchmarkTaskScope.task(config))
         benchmarkSettings = config.settings
-        if (config.prompts.isNotEmpty()) prompts = config.prompts
+        prompts = config.prompts.ifEmpty { BenchmarkTaskScope.freshPrompts(BenchmarkTaskScope.task(config)) }
         benchmarkImages = config.images
         expectedAnswers = if (config.expectedAnswers.isNotEmpty()) {
             config.expectedAnswers
         } else {
-            List(config.prompts.size) { "" }
+            List(prompts.size) { "" }
         }
         val candidatesList = mutableListOf<BenchmarkCandidate>()
         benchmarkTask = BenchmarkTask.fromName(config.task)
@@ -459,7 +456,8 @@ fun BenchmarkWorkspaceView(
                 ),
             )
         }
-        if (candidatesList.isNotEmpty()) selectedCandidates = candidatesList.toSet()
+        // Presets carry prompts only and keep the current entries; a saved slot opens exactly its own entries.
+        if (candidatesList.isNotEmpty() || !BenchmarkTaskScope.isPreset(config, SAMPLE_BENCHMARKS)) selectedCandidates = candidatesList.toSet()
         untickedKeys = config.untickedKeys.toSet()
 
         // Restore previous runs and results matrix from saved config
@@ -484,14 +482,18 @@ fun BenchmarkWorkspaceView(
         if (slot != null) {
             applyConfig(slot)
         } else {
-            if (name != currentBenchmarkName) {
-                currentBenchmarkName = name
-                prompts = listOf(DEFAULT_PROMPT)
-                expectedAnswers = listOf("")
-            }
+            // Never saved: this task's own defaults, nothing carried over from the other task.
+            currentBenchmarkName = name
+            prompts = BenchmarkTaskScope.freshPrompts(task)
+            expectedAnswers = List(prompts.size) { "" }
+            benchmarkImages = emptyList()
+            benchmarkClips = emptyList()
+            benchmarkSettings = BenchmarkSettings()
+            selectedCandidates = emptySet()
             benchmarkTask = task
             results = emptyMap()
             untickedKeys = emptySet()
+            BenchmarkStorageManager.setLastActive(context, name, task)
         }
     }
 
@@ -2778,7 +2780,6 @@ private fun evalLabel(r: BenchmarkCandidateResult): String {
 
 /** Name of an unsaved benchmark, and its first prompt. */
 private const val DEFAULT_BENCHMARK_NAME = "Quick Benchmark"
-private const val DEFAULT_PROMPT = "Explain quantum computing in three clear, simple sentences."
 
 /** Yes/no prompt before deleting results (entry Remove, picker untoggle, saved benchmark Delete). */
 @Composable

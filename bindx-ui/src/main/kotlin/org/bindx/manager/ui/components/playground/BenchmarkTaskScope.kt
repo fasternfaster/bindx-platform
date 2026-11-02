@@ -70,6 +70,29 @@ internal object BenchmarkTaskScope {
         return if (presetOfOtherTask) fallback else name
     }
 
+    /** Text's starting prompt; TTS and STT start empty (their own Sample buttons fill them). */
+    const val TEXT_DEFAULT_PROMPT = "Explain quantum computing in three clear, simple sentences."
+
+    /** Inputs of a [task] slot that was never saved. */
+    fun freshPrompts(task: BenchmarkTask): List<String> =
+        if (task == BenchmarkTask.TEXT) listOf(TEXT_DEFAULT_PROMPT) else listOf("")
+
+    /**
+     * Slot opened on app start: the last-used (name, task); if that slot is gone, [lastTask]'s slot with results,
+     * else none (the workspace starts [lastTask] fresh). Saves from before the task was stored match by name.
+     */
+    fun initial(configs: List<SavedBenchmarkConfig>, lastName: String?, lastTask: BenchmarkTask?): SavedBenchmarkConfig? {
+        if (lastTask == null) {
+            return lastName?.let { n -> configs.firstOrNull { it.name.equals(n, ignoreCase = true) } }
+                ?: configs.firstOrNull { it.savedResults.isNotEmpty() }
+                ?: configs.firstOrNull()
+        }
+        val own = offeredFor(configs, lastTask)
+        return lastName?.let { find(own, it, lastTask) }
+            ?: own.firstOrNull { it.savedResults.isNotEmpty() }
+            ?: if (lastName == null) own.firstOrNull() else null
+    }
+
     /** User saves plus presets; a preset is hidden only by a user save of the same (name, task) slot. */
     fun withPresets(userSaved: List<SavedBenchmarkConfig>, presets: List<SavedBenchmarkConfig>): List<SavedBenchmarkConfig> =
         userSaved + presets.filterNot { p -> userSaved.any { isSlot(it, p.name, task(p)) } }

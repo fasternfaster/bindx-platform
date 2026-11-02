@@ -314,16 +314,25 @@ object BenchmarkStorageManager {
     private const val PREFS_NAME = "bindx_benchmarks_store"
     private const val KEY_SAVED_LIST = "saved_benchmark_configs"
     private const val KEY_LAST_ACTIVE_NAME = "last_active_benchmark_name"
+    private const val KEY_LAST_ACTIVE_TASK = "last_active_benchmark_task"
 
     fun getLastActiveBenchmarkName(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getString(KEY_LAST_ACTIVE_NAME, null)
     }
 
-    fun setLastActiveBenchmarkName(context: Context, name: String) {
+    /** Last-used task; null for saves from before it was stored (or an unknown value). */
+    fun getLastActiveTask(context: Context): BenchmarkTask? {
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LAST_ACTIVE_TASK, null)
+        return BenchmarkTask.entries.firstOrNull { it.name == stored }
+    }
+
+    /** The (name, task) slot reopened on the next app start. */
+    fun setLastActive(context: Context, name: String, task: BenchmarkTask) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_LAST_ACTIVE_NAME, name)
+            .putString(KEY_LAST_ACTIVE_TASK, task.name)
             .apply()
     }
 
