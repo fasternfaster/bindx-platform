@@ -96,7 +96,7 @@ internal class WorkerTextTurn(
     private var residentUri: String? = null
     private var residentAccel: String? = null
     private var opened = false
-    private val slots = SessionSlotMemory()
+    internal val slots = SessionSlotMemory()
 
     /** True while the last llama turn read only a framed follow-up on the reused context. */
     private var lastTurnWarm = false
@@ -545,7 +545,7 @@ internal class WorkerTextTurn(
      * client as `data:audio/wav;base64,` on Lane 2 as each chunk is decoded, the same URI Piper and Phonon
      * use. The cache file is the returned WAV with concrete RIFF sizes.
      */
-    private fun speakOut(
+    internal fun speakOut(
         request: InferenceRequest,
         llama: LlamaEngine,
         text: String,
@@ -677,7 +677,7 @@ internal class WorkerTextTurn(
      * Keep one text slot warm. A warm hit sends only the new user suffix.
      * A silent turn restores the KV it evaluated against and is not committed.
      */
-    private fun generateSession(
+    internal fun generateSession(
         request: InferenceRequest,
         liteRt: LiteRtLlmEngine?,
         llama: LlamaEngine?,
