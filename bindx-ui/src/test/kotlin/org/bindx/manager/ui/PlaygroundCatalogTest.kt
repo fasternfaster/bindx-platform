@@ -15,7 +15,8 @@ class PlaygroundCatalogTest {
         val stt = DiscoveredModel(id = "w", displayName = "W", modality = Modality.STT, tier = "SMALL", sizeBytes = 1, isResident = false, sttMode = "batch")
         val rows = PlaygroundCatalog.entries(listOf(stt), emptyList(), emptyList())
         assertEquals("batch", rows.first { it.id == "w" }.sttMode)
-        assertEquals("", rows.first { it.id == "platform-speech-recognizer" }.sttMode)
+        // The platform recognizer requests partial results, so it streams.
+        assertEquals("streaming", rows.first { it.id == "platform-speech-recognizer" }.sttMode)
     }
 
     @Test

@@ -104,6 +104,7 @@ object PlaygroundCatalog {
                 modality = Modality.STT,
                 tier = "SYSTEM",
                 format = "PLATFORM",
+                sttMode = org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer.STT_MODE,
             ),
         )
         result.add(

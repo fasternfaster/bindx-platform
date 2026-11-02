@@ -88,11 +88,8 @@ fun SttPlaygroundHarness(
     val scrollState = rememberScrollState()
 
     var inputMode by remember { mutableStateOf(SttInputMode.SNIPPET) }
-    val isStreamingStt = remember(selectedModel.id) {
-        selectedModel.id.contains("zipformer", ignoreCase = true) ||
-            selectedModel.id.contains("streaming", ignoreCase = true) ||
-            selectedModel.id.contains("speech-recognizer", ignoreCase = true)
-    }
+    // From the daemon's (or the platform recognizer's) reported mode, not the model name.
+    val isStreamingStt = selectedModel.sttMode.equals(org.bindx.client.HubSttMode.STREAMING.json, ignoreCase = true)
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -506,7 +503,7 @@ fun SttPlaygroundHarness(
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer.PARTIAL_RESULTS)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)

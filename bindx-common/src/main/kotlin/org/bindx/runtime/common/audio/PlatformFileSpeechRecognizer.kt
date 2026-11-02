@@ -38,6 +38,12 @@ object PlatformFileSpeechRecognizer {
     const val MIN_SDK = 33
     const val LANGUAGE = "en-US"
 
+    /** Requested on every recognition: hypotheses arrive while the audio is still being fed. */
+    const val PARTIAL_RESULTS = true
+
+    /** STT mode shown for the platform recognizer, from [PARTIAL_RESULTS] (same values as the daemon's sttMode). */
+    val STT_MODE: String get() = if (PARTIAL_RESULTS) "streaming" else "batch"
+
     /** How the clip is written into the recognizer's pipe. */
     enum class Feed(val label: String) {
         /** 20 ms chunks on a real-time clock, as a microphone would deliver them. RTF is ~1 or more by construction. */
@@ -131,7 +137,7 @@ object PlatformFileSpeechRecognizer {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, PARTIAL_RESULTS)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, readFd)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, channels)
                 putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
