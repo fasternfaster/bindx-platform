@@ -266,6 +266,23 @@ fun BenchmarkWorkspaceView(
         } ?: listOf("")
         mutableStateOf(initAnswers)
     }
+    // Results per candidate key (Accumulated across runs & restored on startup)
+    var results by remember {
+        val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
+        initialConfig?.savedResults?.forEach { s ->
+            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task))
+            initialResultsMap[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
+        }
+        // Only the opened task's results: Text, TTS and STT never share a matrix.
+        mutableStateOf(BenchmarkTaskScope.resultsFor(initialResultsMap, BenchmarkTask.fromName(initialConfig?.task)))
+    }
+
+    // Any settings, prompt, image or clip change on a benchmark with results asks first: Clear results or Save as new.
+    var pendingChange by remember { mutableStateOf<(() -> Unit)?>(null) }
+    fun guardedEdit(apply: () -> Unit) {
+        if (BenchmarkEntries.resultKeys(results).isNotEmpty()) pendingChange = apply else apply()
+    }
+
     // Shared vision test images (Task 8): sent with every turn to every candidate.
     var benchmarkImages by remember { mutableStateOf(initialConfig?.images ?: emptyList()) }
     val benchmarkImagePicker = rememberLauncherForActivityResult(ImageAttachmentPicker.contract()) { uris: List<Uri> ->
@@ -278,7 +295,7 @@ fun BenchmarkWorkspaceView(
                     BenchmarkImage(meta.name, meta.uriString)
                 }
             }
-            benchmarkImages = benchmarkImages + staged
+            guardedEdit { benchmarkImages = benchmarkImages + staged }
             plan.message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
         }
     }
@@ -288,7 +305,7 @@ fun BenchmarkWorkspaceView(
         coroutineScope.launch {
             try {
                 val clip = withContext(Dispatchers.IO) { load() }
-                benchmarkClips = benchmarkClips + clip
+                guardedEdit { benchmarkClips = benchmarkClips + clip }
             } catch (e: Exception) {
                 Toast.makeText(context, "Audio import failed: ${e.message}", Toast.LENGTH_LONG).show()
             }
@@ -345,24 +362,10 @@ fun BenchmarkWorkspaceView(
     var skipCooldownRequested by remember { mutableStateOf(false) }
     var cancelRequested by remember { mutableStateOf(false) }
 
-    // Results per candidate key (Accumulated across runs & restored on startup)
-    var results by remember {
-        val initialResultsMap = mutableMapOf<String, BenchmarkCandidateResult>()
-        initialConfig?.savedResults?.forEach { s ->
-            val cand = BenchmarkResultCodec.resolveCandidate(s.candidateKey, availableModels, s, BenchmarkTask.fromName(initialConfig?.task))
-            initialResultsMap[cand.uniqueKey] = BenchmarkResultCodec.toResult(cand, s)
-        }
-        // Only the opened task's results: Text, TTS and STT never share a matrix.
-        mutableStateOf(BenchmarkTaskScope.resultsFor(initialResultsMap, BenchmarkTask.fromName(initialConfig?.task)))
-    }
-
     // Thermal history points
     var thermalPoints by remember { mutableStateOf(listOf<BenchmarkThermalPoint>()) }
     var suiteStartingTemp by remember { mutableFloatStateOf(HardwareThermalMonitor.getBatteryTemperature(context)) }
 
-    // Invalidation confirmation dialog when user edits settings of a run with existing results
-    var pendingNewSettings by remember { mutableStateOf<BenchmarkSettings?>(null) }
-    var showSettingsInvalidateDialog by remember { mutableStateOf(false) }
 
     // Removing entries with results, or deleting a saved benchmark with results, asks first; null = no prompt.
     var pendingRemoval by remember { mutableStateOf<BenchmarkEntries.Removal?>(null) }
@@ -374,10 +377,7 @@ fun BenchmarkWorkspaceView(
             expandedPromptIndex != null -> expandedPromptIndex = null
             showThermalDialog -> showThermalDialog = false
             showExpectedAnswerInfoDialog -> showExpectedAnswerInfoDialog = false
-            showSettingsInvalidateDialog -> {
-                showSettingsInvalidateDialog = false
-                pendingNewSettings = null
-            }
+            pendingChange != null -> pendingChange = null
             showSaveDialog -> showSaveDialog = false
             isSettingsFullScreen -> isSettingsFullScreen = false
             isResultsViewActive -> isResultsViewActive = false
@@ -484,93 +484,63 @@ fun BenchmarkWorkspaceView(
         }
     }
 
+    // Results invalidation (C18): settings, prompt, image or clip edits on a benchmark with results.
+    pendingChange?.let { apply ->
+        AlertDialog(
+            onDismissRequest = { pendingChange = null },
+            title = { Text("Results no longer match", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "This change invalidates the results of '$currentBenchmarkName'.",
+                    color = Color(0xFFDDDDDD),
+                    fontSize = 12.5.sp,
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    // Old benchmark keeps its saved results; the edit continues under a new name.
+                    TextButton(
+                        onClick = {
+                            pendingChange = null
+                            apply()
+                            results = emptyMap()
+                            newBenchmarkNameInput = "$currentBenchmarkName (Modified)"
+                            isSettingsFullScreen = false
+                            showSaveDialog = true
+                        },
+                    ) {
+                        Text("Save as new benchmark", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(
+                        onClick = {
+                            pendingChange = null
+                            apply()
+                            results = emptyMap()
+                            autoSaveResults(emptyMap(), evenWithoutResults = true)
+                        },
+                    ) {
+                        Text("Clear results", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
+                    }
+                    TextButton(onClick = { pendingChange = null }) {
+                        Text("Cancel", color = Color.Gray)
+                    }
+                }
+            },
+            containerColor = Color(0xFF1E1E24),
+        )
+    }
+
     // Full-screen Settings sub-view
     if (isSettingsFullScreen) {
         BenchmarkSettingsFullScreen(
             settings = benchmarkSettings,
             onSettingsChange = { newSettings ->
-                if (results.isNotEmpty() && newSettings != benchmarkSettings) {
-                    // Changing locked parameters invalidates previous results. Offer Save as New or Overwrite.
-                    pendingNewSettings = newSettings
-                    showSettingsInvalidateDialog = true
-                } else {
-                    benchmarkSettings = newSettings
-                }
+                if (newSettings != benchmarkSettings) guardedEdit { benchmarkSettings = newSettings }
             },
             onBack = { isSettingsFullScreen = false },
             modifier = modifier,
         )
         return
-    }
-
-    // Settings Invalidation Dialog (Save as New Suite vs Overwrite)
-    if (showSettingsInvalidateDialog && pendingNewSettings != null) {
-        AlertDialog(
-            onDismissRequest = {
-                showSettingsInvalidateDialog = false
-                pendingNewSettings = null
-            },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFFFB74D), modifier = Modifier.size(22.dp))
-                    Text("Calibration Settings Changed", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Modifying calibration parameters invalidates existing benchmark results for '$currentBenchmarkName'.",
-                        color = Color(0xFFDDDDDD),
-                        fontSize = 12.5.sp,
-                    )
-                    Text(
-                        text = "Would you like to save these changes into a new benchmark suite or overwrite the current suite (clearing existing results)?",
-                        color = Color.Gray,
-                        fontSize = 11.5.sp,
-                    )
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        onClick = {
-                            val newSt = pendingNewSettings ?: benchmarkSettings
-                            pendingNewSettings = null
-                            showSettingsInvalidateDialog = false
-                            benchmarkSettings = newSt
-                            results = emptyMap()
-                            newBenchmarkNameInput = "$currentBenchmarkName (Modified)"
-                            showSaveDialog = true
-                        },
-                    ) {
-                        Text("Save as New", color = Color(0xFF00E676), fontWeight = FontWeight.Bold)
-                    }
-                    TextButton(
-                        onClick = {
-                            val newSt = pendingNewSettings ?: benchmarkSettings
-                            pendingNewSettings = null
-                            showSettingsInvalidateDialog = false
-                            benchmarkSettings = newSt
-                            results = emptyMap()
-                            autoSaveResults(emptyMap())
-                        },
-                    ) {
-                        Text("Overwrite", color = Color(0xFFFF5252), fontWeight = FontWeight.Bold)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSettingsInvalidateDialog = false
-                        pendingNewSettings = null
-                    },
-                ) {
-                    Text("Cancel", color = Color.Gray)
-                }
-            },
-            containerColor = Color(0xFF1E1E24),
-        )
     }
 
     // Thermal Graph Dialog (Full-screen view)
@@ -1043,7 +1013,7 @@ fun BenchmarkWorkspaceView(
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
-                                    onClick = { benchmarkClips = benchmarkClips.filterIndexed { i, _ -> i != idx } },
+                                    onClick = { guardedEdit { benchmarkClips = benchmarkClips.filterIndexed { i, _ -> i != idx } } },
                                     enabled = !isBenchmarkRunning,
                                     modifier = Modifier.size(24.dp),
                                 ) {
@@ -1060,7 +1030,7 @@ fun BenchmarkWorkspaceView(
                             OutlinedTextField(
                                 value = clip.expectedTranscript,
                                 onValueChange = { v ->
-                                    benchmarkClips = benchmarkClips.mapIndexed { i, c -> if (i == idx) c.copy(expectedTranscript = v) else c }
+                                    guardedEdit { benchmarkClips = benchmarkClips.mapIndexed { i, c -> if (i == idx) c.copy(expectedTranscript = v) else c } }
                                 },
                                 enabled = !isBenchmarkRunning,
                                 label = { Text("Expected transcript (for WER)", fontSize = 10.sp) },
@@ -1113,7 +1083,7 @@ fun BenchmarkWorkspaceView(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (benchmarkTask == BenchmarkTask.TTS && promptText.isNotBlank() && !isBenchmarkRunning) {
                                     PlaygroundPromptClearButton(onClick = {
-                                        prompts = prompts.mapIndexed { i, txt -> if (i == index) "" else txt }
+                                        guardedEdit { prompts = prompts.mapIndexed { i, txt -> if (i == index) "" else txt } }
                                     })
                                 }
                                 val isExpanded = expandedPromptIndex == index
@@ -1131,9 +1101,11 @@ fun BenchmarkWorkspaceView(
                                 if (index > 0) {
                                     TextButton(
                                         onClick = {
-                                            prompts = prompts.filterIndexed { i, _ -> i != index }
-                                            expectedAnswers = expectedAnswers.filterIndexed { i, _ -> i != index }
-                                            if (expandedPromptIndex == index) expandedPromptIndex = null
+                                            guardedEdit {
+                                                prompts = prompts.filterIndexed { i, _ -> i != index }
+                                                expectedAnswers = expectedAnswers.filterIndexed { i, _ -> i != index }
+                                                if (expandedPromptIndex == index) expandedPromptIndex = null
+                                            }
                                         },
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                                         modifier = Modifier.height(24.dp),
@@ -1151,7 +1123,7 @@ fun BenchmarkWorkspaceView(
                                 count = phrases.size,
                                 selectedIndex = TtsSamplePhrases.indexOf(phrases, promptText),
                                 onClick = { i ->
-                                    prompts = prompts.mapIndexed { pi, txt -> if (pi == index) phrases[i] else txt }
+                                    guardedEdit { prompts = prompts.mapIndexed { pi, txt -> if (pi == index) phrases[i] else txt } }
                                 },
                                 enabled = !isBenchmarkRunning,
                             )
@@ -1160,7 +1132,7 @@ fun BenchmarkWorkspaceView(
                         OutlinedTextField(
                             value = promptText,
                             onValueChange = { newTxt ->
-                                prompts = prompts.mapIndexed { i, txt -> if (i == index) newTxt else txt }
+                                guardedEdit { prompts = prompts.mapIndexed { i, txt -> if (i == index) newTxt else txt } }
                             },
                             placeholder = { Text("Enter prompt text...", fontSize = 12.sp, color = Color.Gray) },
                             modifier = Modifier
@@ -1187,10 +1159,12 @@ fun BenchmarkWorkspaceView(
                             OutlinedTextField(
                                 value = curExpected,
                                 onValueChange = { newExp ->
-                                    val updated = expectedAnswers.toMutableList()
-                                    while (updated.size <= index) updated.add("")
-                                    updated[index] = newExp
-                                    expectedAnswers = updated
+                                    guardedEdit {
+                                        val updated = expectedAnswers.toMutableList()
+                                        while (updated.size <= index) updated.add("")
+                                        updated[index] = newExp
+                                        expectedAnswers = updated
+                                    }
                                 },
                                 placeholder = { Text("Expected Answer / Substring (Optional for auto-eval)...", fontSize = 11.sp, color = Color.DarkGray) },
                                 singleLine = true,
@@ -1221,8 +1195,10 @@ fun BenchmarkWorkspaceView(
                 if (benchmarkTask == BenchmarkTask.TEXT) {
                     TextButton(
                         onClick = {
-                            prompts = prompts + "Now summarize the above in exactly ten words."
-                            expectedAnswers = expectedAnswers + ""
+                            guardedEdit {
+                                prompts = prompts + "Now summarize the above in exactly ten words."
+                                expectedAnswers = expectedAnswers + ""
+                            }
                         },
                         enabled = !isBenchmarkRunning,
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
@@ -1275,7 +1251,7 @@ fun BenchmarkWorkspaceView(
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(
-                                    onClick = { benchmarkImages = benchmarkImages.filterIndexed { i, _ -> i != imgIdx } },
+                                    onClick = { guardedEdit { benchmarkImages = benchmarkImages.filterIndexed { i, _ -> i != imgIdx } } },
                                     enabled = !isBenchmarkRunning,
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                                     modifier = Modifier.height(24.dp),
