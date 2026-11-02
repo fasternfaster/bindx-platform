@@ -118,8 +118,6 @@ data class TurnResult(
      */
     val generationMs: Long = 0L,
 ) {
-    /** Platform TTS/STT run in the Manager: synth-to-file / real-time-fed recognition time, not a runtime generation phase. */
-    val rtfWallClock: Boolean get() = backend == PlatformTts.BACKEND
 
     /** Generation-only RTF; 0 (n/a) when the generation time was not reported. Never uses [durationMs]. */
     val generationRtf: Double get() = BenchmarkSpeech.realTimeFactor(generationMs, audioDurationMs)
@@ -157,7 +155,6 @@ data class BenchmarkCandidateResult(
             if (audioTurns.isEmpty() || audioTurns.any { it.generationMs <= 0L }) return 0.0
             return BenchmarkSpeech.realTimeFactor(audioTurns.sumOf { it.generationMs }, audioTurns.sumOf { it.audioDurationMs })
         }
-    val rtfWallClock: Boolean get() = turns.any { it.rtfWallClock }
     val isSpeech: Boolean get() = task != BenchmarkTask.TEXT
     val meanWordErrorRate: Double?
         get() = turns.mapNotNull { it.wordErrorRate }.takeIf { it.isNotEmpty() }?.average()
@@ -252,7 +249,7 @@ fun BenchmarkWorkspaceView(
         mutableStateOf(initialConfig?.settings ?: BenchmarkSettings())
     }
     var isSettingsFullScreen by remember { mutableStateOf(false) }
-    var showGuidanceCard by remember { mutableStateOf(true) }
+    var showGuidanceCard by remember { mutableStateOf(!BenchmarkGuidance.isHidden(context)) }
     var showThermalDialog by remember { mutableStateOf(false) }
 
     // Dynamic prompt list: Initial prompt + optional follow-ups
@@ -695,9 +692,11 @@ fun BenchmarkWorkspaceView(
         // Guidance card
         if (showGuidanceCard) {
             BenchmarkPreRunGuidanceCard(
-                candidateCount = selectedCandidates.size,
                 visible = showGuidanceCard,
-                onDismiss = { showGuidanceCard = false },
+                onDismiss = { dontShowAgain ->
+                    if (dontShowAgain) BenchmarkGuidance.setHidden(context, true)
+                    showGuidanceCard = false
+                },
             )
         }
 
@@ -707,8 +706,8 @@ fun BenchmarkWorkspaceView(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Benchmark Name Pill with Dropdown Menu
-            Box {
+            // Benchmark Name Pill with Dropdown Menu (shrinks with an ellipsis so the row never wraps)
+            Box(modifier = Modifier.weight(1f, fill = false)) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color(0xFF222228),
@@ -721,7 +720,15 @@ fun BenchmarkWorkspaceView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(imageVector = Icons.Default.Bookmark, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(14.dp))
-                        Text(text = currentBenchmarkName, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = currentBenchmarkName,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
                         Icon(imageVector = Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(16.dp))
                     }
                 }
@@ -792,8 +799,20 @@ fun BenchmarkWorkspaceView(
                 }
             }
 
-            // Right side: Settings Button & Thermal Clickable Badge with Modality Parking Strip
+            // Right side: (i) Notice, Settings Button & Thermal Clickable Badge with Modality Parking Strip
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Reopens the guidance notice, even after "Don't show again".
+                Row(
+                    modifier = Modifier
+                        .clickable { showGuidanceCard = true }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, tint = Color(0xFFE5A93C), modifier = Modifier.size(13.dp))
+                    Text("Notice", color = Color(0xFFE5A93C), fontSize = 11.sp, maxLines = 1, softWrap = false)
+                }
+
                 // Modality status parking strip: only visible when a model is active/transitioning, or executing
                 if (currentExecutionStatus != null && currentExecutionStatus != ModelChromeStatus.IDLE) {
                     val parkingModality = currentActiveModality ?: ParkingModality.TEXT
@@ -936,13 +955,13 @@ fun BenchmarkWorkspaceView(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Test Audio Clips (one turn each, up to ${BenchmarkSttInputs.MAX_CLIP_MS / 1000} s)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Speech-in LLMs (Gemma audio, LFM3): max ${org.bindx.core.AudioMemoryHelper.MAX_CLIP_SECONDS} s per chunk; " +
-                            "longer clips are cut near silence into chunks and the transcripts joined.",
-                        color = Color.Gray,
-                        fontSize = 11.sp,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Test Audio Clips", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        org.bindx.runtime.common.ui.InfoIconButton(
+                            title = "Test audio clips",
+                            infoText = BenchmarkSttInputs.CLIPS_INFO,
+                        )
+                    }
                     if (benchmarkClips.isEmpty()) {
                         Text("Add at least one clip to run an STT benchmark.", color = Color.Gray, fontSize = 11.sp)
                     }
@@ -1132,6 +1151,23 @@ fun BenchmarkWorkspaceView(
                     }
                 }
 
+                // Follow-up turns are Text only: TTS speaks one text, STT transcribes one clip per turn.
+                if (benchmarkTask == BenchmarkTask.TEXT) {
+                    TextButton(
+                        onClick = {
+                            prompts = prompts + "Now summarize the above in exactly ten words."
+                            expectedAnswers = expectedAnswers + ""
+                        },
+                        enabled = !isBenchmarkRunning,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("Add Follow-up", color = Color(0xFF00B0FF), fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+
                 // Vision test images (Task 8): adding one unselects models without vision input.
                 if (benchmarkTask == BenchmarkTask.TEXT) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1189,7 +1225,7 @@ fun BenchmarkWorkspaceView(
         }
 
         // Run controls: shared by Text, TTS and STT (outside the prompt card, which STT replaces with clips).
-        // Action Controls: Row 1 has Add Follow-up, View Results, Re-run All; Row 2 has full-width Run Benchmark
+        // Action Controls: Row 1 has View Results, Re-run All, Re-run Selected; Row 2 has full-width Run Benchmark
         // Same controls for Text, TTS and STT (BenchmarkRunControls); only the turn inputs differ.
         val runControls = BenchmarkRunControls.state(selectedCandidates, taskResults.keys, turnInputsReady, isBenchmarkRunning)
         val runnableCandidates = runControls.runnable
@@ -1273,70 +1309,43 @@ fun BenchmarkWorkspaceView(
                 .padding(top = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (benchmarkTask == BenchmarkTask.STT) Spacer(Modifier.width(1.dp)) else OutlinedButton(
-                    onClick = {
-                        prompts = prompts + "Now summarize the above in exactly ten words."
-                        expectedAnswers = expectedAnswers + ""
-                    },
-                    border = BorderStroke(1.dp, Color(0xFF00B0FF)),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            // One row: View Results | Re-run All | Re-run Selected (equal widths, single-line labels); Run below.
+            if (runControls.showViewResults) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFF00B0FF), modifier = Modifier.size(15.dp))
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text("Add Follow-up", color = Color(0xFF00B0FF), fontSize = 11.5.sp, maxLines = 1)
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    // "View Results" button takes user to final result matrix
-                    if (runControls.showViewResults) {
-                        OutlinedButton(
-                            onClick = {
-                                resultsInitialPageIndex = selectedCandidates.size
-                                isResultsViewActive = true
-                            },
-                            border = BorderStroke(1.dp, Color(0xFF00E676)),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                        ) {
-                            Icon(Icons.Default.Assessment, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(15.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("View Results", color = Color(0xFF00E676), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        // Re-run All option (only re-runs available models)
-                        OutlinedButton(
-                            onClick = { startRerun(runnableCandidates) },
-                            enabled = runControls.rerunAllEnabled,
-                            border = BorderStroke(1.dp, Color(0xFFFFA726)),
-                            shape = RoundedCornerShape(8.dp),
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Re-run All", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
-                }
-            }
-
-            if (runControls.showRerunSelected) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    OutlinedButton(
-                        onClick = { showRerunSelectedDialog = true },
-                        enabled = runControls.rerunSelectedEnabled,
-                        border = BorderStroke(1.dp, Color(0xFFFFA726)),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = Color(0xFFFFA726), modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("Re-run Selected", color = Color(0xFFFFA726), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    BenchmarkRunRowButton(
+                        label = "View Results",
+                        icon = Icons.Default.Assessment,
+                        color = Color(0xFF00E676),
+                        enabled = true,
+                        onClick = {
+                            resultsInitialPageIndex = selectedCandidates.size
+                            isResultsViewActive = true
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Re-runs every installed selected model.
+                    BenchmarkRunRowButton(
+                        label = "Re-run All",
+                        icon = Icons.Default.Refresh,
+                        color = Color(0xFFFFA726),
+                        enabled = runControls.rerunAllEnabled,
+                        onClick = { startRerun(runnableCandidates) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    // Re-runs only the ticked models; the others keep their results (Run cannot do this).
+                    if (runControls.showRerunSelected) {
+                        BenchmarkRunRowButton(
+                            label = "Re-run Selected",
+                            icon = Icons.Default.Refresh,
+                            color = Color(0xFFFFA726),
+                            enabled = runControls.rerunSelectedEnabled,
+                            onClick = { showRerunSelectedDialog = true },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
             }
@@ -1785,7 +1794,7 @@ fun CandidateModelExecutionCard(
                         ) {
                             if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
-                                MetricPill(label = BenchmarkSpeech.rtfLabel(result.rtfWallClock, result.task == BenchmarkTask.STT), value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
+                                MetricPill(label = BenchmarkSpeech.RTF_LABEL, value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
                                 MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
@@ -1923,7 +1932,7 @@ fun CandidateModelExecutionCard(
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
-                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs, turn.rtfWallClock, stt = result.task == BenchmarkTask.STT)?.let { line ->
+                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs)?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 10.5.sp,
@@ -2626,7 +2635,7 @@ internal fun buildSummaryMatrixColumns(
         // Primary speech metric (TTS and STT): generation time / audio duration, lower is better; n/a when not reported.
         cols += SummaryMatrixColumn(
             id = "rtf", title = "RTF", width = 56.dp, color = BenchmarkSpeech.RTF_FAST_COLOR,
-            text = { r -> BenchmarkSpeech.rtfCell(r.overallRealTimeFactor, r.rtfWallClock) },
+            text = { r -> BenchmarkSpeech.rtfText(r.overallRealTimeFactor) },
             sortValue = { r -> r.overallRealTimeFactor.takeIf { it > 0 } },
             cellColor = { r -> BenchmarkSpeech.rtfColor(r.overallRealTimeFactor) },
             bold = { true },
@@ -2889,10 +2898,6 @@ fun BenchmarkSummaryMatrixView(
                 }
             }
 
-            if (columns.any { it.id == "rtf" }) {
-                Text(BenchmarkSpeech.RTF_DEFINITION, color = Color(0xFF9E9E9E), fontSize = 10.sp)
-            }
-
             // Screenshot-friendly Settings Chip Header
             if (benchmarkSettings != null) {
                 Surface(
@@ -2994,6 +2999,11 @@ fun BenchmarkSummaryMatrixView(
                         }
                     }
                 }
+                org.bindx.runtime.common.ui.InfoTextLink(
+                    label = "About results",
+                    title = "About results",
+                    infoText = BenchmarkAboutResults.text(columns.map { it.id }.toSet(), results.map { it.task }.toSet()),
+                )
             }
         }
     }
@@ -3025,7 +3035,39 @@ internal fun generateMarkdownSummary(
     }
     if (columns.any { it.id == "rtf" }) {
         sb.appendLine()
-        sb.appendLine("_${BenchmarkSpeech.RTF_DEFINITION}_")
+        sb.appendLine("_${BenchmarkSpeech.RTF_NOTE}_")
     }
     return sb.toString()
+}
+
+/** Compact outlined button for the results row: shares the width equally and never wraps its label. */
+@Composable
+private fun BenchmarkRunRowButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    color: Color,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        border = BorderStroke(1.dp, if (enabled) color else color.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        modifier = modifier,
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(
+            label,
+            color = color,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

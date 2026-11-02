@@ -42,13 +42,11 @@ class BenchmarkRtfTest {
         assertEquals(BenchmarkSpeech.RTF_UNKNOWN_COLOR, BenchmarkSpeech.rtfColor(0.0))
         assertEquals("n/a", BenchmarkSpeech.rtfText(null))
         assertEquals("0.42", BenchmarkSpeech.rtfText(0.4234))
-        assertEquals("RTF 0.50 = 1.00s generation / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000))
-        assertEquals("RTF 0.50 = 1.00s synth-to-file / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000, wallClock = true))
-        assertEquals("RTF 1.01 = 6.67s recognition, clip fed in real time / 6.63s audio", BenchmarkSpeech.turnRtfLine(6667, 6625, wallClock = true, stt = true))
-        assertEquals("RTF (real-time fed)", BenchmarkSpeech.rtfLabel(wallClock = true, stt = true))
-        assertEquals("RTF (synth-to-file)", BenchmarkSpeech.rtfLabel(wallClock = true, stt = false))
-        assertEquals("RTF (gen)", BenchmarkSpeech.rtfLabel(wallClock = false, stt = true))
-        assertEquals("RTF n/a (generation time not reported)", BenchmarkSpeech.turnRtfLine(0, 2000))
+        // Plain RTF for every engine (platform included); how each is timed is in About results.
+        assertEquals("RTF 0.50 = 1.00s / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000))
+        assertEquals("RTF 1.01 = 6.67s / 6.63s audio", BenchmarkSpeech.turnRtfLine(6667, 6625))
+        assertEquals("RTF", BenchmarkSpeech.RTF_LABEL)
+        assertEquals("RTF n/a (not reported)", BenchmarkSpeech.turnRtfLine(0, 2000))
         assertNull(BenchmarkSpeech.turnRtfLine(1000, 0))
     }
 
@@ -99,9 +97,9 @@ class BenchmarkRtfTest {
     fun copyMarkdownHasRtfColumnAndDefinition() {
         val md = generateMarkdownSummary(listOf(tts("a", 500, 2000)), listOf("p"), false)
         assertTrue(md.contains("| RTF |") && md.contains("| 0.25 |"))
-        assertTrue(md.contains(BenchmarkSpeech.RTF_DEFINITION))
+        assertTrue(md.contains(BenchmarkSpeech.RTF_NOTE))
         val hidden = generateMarkdownSummary(listOf(tts("a", 500, 2000)), listOf("p"), false, hiddenColumns = setOf("rtf"))
-        assertFalse(hidden.contains(BenchmarkSpeech.RTF_DEFINITION))
+        assertFalse(hidden.contains(BenchmarkSpeech.RTF_NOTE))
     }
 
     @Test

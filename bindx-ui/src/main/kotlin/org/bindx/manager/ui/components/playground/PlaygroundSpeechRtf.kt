@@ -6,7 +6,7 @@ import org.bindx.core.InferenceStats
  * Real-time factor in the single-model Playground (TTS harness, STT harness, Voice Sampler):
  * generation time ÷ audio length. Generation time is the runtime's [InferenceStats.generationMs], so the
  * model load and the prompt read are not in it. Platform TTS runs in the Manager with no phases, so its RTF
- * is synthesizeToFile request to onDone ("synth-to-file"), which renders faster than playback. [totalMs] (request to stream end) is shown
+ * is synthesizeToFile request to onDone, which renders faster than playback. [totalMs] (request to stream end) is shown
  * beside it. The Benchmark matrix RTF is a different number (request start to stream end in the Manager).
  */
 data class SpeechRtf(
@@ -19,7 +19,7 @@ data class SpeechRtf(
     /** Null when there is no generation time or no audio length: shown as n/a, never the total instead. */
     val rtf: Double? get() = if (generationMs > 0 && audioMs > 0) BenchmarkSpeech.realTimeFactor(generationMs, audioMs) else null
 
-    val label: String get() = BenchmarkSpeech.rtfLabel(wallClock, stt = false)
+    val label: String get() = BenchmarkSpeech.RTF_LABEL
 
     val rtfText: String get() = rtf?.let { BenchmarkSpeech.rtfText(it) } ?: "n/a"
 

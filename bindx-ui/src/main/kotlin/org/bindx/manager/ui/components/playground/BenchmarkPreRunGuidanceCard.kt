@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,19 +22,36 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+/** Guidance notice text and its "Don't show again" choice (reopened from "(i) Notice" on the selector row). */
+internal object BenchmarkGuidance {
+    private const val PREFS_NAME = "bindx_benchmarks_store"
+    private const val KEY_HIDDEN = "hide_benchmark_guidance"
+
+    val BULLETS = listOf(
+        "Models run one after another. Keep BindX open and the screen on until it finishes.",
+        "SoC temps of 100 \u00B0C+ under sustained inference are normal. The phone throttles itself to stay safe; runs that hit it are flagged Throttled.",
+        "The cooldown between models waits for temps to drop so results are comparable.",
+        "Take the phone out of its case and put it on a hard, cool surface: not charging, out of the sun.",
+        "Close other apps for steadier numbers.",
+        "No need to run everything at once: add models to a saved benchmark later, and re-run single models with Re-run Selected.",
+        "Battery use is high.",
+        "Compare runs from the same phone, settings and conditions.",
+    )
+
+    fun isHidden(context: android.content.Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE).getBoolean(KEY_HIDDEN, false)
+
+    fun setHidden(context: android.content.Context, hidden: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE).edit().putBoolean(KEY_HIDDEN, hidden).apply()
+    }
+}
+
 /**
- * Pre-Run Guidance banner for the Comparative Benchmark Workspace.
- *
- * Explains:
- * 1. Serial model runs will take significant time depending on candidate count.
- * 2. Keep app in foreground (prevents Android background throttling / idle unload).
- * 3. Thermal rise & adaptive cooldown pauses may occur between models to prevent throttling.
- *
- * Includes a dismiss button and a "Don't show again" checkbox.
+ * Guidance & thermal notice for the Benchmark workspace: short bullets, a dismiss button and "Don't show again".
+ * Shown until dismissed with "Don't show again"; "(i) Notice" on the selector row reopens it.
  */
 @Composable
 fun BenchmarkPreRunGuidanceCard(
-    candidateCount: Int,
     visible: Boolean,
     onDismiss: (dontShowAgain: Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -94,48 +109,12 @@ fun BenchmarkPreRunGuidanceCard(
                     }
                 }
 
-                Text(
-                    text = "You are comparing $candidateCount candidate models serially. Please keep BindX in the foreground until the suite finishes:",
-                    color = Color(0xFFCCCCCC),
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                )
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(start = 4.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = Color(0xFF00E676),
-                            modifier = Modifier.size(14.dp).padding(top = 2.dp),
-                        )
-                        Text(
-                            text = "Estimated duration: ~${(candidateCount * 30).coerceAtLeast(45)}s. Backgrounding the app may trigger OS process suspension or idle model eviction.",
-                            color = Color(0xFFAAAAAA),
-                            fontSize = 11.sp,
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Thermostat,
-                            contentDescription = null,
-                            tint = Color(0xFFFF5252),
-                            modifier = Modifier.size(14.dp).padding(top = 2.dp),
-                        )
-                        Text(
-                            text = "SoC temperature is monitored. Adaptive cooldown pauses will automatically engage between runs if junction temperature rises.",
-                            color = Color(0xFFAAAAAA),
-                            fontSize = 11.sp,
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    BenchmarkGuidance.BULLETS.forEach { line ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("\u2022", color = Color(0xFFE5A93C), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+                            Text(line, color = Color(0xFFCCCCCC), fontSize = 11.sp, lineHeight = 15.sp)
+                        }
                     }
                 }
 

@@ -64,8 +64,7 @@ class PlatformTtsTest {
         assertFalse(BenchmarkAcceleration.isMismatch(r))
         val cols = matrixColumnsFor(listOf(r), 1, false, false)
         assertEquals("---", cols.first { it.id == "peakram" }.text(r))
-        // Wall-clock synth-to-file, marked in the cell and labelled in RTF_DEFINITION.
-        assertEquals("0.25*", cols.first { it.id == "rtf" }.text(r))
-        assertTrue(r.rtfWallClock)
+        // Plain RTF like every engine: no mark in the cell.
+        assertEquals("0.25", cols.first { it.id == "rtf" }.text(r))
     }
 }
