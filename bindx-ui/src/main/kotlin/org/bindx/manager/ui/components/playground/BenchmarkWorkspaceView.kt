@@ -2584,6 +2584,8 @@ internal data class SummaryMatrixColumn(
     val numeric: Boolean = true,
     /** Numeric columns where smaller is better (RTF, WER) sort low-to-high on first tap. */
     val lowerIsBetter: Boolean = false,
+    /** Cell text wraps instead of ellipsizing (Model: the accel/voice suffix must stay visible). */
+    val wrap: Boolean = false,
 )
 
 /** Natural ("numeric-aware") string compare: "Qwen 1.7B" < "Qwen 14B", case-insensitive. */
@@ -2645,7 +2647,7 @@ internal fun buildSummaryMatrixColumns(
         id = "model", title = "Model", width = 130.dp, color = Color.White,
         text = { it.candidate.displayLabel }, sortValue = { it.candidate.displayLabel },
         cellColor = { r -> if (BenchmarkErrors.hasError(r)) BenchmarkErrors.ERROR_COLOR else Color.White },
-        monospace = false, numeric = false,
+        monospace = false, numeric = false, wrap = true,
     )
     if (hasIssues) {
         // Error state per row: red "Error: <message>", amber "Skipped", else "OK". Sorts A-Z like other text columns.
@@ -3093,7 +3095,7 @@ fun BenchmarkSummaryMatrixView(
                                             fontSize = if (col.id == "format") 10.sp else 11.sp,
                                             fontWeight = if (col.bold(res)) FontWeight.Bold else FontWeight.Normal,
                                             fontFamily = if (col.monospace) FontFamily.Monospace else FontFamily.Default,
-                                            maxLines = 1,
+                                            maxLines = if (col.wrap) 4 else 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.width(col.width),
                                         )
