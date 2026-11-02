@@ -104,8 +104,22 @@ class BenchmarkRtfTest {
 
     @Test
     fun ttsSamplePhrasesAreOneSharedList() {
-        assertEquals(9, TtsSamplePhrases.PHRASES.size)
-        assertEquals(3, TtsSamplePhrases.indexOf(TtsSamplePhrases.PHRASES[3]))
-        assertEquals(-1, TtsSamplePhrases.indexOf("my own text"))
+        val phrases = TtsSamplePhrases.parse(java.io.File("src/main/assets/" + TtsSamplePhrases.ASSET).readText())
+        assertEquals(9, phrases.size)
+        assertEquals(3, TtsSamplePhrases.indexOf(phrases, phrases[3]))
+        assertEquals(-1, TtsSamplePhrases.indexOf(phrases, "my own text"))
+        // Generic sample text: no model, vendor or project names.
+        val banned = listOf("BindX", "bindx", "Piper", "Phonon", "Qualcomm", "Hexagon", "Whisper", "Llama", "Gemma", "Qwen")
+        phrases.forEach { p -> banned.forEach { b -> assertFalse("'$b' in sample", p.contains(b)) } }
+    }
+
+    @Test
+    fun malformedSamplePhrasesFailClearly() {
+        fun err(json: String) = runCatching { TtsSamplePhrases.parse(json) }.exceptionOrNull()?.message.orEmpty()
+        assertTrue(err("not json").contains("not valid JSON"))
+        assertTrue(err("{\"schema_version\": 2, \"phrases\": [\"a\"]}").contains("schema_version"))
+        assertTrue(err("{\"schema_version\": 1}").contains("missing"))
+        assertTrue(err("{\"schema_version\": 1, \"phrases\": []}").contains("empty"))
+        assertTrue(err("{\"schema_version\": 1, \"phrases\": [\"ok\", \" \"]}").contains("phrases[1]"))
     }
 }

@@ -70,7 +70,7 @@ fun TtsPlaygroundHarness(
     val scrollState = rememberScrollState()
 
     // Editable session copy of the shared samples (long-press saves the current text into a slot).
-    val samplePhrases = remember { mutableStateListOf(*TtsSamplePhrases.PHRASES.toTypedArray()) }
+    val samplePhrases = remember { mutableStateListOf(*TtsSamplePhrases.load(context).toTypedArray()) }
 
     var selectedPhraseIndex by remember { mutableIntStateOf(0) }
     var promptText by remember { mutableStateOf(samplePhrases[0]) }

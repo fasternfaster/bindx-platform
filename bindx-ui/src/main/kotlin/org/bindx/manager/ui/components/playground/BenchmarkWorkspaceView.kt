@@ -1081,11 +1081,12 @@ fun BenchmarkWorkspaceView(
 
                         if (benchmarkTask == BenchmarkTask.TTS) {
                             // Same sample texts as the TTS Playground; editing the field below makes it custom text.
+                            val phrases = TtsSamplePhrases.load(context)
                             TtsSamplePhraseChips(
-                                count = TtsSamplePhrases.PHRASES.size,
-                                selectedIndex = TtsSamplePhrases.indexOf(promptText),
+                                count = phrases.size,
+                                selectedIndex = TtsSamplePhrases.indexOf(phrases, promptText),
                                 onClick = { i ->
-                                    prompts = prompts.mapIndexed { pi, txt -> if (pi == index) TtsSamplePhrases.PHRASES[i] else txt }
+                                    prompts = prompts.mapIndexed { pi, txt -> if (pi == index) phrases[i] else txt }
                                 },
                                 enabled = !isBenchmarkRunning,
                             )
