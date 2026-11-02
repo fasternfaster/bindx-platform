@@ -1370,7 +1370,7 @@ fun BenchmarkWorkspaceView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BenchmarkRunRowButton(
-                        label = "View Results",
+                        label = "View Results (${BenchmarkEntries.completedCount(selectedCandidates, taskResults)})",
                         icon = Icons.Default.Assessment,
                         color = Color(0xFF00E676),
                         enabled = true,
