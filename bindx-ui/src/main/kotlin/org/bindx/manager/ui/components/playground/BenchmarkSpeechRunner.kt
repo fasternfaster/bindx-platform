@@ -15,6 +15,7 @@ import org.bindx.core.Modality
 import org.bindx.core.TextGenerationParams
 import org.bindx.core.TextPipeHelper
 import org.bindx.runtime.common.audio.AudioDecoder
+import org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer
 
 /** TTS request exactly as the TTS Playground sends it (voice rides in systemPrompt). */
 internal fun ttsBenchmarkRequest(candidate: BenchmarkCandidate, text: String) = InferenceRequest(
@@ -133,6 +134,35 @@ internal fun sttBenchmarkRequest(candidate: BenchmarkCandidate, wav: ByteArray):
     return if (dataUri.length > 64 * 1024) TextPipeHelper.createPipedRequest(request) else request
 }
 
+/**
+ * STT benchmark turn for "Android Platform SpeechRecognizer": the clip's PCM goes into the on-device recognizer
+ * through an API 33 audio-source pipe (no mic, no speaker). RTF = first byte written -> final result / clip length,
+ * with the clip fed as [BenchmarkSpeech.PLATFORM_STT_FEED] (labelled). Unsupported device or recognizer error throws.
+ */
+internal suspend fun runPlatformSttBenchmarkTurn(
+    context: Context,
+    clip: BenchmarkClip,
+    feed: PlatformFileSpeechRecognizer.Feed = BenchmarkSpeech.PLATFORM_STT_FEED,
+): TurnResult {
+    val wav = readClipWav(clip)
+    val decoded = AudioDecoder.decodeWav(wav) ?: throw IllegalStateException("Test clip ${clip.name} is not a readable WAV")
+    check(decoded.bitsPerSample == 16) { "Test clip ${clip.name} is ${decoded.bitsPerSample}-bit; the platform recognizer takes 16-bit PCM" }
+    val r = PlatformFileSpeechRecognizer.transcribe(context, decoded.pcmData, decoded.sampleRate, decoded.channels, feed)
+    return TurnResult(
+        prompt = clip.label,
+        expectedAnswer = clip.expectedTranscript,
+        response = r.text,
+        ttftMs = r.firstResultMs,
+        durationMs = r.recognitionMs,
+        audioDurationMs = clip.durationMs,
+        realTimeFactor = BenchmarkSpeech.realTimeFactor(r.recognitionMs, clip.durationMs),
+        wordErrorRate = BenchmarkSttInputs.wordErrorRate(clip.expectedTranscript, r.text),
+        audioPath = clip.path,
+        backend = PlatformTts.BACKEND,
+        generationMs = r.recognitionMs,
+    )
+}
+
 internal suspend fun readClipWav(clip: BenchmarkClip): ByteArray = withContext(Dispatchers.IO) {
     val f = File(clip.path)
     check(f.exists()) { "Test clip ${clip.name} is missing; remove it and add it again" }
@@ -149,7 +179,6 @@ internal suspend fun runSttBenchmarkTurn(
     clip: BenchmarkClip,
     onToken: (startMs: Long, firstTokenMs: Long, tokenCount: Int, transcript: String) -> Unit,
 ): TurnResult {
-    BenchmarkSttInputs.unsupportedReason(candidate.model.id)?.let { throw IllegalStateException(it) }
     val wav = readClipWav(clip)
     val start = System.currentTimeMillis()
     var firstToken = 0L

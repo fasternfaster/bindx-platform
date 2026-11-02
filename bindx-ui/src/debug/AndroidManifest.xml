@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug-only: drives the platform speech benchmark turns from adb (see SpeechProbeReceiver). -->
+        <receiver
+            android:name="org.bindx.manager.debug.SpeechProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="org.bindx.manager.DEBUG_SPEECH_PROBE" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

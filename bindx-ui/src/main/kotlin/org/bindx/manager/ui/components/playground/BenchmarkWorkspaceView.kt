@@ -118,7 +118,7 @@ data class TurnResult(
      */
     val generationMs: Long = 0L,
 ) {
-    /** Platform TTS reports wall-clock synth time, not a runtime generation phase. */
+    /** Platform TTS/STT run in the Manager: synth-to-file / real-time-fed recognition time, not a runtime generation phase. */
     val rtfWallClock: Boolean get() = backend == PlatformTts.BACKEND
 
     /** Generation-only RTF; 0 (n/a) when the generation time was not reported. Never uses [durationMs]. */
@@ -1751,7 +1751,7 @@ fun CandidateModelExecutionCard(
                         ) {
                             if (result.isSpeech) {
                                 MetricPill(label = if (result.task == BenchmarkTask.STT) "1st Token" else "1st Audio", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
-                                MetricPill(label = if (result.rtfWallClock) "RTF (wall-clock)" else "RTF (gen)", value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
+                                MetricPill(label = BenchmarkSpeech.rtfLabel(result.rtfWallClock, result.task == BenchmarkTask.STT), value = BenchmarkSpeech.rtfText(result.overallRealTimeFactor), color = BenchmarkSpeech.rtfColor(result.overallRealTimeFactor))
                                 MetricPill(label = "Audio", value = String.format("%.1fs", result.totalAudioMs / 1000.0), color = Color(0xFFCE93D8))
                             } else {
                                 MetricPill(label = "TTFT", value = if (displayTtft > 0) "${displayTtft}ms" else "---", color = Color(0xFF00B0FF))
@@ -1889,7 +1889,7 @@ fun CandidateModelExecutionCard(
                                 fontFamily = FontFamily.Monospace,
                             )
                         }
-                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs, turn.rtfWallClock)?.let { line ->
+                        if (result.isSpeech) BenchmarkSpeech.turnRtfLine(turn.generationMs, turn.audioDurationMs, turn.rtfWallClock, stt = result.task == BenchmarkTask.STT)?.let { line ->
                             Text(
                                 text = line,
                                 fontSize = 10.5.sp,
@@ -2155,6 +2155,8 @@ private suspend fun runSerialBenchmarkSuite(
                     onStatusChange(index, "Priming ${candidate.model.displayName}...", ModelChromeStatus.WARMING_UP, candidateModality)
                     val primeReq = if (task == BenchmarkTask.TTS && PlatformTts.isPlatform(candidate.model.id)) {
                         null
+                    } else if (task == BenchmarkTask.STT && candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
+                        null
                     } else if (task == BenchmarkTask.TTS) {
                         ttsBenchmarkRequest(candidate, "Hi.")
                     } else if (task == BenchmarkTask.STT) {
@@ -2211,6 +2213,9 @@ private suspend fun runSerialBenchmarkSuite(
                                 result = result.copy(activeTurnStartTime = startMs, activeTurnFirstTokenTime = firstMs)
                                 onUpdateResult(result)
                             }
+                        } else if (candidate.model.id == BenchmarkSttInputs.PLATFORM_STT_ID) {
+                            // OS recognizer, run here in the Manager on the clip's PCM (API 33 audio-source pipe, no mic).
+                            runPlatformSttBenchmarkTurn(context, clips[turnIdx])
                         } else {
                             runSttBenchmarkTurn(client, candidate, clips[turnIdx]) { startMs, firstMs, count, text ->
                                 result = result.copy(

@@ -62,10 +62,6 @@ object BenchmarkSttInputs {
 
     const val PLATFORM_STT_ID = "platform-speech-recognizer"
 
-    /** Why [modelId] cannot transcribe benchmark clips, or null. Android SpeechRecognizer only listens to the mic here. */
-    fun unsupportedReason(modelId: String): String? =
-        if (modelId == PLATFORM_STT_ID) "Android Platform SpeechRecognizer cannot transcribe audio files (microphone only); benchmark a BindX STT model instead" else null
-
     /** The bundled sample always carries its ground-truth transcript, so WER works out of the box. */
     fun sampleClip(path: String, durationMs: Long) = BenchmarkClip(SAMPLE_ASSET, path, durationMs, expectedTranscript = SAMPLE_TRANSCRIPT)
 

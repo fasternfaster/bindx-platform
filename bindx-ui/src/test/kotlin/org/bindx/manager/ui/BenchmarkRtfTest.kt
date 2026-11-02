@@ -43,7 +43,11 @@ class BenchmarkRtfTest {
         assertEquals("n/a", BenchmarkSpeech.rtfText(null))
         assertEquals("0.42", BenchmarkSpeech.rtfText(0.4234))
         assertEquals("RTF 0.50 = 1.00s generation / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000))
-        assertEquals("RTF 0.50 = 1.00s wall-clock synth / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000, wallClock = true))
+        assertEquals("RTF 0.50 = 1.00s synth-to-file / 2.00s audio", BenchmarkSpeech.turnRtfLine(1000, 2000, wallClock = true))
+        assertEquals("RTF 1.01 = 6.67s recognition, clip fed in real time / 6.63s audio", BenchmarkSpeech.turnRtfLine(6667, 6625, wallClock = true, stt = true))
+        assertEquals("RTF (real-time fed)", BenchmarkSpeech.rtfLabel(wallClock = true, stt = true))
+        assertEquals("RTF (synth-to-file)", BenchmarkSpeech.rtfLabel(wallClock = true, stt = false))
+        assertEquals("RTF (gen)", BenchmarkSpeech.rtfLabel(wallClock = false, stt = true))
         assertEquals("RTF n/a (generation time not reported)", BenchmarkSpeech.turnRtfLine(0, 2000))
         assertNull(BenchmarkSpeech.turnRtfLine(1000, 0))
     }

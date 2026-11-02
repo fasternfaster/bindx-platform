@@ -30,7 +30,7 @@ class PlaygroundSpeechRtfTest {
     fun platformIsLabelledWallClock() {
         val r = SpeechRtf.wallClock(totalMs = 1_500L, audioMs = 3_000L)
         assertEquals(0.5, r.rtf!!, 1e-9)
-        assertEquals("RTF (wall-clock)", r.label)
+        assertEquals("RTF (synth-to-file)", r.label)
     }
 
     @Test

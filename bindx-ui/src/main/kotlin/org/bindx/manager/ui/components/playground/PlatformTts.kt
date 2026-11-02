@@ -152,5 +152,5 @@ object PlatformTts {
     }
 
     fun describe(s: Synth): String =
-        String.format(Locale.US, "Audio %.1fs \u00B7 RTF (wall-clock) %.2f", s.audioMs / 1000.0, BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs))
+        String.format(Locale.US, "Audio %.1fs \u00B7 RTF (synth-to-file) %.2f", s.audioMs / 1000.0, BenchmarkSpeech.realTimeFactor(s.totalMs, s.audioMs))
 }

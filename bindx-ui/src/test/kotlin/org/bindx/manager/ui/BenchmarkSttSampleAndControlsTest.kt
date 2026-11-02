@@ -59,10 +59,4 @@ class BenchmarkSttSampleAndControlsTest {
         assertFalse(BenchmarkRunControls.state(listOf(cand("w")), emptySet(), inputsReady = true, running = true).runEnabled)
         assertFalse(BenchmarkRunControls.inputsReady(BenchmarkTask.TTS, prompts = listOf(" "), clipCount = 3))
     }
-
-    @Test
-    fun platformRecognizerFailsClearlyInSttBenchmark() {
-        assertTrue(BenchmarkSttInputs.unsupportedReason(BenchmarkSttInputs.PLATFORM_STT_ID)!!.contains("cannot transcribe audio files"))
-        assertEquals(null, BenchmarkSttInputs.unsupportedReason("whisper-base"))
-    }
 }

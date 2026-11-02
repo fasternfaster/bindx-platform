@@ -46,10 +46,16 @@ object BenchmarkSpeech {
 
     const val RTF_DEFINITION =
         "RTF = generation time \u00F7 audio duration (model load and prompt read excluded; Total is separate; " +
-            "lower is better; below 1.0 is faster than real time). * = Android platform TTS, wall-clock " +
-            "synthesize-to-file. n/a = the runtime did not report generation time."
+            "lower is better; below 1.0 is faster than real time). * = Android platform engine run in the Manager: " +
+            "TTS = synthesizeToFile request to onDone over the written file's length (renders faster than playback); " +
+            "STT = first byte to final result with the clip fed in real time through the API 33 audio-source pipe " +
+            "(no mic), so about 1.0 by construction. n/a = the runtime did not report generation time."
 
-    /** Marks a wall-clock RTF (Android platform TTS) in cells. */
+    /** How the platform STT turn feeds the clip into the recognizer's pipe (labelled in RTF_DEFINITION). */
+    // Real time: fed as fast as read, the on-device recognizer dropped audio on a 19.9 s clip (emulator WER 0.389 vs 0.000).
+    val PLATFORM_STT_FEED = org.bindx.runtime.common.audio.PlatformFileSpeechRecognizer.Feed.REAL_TIME
+
+    /** Marks a platform-engine RTF (TTS synth-to-file, STT real-time fed) in cells. */
     const val WALL_CLOCK_MARK = "*"
 
     val RTF_FAST_COLOR = Color(0xFF00E676)
@@ -69,7 +75,7 @@ object BenchmarkSpeech {
     fun rtfText(rtf: Double?): String =
         if (rtf == null || rtf <= 0.0) "n/a" else String.format(Locale.US, "%.2f", rtf)
 
-    /** Matrix cell: [rtfText], with [WALL_CLOCK_MARK] when the value is wall-clock (platform TTS). */
+    /** Matrix cell: [rtfText], with [WALL_CLOCK_MARK] for a platform-engine RTF (see RTF_DEFINITION). */
     fun rtfCell(rtf: Double?, wallClock: Boolean): String =
         rtfText(rtf) + if (wallClock && rtf != null && rtf > 0.0) WALL_CLOCK_MARK else ""
 
@@ -77,12 +83,23 @@ object BenchmarkSpeech {
      * Results-page line for one speech turn, e.g. "RTF 0.42 = 1.20s generation / 2.86s audio";
      * null when there is no audio length.
      */
-    fun turnRtfLine(generationMs: Long, audioMs: Long, wallClock: Boolean = false): String? {
+    fun turnRtfLine(generationMs: Long, audioMs: Long, wallClock: Boolean = false, stt: Boolean = false): String? {
         if (audioMs <= 0L) return null
         val rtf = realTimeFactor(generationMs, audioMs)
         if (rtf <= 0.0) return "RTF n/a (generation time not reported)"
-        val what = if (wallClock) "wall-clock synth" else "generation"
+        val what = when {
+            wallClock && stt -> "recognition, clip fed in real time"
+            wallClock -> "synth-to-file"
+            else -> "generation"
+        }
         return String.format(Locale.US, "RTF %.2f = %.2fs %s / %.2fs audio", rtf, generationMs / 1000.0, what, audioMs / 1000.0)
+    }
+
+    /** RTF pill label: platform engines say how they were timed. */
+    fun rtfLabel(wallClock: Boolean, stt: Boolean): String = when {
+        wallClock && stt -> "RTF (real-time fed)"
+        wallClock -> "RTF (synth-to-file)"
+        else -> "RTF (gen)"
     }
 
     /** Next voice not yet benchmarked for this model, or null when all are used. */
