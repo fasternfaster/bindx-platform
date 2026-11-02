@@ -682,16 +682,7 @@ internal class TextInferencePath(
                             org.bindx.runtime.privacy.RetainedAudio(uri = "file://$path", bytes = audit?.optLong("audioBytes") ?: 0L)
                         },
                     )
-                    try {
-                        val tokens = (outcome.promptTokens + completionTokens).toLong()
-                        if (recordAppTokens != null) {
-                            recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
-                        } else {
-                            app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(tag, "token counter update failed: ${e.message}")
-                    }
+                    recordTurnTokens(app, recordAppTokens, appInfo, (outcome.promptTokens + completionTokens).toLong(), tag)
                     app.lifecycleManager.setModelLoaded(
                         selectedModel.modelId,
                         selectedModel.modality,

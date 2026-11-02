@@ -18,7 +18,6 @@ import org.bindx.runtime.data.db.InferenceAuditLog
 import org.bindx.runtime.data.db.LocalModelEntity
 import org.bindx.runtime.engine.worker.WorkerLoadSpec
 import org.bindx.runtime.internal.IInferenceWorker
-import org.bindx.runtime.internal.IInferenceWorkerCallback
 import org.bindx.runtime.privacy.AuditRetention
 import org.bindx.runtime.privacy.SttAuditAudio
 import org.bindx.runtime.ui.models.ModelTuningPrefs
@@ -123,42 +122,7 @@ internal class SttInferencePath(
             promptPipe = null,
         )
         val done = CompletableDeferred<WorkerTurnEnd>()
-        val workerCallback = object : IInferenceWorkerCallback.Stub() {
-            override fun onStatusUpdate(statusCode: Int, detailMessage: String?, elapsedMillis: Long) {
-                val detail = detailMessage.orEmpty()
-                callback.status?.forward(statusCode, detail, elapsedMillis)
-                    ?: callback.onStatusUpdate(statusCode, detail, elapsedMillis)
-                if (statusCode == 1 || statusCode == 3 || statusCode == 4) {
-                    app.workerResidency.mark("STT")
-                }
-            }
-
-            override fun onPartialTranscript(requestId: String?, text: String?) {}
-
-            // TEXT_TO_IMAGE-only typed events; never sent on this path.
-            override fun onDiffusionProgress(progress: org.bindx.core.DiffusionProgress?) {}
-
-            override fun onDiffusionPreview(preview: org.bindx.core.DiffusionPreview?) {}
-
-            override fun onImageGenerated(image: org.bindx.core.GeneratedImage?) {}
-
-            override fun onContextTokens(contextTokens: Int) {}
-
-            override fun onPrefill(promptTokens: Int, prefillMs: Long) {}
-
-            override fun onError(errorCode: Int, errorMessage: String?) {
-                done.complete(WorkerTurnEnd.Failed(errorCode, errorMessage ?: "Whisper worker failed"))
-            }
-
-            override fun onExecutionFinished(
-                chunksWritten: Int,
-                promptTokens: Int,
-                durationMs: Long,
-                auditJson: String?,
-            ) {
-                done.complete(WorkerTurnEnd.Finished(chunksWritten, promptTokens, durationMs, auditJson))
-            }
-        }
+        val workerCallback = audioWorkerCallback(app, "STT", callback, done, "Whisper worker failed")
         val crash = crashListener(done) { callback.status?.onTerminal() }
         var supervisor: KernelPipeSupervisor? = null
         try {
@@ -238,16 +202,7 @@ internal class SttInferencePath(
                         route,
                         end.durationMs,
                     )
-                    try {
-                        val tokens = (promptTokens + completionTokens).toLong()
-                        if (recordAppTokens != null) {
-                            recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
-                        } else {
-                            app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(tag, "token counter update failed: ${e.message}")
-                    }
+                    recordTurnTokens(app, recordAppTokens, appInfo, (promptTokens + completionTokens).toLong(), tag)
                     activeJobs.remove(request.requestId)
                     callback.onComplete(
                         finishReason = "STOP",

@@ -305,16 +305,7 @@ internal class ImageInferencePath(
                         durationMs = end.durationMs,
                         appliedParamsJson = applied,
                     )
-                    try {
-                        val tokens = (promptTokens + ROOM_COMPLETION_TOKENS).toLong()
-                        if (recordAppTokens != null) {
-                            recordAppTokens.invoke(appInfo.packageName, appInfo.certHash, tokens)
-                        } else {
-                            app.database.authorizedAppDao().recordTokens(appInfo.packageName, appInfo.certHash, tokens)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(tag, "token counter update failed: ${e.message}")
-                    }
+                    recordTurnTokens(app, recordAppTokens, appInfo, (promptTokens + ROOM_COMPLETION_TOKENS).toLong(), tag)
                     stages.mark("audit_write")
                     activeJobs.remove(request.requestId)
                     callback.onComplete(
