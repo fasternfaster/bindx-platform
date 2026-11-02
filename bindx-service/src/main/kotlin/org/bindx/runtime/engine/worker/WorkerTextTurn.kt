@@ -25,8 +25,6 @@ import org.bindx.runtime.engine.AudioClip
 import org.bindx.runtime.engine.CompositeInferenceEngine
 import org.bindx.runtime.engine.EngineConfig
 import org.bindx.runtime.engine.EngineTurnCounts
-import org.bindx.runtime.engine.EnginePrompt
-import org.bindx.runtime.engine.HardwareAssetMatrix
 import org.bindx.runtime.engine.HardwareDelegateFault
 import org.bindx.runtime.engine.LiteRtLlmEngine
 import org.bindx.runtime.engine.LlamaEngine
@@ -35,15 +33,12 @@ import org.bindx.runtime.engine.ModelFormat
 import org.bindx.runtime.engine.ModelPerfLog
 import org.bindx.runtime.engine.SessionCache
 import org.bindx.runtime.engine.SessionSlotMemory
-import org.bindx.runtime.engine.SlotDecision
 import org.bindx.runtime.engine.TokenListener
 import org.bindx.runtime.engine.VisionImage
 import org.bindx.runtime.service.AdaptiveTokenMicroBatcher
 import org.bindx.runtime.service.LargePromptFrame
 import org.bindx.runtime.service.VideoInGate
-import org.bindx.runtime.storage.Lfm3DepthManifest
 import org.bindx.runtime.storage.SafModelLoader
-import org.bindx.runtime.ui.models.ModelTuningPrefs
 import org.json.JSONObject
 
 internal interface WorkerTurnEvents {
@@ -86,20 +81,20 @@ internal object EmptyTurnMessage {
 }
 
 internal class WorkerTextTurn(
-    private val context: Context,
+    internal val context: Context,
     private val engines: () -> CompositeInferenceEngine = {
         CompositeInferenceEngine(context)
     },
     private val openModelFd: (Uri) -> Int = { uri -> SafModelLoader(context).openNativeFd(uri) },
 ) {
-    private val tag = "InferenceWorker"
+    internal val tag = "InferenceWorker"
     private var residentUri: String? = null
     private var residentAccel: String? = null
     private var opened = false
     internal val slots = SessionSlotMemory()
 
     /** True while the last llama turn read only a framed follow-up on the reused context. */
-    private var lastTurnWarm = false
+    internal var lastTurnWarm = false
 
     fun unload() {
         slots.discardAll()
@@ -538,120 +533,6 @@ internal class WorkerTextTurn(
         }
     }
 
-    /**
-     * LFM3 speech-out on the resident text model (counted once: chat, speech-in and speech-out share the
-     * weights). Speech runs on its own llama context, so this turn does not save or clear the chat KV.
-     * When a text reply is in flight the two calls take turns at a sentence boundary. WAV bytes go to the
-     * client as `data:audio/wav;base64,` on Lane 2 as each chunk is decoded, the same URI Piper and Phonon
-     * use. The cache file is the returned WAV with concrete RIFF sizes.
-     */
-    internal fun speakOut(
-        request: InferenceRequest,
-        llama: LlamaEngine,
-        text: String,
-        voiceId: String?,
-        spec: WorkerLoadSpec,
-        pipe: TokenPipeWriter,
-        events: WorkerTurnEvents,
-        started: Long,
-        cold: Boolean,
-        loadDurationMs: Long,
-        isCancelled: () -> Boolean,
-    ) {
-        val voice = try {
-            Lfm3Voice.parse(voiceId)
-        } catch (e: IllegalArgumentException) {
-            fail(pipe, events, BindXError.ERROR_BAD_REQUEST, e.message ?: "Unknown LFM3 voice")
-            return
-        }
-        val depth = Lfm3DepthManifest.resolve(
-            spec.modelUri,
-            ModelTuningPrefs.ttsBackendOverride(ModelTuningPrefs.prefs(context), spec.modelId),
-            HardwareAssetMatrix.getSocModel(),
-        )
-        llama.prepareSpeechDepth(depth)
-        Log.i(
-            tag,
-            "LFM3_DEPTH prepare backend=${depth.backend} wrapper=${depth.wrapper?.absolutePath ?: "-"} err=${depth.error ?: "-"}",
-        )
-        val genStarted = System.currentTimeMillis()
-        emit(events, InferenceStatus.GENERATING, spec, "", "", started)
-        // Ceiling for one sentence. The native loop does not stop the turn when sentences add past this.
-        val maxFrames = Lfm3Voice.maxFrames(text)
-        Log.i(tag, "TEST_LFM3_TTS_WORKER model=${spec.modelId} voice=${voice.id} chars=${text.length} maxFrames=$maxFrames chatTurns=${slots.activeTurns.size}")
-        var frames = 0
-        var chunks = 0
-        var prefixSent = false
-        var staged = ByteArray(0)
-        var firstAudioAt = 0L
-        val wav = try {
-            llama.speechOut(text, voice.locale, voice.gender, maxFrames, -1, object : LlamaEngine.SpeechOutProgress {
-                override fun onFrame(n: Int): Boolean {
-                    frames = n
-                    return !isCancelled()
-                }
-
-                override fun onPcm(pcm: ByteArray, sampleRate: Int): Boolean {
-                    if (isCancelled()) return false
-                    if (pcm.isEmpty() || sampleRate <= 0) return true
-                    if (firstAudioAt == 0L) firstAudioAt = System.currentTimeMillis()
-                    if (!prefixSent) {
-                        pipe.writeLane2("data:audio/wav;base64,")
-                        chunks++
-                        prefixSent = true
-                    }
-                    val merged = if (staged.isEmpty()) pcm else staged + pcm
-                    val usable = merged.size - merged.size % 3
-                    if (usable > 0) {
-                        val slice = if (usable == merged.size) merged else merged.copyOf(usable)
-                        pipe.writeLane2(
-                            android.util.Base64.encodeToString(
-                                slice,
-                                android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
-                            ),
-                        )
-                        chunks++
-                    }
-                    staged = if (usable == merged.size) ByteArray(0) else merged.copyOfRange(usable, merged.size)
-                    return true
-                }
-            })
-        } catch (e: IllegalStateException) {
-            if (isCancelled()) throw CancellationException("Speech-out stopped by user")
-            Log.e(tag, "TEST_LFM3_TTS_FAIL ${e.message}")
-            fail(pipe, events, BindXError.ERROR_INTERNAL, e.message ?: "LFM3 speech-out failed")
-            return
-        }
-        if (staged.isNotEmpty()) {
-            pipe.writeLane2(android.util.Base64.encodeToString(staged, android.util.Base64.NO_WRAP))
-            chunks++
-        }
-        val phases = llama.speechOutTimings()
-        val file = java.io.File(context.cacheDir, "lfm3_tts_${request.requestId.take(40).replace(Regex("[^A-Za-z0-9_-]"), "_")}.wav")
-        file.writeBytes(wav)
-        val durationMs = (System.currentTimeMillis() - genStarted).coerceAtLeast(1L)
-        val ttftMs = if (firstAudioAt > 0L) (firstAudioAt - genStarted).coerceAtLeast(1L) else durationMs
-        val audioMs = ((wav.size - 44).coerceAtLeast(0) / 2) * 1000L / 24000L
-        Log.i(tag, "TEST_LFM3_TTS_DONE voice=${voice.id} frames=$frames wavBytes=${wav.size} audioMs=$audioMs genMs=$durationMs ttftMs=$ttftMs promptMs=${phases.promptMs} framesMs=${phases.generationMs} file=${file.absolutePath}")
-        emit(events, InferenceStatus.IDLE, spec, "", "", started)
-        pipe.close()
-        val promptTokens = llama.countTokens(text).coerceAtLeast(1)
-        val audit = JSONObject()
-            .put("responseText", "[LFM3 speech-out ${voice.id}: ${audioMs} ms, $frames frames]")
-            .put("audioFile", file.absolutePath)
-            .put("audioBytes", wav.size.toLong())
-            .put("completionTokens", frames.coerceAtLeast(1))
-            .put("finishReason", "STOP")
-            .put("loadDurationMs", loadDurationMs)
-            .put("ttftMs", ttftMs)
-            .put("prefillMs", phases.promptMs)
-            .put("generationMs", phases.generationMs.coerceAtLeast(1L))
-            .put("coldLoad", cold)
-            .put("voice", voice.id)
-            .toString()
-        events.onFinished(chunks, promptTokens, durationMs, audit)
-    }
-
     private fun load(engine: CompositeInferenceEngine, spec: WorkerLoadSpec): Boolean {
         val uri = Uri.parse(spec.modelUri)
         val fd = openModelFd(uri)
@@ -673,427 +554,8 @@ internal class WorkerTextTurn(
         return engine.loadModel(fd, spec.sizeBytes, config)
     }
 
-    /**
-     * Keep one text slot warm. A warm hit sends only the new user suffix.
-     * A silent turn restores the KV it evaluated against and is not committed.
-     */
-    internal fun generateSession(
-        request: InferenceRequest,
-        liteRt: LiteRtLlmEngine?,
-        llama: LlamaEngine?,
-        engine: CompositeInferenceEngine,
-        prompt: String,
-        system: String?,
-        spec: WorkerLoadSpec,
-        images: List<VisionImage>,
-        mediaKey: String,
-        listener: TokenListener,
-        audio: List<AudioClip> = emptyList(),
-    ): Boolean {
-        val sessionId = request.sessionId.orEmpty()
-        val oneShot = SessionCache.isOneShot(sessionId)
-        val permissible = permissibleBytes()
-        val allowParkLite = SessionCache.keepParkedCopy(SessionCache.litertSlotBytes(spec.nCtx), permissible)
-        if (SpeechInTurn.isTranscription(request.silent, audio.size)) {
-            return generateTranscription(liteRt, llama, prompt, spec, audio, listener)
-        }
-        if (audio.isNotEmpty()) {
-            return generateSpeechIn(sessionId, oneShot, liteRt, llama, prompt, system, spec, images, audio, listener, permissible)
-        }
-        if (images.isNotEmpty() && llama == null) {
-            // LiteRT reads the images through its own conversation and keeps no media KV to reuse.
-            slots.dropActive()
-            liteRt?.dropSessions()
-            return generate(liteRt, null, engine, prompt, system, spec, images, listener, null, null, false, false)
-        }
-        if (images.isNotEmpty() && llama != null) {
-            // The images are in the KV as embeddings after this turn. The slot keeps them, so a follow-up
-            // that sends the same images again reads only its new text, and anything else (a new image,
-            // a regenerated turn, another branch, a reloaded worker) reads the whole prompt and every image.
-            if (oneShot) {
-                parkLeaving(sessionId, llama, null, permissible, false)
-                llama.clearKv()
-                slots.clearActiveTurns()
-            } else {
-                activateSlot(sessionId, llama, null, permissible, false)
-            }
-            val warmUser = if (oneShot) null else warmUserText(prompt, llama, clearTurnsOnMiss = true, mediaKey = mediaKey)
-            if (warmUser == null) {
-                llama.clearKv()
-                slots.clearActiveTurns()
-            }
-            return generateChecked(
-                null, llama, engine, prompt, system, spec, listener, warmUser,
-                sessionKey = if (oneShot) null else sessionId,
-                allowPark = false,
-                keepTurns = false,
-                images = images,
-            )
-        }
-        if (request.silent && llama != null) {
-            return generateSilentLlama(llama, engine, sessionId, oneShot, prompt, system, spec, listener, permissible)
-        }
-        if (request.silent && liteRt != null) {
-            return liteRt.streamText(prompt, system, listener, silent = true, maxTokens = spec.maxTokens)
-        }
-        if (oneShot) {
-            parkLeaving(sessionId, llama, liteRt, permissible, allowParkLite)
-            llama?.clearKv()
-            slots.clearActiveTurns()
-        } else if (llama != null || liteRt != null) {
-            activateSlot(sessionId, llama, liteRt, permissible, allowParkLite)
-        }
-        val warmUser = if (oneShot) null else warmUserText(prompt, llama, clearTurnsOnMiss = true)
-        return generateChecked(
-            liteRt, llama, engine, prompt, system, spec, listener, warmUser,
-            sessionKey = if (oneShot) null else sessionId,
-            allowPark = allowParkLite,
-            keepTurns = false,
-        )
-    }
-
-    /**
-     * A speech-in turn reads the whole prompt, then every image, then every clip. It reuses no warm KV and
-     * is not committed, so the session's next turn reads its full history again.
-     */
-    private fun generateSpeechIn(
-        sessionId: String,
-        oneShot: Boolean,
-        liteRt: LiteRtLlmEngine?,
-        llama: LlamaEngine?,
-        prompt: String,
-        system: String?,
-        spec: WorkerLoadSpec,
-        images: List<VisionImage>,
-        audio: List<AudioClip>,
-        listener: TokenListener,
-        permissible: Long,
-    ): Boolean {
-        lastTurnWarm = false
-        if (llama == null) {
-            val lite = liteRt ?: throw IllegalStateException("No engine can hear the ${SpeechInTurn.clipNoun(audio.size)}.")
-            slots.dropActive()
-            return lite.streamWithMedia(prompt, images, audio, listener, system, maxTokens = spec.maxTokens)
-        }
-        if (oneShot) {
-            parkLeaving(sessionId, llama, null, permissible, false)
-        } else {
-            activateSlot(sessionId, llama, null, permissible, false)
-        }
-        llama.clearKv()
-        slots.clearActiveTurns()
-        return llama.generate(
-            prompt = EnginePrompt.join(prompt, system),
-            maxTokens = spec.maxTokens,
-            temperature = spec.temperature,
-            topK = spec.topK,
-            topP = spec.topP,
-            images = images,
-            applyChatTemplate = spec.applyChatTemplate,
-            maxThoughtTokens = spec.maxThoughtTokens,
-            warmSuffix = false,
-            listener = listener,
-            audio = audio,
-        )
-    }
-
-    /**
-     * STT transcription (Sprint 22 Task 15) on the loaded weights, with thinking off, in a throwaway session.
-     * The chat's slot id, turns, media key and parked copies are not touched and nothing is committed, so the
-     * chat's next turn is still a warm hit.
-     * llama: the context has one sequence (n_seq_max=1), so this is the Sprint 18 in-RAM save/restore: save the
-     * whole context state (llama_state_get_data) in RAM, clear the KV, read the clips, transcribe, put the saved
-     * state back. Nothing is written to flash. A failed save fails the call before the chat KV is touched; a
-     * failed restore clears the KV and the slot's turns, so the next chat turn reads its whole history.
-     * LiteRT: a second conversation next to the chat's, closed after the call.
-     */
-    private fun generateTranscription(
-        liteRt: LiteRtLlmEngine?,
-        llama: LlamaEngine?,
-        prompt: String,
-        spec: WorkerLoadSpec,
-        audio: List<AudioClip>,
-        listener: TokenListener,
-    ): Boolean {
-        lastTurnWarm = false
-        Log.i(
-            tag,
-            "TEST_STT_THROWAWAY_WORKER engine=${if (llama != null) "llama" else "litert"} clips=${audio.size} " +
-                "ms=${audio.sumOf { it.durationMs }} thinking=off chatSlot=${slots.activeId != null} " +
-                "chatTurns=${slots.activeTurns.size}",
-        )
-        if (llama == null) {
-            val lite = liteRt ?: throw IllegalStateException("No engine can hear the ${SpeechInTurn.clipNoun(audio.size)}.")
-            return lite.transcribe(prompt, audio, listener)
-        }
-        val kv = object : SpeechInTurn.ThrowawayKv {
-            override fun save(): ByteArray? = llama.captureState()?.also {
-                Log.i(tag, "TEST_STT_THROWAWAY_LLAMA savedStateBytes=${it.size}")
-            }
-
-            override fun clear() = llama.clearKv()
-
-            override fun restore(saved: ByteArray): Boolean = restoreSilent(llama, saved)
-        }
-        return SpeechInTurn.throwaway(
-            kv,
-            slots,
-            onRestoreFailed = {
-                Log.e(tag, "TEST_STT_THROWAWAY_RESTORE_FAILED: chat KV cleared; the next chat turn reads its whole history")
-            },
-        ) {
-            val asrPrompt = SpeechInTurn.transcriptionPrompt(prompt, llama.asrPreset(SpeechInTurn.ASR_LANGUAGE))
-            Log.i(tag, "TEST_STT_PROMPT preset=${asrPrompt != prompt} prompt='${asrPrompt.replace("\n", "\\n")}'")
-            llama.generate(
-                prompt = asrPrompt,
-                maxTokens = spec.maxTokens,
-                temperature = spec.temperature,
-                topK = spec.topK,
-                topP = spec.topP,
-                applyChatTemplate = spec.applyChatTemplate,
-                maxThoughtTokens = 0,
-                warmSuffix = false,
-                listener = listener,
-                audio = audio,
-            )
-        }
-    }
-
-    private fun generateSilentLlama(
-        llama: LlamaEngine,
-        engine: CompositeInferenceEngine,
-        sessionId: String,
-        oneShot: Boolean,
-        prompt: String,
-        system: String?,
-        spec: WorkerLoadSpec,
-        listener: TokenListener,
-        permissible: Long,
-    ): Boolean {
-        if (oneShot) {
-            val snap = llama.captureState()
-            if (snap == null) {
-                Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
-                return false
-            }
-            return try {
-                generate(null, llama, engine, prompt, system, spec, emptyList(), listener, null, null, false, false)
-            } finally {
-                restoreSilent(llama, snap)
-            }
-        }
-        val savedId = slots.activeId
-        val savedTurns = slots.activeTurns.toList()
-        val leaving = savedId != null && savedId != sessionId
-        val resident = if (leaving) llama.captureState() else null
-        if (leaving && resident == null) {
-            Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
-            return false
-        }
-        val park = resident?.takeIf { SessionCache.keepParkedCopy(it.size.toLong(), permissible) }
-        val switched = slots.switchTo(sessionId, park, permissible)
-        if (switched is SessionSlotMemory.Switch.Restore &&
-            switched.state.isNotEmpty() &&
-            !llama.restoreState(switched.state)
-        ) {
-            if (resident != null) llama.restoreState(resident)
-            slots.adopt(savedId, savedTurns)
-            Log.w(tag, "TEST_RT_04_6_MISS")
-            return false
-        }
-        if (switched is SessionSlotMemory.Switch.Fresh) llama.clearKv()
-        val warmUser = warmUserText(prompt, llama, clearTurnsOnMiss = false)
-        val snap = llama.captureState()
-        if (snap == null) {
-            Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
-            if (resident != null) llama.restoreState(resident)
-            slots.adopt(savedId, savedTurns)
-            return false
-        }
-        return try {
-            generateChecked(null, llama, engine, prompt, system, spec, listener, warmUser, sessionId, false, keepTurns = true)
-        } finally {
-            val restored = restoreSilent(llama, snap)
-            if (leaving) {
-                if (restored) slots.reparkActive(snap, permissible) else slots.dropActive()
-                if (resident != null) llama.restoreState(resident)
-                slots.adopt(savedId, savedTurns)
-            } else if (!restored) {
-                slots.clearActiveTurns()
-            }
-        }
-    }
-
-    private fun restoreSilent(llama: LlamaEngine, snap: ByteArray): Boolean {
-        if (llama.restoreState(snap)) return true
-        Log.w(tag, "TEST_RT_04_6_SILENT_UNSNAPSHOTED")
-        llama.clearKv()
-        return false
-    }
-
-    private fun parkLeaving(
-        sessionId: String,
-        llama: LlamaEngine?,
-        liteRt: LiteRtLlmEngine?,
-        permissible: Long,
-        allowParkLite: Boolean,
-    ) {
-        val leaving = slots.activeId != null && slots.activeId != sessionId
-        if (!leaving) {
-            if (slots.activeId == null && sessionId.isNotEmpty()) slots.switchTo(sessionId, null, permissible)
-            return
-        }
-        if (llama != null) {
-            val size = llama.stateSizeBytes()
-            val capture = if (SessionCache.keepParkedCopy(size, permissible)) llama.captureState() else null
-            slots.switchTo(sessionId, capture, permissible)
-        } else if (liteRt != null) {
-            slots.switchTo(sessionId, null, permissible, retainPrevious = allowParkLite)
-        }
-    }
-
-    private fun activateSlot(
-        sessionId: String,
-        llama: LlamaEngine?,
-        liteRt: LiteRtLlmEngine?,
-        permissible: Long,
-        allowParkLite: Boolean,
-    ) {
-        val leaving = slots.activeId != null && slots.activeId != sessionId
-        val stateBytes = if (leaving && llama != null) llama.stateSizeBytes() else 0L
-        val capture = if (SessionCache.keepParkedCopy(stateBytes, permissible)) llama?.captureState() else null
-        val switched = slots.switchTo(
-            sessionId,
-            capture,
-            permissible,
-            retainPrevious = llama == null && liteRt != null && allowParkLite,
-        )
-        val slotKind = when (switched) {
-            is SessionSlotMemory.Switch.Restore -> "restore"
-            SessionSlotMemory.Switch.Fresh -> "fresh"
-            SessionSlotMemory.Switch.Stay -> "stay"
-        }
-        Log.i(
-            tag,
-            "TEST_RT_04_6_SLOT $slotKind stateBytes=$stateBytes captured=${capture?.size ?: 0} permissible=$permissible",
-        )
-        when (switched) {
-            is SessionSlotMemory.Switch.Restore -> {
-                if (llama != null && switched.state.isNotEmpty() && !llama.restoreState(switched.state)) {
-                    Log.w(tag, "TEST_RT_04_6_MISS")
-                    llama.clearKv()
-                    slots.clearActiveTurns()
-                }
-            }
-
-            SessionSlotMemory.Switch.Fresh -> llama?.clearKv()
-
-            SessionSlotMemory.Switch.Stay -> Unit
-        }
-    }
-
-    private fun warmUserText(
-        prompt: String,
-        llama: LlamaEngine?,
-        clearTurnsOnMiss: Boolean,
-        mediaKey: String = "",
-    ): String? {
-        val decision = slots.decide(prompt, mediaKey)
-        val user = (decision as? SlotDecision.WarmSuffix)?.userText ?: return null
-        if (llama != null && !llama.thoughtSpanKnown()) {
-            Log.i(tag, "TEST_RT_04_6_MISS")
-            if (clearTurnsOnMiss) {
-                llama.clearKv()
-                slots.clearActiveTurns()
-            }
-            return null
-        }
-        return user
-    }
-
-    private fun generateChecked(
-        liteRt: LiteRtLlmEngine?,
-        llama: LlamaEngine?,
-        engine: CompositeInferenceEngine,
-        prompt: String,
-        system: String?,
-        spec: WorkerLoadSpec,
-        listener: TokenListener,
-        warmUser: String?,
-        sessionKey: String?,
-        allowPark: Boolean,
-        keepTurns: Boolean,
-        images: List<VisionImage> = emptyList(),
-    ): Boolean {
-        var emitted = 0
-        val counting = TokenListener { token ->
-            emitted++
-            listener.onToken(token)
-        }
-        // A warm suffix reads only text: the images are already in the KV. A full prefill reads them all.
-        val firstImages = if (warmUser != null) emptyList() else images
-        val ok = generate(liteRt, llama, engine, prompt, system, spec, firstImages, counting, warmUser, sessionKey, false, allowPark)
-        if (ok || warmUser == null || llama == null || emitted > 0) return ok
-        Log.i(tag, "TEST_RT_04_6_MISS")
-        llama.clearKv()
-        if (!keepTurns) slots.clearActiveTurns()
-        return generate(liteRt, llama, engine, prompt, system, spec, images, listener, null, sessionKey, false, allowPark)
-    }
-
-    private fun generate(
-        liteRt: LiteRtLlmEngine?,
-        llama: LlamaEngine?,
-        engine: CompositeInferenceEngine,
-        prompt: String,
-        system: String?,
-        spec: WorkerLoadSpec,
-        images: List<VisionImage>,
-        listener: TokenListener,
-        warmUser: String?,
-        sessionKey: String?,
-        silent: Boolean,
-        allowPark: Boolean,
-    ): Boolean = if (liteRt != null && images.isNotEmpty()) {
-        liteRt.streamWithImages(prompt, images, listener, system, maxTokens = spec.maxTokens)
-    } else if (liteRt != null) {
-        liteRt.streamText(
-            prompt,
-            system,
-            listener,
-            sessionKey = sessionKey,
-            warmUserText = warmUser,
-            silent = silent,
-            allowPark = allowPark,
-            maxTokens = spec.maxTokens,
-        )
-    } else if (llama != null) {
-        val warm = warmUser != null && images.isEmpty()
-        lastTurnWarm = warm
-        llama.generate(
-            prompt = if (warm) warmUser!! else EnginePrompt.join(prompt, system),
-            maxTokens = spec.maxTokens,
-            temperature = spec.temperature,
-            topK = spec.topK,
-            topP = spec.topP,
-            images = images,
-            applyChatTemplate = if (warm) false else spec.applyChatTemplate,
-            maxThoughtTokens = spec.maxThoughtTokens,
-            thoughtContextReserve = spec.thoughtContextReserve,
-            warmSuffix = warm,
-            listener = listener,
-        )
-    } else {
-        val joined = EnginePrompt.join(prompt, system)
-        var any = false
-        engine.streamInference(joined) { token ->
-            any = true
-            listener.onToken(token)
-        }
-        any
-    }
-
     /** Total RAM minus headroom, or free RAM minus headroom when Android reports low memory. */
-    private fun permissibleBytes(): Long {
+    internal fun permissibleBytes(): Long {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 0L
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
@@ -1102,7 +564,7 @@ internal class WorkerTextTurn(
         return (base - headroom).coerceAtLeast(0L)
     }
 
-    private fun emit(
+    internal fun emit(
         events: WorkerTurnEvents,
         code: Int,
         spec: WorkerLoadSpec,
@@ -1114,7 +576,7 @@ internal class WorkerTextTurn(
         events.onStatus(code, detail, (System.currentTimeMillis() - started).coerceAtLeast(0L))
     }
 
-    private fun fail(
+    internal fun fail(
         writer: TokenPipeWriter?,
         events: WorkerTurnEvents,
         code: Int,
