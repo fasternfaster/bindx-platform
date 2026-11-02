@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -81,6 +82,8 @@ fun BindXModelCard(
     detailFontWeight: FontWeight = FontWeight.Normal,
     tier: String = "",
     strokeColor: Color? = null,
+    /** Outline width; a picker can thicken it to mark membership. */
+    strokeWidth: Dp = 1.dp,
     leading: @Composable (() -> Unit)? = null,
     modality: @Composable (() -> Unit)? = null,
     line1Extra: @Composable (() -> Unit)? = null,
@@ -94,7 +97,7 @@ fun BindXModelCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, stroke),
+        border = BorderStroke(strokeWidth, stroke),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),

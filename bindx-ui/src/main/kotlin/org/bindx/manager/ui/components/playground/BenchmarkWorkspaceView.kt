@@ -362,6 +362,10 @@ fun BenchmarkWorkspaceView(
     var pendingNewSettings by remember { mutableStateOf<BenchmarkSettings?>(null) }
     var showSettingsInvalidateDialog by remember { mutableStateOf(false) }
 
+    // Removing entries with results, or deleting a saved benchmark with results, asks first; null = no prompt.
+    var pendingRemoval by remember { mutableStateOf<BenchmarkEntries.Removal?>(null) }
+    var pendingDeleteConfig by remember { mutableStateOf<SavedBenchmarkConfig?>(null) }
+
     // Intercept system back button hierarchically
     BackHandler(enabled = true) {
         when {
@@ -398,6 +402,28 @@ fun BenchmarkWorkspaceView(
         BenchmarkStorageManager.saveBenchmark(context, config)
         BenchmarkStorageManager.setLastActiveBenchmarkName(context, currentBenchmarkName)
         savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+    }
+
+    /** Drops [entries] and their results; saves at once so deleted results stay deleted. */
+    fun removeEntries(entries: List<BenchmarkCandidate>) {
+        val gone = entries.map { it.uniqueKey }.toSet()
+        selectedCandidates = selectedCandidates.filterNot { it.uniqueKey in gone }.toSet()
+        if (results.keys.any { it in gone }) {
+            results = results - gone
+            autoSaveResults(results, evenWithoutResults = true)
+        }
+    }
+
+    /** Remove (X) and picker untoggle: confirm only when results would be deleted. */
+    fun requestRemoval(entries: List<BenchmarkCandidate>) {
+        val removal = BenchmarkEntries.removal(entries, BenchmarkEntries.resultKeys(results))
+        if (removal.needsConfirm) pendingRemoval = removal else removeEntries(entries)
+    }
+
+    fun deleteSaved(config: SavedBenchmarkConfig) {
+        BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
+        savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
+        if (BenchmarkTaskScope.isSlot(config, currentBenchmarkName, benchmarkTask)) currentBenchmarkName = "Quick Benchmark"
     }
 
     /** Opens one saved (name, task) slot: its inputs, candidates and only its own results. */
@@ -645,6 +671,33 @@ fun BenchmarkWorkspaceView(
         )
     }
 
+    pendingRemoval?.let { removal ->
+        val names = removal.entries.map { it.model.displayName }.distinct().joinToString()
+        BenchmarkConfirmDialog(
+            title = "Remove $names?",
+            message = removal.message,
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingRemoval = null
+                removeEntries(removal.entries)
+            },
+            onDismiss = { pendingRemoval = null },
+        )
+    }
+    pendingDeleteConfig?.let { config ->
+        val n = BenchmarkEntries.savedResultCount(config)
+        BenchmarkConfirmDialog(
+            title = "Delete ${config.name} \u00B7 ${BenchmarkTaskScope.task(config).label}?",
+            message = "Deletes $n ${if (n == 1) "result" else "results"}.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                pendingDeleteConfig = null
+                deleteSaved(config)
+            },
+            onDismiss = { pendingDeleteConfig = null },
+        )
+    }
+
     // Matrix, results pages, Copy MD and run controls only ever see the selected task's results.
     val taskResults = BenchmarkTaskScope.resultsFor(results, benchmarkTask)
 
@@ -764,10 +817,11 @@ fun BenchmarkWorkspaceView(
                                     if (!isPreset) {
                                         IconButton(
                                             onClick = {
-                                                BenchmarkStorageManager.deleteBenchmark(context, config.name, BenchmarkTaskScope.task(config))
-                                                savedBenchmarks = BenchmarkStorageManager.loadAllMergedBenchmarks(context)
-                                                if (isCurrent) {
-                                                    currentBenchmarkName = "Quick Benchmark"
+                                                if (BenchmarkEntries.savedResultCount(config) > 0) {
+                                                    showBenchmarkListMenu = false
+                                                    pendingDeleteConfig = config
+                                                } else {
+                                                    deleteSaved(config)
                                                 }
                                             },
                                             modifier = Modifier.size(24.dp),
@@ -900,15 +954,10 @@ fun BenchmarkWorkspaceView(
             selectedCandidates = selectedCandidates,
             completedCandidateKeys = taskResults.filterValues { it.isFinished || it.turns.isNotEmpty() }.keys,
             onToggleCandidate = { cand ->
-                selectedCandidates = if (selectedCandidates.any { it.model.id == cand.model.id }) {
-                    selectedCandidates.filterNot { it.model.id == cand.model.id }.toSet()
-                } else {
-                    selectedCandidates + cand
-                }
+                val entries = selectedCandidates.filter { it.model.id == cand.model.id }
+                if (entries.isNotEmpty()) requestRemoval(entries) else selectedCandidates = selectedCandidates + cand
             },
-            onRemoveCandidate = { cand ->
-                selectedCandidates = selectedCandidates.filterNot { it.uniqueKey == cand.uniqueKey }.toSet()
-            },
+            onRemoveCandidate = { cand -> requestRemoval(listOf(cand)) },
             onViewCandidateResult = { cand ->
                 val candIndex = selectedCandidates.indexOfFirst { it.uniqueKey == cand.uniqueKey }
                 resultsInitialPageIndex = if (candIndex >= 0) candIndex else 0
@@ -917,8 +966,11 @@ fun BenchmarkWorkspaceView(
             requirements = modalityRequirements,
             requiredFilters = BenchmarkModalityGate.requiredFilters(benchmarkTask, benchmarkImages.size),
             voicesFor = { m -> if (benchmarkTask == BenchmarkTask.TTS) BenchmarkSpeech.voiceOptions(m.id, m.voices) else emptyList() },
+            // With results the old entry keeps them and the new combo gets its own entry; else edit in place.
             onChangeVoice = { cand, voice ->
-                selectedCandidates = selectedCandidates.map { if (it.uniqueKey == cand.uniqueKey) it.copy(voiceId = voice) else it }.toSet()
+                selectedCandidates = BenchmarkEntries.change(
+                    selectedCandidates.toList(), cand, cand.copy(voiceId = voice), BenchmarkEntries.resultKeys(results),
+                ).toSet()
             },
             onAddVoice = { cand ->
                 val used = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
@@ -931,7 +983,9 @@ fun BenchmarkWorkspaceView(
             },
             accelerationTask = benchmarkTask,
             onChangeAcceleration = { cand, profile ->
-                selectedCandidates = selectedCandidates.map { if (it.uniqueKey == cand.uniqueKey) it.copy(acceleration = profile) else it }.toSet()
+                selectedCandidates = BenchmarkEntries.change(
+                    selectedCandidates.toList(), cand, cand.copy(acceleration = profile), BenchmarkEntries.resultKeys(results),
+                ).toSet()
             },
             onAddAcceleration = { cand ->
                 val used = selectedCandidates.filter { it.model.id == cand.model.id && it.voiceId == cand.voiceId }.map { it.acceleration }
@@ -2783,6 +2837,27 @@ private fun evalLabel(r: BenchmarkCandidateResult): String {
         evalTurns.all { it } -> "PASS"
         else -> "FAIL"
     }
+}
+
+/** Yes/no prompt before deleting results (entry Remove, picker untoggle, saved benchmark Delete). */
+@Composable
+private fun BenchmarkConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
+        text = { Text(message, color = Color(0xFFDDDDDD), fontSize = 12.5.sp) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel, color = Color(0xFFFF5252), fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) } },
+        containerColor = Color(0xFF1E1E24),
+    )
 }
 
 /**

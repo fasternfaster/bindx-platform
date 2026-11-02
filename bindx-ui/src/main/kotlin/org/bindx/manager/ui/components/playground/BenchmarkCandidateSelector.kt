@@ -75,6 +75,7 @@ data class BenchmarkCandidate(
  * Uses the exact same dropdown popup and ModalityFilterBar as TestWorkspaceSection.
  * When a model is selected, automatically filters candidate models to matching modalities.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BenchmarkCandidateDropdownSelector(
     models: List<PlaygroundModel>,
@@ -275,6 +276,9 @@ fun BenchmarkCandidateDropdownSelector(
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     selected = isSelected,
+                                    // In the benchmark: thick green border (no checkbox).
+                                    strokeColor = if (isSelected) Color(0xFF00E676) else null,
+                                    strokeWidth = if (isSelected) 2.dp else 1.dp,
                                     nameColor = Color.White,
                                     detailColor = Color(0xFFAAAAAA),
                                     tier = model.tier,
@@ -324,97 +328,85 @@ fun BenchmarkCandidateDropdownSelector(
                                 border = BorderStroke(1.dp, if (hasResults) Color(0xFF00E676).copy(alpha = 0.6f) else Color(0xFF383840)),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            if (hasResults) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = "Has Results",
-                                                    tint = Color(0xFF00E676),
-                                                    modifier = Modifier.size(15.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                            }
-                                            Icon(
-                                                imageVector = getModalityIcon(cand.model.modality),
-                                                contentDescription = null,
-                                                tint = getModalityColor(cand.model.modality),
-                                                modifier = Modifier.size(14.dp),
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                // Name only: voice and accel have their own controls in row 2.
-                                                text = cand.model.displayName,
-                                                color = Color.White,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false),
+                                Column(modifier = Modifier.padding(start = 10.dp, end = 2.dp)) {
+                                    // Row 1: modality icon, name, Results, Remove.
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = getModalityIcon(cand.model.modality),
+                                            contentDescription = null,
+                                            tint = getModalityColor(cand.model.modality),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            // Name only: voice and accel have their own controls in row 2.
+                                            text = cand.model.displayName,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (hasResults) {
+                                            BenchmarkActionChip(
+                                                text = "Results",
+                                                icon = Icons.Default.Assessment,
+                                                color = Color(0xFF00E676),
+                                                onClick = { onViewCandidateResult(cand) },
+                                                description = "View Model Results",
                                             )
                                         }
-                                        // Second line: Format, status & availability notice
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier.padding(top = 2.dp, start = if (hasResults) 19.dp else 20.dp),
-                                        ) {
-                                            Text(
-                                                text = cand.model.format,
-                                                color = Color(0xFF90CAF9),
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                            val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
-                                            if (voiceOptions.isNotEmpty()) {
-                                                val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
-                                                var voiceMenuOpen by remember { mutableStateOf(false) }
-                                                Box {
-                                                    Text(
-                                                        text = "Voice: ${cand.voiceId} ▾",
-                                                        color = Color(0xFFCE93D8),
-                                                        fontSize = 10.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.clickable { voiceMenuOpen = true },
-                                                    )
-                                                    DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
-                                                        voiceOptions.filter { it == cand.voiceId || it !in usedVoices }.forEach { v ->
-                                                            DropdownMenuItem(
-                                                                text = { Text(v, fontSize = 12.sp) },
-                                                                onClick = {
-                                                                    voiceMenuOpen = false
-                                                                    if (v != cand.voiceId) onChangeVoice(cand, v)
-                                                                },
-                                                            )
-                                                        }
+                                        BenchmarkActionChip(
+                                            text = "",
+                                            icon = Icons.Default.Close,
+                                            color = Color(0xFFBBBBBB),
+                                            onClick = { onRemoveCandidate(cand) },
+                                            description = "Remove",
+                                        )
+                                    }
+                                    // Row 2: format, then voice / accel controls.
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(start = 20.dp),
+                                    ) {
+                                        Text(
+                                            text = cand.model.format,
+                                            color = Color(0xFF90CAF9),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.align(Alignment.CenterVertically),
+                                        )
+                                        val voiceOptions = if (cand.isModelAvailable && cand.voiceId != null) voicesFor(cand.model) else emptyList()
+                                        if (voiceOptions.isNotEmpty()) {
+                                            val usedVoices = selectedCandidates.filter { it.model.id == cand.model.id }.map { it.voiceId }
+                                            var voiceMenuOpen by remember { mutableStateOf(false) }
+                                            Box {
+                                                BenchmarkActionChip(
+                                                    text = "Voice: ${cand.voiceId}",
+                                                    color = Color(0xFFCE93D8),
+                                                    dropdown = true,
+                                                    onClick = { voiceMenuOpen = true },
+                                                )
+                                                DropdownMenu(expanded = voiceMenuOpen, onDismissRequest = { voiceMenuOpen = false }) {
+                                                    voiceOptions.filter { it == cand.voiceId || it !in usedVoices }.forEach { v ->
+                                                        DropdownMenuItem(
+                                                            text = { Text(v, fontSize = 12.sp) },
+                                                            onClick = {
+                                                                voiceMenuOpen = false
+                                                                if (v != cand.voiceId) onChangeVoice(cand, v)
+                                                            },
+                                                        )
                                                     }
                                                 }
-                                                if (BenchmarkSpeech.nextUnusedVoice(voiceOptions, usedVoices) != null) {
-                                                    Text(
-                                                        text = "+ Voice",
-                                                        color = Color(0xFF00B0FF),
-                                                        fontSize = 10.5.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.clickable { onAddVoice(cand) },
-                                                    )
-                                                }
                                             }
-                                            if (!cand.isModelAvailable) {
-                                                Text(
-                                                    text = "• Model Deleted (Cannot re-run)",
-                                                    color = Color(0xFFFF5252),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                )
+                                            if (BenchmarkSpeech.nextUnusedVoice(voiceOptions, usedVoices) != null) {
+                                                BenchmarkActionChip(text = "+ Voice", color = Color(0xFF00B0FF), onClick = { onAddVoice(cand) })
                                             }
                                         }
                                         if (cand.isModelAvailable && BenchmarkAcceleration.hasProfiles(cand.model, accelerationTask)) {
-                                            BenchmarkAccelerationRow(
+                                            BenchmarkAccelerationControls(
                                                 cand = cand,
                                                 task = accelerationTask,
                                                 used = selectedCandidates
@@ -422,45 +414,15 @@ fun BenchmarkCandidateDropdownSelector(
                                                     .map { it.acceleration },
                                                 onChange = onChangeAcceleration,
                                                 onAdd = onAddAcceleration,
-                                                modifier = Modifier.padding(top = 2.dp, start = if (hasResults) 19.dp else 20.dp),
                                             )
                                         }
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (hasResults) {
-                                            // "Results available" sits under the green icon so the format/voice line fits on one line.
-                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                IconButton(
-                                                    onClick = { onViewCandidateResult(cand) },
-                                                    modifier = Modifier.size(26.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Assessment,
-                                                        contentDescription = "View Model Results",
-                                                        tint = Color(0xFF00E676),
-                                                        modifier = Modifier.size(17.dp),
-                                                    )
-                                                }
-                                                Text(
-                                                    text = "Results\navailable",
-                                                    color = Color(0xFF00E676),
-                                                    fontSize = 8.5.sp,
-                                                    lineHeight = 9.sp,
-                                                    textAlign = TextAlign.Center,
-                                                    maxLines = 2,
-                                                )
-                                            }
-                                        }
-                                        IconButton(
-                                            onClick = { onRemoveCandidate(cand) },
-                                            modifier = Modifier.size(24.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Remove",
-                                                tint = Color.Gray,
-                                                modifier = Modifier.size(14.dp),
+                                        if (!cand.isModelAvailable) {
+                                            Text(
+                                                text = "\u2022 Model Deleted (Cannot re-run)",
+                                                color = Color(0xFFFF5252),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.align(Alignment.CenterVertically),
                                             )
                                         }
                                     }
@@ -474,57 +436,43 @@ fun BenchmarkCandidateDropdownSelector(
     }
 }
 
-/** Task 10: "Accel: GPU ▾" picker (unsupported profiles shown disabled with the reason) and "+ Accel". */
+/** Task 10: "Accel: GPU" picker (unsupported profiles shown disabled with the reason) and "+ Accel", as action chips. */
 @Composable
-private fun BenchmarkAccelerationRow(
+private fun BenchmarkAccelerationControls(
     cand: BenchmarkCandidate,
     task: BenchmarkTask,
     used: List<String?>,
     onChange: (BenchmarkCandidate, String?) -> Unit,
     onAdd: (BenchmarkCandidate) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier,
-    ) {
-        Box {
-            Text(
-                text = "Accel: ${BenchmarkAcceleration.label(cand.acceleration)} \u25BE",
-                color = BenchmarkAcceleration.GPU_COLOR,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { menuOpen = true },
-            )
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                BenchmarkAcceleration.PROFILES.filter { it == cand.acceleration || it !in used }.forEach { p ->
-                    val reason = BenchmarkAcceleration.disabledReason(cand.model, task, p)
-                    DropdownMenuItem(
-                        enabled = reason == null,
-                        text = {
-                            Column {
-                                Text(BenchmarkAcceleration.label(p), fontSize = 12.sp)
-                                if (reason != null) Text(reason, fontSize = 10.sp, color = Color.Gray)
-                            }
-                        },
-                        onClick = {
-                            menuOpen = false
-                            if (p != cand.acceleration) onChange(cand, p)
-                        },
-                    )
-                }
+    Box {
+        BenchmarkActionChip(
+            text = "Accel: ${BenchmarkAcceleration.label(cand.acceleration)}",
+            color = BenchmarkAcceleration.GPU_COLOR,
+            dropdown = true,
+            onClick = { menuOpen = true },
+        )
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            BenchmarkAcceleration.PROFILES.filter { it == cand.acceleration || it !in used }.forEach { p ->
+                val reason = BenchmarkAcceleration.disabledReason(cand.model, task, p)
+                DropdownMenuItem(
+                    enabled = reason == null,
+                    text = {
+                        Column {
+                            Text(BenchmarkAcceleration.label(p), fontSize = 12.sp)
+                            if (reason != null) Text(reason, fontSize = 10.sp, color = Color.Gray)
+                        }
+                    },
+                    onClick = {
+                        menuOpen = false
+                        if (p != cand.acceleration) onChange(cand, p)
+                    },
+                )
             }
         }
-        if (BenchmarkAcceleration.nextUnused(cand.model, task, used) != null) {
-            Text(
-                text = "+ Accel",
-                color = Color(0xFF00B0FF),
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { onAdd(cand) },
-            )
-        }
+    }
+    if (BenchmarkAcceleration.nextUnused(cand.model, task, used) != null) {
+        BenchmarkActionChip(text = "+ Accel", color = Color(0xFF00B0FF), onClick = { onAdd(cand) })
     }
 }
