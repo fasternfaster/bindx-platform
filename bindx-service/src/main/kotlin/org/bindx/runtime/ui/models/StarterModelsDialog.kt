@@ -35,6 +35,8 @@ fun StarterModelsDialog(
 ) {
     val downloadingStarterModels = remember { mutableStateMapOf<String, Boolean>() }
     val completedStarterModels = remember { mutableStateMapOf<String, Boolean>() }
+    // Starter list from assets JSON; a malformed file shows its error in the dialog instead of a list.
+    val pack = remember { runCatching { StarterModels.load(app) } }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -42,35 +44,24 @@ fun StarterModelsDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Bolt, contentDescription = null, tint = Color(0xFF00E676), modifier = Modifier.size(22.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Curated Starter Pack (<500MB)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                Text(pack.getOrNull()?.title ?: "Starter Pack", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Verified models under 500MB designed for on-device inference without cloud access:",
-                    fontSize = 12.sp,
-                    color = Color(0xFFB0BEC5),
-                )
-
-                val starterList = listOf(
-                    Triple("Qwen 2.5 0.5B Instruct", "398 MB • Text LLM", "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"),
-                    Triple("BK-SDM-Tiny LCM", "320 MB • Text-to-Image", "https://huggingface.co/nota-ai/bk-sdm-tiny-lcm/resolve/main/unet/diffusion_pytorch_model.safetensors"),
-                    Triple("Whisper Tiny STT", "75 MB • Speech Recognition", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin"),
-                    Triple("Piper Voice en_US", "35 MB • Neural TTS", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"),
-                )
-
-                starterList.forEach { (name, desc, url) ->
-                    val isAlreadyInstalled = models.any { m ->
-                        val key = when {
-                            name.contains("Qwen", ignoreCase = true) -> "qwen"
-                            name.contains("BK-SDM", ignoreCase = true) -> "bk-sdm"
-                            name.contains("Whisper", ignoreCase = true) -> "whisper"
-                            name.contains("Piper", ignoreCase = true) -> "piper"
-                            else -> name
-                        }
-                        m.displayName.contains(key, ignoreCase = true) || m.modelId.contains(key, ignoreCase = true)
-                    } || (completedStarterModels[name] == true)
+                val loaded = pack.getOrElse { err ->
+                    Text("Starter list error: ${err.message}", fontSize = 12.sp, color = Color(0xFFFF5252))
+                    null
+                }
+                if (loaded != null) {
+                    Text(loaded.intro, fontSize = 12.sp, color = Color(0xFFB0BEC5))
+                }
+                val localIdsAndNames = models.map { it.modelId to it.displayName }
+                loaded?.models.orEmpty().forEach { entry ->
+                    val name = entry.name
+                    val desc = entry.summary
+                    val url = entry.downloadUrl
+                    val isAlreadyInstalled = StarterModels.isInstalled(entry, localIdsAndNames) || (completedStarterModels[name] == true)
                     val isDownloading = downloadingStarterModels[name] == true
 
                     Surface(
