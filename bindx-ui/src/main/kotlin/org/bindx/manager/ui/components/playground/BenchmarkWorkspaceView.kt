@@ -46,6 +46,7 @@ import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.bindx.client.BindXClient
@@ -1549,7 +1550,12 @@ fun BenchmarkResultsFullScreen(
         }
 
         // Subtitle Status Text on its own dedicated full-width line so it never pushes or wraps top-bar elements
-        val subStatusText = if (isBenchmarkRunning) (cooldownStatusText ?: "Running benchmark suite...") else "Benchmark Completed"
+        val stoppedEarly = candidates.any { c -> results[c.uniqueKey]?.let { !it.isFinished && it.turns.isNotEmpty() } == true }
+        val subStatusText = when {
+            isBenchmarkRunning -> cooldownStatusText ?: "Running benchmark suite..."
+            stoppedEarly -> "Benchmark Stopped"
+            else -> "Benchmark Completed"
+        }
         if (showTopBar) Row(
             modifier = Modifier.fillMaxWidth().padding(start = 34.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1737,6 +1743,7 @@ fun CandidateModelExecutionCard(
                             result?.skippedReason != null -> result.skippedReason.orEmpty()
                             result?.errorMessage != null -> "Failed"
                             result?.isFinished == true -> "Finished"
+                            result != null && result.turns.isNotEmpty() -> "Partial"
                             else -> "Pending"
                         }
                         val statusColor = when {
@@ -1744,6 +1751,7 @@ fun CandidateModelExecutionCard(
                             result?.skippedReason != null -> Color(0xFFFFA726)
                             result?.errorMessage != null -> Color(0xFFFF5252)
                             result?.isFinished == true -> Color(0xFF00B0FF)
+                            result != null && result.turns.isNotEmpty() -> Color(0xFFFFA726)
                             else -> Color.Gray
                         }
                         Surface(
@@ -2170,6 +2178,8 @@ private suspend fun runSerialBenchmarkSuite(
                 )
             )
 
+            // Kept so a Stop before this entry's first turn completes restores its earlier data.
+            val prior = previousResult(candidate)
             var result = BenchmarkCandidateResult(
                 candidate = candidate,
                 task = task,
@@ -2344,9 +2354,12 @@ private suspend fun runSerialBenchmarkSuite(
                     val req = if (frames.isEmpty()) baseReq else FrameMemoryHelper.attachFrames(baseReq, frames.map { it.toFrameInput() })
 
                     var turnError: String? = null
+                    var turnComplete = false
                     client.streamEvents(req)
                         .map { it to System.nanoTime() }
                         .flowOn(Dispatchers.Default)
+                        // Stop ends the stream mid-turn instead of waiting for the reply to finish.
+                        .takeWhile { !isCancelRequested() }
                         .catch { e ->
                             turnError = e.message ?: "Stream error"
                             result = result.copy(errorMessage = result.errorMessage ?: turnError)
@@ -2381,6 +2394,7 @@ private suspend fun runSerialBenchmarkSuite(
                                     onUpdateResult(result)
                                 }
                                 is InferenceEvent.Complete -> {
+                                    turnComplete = true
                                     val stats = event.stats
                                     if (stats != null) {
                                         peakRssKb = stats.peakRssKb
@@ -2405,6 +2419,8 @@ private suspend fun runSerialBenchmarkSuite(
                         }
 
                     watcher.endTurn(turnThermal)
+                    // A turn cut short by Stop has no real metrics: it is dropped, not recorded.
+                    if (!turnComplete && turnError == null && isCancelRequested()) break
                     val turnEndTime = System.currentTimeMillis()
                     val turnDuration = turnEndTime - turnStartTime
                     val ttft = if (firstTokenTime > 0) firstTokenTime - turnStartTime else 0L
@@ -2490,12 +2506,20 @@ private suspend fun runSerialBenchmarkSuite(
                     )
                 )
 
+                // Stopped before every turn ran: Partial (not finished). Nothing ran: the earlier data stays.
+                val stopped = isCancelRequested() && result.errorMessage == null && completedTurns.size < prompts.size
                 result = result.copy(
                     isRunning = false,
-                    isFinished = true,
+                    isFinished = !stopped,
                     endTempCelsius = endSnap.socTempCelsius,
+                    currentStreamingResponse = "",
+                    currentStreamingThinking = null,
+                    isStillThinking = false,
+                    activeTurnStartTime = 0L,
+                    activeTurnFirstTokenTime = 0L,
+                    activeTurnTokenCount = 0,
                 )
-                onUpdateResult(result)
+                onUpdateResult(if (stopped && completedTurns.isEmpty() && prior != null) prior else result)
 
                 onStatusChange(index, "Unloading model...", ModelChromeStatus.UNLOADING, candidateModality)
                 sendUnloadBroadcast(context)
